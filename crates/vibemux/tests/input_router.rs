@@ -67,6 +67,8 @@ fn commands_and_ru() {
     let mut r = InputRouter::default();
     let t = Instant::now();
     for (c, a) in [
+        ('[', EnterScroll),
+        (',', RenameWindow),
         ('h', Minimize(W)),
         ('H', RestoreLastMinimized),
         ('>', GreenMenu(W)),

@@ -50,6 +50,7 @@ pub enum ShellAction {
     KillPane,
     ZoomPane,
     RenameWindow,
+    EnterScroll,
     CloseWindow(WindowId),
     CommandPrompt,
     Help,

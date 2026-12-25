@@ -1,12 +1,13 @@
 use super::*;
 use crate::{
-    compositor::{Compositor, LayerSurface, WindowSurface, blit_grid},
+    compositor::{Compositor, LayerSurface, WindowSurface, blit_grid_at},
     shell::desktop::{chrome, floating},
 };
 use vibe_mux::{
     server::Surfaces,
     wm::{ProjectedTile, WindowPlacement},
 };
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn panes(
     d: Display,
     m: &ModelSnapshot,
@@ -15,6 +16,7 @@ pub(crate) fn panes(
     p: &FrameProjection,
     compositor: &Compositor,
     layers: &[LayerSurface],
+    scroll_offset: usize,
 ) -> Buffer {
     let mut buffers = vec![];
     for t in &p.tiles {
@@ -54,7 +56,13 @@ pub(crate) fn panes(
         } else {
             0
         };
-        blit_grid(grid, margin, active, &mut b);
+        blit_grid_at(
+            grid,
+            margin,
+            active,
+            &mut b,
+            if active { scroll_offset } else { 0 },
+        );
         buffers.push((
             WindowPlacement {
                 id,

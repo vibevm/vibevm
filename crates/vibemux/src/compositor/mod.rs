@@ -293,6 +293,17 @@ fn shadow(mask: &mut [u8], area: Rect, r: Rect, floating: bool) {
 
 /// Decode a terminal surface grid into a window buffer inside `margin`.
 pub fn blit_grid(grid: &Grid, margin: u16, active: bool, buf: &mut Buffer) {
+    blit_grid_at(grid, margin, active, buf, 0);
+}
+
+pub fn blit_grid_at(
+    grid: &Grid,
+    margin: u16,
+    active: bool,
+    buf: &mut Buffer,
+    scroll_offset: usize,
+) {
+    let grid = grid.viewport(scroll_offset);
     let inner_w = buf.area.width.saturating_sub(2 * margin) as usize;
     let inner_h = buf.area.height.saturating_sub(2 * margin) as usize;
     let start = (grid.y + 1).saturating_sub(inner_h);
@@ -320,7 +331,7 @@ pub fn blit_grid(grid: &Grid, margin: u16, active: bool, buf: &mut Buffer) {
             }
         }
     }
-    if active && grid.x < inner_w && grid.y.saturating_sub(start) < inner_h {
+    if active && scroll_offset == 0 && grid.x < inner_w && grid.y.saturating_sub(start) < inner_h {
         buf[(grid.x as u16 + margin, (grid.y - start) as u16 + margin)]
             .modifier
             .insert(Modifier::REVERSED);
@@ -351,4 +362,56 @@ impl AnimationState {
         let remaining = 1.0 - elapsed_ms as f32 / self.duration_ms as f32;
         1.0 - remaining * remaining * remaining
     }
+}
+
+/// Copy the owner work area without scaling or changing pane geometry.
+pub(crate) fn fit_canvas(
+    c: &Compositor,
+    work: Rect,
+    src: &Buffer,
+    zones: ExclusiveZones,
+) -> Buffer {
+    let mut dst = c.compose(work.width, work.height, &[], &[]);
+    let width = src.area.width;
+    let height = src.area.height.saturating_sub(zones.top + zones.bottom);
+    let x = work.width.saturating_sub(width) / 2;
+    let y = work.height.saturating_sub(height) / 2;
+    let w = width.min(work.width);
+    let h = height.min(work.height);
+    if w == 0 || h == 0 {
+        return dst;
+    }
+    for row in 0..h {
+        let from = usize::from(row + zones.top) * usize::from(width);
+        let to = usize::from(row + y) * usize::from(work.width) + usize::from(x);
+        dst.content[to..to + w as usize].clone_from_slice(&src.content[from..from + w as usize]);
+    }
+    let style = UiTokens::for_tier(c.tier).slim_bar;
+    if width > w {
+        dst[(w - 1, y + h / 2)].set_symbol("▸").set_style(style);
+    }
+    if height > h {
+        dst[(x + w / 2, h - 1)].set_symbol("▾").set_style(style);
+    }
+    dst
+}
+
+#[test]
+fn remote_canvas_preserves_geometry_and_marks_clipped_axes() {
+    let c = Compositor::new(UiTier::T0);
+    let mut src = Buffer::empty(Rect::new(0, 0, 8, 6));
+    src[(0, 1)].set_symbol("A");
+    src[(7, 4)].set_symbol("B");
+    let zones = ExclusiveZones {
+        top: 1,
+        bottom: 1,
+        ..Default::default()
+    };
+    let large = fit_canvas(&c, Rect::new(0, 2, 12, 10), &src, zones);
+    assert_eq!(large[(2, 3)].symbol(), "A");
+    assert_eq!(large[(9, 6)].symbol(), "B");
+    let small = fit_canvas(&c, Rect::new(0, 2, 6, 3), &src, zones);
+    assert_eq!(small[(0, 0)].symbol(), "A");
+    assert_eq!(small[(5, 1)].symbol(), "▸");
+    assert_eq!(small[(3, 2)].symbol(), "▾");
 }

@@ -43,7 +43,7 @@ const ARROWS: [(K, Direction); 4] = [
     (K::Up, Direction::Up),
     (K::Down, Direction::Down),
 ];
-const PREFIX: &str = "123456789 o;gGhH>@Frds\"%cxz,&:?q{}";
+const PREFIX: &str = "123456789 o;gGhH>@Frds\"%cxz,&:?q{}[";
 const MOVE: &str = "123456789abcdefghijklmnopqrstuvwxyz";
 
 fn stroke(c: char) -> KeyEvent {
@@ -217,6 +217,7 @@ impl InputRouter {
             'x' => KillPane,
             'z' => ZoomPane,
             ',' => RenameWindow,
+            '[' => EnterScroll,
             '&' => CloseWindow(window),
             ':' => CommandPrompt,
             '?' => Help,

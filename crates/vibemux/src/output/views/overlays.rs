@@ -69,17 +69,14 @@ impl Views {
                             &projection,
                             &compositor,
                             &[],
+                            0,
                         ))
                     })
                     .collect();
                 let buffers: Vec<_> = m
                     .panes
                     .iter()
-                    .filter(|(id, p)| {
-                        !p.minimized
-                            && !self.minimized.contains(&id.0)
-                            && s.links.iter().any(|l| l.window == p.window)
-                    })
+                    .filter(|(_, p)| !p.minimized && s.links.iter().any(|l| l.window == p.window))
                     .map(|(&id, p)| {
                         let mut buf =
                             Buffer::empty(Rect::new(0, 0, v.width, v.height.saturating_sub(1)));

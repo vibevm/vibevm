@@ -1,4 +1,4 @@
-//! Desktop strip and the single-row size-owner override.
+//! Desktop strip and an optional size-owner banner.
 use crate::{
     compositor::{CompositorLayer, LayerSurface},
     shell::host::Display,
@@ -131,34 +131,11 @@ pub fn render_with_mode(
     };
     let active = session.active_window.and_then(|id| model.windows.get(&id));
     let locked = active.is_some_and(|w| w.memory.manual_size_lock);
-    if let Some(window) = active.filter(|_| !locked) {
+    let owner = active.and_then(|window| {
         let sizing = window.sizing();
-        if let Some(owner) = sizing
-            .owner()
-            .filter(|id| *id != ctx.client)
-            .and_then(|id| model.clients.get(&id))
-        {
-            let name = &owner.capabilities.label;
-            let size = sizing.size();
-            let lead = d.lang.tr("Size set by", "Размер задаёт");
-            let hint = d
-                .lang
-                .tr("fit this terminal", "подстроить под этот терминал");
-            let full = format!(
-                "{lead} {name} · {}×{} · Ctrl+B r — {hint}",
-                size.cols, size.rows
-            );
-            let short = format!("{lead} {name} · Ctrl+B r");
-            return notice(
-                d,
-                if width(&full) <= d.width {
-                    &full
-                } else {
-                    &short
-                },
-            );
-        }
-    }
+        let id = sizing.owner().filter(|id| *id != ctx.client)?;
+        Some((&model.clients.get(&id)?.capabilities.label, sizing.size()))
+    });
     let mut bar = surface(d);
     if bar.rect.is_empty() {
         return bar;
@@ -308,6 +285,49 @@ pub fn render_with_mode(
     }
     if x < end {
         paint(x, 1, "+", t.slim_bar);
+    }
+    if let Some((name, size)) = owner {
+        let mut banner = super::resize_ui::owner_banner(bar.rect, d.tier, d.lang, name, size);
+        let readonly = model
+            .clients
+            .get(&ctx.client)
+            .is_some_and(|c| c.capabilities.read_only);
+        if readonly || d.tier != UiTier::T3 {
+            let mut msg = format!(
+                " ◐ {} {name} · {}×{} ",
+                d.lang.tr("Size set by", "Размер задаёт"),
+                size.cols,
+                size.rows
+            );
+            if !readonly {
+                msg.push_str(d.lang.tr(
+                    "· Ctrl+B r — fit this terminal",
+                    "· Ctrl+B r — подстроить под этот терминал",
+                ));
+            }
+            let style = if d.tier == UiTier::T3 {
+                t.ribbon.fg(AMBER).bg(BG)
+            } else {
+                t.ribbon.add_modifier(Modifier::REVERSED)
+            }
+            .add_modifier(Modifier::BOLD);
+            label(&mut banner.cells, d.tier, bar.rect, "", style);
+            let x = d.width.saturating_sub(width(&msg)) / 2;
+            label(
+                &mut banner.cells,
+                d.tier,
+                Rect::new(x, 0, d.width - x, 1),
+                &msg,
+                style,
+            );
+        }
+        if d.height > 1 {
+            banner.rect.height = 2;
+            banner.exclusive_zone.top = 2;
+            banner.cells.area = banner.rect;
+            banner.cells.content.extend(bar.cells.content);
+        }
+        return banner;
     }
     bar
 }

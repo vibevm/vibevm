@@ -2,7 +2,7 @@ use super::relay::{Link, Request};
 use crate::input::{KeyCode as K, KeyEvent, KeyEventKind, KeyModifiers as M};
 use ratatui_crossterm::crossterm::{
     cursor::{Hide, Show},
-    event::{self, Event},
+    event::{self, DisableMouseCapture, EnableMouseCapture, Event, MouseEventKind},
     execute,
     terminal::{self, EnterAlternateScreen, LeaveAlternateScreen},
 };
@@ -16,13 +16,18 @@ impl Raw {
     fn enter() -> io::Result<Self> {
         terminal::enable_raw_mode()?;
         let guard = Self;
-        execute!(io::stdout(), EnterAlternateScreen, Hide)?;
+        execute!(io::stdout(), EnterAlternateScreen, EnableMouseCapture, Hide)?;
         Ok(guard)
     }
 }
 impl Drop for Raw {
     fn drop(&mut self) {
-        let _ = execute!(io::stdout(), Show, LeaveAlternateScreen);
+        let _ = execute!(
+            io::stdout(),
+            DisableMouseCapture,
+            Show,
+            LeaveAlternateScreen
+        );
         let _ = terminal::disable_raw_mode();
     }
 }
@@ -153,6 +158,12 @@ pub(crate) fn decode(b: &[u8]) -> KeyEvent {
         b"\x1b[D" => K::Left,
         b"\x1b[C" => K::Right,
         b"\x1b[Z" => K::BackTab,
+        b"\x1b[H" => K::Home,
+        b"\x1b[F" => K::End,
+        b"\x1b[5~" => K::PageUp,
+        b"\x1b[6~" => K::PageDown,
+        b"\x1b[<64M" => return KeyEvent::new(K::Up, M::ALT),
+        b"\x1b[<65M" => return KeyEvent::new(K::Down, M::ALT),
         [v @ 1..=26] => return KeyEvent::new(K::Char((v + 96) as char), M::CONTROL),
         _ => std::str::from_utf8(b)
             .ok()
@@ -160,6 +171,30 @@ pub(crate) fn decode(b: &[u8]) -> KeyEvent {
             .map_or(K::Null, K::Char),
     };
     KeyEvent::new(code, M::NONE)
+}
+// The startup probe and piped input carry bytes, not decoded key events.
+// Keep each UTF-8 character and buffered navigation sequence in a single tick.
+fn buffered_key(input: &mut impl io::BufRead) -> io::Result<Vec<u8>> {
+    let mut first = [0];
+    if input.read(&mut first)? == 0 {
+        return Ok(Vec::new());
+    }
+    let mut key = first.to_vec();
+    let more = match first[0] {
+        0xc2..=0xdf => 1,
+        0xe0..=0xef => 2,
+        0xf0..=0xf4 => 3,
+        27 => match input.fill_buf()? {
+            [b'[', b'A'..=b'D' | b'H' | b'F', ..] => 2,
+            [b'[', b'5' | b'6', b'~', ..] => 3,
+            _ => 0,
+        },
+        _ => 0,
+    };
+    if more > 0 {
+        input.take(more).read_to_end(&mut key)?;
+    }
+    Ok(key)
 }
 pub(super) fn drive(mut link: Link, opening: &str, fresh: bool) -> io::Result<()> {
     let tty = io::stdin().is_terminal() && io::stdout().is_terminal();
@@ -171,7 +206,8 @@ pub(super) fn drive(mut link: Link, opening: &str, fresh: bool) -> io::Result<()
         && (env::var("COLORTERM").is_ok_and(|s| matches!(s.as_str(), "truecolor" | "24bit"))
             || env::var_os("WT_SESSION").is_some());
     let mut initial = size(terminal::size().unwrap_or((100, 30)));
-    let mut pending = if tty { probe(&mut initial) } else { vec![] }.into_iter();
+    let pending = if tty { probe(&mut initial) } else { vec![] };
+    let mut pending = pending.as_slice();
     let mut response = link.ask(Request::Display {
         opening: opening.into(),
         size: initial,
@@ -179,7 +215,21 @@ pub(super) fn drive(mut link: Link, opening: &str, fresh: bool) -> io::Result<()
         russian,
         fresh,
     })?;
-    let mut input = io::stdin().lock();
+    // Idle pipes must still receive remote detach and session-end frames.
+    let pipe = (!tty).then(|| {
+        let (tx, rx) = std::sync::mpsc::sync_channel(16);
+        std::thread::spawn(move || {
+            let mut input = io::stdin().lock();
+            loop {
+                let key = buffered_key(&mut input);
+                let eof = !key.as_ref().is_ok_and(|k| !k.is_empty());
+                if tx.send(key).is_err() || eof {
+                    break;
+                }
+            }
+        });
+        rx
+    });
     loop {
         io::stdout().write_all(response.text.as_bytes())?;
         io::stdout().flush()?;
@@ -188,18 +238,29 @@ pub(super) fn drive(mut link: Link, opening: &str, fresh: bool) -> io::Result<()
         }
         let mut key = vec![];
         let mut resize = None;
-        if let Some(byte) = pending.next() {
-            key.push(byte)
-        } else if !tty {
-            let mut byte = [0];
-            if input.read(&mut byte)? == 0 {
-                return Ok(());
+        if !pending.is_empty() {
+            key = buffered_key(&mut pending)?;
+        } else if let Some(rx) = &pipe {
+            use std::sync::mpsc::RecvTimeoutError;
+            match rx.recv_timeout(Duration::from_millis(40)) {
+                Ok(result) => {
+                    key = result?;
+                    if key.is_empty() {
+                        return Ok(());
+                    }
+                }
+                Err(RecvTimeoutError::Disconnected) => return Ok(()),
+                Err(RecvTimeoutError::Timeout) => (),
             }
-            key.push(byte[0]);
         } else if event::poll(Duration::from_millis(40))? {
             match event::read()? {
                 Event::Resize(w, h) => resize = Some(size((w, h))),
                 Event::Key(k) if k.kind != KeyEventKind::Release => key = bytes(k),
+                Event::Mouse(mouse) => match mouse.kind {
+                    MouseEventKind::ScrollUp => key = b"\x1b[<64M".to_vec(),
+                    MouseEventKind::ScrollDown => key = b"\x1b[<65M".to_vec(),
+                    _ => (),
+                },
                 _ => continue,
             }
         }
@@ -207,10 +268,11 @@ pub(super) fn drive(mut link: Link, opening: &str, fresh: bool) -> io::Result<()
     }
     drop(guard);
     let name = response.name.replace(char::is_control, " ");
-    if russian {
-        println!("Отключено от сессии {name}")
-    } else {
-        println!("[detached from {name}]")
+    match (russian, response.closed) {
+        (true, true) => println!("[сессия {name} закрыта]"),
+        (false, true) => println!("[session {name} closed]"),
+        (true, false) => println!("[отключено от сессии {name}]"),
+        (false, false) => println!("[detached (from session {name})]"),
     }
     Ok(())
 }

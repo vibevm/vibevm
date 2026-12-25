@@ -76,7 +76,7 @@ const TABS: &[(Entry, &[Entry])] = &[
     ),
     (
         Entry("Copy", "Копирование", "К", "k", ""),
-        &[Entry("Copy mode", "Копирование", "▤", "c", "copy-mode")],
+        &[Entry("Scroll [", "Прокрутка [", "▤", "c", "scroll")],
     ),
     (
         Entry("Sessions", "Сессии", "Е", "e", ""),

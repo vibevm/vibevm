@@ -36,6 +36,7 @@ pub(super) enum Request {
 pub(super) struct Reply {
     pub text: String,
     pub detached: bool,
+    pub closed: bool,
     pub name: String,
 }
 #[cfg(unix)]
@@ -89,6 +90,24 @@ impl Peer {
         }
     }
     fn handle(&mut self, request: Request) -> io::Result<Reply> {
+        // An end frame is terminal: a second snapshot can only lose the reason.
+        macro_rules! frame {
+            ($request:expr) => {{
+                let frame = $request?;
+                if let Some(end) = frame.ended {
+                    return Ok(Reply {
+                        detached: true,
+                        closed: end.closed,
+                        name: end.session,
+                        ..Default::default()
+                    });
+                }
+                if frame.view_only_notice {
+                    self.mail()?.lock().unwrap().blocked = true;
+                }
+                frame.client
+            }};
+        }
         match request {
             Request::Run(script) => {
                 return Ok(Reply {
@@ -103,8 +122,8 @@ impl Peer {
                 russian,
                 fresh,
             } => {
-                let frame = self.client.resize(dimensions(size))?;
-                let mail = self.factory.lookup(frame.client)?;
+                let id = frame!(self.client.resize(dimensions(size)));
+                let mail = self.factory.lookup(id)?;
                 let mut m = mail.lock().unwrap();
                 m.opening = Some(opening);
                 m.color = color;
@@ -115,7 +134,7 @@ impl Peer {
             }
             Request::Tick { key, resize } => {
                 if let Some(size) = resize {
-                    self.client.resize(dimensions(size))?;
+                    frame!(self.client.resize(dimensions(size)));
                 }
                 self.mail()?.lock().unwrap().key = key;
             }
@@ -126,7 +145,7 @@ impl Peer {
                 });
             }
         }
-        self.client.snapshot()?;
+        frame!(self.client.snapshot());
         let effects = std::mem::take(&mut self.mail()?.lock().unwrap().effects);
         if !effects.bytes.is_empty() {
             // Escape the actor's own prefix when the shell chose literal C-b.
@@ -135,7 +154,7 @@ impl Peer {
             } else {
                 &effects.bytes
             };
-            self.client.input(bytes)?;
+            frame!(self.client.input(bytes));
         }
         if let Some(script) = effects.script {
             self.client.execute(&script)?;
@@ -144,13 +163,14 @@ impl Peer {
             }
         }
         if !effects.bytes.is_empty() || effects.refresh {
-            self.client.snapshot()?;
+            frame!(self.client.snapshot());
         }
         let mut m = self.mail()?.lock().unwrap();
         Ok(Reply {
             text: std::mem::take(&mut m.frame),
             name: m.name.clone(),
             detached: effects.detach,
+            closed: false,
         })
     }
     fn mail(&self) -> io::Result<&Mailbox> {
@@ -159,6 +179,9 @@ impl Peer {
             .ok_or_else(|| io::Error::other("not attached"))
     }
     fn defaults(&mut self, fresh: bool) -> io::Result<()> {
+        if self.mail()?.lock().unwrap().read_only {
+            return Ok(());
+        }
         // Unlike show-options, format expansion includes explicit values only.
         if self
             .client

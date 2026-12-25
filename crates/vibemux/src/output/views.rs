@@ -17,6 +17,7 @@ use vibe_mux::{
 use vibe_tui_kit::{UiLang, widgets::RibbonMode};
 mod surface;
 pub(crate) use surface::panes;
+mod local;
 mod overlays;
 #[derive(Default)]
 pub(crate) struct Views {
@@ -31,9 +32,7 @@ pub(crate) struct Views {
     editor: Option<grid_editor::Editor>,
     preferences: Option<VibemuxSettings>,
     settings: Option<settings::Settings>,
-    minimized: Vec<u64>,
-    float: Option<u64>,
-    change: Option<A>,
+    pub local: local::Local,
     cycle: usize,
 }
 impl Views {
@@ -65,10 +64,9 @@ impl Views {
                 self.tab = t;
                 return;
             }
-            Minimize(_) | RestoreLastMinimized | ToggleFloating(_) => {
-                self.change = Some(a);
-                return;
-            }
+            Minimize(_) => "minimize-window",
+            RestoreLastMinimized => "restore-window",
+            ToggleFloating(_) => "toggle-floating",
             PreviousDesktop | RibbonAction("previous-desktop") => "previous-window",
             NextDesktop | RibbonAction("next-desktop") => "next-window",
             SelectDesktop(i) => {
@@ -101,33 +99,6 @@ impl Views {
             }
         };
         out.script = Some(cmd.into());
-    }
-    pub fn intention(&mut self, w: &Window) -> wm::ArrangementIntention {
-        let mut layout = w.intention.clone();
-        let id = w.active_pane.0;
-        match self.change.take() {
-            Some(A::Minimize(_)) => self.minimized.push(id),
-            Some(A::RestoreLastMinimized) => {
-                self.minimized.pop();
-            }
-            Some(A::ToggleFloating(_)) => self.float = (self.float != Some(id)).then_some(id),
-            _ => (),
-        }
-        for &p in &self.minimized {
-            layout.minimize(p);
-        }
-        if self.float == Some(id) {
-            let s = w.sizing().size();
-            let r = wm::Rect::new(0, 0, s.cols, s.rows);
-            layout.floating_overlay = Some(wm::FloatingEntry {
-                id,
-                anchor: wm::floating::FloatingAnchor::nearest(
-                    wm::Rect::new(s.cols / 8, s.rows / 8, s.cols / 2, s.rows / 2),
-                    r,
-                ),
-            });
-        }
-        layout
     }
     #[allow(clippy::too_many_arguments)]
     pub fn paint(

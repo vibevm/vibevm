@@ -28,6 +28,8 @@ pub(crate) struct Pending {
 #[derive(Default)]
 pub(super) struct Mail {
     pub key: Vec<u8>,
+    pub blocked: bool,
+    pub read_only: bool,
     pub opening: Option<String>,
     pub color: bool,
     pub russian: bool,
@@ -83,10 +85,11 @@ impl ClientHost for Host {
             self.started = true;
             self.previous = None;
         }
+        let client = &model.clients[&self.client];
+        m.read_only = client.capabilities.read_only;
         if !self.started {
             return Default::default();
         }
-        let client = &model.clients[&self.client];
         let size = client.capabilities.size;
         let d = Display {
             width: size.cols,
@@ -95,6 +98,9 @@ impl ClientHost for Host {
             lang: if m.russian { UiLang::Ru } else { UiLang::En },
         };
         self.compositor.tier = d.tier;
+        if std::mem::take(&mut m.blocked) {
+            self.views.local.blocked();
+        }
         let key = std::mem::take(&mut m.key);
         let opening = m.opening.take();
         let mut pending = Pending::default();
@@ -126,7 +132,9 @@ impl ClientHost for Host {
             self.previous = Some(scene);
         }
         m.name = model.sessions[&client.session].name.clone();
-        m.effects = pending;
+        if !key.is_empty() || pending.detach || pending.script.is_some() {
+            m.effects = pending;
+        }
         (frame.commands, frame.zones)
     }
 }
@@ -162,6 +170,18 @@ fn dispatch(
         let rect = Rect::new(0, 0, d.width, d.height);
         let mut key = (!bytes.is_empty()).then(|| super::terminal::decode(bytes));
         views.open(opening);
+        let pane = window.active_pane;
+        let len = surfaces.get(&pane).map_or(0, |g| g.history.len());
+        let readonly = client.capabilities.read_only;
+        views.local.update(
+            m,
+            pane,
+            len,
+            usize::from(d.height / 2).max(1),
+            &mut key,
+            out,
+        );
+
         if key.is_some_and(|k| {
             k.code == KeyCode::Char('b') && k.modifiers.contains(KeyModifiers::CONTROL)
         }) {
@@ -174,6 +194,19 @@ fn dispatch(
         {
             key = None;
             match router.key(k, std::time::Instant::now(), id, wid, bytes) {
+                InputRoute::Command(_) | InputRoute::PaneBytes(_) if readonly => {
+                    views.local.blocked()
+                }
+                InputRoute::Shell(A::RenameWindow) => {
+                    if readonly {
+                        views.local.blocked();
+                    } else {
+                        views.local.rename(wid, &window.name);
+                    }
+                }
+                InputRoute::Shell(A::EnterScroll | A::RibbonAction("scroll")) => {
+                    views.local.enter(pane, len)
+                }
                 InputRoute::Command(cmd) => f.commands.push(cmd),
                 InputRoute::PaneBytes(b) => out.bytes = b,
                 InputRoute::Shell(A::GreenMenu(w)) => {
@@ -240,12 +273,12 @@ fn dispatch(
         ) {
             f.layers.push(r.surface);
         }
-        let intention = views.intention(window);
+        let intention = &window.intention;
         if let Some(v) = dock::dock(
             rect,
             d.tier,
             d.lang,
-            &intention,
+            intention,
             dock::DockVisibility::Always,
             false,
             |p| dock::DockItem {
@@ -257,13 +290,30 @@ fn dispatch(
             f.zones.bottom = v.surface.exclusive_zone.bottom;
             f.layers.push(v.surface);
         }
-        let projection = vibe_mux::wm::project(
-            &intention,
+        let sizing = window.sizing();
+        let remote = sizing.owner().is_some_and(|owner| owner != id);
+        let size = if remote {
+            sizing.size()
+        } else {
             vibe_mux::wm::Size {
                 cols: d.width,
                 rows: d.height,
-            },
-            f.zones,
+            }
+        };
+        let canvas = Display {
+            width: size.cols,
+            height: size.rows,
+            ..d
+        };
+        let mut zones = f.zones;
+        if remote {
+            zones.top = 1;
+        }
+        let local_layers = f.layers.len();
+        let projection = vibe_mux::wm::project(
+            intention,
+            size,
+            zones,
             window.active_pane.0,
             vibe_mux::wm::DEFAULT_MIN_TILE,
         );
@@ -277,12 +327,43 @@ fn dispatch(
         }
         if projection.summary.tiny_hidden_count > 0 {
             f.layers.push(resize_ui::tiny_strip(
-                rect,
+                Rect::new(0, 0, canvas.width, canvas.height),
                 d.tier,
                 d.lang,
                 &window.name,
                 projection.summary.tiny_hidden_count,
             ));
+        }
+        if remote {
+            let desktop = f.layers.split_off(local_layers);
+            let src = super::views::panes(
+                canvas,
+                m,
+                window,
+                surfaces,
+                &projection,
+                compositor,
+                &desktop,
+                views.local.offset(pane),
+            );
+            let work = Rect::new(
+                0,
+                f.zones.top,
+                d.width,
+                d.height.saturating_sub(f.zones.top + f.zones.bottom),
+            );
+            let cells = crate::compositor::fit_canvas(compositor, work, &src, zones);
+            f.layers.insert(
+                0,
+                LayerSurface {
+                    id: 42,
+                    rect: work,
+                    cells,
+                    layer: CompositorLayer::Background,
+                    exclusive_zone: Default::default(),
+                    opacity_dim: false,
+                },
+            );
         }
         if state.green_menu.is_some() {
             f.layers.extend(green_menu::layers(
@@ -301,9 +382,25 @@ fn dispatch(
                 },
             ));
         }
-        let mut scene =
-            super::views::panes(d, m, window, surfaces, &projection, compositor, &f.layers);
+        let mut scene = if remote {
+            compositor.compose(d.width, d.height, &[], &f.layers)
+        } else {
+            super::views::panes(
+                d,
+                m,
+                window,
+                surfaces,
+                &projection,
+                compositor,
+                &f.layers,
+                views.local.offset(pane),
+            )
+        };
         views.paint(d, m, id, surfaces, &mut scene, key, out, &projection);
+        if readonly && out.script.take().is_some() {
+            views.local.blocked();
+        }
+        views.local.paint(d, pane, &mut scene);
         out.refresh = out.script.is_some();
         f.layers = vec![LayerSurface {
             id: 0,

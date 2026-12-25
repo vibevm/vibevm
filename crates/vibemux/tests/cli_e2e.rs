@@ -30,7 +30,7 @@ impl Mux {
             .success();
         let text = String::from_utf8(result.get_output().stdout.clone()).unwrap();
         assert!(text.contains("\x1b[?2026h") && text.contains("\x1b[?2026l"));
-        assert!(text.contains("Отключено от сессии"));
+        assert!(text.contains("[отключено от сессии"));
         text
     }
     fn option(&self, key: &str) -> String {
@@ -89,4 +89,96 @@ fn attach_preserves_explicit_options() {
     m.run(&["set-option", "-u", "pane-border-status"]);
     m.ui(&["attach"]);
     assert_eq!(m.option("pane-border-status"), "top");
+}
+
+#[test]
+fn rename_and_scroll_consume_input_before_the_shell() {
+    let m = Mux::new();
+    m.run(&["new-session", "-d", "-s", "app"]);
+    let result = m
+        .cmd()
+        .arg("attach")
+        .env("LC_ALL", "C")
+        .write_stdin(
+            b"\x02,\x15foo\x27barX\x7f\x1b[D\xd1\x8f\r\x02,\x15discard\x1b\x02[kgjGq\x02d".to_vec(),
+        )
+        .assert()
+        .success();
+    let text = String::from_utf8_lossy(&result.get_output().stdout);
+    assert!(text.contains("Rename window:"));
+    assert!(text.contains("[scroll +0/"));
+    assert!(text.contains("[detached (from session app)]"));
+    assert!(m.run(&["list-windows"]).contains("foo\x27baяr"));
+    let screen = m.run(&["capture-pane", "-p"]);
+    for key in ["foo", "discard", "kgjG"] {
+        assert!(!screen.contains(key));
+    }
+}
+
+#[test]
+fn readonly_input_is_local_and_does_not_detach() {
+    let m = Mux::new();
+    m.run(&["new-session", "-d", "-s", "app"]);
+    let result = m
+        .cmd()
+        .args(["attach", "-r"])
+        .write_stdin(b"Z\x1b\x02[qu\x02d".to_vec())
+        .assert()
+        .success();
+    let text = String::from_utf8_lossy(&result.get_output().stdout);
+    assert!(text.contains("Только просмотр — ввод отключён"));
+    assert!(text.contains("[прокрутка +0/"));
+    assert!(text.contains("[отключено от сессии app]"));
+}
+
+#[test]
+fn idle_clients_receive_remote_end_reasons() {
+    use std::process::{Command as Process, Stdio};
+    let m = Mux::new();
+    m.run(&["new-session", "-d", "-s", "app"]);
+    for (command, expected) in [
+        ("detach-client", "[detached (from session app)]"),
+        ("kill-session", "[session app closed]"),
+    ] {
+        let mut child = Process::new(env!("CARGO_BIN_EXE_vibemux"))
+            .env("XDG_RUNTIME_DIR", m.0.path())
+            .env("LC_ALL", "C")
+            .args(["-L", "test", "attach"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let wait = || {
+            if Instant::now() >= deadline {
+                panic!("timed out waiting for {command}");
+            }
+            thread::sleep(Duration::from_millis(20));
+        };
+        let mut output = child.stdout.take().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let reader = thread::spawn(move || {
+            use std::io::Read;
+            output.read_exact(&mut [0]).unwrap();
+            tx.send(()).unwrap();
+            let mut text = String::new();
+            output.read_to_string(&mut text).unwrap();
+            text
+        });
+        rx.recv_timeout(Duration::from_secs(4)).unwrap();
+        m.run(&[
+            command,
+            if command == "detach-client" {
+                "-s"
+            } else {
+                "-t"
+            },
+            "app",
+        ]);
+        while child.try_wait().unwrap().is_none() {
+            wait();
+        }
+        assert!(child.wait().unwrap().success());
+        assert!(reader.join().unwrap().contains(expected));
+    }
 }
