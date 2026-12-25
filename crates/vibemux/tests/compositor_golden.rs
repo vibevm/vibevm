@@ -166,29 +166,33 @@ fn crossing_shadows_and_scrim() {
     assert_eq!(f[(7, 6)], hud.cells[(0, 0)]);
 }
 
-fn desktop_window(active: bool, title: &str, body: &str) -> Buffer {
-    let mut b = pane(52, 15, " ");
-    let border = if active { ACC } else { FAINT };
-    for y in 0..15 {
-        for x in 0..52 {
-            let glyph = match (x, y) {
-                (0, 0) => '╭',
-                (51, 0) => '╮',
-                (0, 14) => '╰',
-                (51, 14) => '╯',
-                (_, 0 | 14) => '─',
-                (0 | 51, _) => '│',
-                _ => ' ',
-            };
-            b[(x, y)].set_char(glyph).set_fg(border).set_bg(PANEL);
+fn desktop_window(
+    tier: vibe_tui_kit::theme::UiTier,
+    size: (u16, u16),
+    active: bool,
+    title: &str,
+    path: &str,
+    body: &str,
+) -> Buffer {
+    let mut b = pane(size.0, size.1, " ");
+    for cell in &mut b.content {
+        cell.set_bg(PANEL);
+    }
+    vibe_tui_kit::widgets::WindowFrame {
+        tier,
+        active,
+        title,
+        lock_badge: None,
+    }
+    .render_with_hits(b.area, &mut b);
+    // Mockup 01 reserves an extra cell before the controls.
+    b.content[1..size.0 as usize - 1].rotate_right(1);
+    if tier == T3 {
+        for (x, color) in [(2, RED), (4, AMBER), (6, GREEN)] {
+            b[(x, 0)].set_fg(if active { color } else { FAINT });
         }
     }
-    for (x, color) in [(2, RED), (4, AMBER), (6, GREEN)] {
-        b[(x, 0)]
-            .set_char('●')
-            .set_fg(if active { color } else { FAINT });
-    }
-    b.set_string(10, 0, title, border);
+    b.set_string(9 + title.chars().count() as u16, 0, path, DIM);
     for (i, line) in body.lines().enumerate() {
         b.set_string(3, 2 + i as u16, line, if i == 0 { TEAL } else { TXT });
     }
@@ -208,83 +212,135 @@ fn strip(kind: CompositorLayer, x: u16, y: u16, text: &str, fg: Color, bg: Color
 }
 #[test]
 fn mockup14_120x36() {
-    let a = desktop_window(
-        false,
-        " Проект ",
-        "~/workspace\n\n  src/\n  tests/\n  README.md\n  Cargo.toml\n\n  main   +3  -1",
-    );
-    let b = desktop_window(
-        false,
-        " Журнал ",
-        "$ cargo test\n\n  Running tests\n  layout ... ok\n  render ... ok\n  input  ... ok\n\n  3 passed",
-    );
-    let d = desktop_window(
-        true,
-        " Терминал ",
-        "~/workspace  main\n\n$ git status\nOn branch main\nYour branch is up to date.\n\nnothing to commit, working tree clean\n\n$ ▏",
-    );
-    let mut windows = [
-        window(&a, wm::Rect::new(5, 4, 52, 15), 1),
-        window(&b, wm::Rect::new(46, 8, 52, 15), 2),
-        window(&d, wm::Rect::new(22, 16, 52, 15), 3),
-    ];
-    windows[0].active = false;
-    windows[1].active = false;
     let bar = format!(
-        "{:<104}{:>16}",
-        "  ◆  Рабочий стол 1    Окна    Вид", "RU    12:45  "
+        "{:<94}{:>26}",
+        " ≡ Ctrl+B — меню    ◱ Плавающий стол    ○ Стол 1 editor ●    ◉ Стол 2 app !    +",
+        "app · 2 клиента · 14:32  "
     );
-    let dock = " (   Проект    Журнал    Терминал    +   ) ";
+    let dock = "▐ Свёрнутые  ▸ npm run dev  ●   ◆ psql prod   ≡ htop  ▌";
     let mut pill = strip(
         Top,
         (120 - dock.chars().count() as u16) / 2,
-        34,
+        35,
         dock,
-        TXT,
-        BAR,
+        FAINT,
+        CARD,
     );
-    pill.cells.set_string(
-        21,
-        0,
-        "  Терминал  ",
-        ratatui_core::style::Style::default().fg(ACC).bg(CARD2),
-    );
-    let mut layers = vec![strip(Top, 0, 0, &bar, DIM, BAR), pill];
-    for y in [2, 32] {
-        layers.push(strip(Overlay, 60, y, &"╌".repeat(59), ACC, BG));
-    }
-    for y in 3..32 {
-        for x in [60, 118] {
-            layers.push(strip(Overlay, x, y, "╎", ACC, BG));
+    for (i, ch) in dock.chars().enumerate() {
+        let c = &mut pill.cells[(i as u16, 0)];
+        match ch {
+            '▐' | '▌' => {
+                c.set_fg(CARD).set_bg(BG);
+            }
+            '●' => {
+                c.set_fg(AMBER).set_bg(CARD2);
+            }
+            _ if matches!(i,12..=29 | 31..=43 | 45..=52) => {
+                c.set_fg(TXT).set_bg(CARD2);
+            }
+            _ => {}
         }
     }
-    layers.push(strip(Overlay, 81, 2, " Правая половина ", TXT, SEL));
+    let layers = [
+        strip(Top, 0, 0, &bar, DIM, BAR),
+        pill,
+        strip(
+            Top,
+            68,
+            31,
+            " Правая половина · отпустите — встанет сюда ",
+            BG,
+            ACC,
+        ),
+    ];
     for tier in [T3, T0] {
-        let f = Compositor::new(tier).compose(120, 36, &windows, &layers);
+        let a = desktop_window(
+            tier,
+            (58, 20),
+            false,
+            "◆ nvim",
+            "~/src/app/main.rs",
+            "fn main() {\n    run();\n}",
+        );
+        let mut b = desktop_window(
+            tier,
+            (50, 12),
+            false,
+            "≡ tail -f",
+            "logs/api.log",
+            "INFO  request completed: status=200 clean\nINFO  running tests",
+        );
+        b.set_string(47, 0, "●", AMBER);
+        let d = desktop_window(
+            tier,
+            (46, 15),
+            true,
+            "▸ cargo test",
+            "~/src/app",
+            "$ cargo test\n\n  Running tests\n  layout ... ok\n  render ... ok\n  input  ... ok\n\n  3 passed",
+        );
+        let mut windows = [
+            window(&a, wm::Rect::new(3, 3, 58, 20), 1),
+            window(&b, wm::Rect::new(24, 17, 50, 12), 2),
+            window(&d, wm::Rect::new(78, 8, 46, 15), 3),
+        ];
+        windows[0].active = false;
+        windows[1].active = false;
+        let f = Compositor::new(tier).compose_with_snap(
+            120,
+            36,
+            &windows,
+            &layers,
+            Some((Rect::new(61, 2, 58, 32), 3)),
+        );
         let lines = rows(&f);
-        assert!(lines[2].contains("Правая половина"));
-        assert!(lines[34].contains("Терминал"));
-        assert_eq!(f[(24, 16)].symbol(), "●");
+        assert!(lines[31].contains("Правая половина"));
+        assert!(lines[35].contains(dock));
+        assert!(lines[19].contains("status=200 clean"));
+        for y in 17..29 {
+            assert_eq!(f[(61, y)].symbol(), b[(37, y - 17)].symbol());
+        }
+        assert_eq!(f[(61, 2)].symbol(), "┆");
+        assert_eq!(f[(78, 8)], d[(0, 0)]);
         let ansi = encode_frame(None, &f, tier);
         if tier == T3 {
+            let text = std::str::from_utf8(&ansi).unwrap();
+            for row in 1..=36 {
+                let cup = format!("\x1b[{row};1H");
+                let start = text.split_once(&cup).unwrap().1;
+                assert!(start.starts_with("\x1b[0;"), "row {row}");
+                if row > 1 {
+                    assert!(start.split_once('m').unwrap().0.ends_with(";48;2;21;20;27"));
+                }
+            }
+            for y in 1..36 {
+                for x in 0..=10 {
+                    if x < 3 || !(3..23).contains(&y) && !(y == 23 && x >= 4) {
+                        assert_eq!(f[(x, y)].bg, BG, "{x},{y}");
+                    }
+                }
+            }
             assert_eq!(f[(0, 0)].bg, BAR);
-            assert_eq!(f[(61, 34)].bg, CARD2);
-            assert_eq!(f[(7, 4)].fg, FAINT);
-            assert_eq!(f[(5, 4)].fg, FAINT);
-            assert_eq!(f[(8, 6)].fg, Color::Rgb(102, 163, 158));
-            assert_eq!(f[(8, 6)].bg, PANEL);
-            assert_eq!(f[(22, 16)].fg, ACC);
-            assert_eq!(f[(24, 16)].fg, RED);
+            assert_eq!(f[(5, 3)].fg, FAINT);
+            assert_eq!(f[(6, 5)].fg, Color::Rgb(102, 163, 158));
+            assert_eq!(f[(80, 8)].fg, RED);
             assert_eq!(f[(9, 1)].symbol(), "·");
-            assert_eq!(f[(74, 23)].bg, Color::Rgb(13, 12, 17));
+            assert_eq!(f[(4, 23)].bg, Color::Rgb(13, 12, 17));
+            assert_eq!(f[(64, 4)].bg, Color::Rgb(46, 39, 66));
+            assert_eq!(f[(62, 19)].bg, Color::Rgb(51, 43, 72));
+            assert_eq!(f[(61, 19)].bg, Color::Rgb(109, 87, 154));
         } else {
+            assert_eq!(f[(78, 8)].symbol(), "┏");
+            assert_eq!(f[(3, 3)].symbol(), "┌");
+            assert!(f[(88, 8)].modifier.contains(Modifier::BOLD));
+            assert!(!f[(13, 3)].modifier.contains(Modifier::BOLD));
             assert_eq!(f[(9, 1)].symbol(), " ");
             assert!(
                 f.content
                     .iter()
                     .all(|c| c.fg == Color::Reset && c.bg == Color::Reset)
             );
-            assert_eq!(f[(74, 23)], Cell::default());
+            assert_eq!(f[(4, 23)], Cell::default());
         }
         if let Some(dir) = std::env::var_os("VIBEMUX_GOLDEN_DIR") {
             std::fs::create_dir_all(&dir).unwrap();

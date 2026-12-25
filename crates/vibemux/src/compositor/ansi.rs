@@ -13,12 +13,13 @@ pub fn encode_frame(previous: Option<&Buffer>, frame: &Buffer, tier: UiTier) -> 
     let mut out = String::from("\x1b[?2026h");
     let before = previous.filter(|p| p.area == frame.area);
     let width = frame.area.width as usize;
-    let mut style = None;
+    let mut emitted = false;
     for (y, row) in frame.content.chunks(width.max(1)).enumerate() {
         let old = before.map(|b| &b.content[y * width..(y + 1) * width]);
         if old == Some(row) {
             continue;
         }
+        let mut style = None;
         let mut next = None;
         let mut x = 0;
         while x < width {
@@ -66,6 +67,7 @@ pub fn encode_frame(previous: Option<&Buffer>, frame: &Buffer, tier: UiTier) -> 
                     }
                     out.push('m');
                     style = Some(key);
+                    emitted = true;
                 }
                 if symbol.is_empty() || symbol.chars().any(char::is_control) || x + len > width {
                     out.push(' ');
@@ -77,7 +79,7 @@ pub fn encode_frame(previous: Option<&Buffer>, frame: &Buffer, tier: UiTier) -> 
             x = end;
         }
     }
-    if style.is_some() {
+    if emitted {
         out.push_str("\x1b[0m");
     }
     out.push_str("\x1b[?2026l");

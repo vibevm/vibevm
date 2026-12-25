@@ -80,7 +80,7 @@ fn renders_primitives_t3_and_t0() {
             assert_eq!(hits.shadow_offset.is_some(), tier == UiTier::T3);
             assert_eq!(
                 b[(0, 0)].symbol(),
-                if tier == UiTier::T3 { "╭" } else { "+" }
+                if tier == UiTier::T3 { "╭" } else { "┏" }
             );
             check(&b, tier, "Shell");
             check(&b, tier, "[LOCK]");

@@ -55,6 +55,18 @@ impl Compositor {
         windows: &[WindowSurface<'_>],
         layers: &[LayerSurface],
     ) -> Buffer {
+        self.compose_with_snap(width, height, windows, layers, None)
+    }
+
+    /// Preview above windows below the supplied z order, behind the dragged window.
+    pub fn compose_with_snap(
+        &self,
+        width: u16,
+        height: u16,
+        windows: &[WindowSurface<'_>],
+        layers: &[LayerSurface],
+        snap: Option<(Rect, i32)>,
+    ) -> Buffer {
         let tokens = UiTokens::for_tier(self.tier);
         let mut frame = Buffer::filled(Rect::new(0, 0, width, height), blank(tokens.wallpaper));
         if self.tier == UiTier::T3 {
@@ -84,36 +96,49 @@ impl Compositor {
                 );
             }
             if layer == Background {
-                let mut shadows = if self.tier == UiTier::T3 {
-                    vec![0u8; frame.content.len()]
-                } else {
-                    Vec::new()
-                };
-                for window in &visible {
-                    let r = window.placement.rect;
-                    let rect = Rect::new(r.x, r.y, r.width, r.height);
-                    if !shadows.is_empty() {
-                        shadow(&mut shadows, frame.area, rect, window.placement.floating);
+                let split = snap.map_or(visible.len(), |(_, z)| {
+                    visible.partition_point(|w| w.placement.z_order < z)
+                });
+                let draw = |frame: &mut Buffer, group: &[&WindowSurface<'_>]| {
+                    if group.is_empty() {
+                        return;
                     }
-                    let style = if window.active {
-                        tokens.window_active
+                    let mut shadows = if self.tier == UiTier::T3 {
+                        vec![0u8; frame.content.len()]
                     } else {
-                        tokens.window_inactive
+                        Vec::new()
                     };
-                    blit(
-                        &mut frame,
-                        rect,
-                        window.cells,
-                        !window.size_owner || window.fixed_size,
-                        (!window.active).then_some(self.tier),
-                        style,
-                    );
-                }
-                for (cell, strength) in frame.content.iter_mut().zip(shadows) {
-                    if strength != 0 {
-                        cell.fg = mix(cell.fg, Color::Black, strength);
-                        cell.bg = mix_bg(cell.bg, Color::Black, strength);
+                    for window in group {
+                        let r = window.placement.rect;
+                        let rect = Rect::new(r.x, r.y, r.width, r.height);
+                        if !shadows.is_empty() {
+                            shadow(&mut shadows, frame.area, rect, window.placement.floating);
+                        }
+                        let style = if window.active {
+                            tokens.window_active
+                        } else {
+                            tokens.window_inactive
+                        };
+                        blit(
+                            frame,
+                            rect,
+                            window.cells,
+                            !window.size_owner || window.fixed_size,
+                            (!window.active).then_some(self.tier),
+                            style,
+                        );
                     }
+                    for (cell, strength) in frame.content.iter_mut().zip(shadows) {
+                        if strength != 0 {
+                            cell.fg = mix(cell.fg, Color::Black, strength);
+                            cell.bg = mix_bg(cell.bg, Color::Black, strength);
+                        }
+                    }
+                };
+                draw(&mut frame, &visible[..split]);
+                if let Some((zone, _)) = snap {
+                    tint_snap(&mut frame, zone, &visible[..split], self.tier);
+                    draw(&mut frame, &visible[split..]);
                 }
             }
         }
@@ -127,6 +152,34 @@ impl Compositor {
         frame
     }
 }
+fn tint_snap(frame: &mut Buffer, zone: Rect, windows: &[&WindowSurface<'_>], tier: UiTier) {
+    let clip = zone.intersection(frame.area);
+    for y in clip.y..clip.bottom() {
+        for x in clip.x..clip.right() {
+            let cell = &mut frame[(x, y)];
+            if tier == UiTier::T3 {
+                cell.bg = mix_bg(cell.bg, ACCD, 28);
+                cell.fg = mix(cell.fg, cell.bg, 50);
+            }
+            let vertical = x == zone.x || x + 1 == zone.right();
+            if !vertical && y != zone.y && y + 1 != zone.bottom() {
+                continue;
+            }
+            if windows.iter().any(|w| {
+                let r = w.placement.rect;
+                Rect::new(r.x, r.y, r.width, r.height).contains((x, y).into())
+            }) {
+                if tier == UiTier::T3 {
+                    cell.bg = mix_bg(cell.bg, ACC, 45);
+                }
+            } else {
+                cell.set_symbol(if vertical { "┆" } else { "┄" })
+                    .set_fg(ACC);
+            }
+        }
+    }
+}
+
 fn blank(style: Style) -> Cell {
     let mut c = Cell::default();
     c.set_style(style);

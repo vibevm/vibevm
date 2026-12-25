@@ -30,9 +30,29 @@ impl WindowFrame<'_> {
         let s = if self.active {
             t.window_active.add_modifier(Modifier::BOLD)
         } else {
-            t.window_inactive
+            t.window_inactive.remove_modifier(Modifier::BOLD)
         };
         let content = border(b, a, self.tier, s);
+        if self.tier == UiTier::T0 {
+            let [tl, tr, bl, br, h, v] = if self.active {
+                ["┏", "┓", "┗", "┛", "━", "┃"]
+            } else {
+                ["┌", "┐", "└", "┘", "─", "│"]
+            };
+            let (right, bottom) = (a.right() - 1, a.bottom() - 1);
+            for x in a.x + 1..right {
+                b[(x, a.y)].set_symbol(h);
+                b[(x, bottom)].set_symbol(h);
+            }
+            for y in a.y + 1..bottom {
+                b[(a.x, y)].set_symbol(v);
+                b[(right, y)].set_symbol(v);
+            }
+            b[(a.x, a.y)].set_symbol(tl);
+            b[(right, a.y)].set_symbol(tr);
+            b[(a.x, bottom)].set_symbol(bl);
+            b[(right, bottom)].set_symbol(br);
+        }
         let mut line = Rect::new(a.x + 1, a.y, a.width - 2, 1);
         let mut button = |ch: char, style: Style| {
             let hit = take(&mut line, 1);
@@ -67,5 +87,23 @@ impl WindowFrame<'_> {
 impl Widget for WindowFrame<'_> {
     fn render(self, a: Rect, b: &mut Buffer) {
         self.render_with_hits(a, b);
+    }
+}
+
+#[test]
+fn monochrome_focus() {
+    let area = Rect::new(0, 0, 20, 4);
+    let mut b = Buffer::empty(area);
+    for (active, corner) in [(true, "┏"), (false, "┌")] {
+        WindowFrame {
+            tier: UiTier::T0,
+            active,
+            title: "test",
+            lock_badge: None,
+        }
+        .render_with_hits(area, &mut b);
+        assert_eq!(b[(0, 0)].symbol(), corner);
+        assert_eq!(b[(7, 0)].symbol(), "t");
+        assert_eq!(b[(7, 0)].modifier.contains(Modifier::BOLD), active);
     }
 }
