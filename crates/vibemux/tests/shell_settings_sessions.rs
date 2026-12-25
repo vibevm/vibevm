@@ -193,8 +193,8 @@ fn dual_settings() {
     for l in [UiLang::Ru, UiLang::En] {
         for tier in [UiTier::T3, UiTier::T0] {
             let mut s = settings(tier);
-            assert!(!s.receipt(LeaderKey::CtrlB.key()));
-            assert!(s.receipt(LeaderKey::F12.key()));
+            assert!(s.receipt(LeaderKey::CtrlB.key()));
+            assert!(!s.receipt(LeaderKey::F12.key()));
             assert!(s.audit(&[]).errors.is_empty());
             assert!(!s.audit(&[&[LeaderKey::F12.key()]]).errors.is_empty());
             let page = frame("09-settings-page", l, tier, |a, b| {

@@ -109,30 +109,39 @@ pub(super) struct Live {
     host: ShellHost,
     pub(super) router: InputRouter,
     pub(super) views: Views,
+    lang: UiLang,
     pub(super) rows: Vec<String>,
     pub(super) frame: Option<ratatui_core::buffer::Buffer>,
     pub(super) ansi: Vec<u8>,
 }
 impl Live {
     pub(super) fn new(minimized: bool) -> Self {
+        Self::new_lang(minimized, DISPLAY.lang)
+    }
+    pub(super) fn new_lang(minimized: bool, lang: UiLang) -> Self {
+        let d = Display { lang, ..DISPLAY };
         let (state, surfaces) = fixture(minimized);
         Self {
             state,
             surfaces,
             host: ShellHost::default(),
-            router: InputRouter::default().with_tips(ribbon::key_tips(DISPLAY.lang)),
+            router: InputRouter::default().with_tips(ribbon::key_tips(lang)),
             views: {
                 let mut views = Views::default();
-                views.load_config(DISPLAY);
+                views.load_config(d);
                 views
             },
+            lang,
             rows: vec![],
             frame: None,
             ansi: vec![],
         }
     }
     pub(super) fn tick(&mut self, bytes: &[u8]) -> Pending {
-        let d = DISPLAY;
+        let d = Display {
+            lang: self.lang,
+            ..DISPLAY
+        };
         let compositor = Compositor::new(d.tier);
         let mut out = Pending::default();
         let f = dispatch(

@@ -91,7 +91,7 @@ const TABS: &[(Entry, &[Entry])] = &[
     (
         Entry("Settings", "Настройки", "Н", "T", ""),
         &[
-            Entry("All settings…", "Все настройки…", "⚙", "a", "settings"),
+            Entry("Quick settings", "Быстрые настройки", "⚙", "a", "settings"),
             Entry("Help", "Справка", "?", "h", "help"),
         ],
     ),
@@ -173,7 +173,7 @@ pub fn shortcut_for_lang(action: &str, leader: LeaderKey, lang: UiLang) -> Optio
         "grid-picker" => "G",
         "scroll" => "[",
         "sessions" => "s",
-        "settings" => lang.tr("T a", "Н"),
+        "settings" => lang.tr("T", "Н"),
         "help" => "?",
         _ => return None,
     };
@@ -188,6 +188,14 @@ pub(crate) fn chord(leader: LeaderKey, key: &str) -> String {
         }
     )
 }
+pub(crate) fn command_action(id: &'static str, lang: UiLang) -> ShellAction {
+    if id == "settings" {
+        ShellAction::RibbonTab(if lang == UiLang::Ru { 'Н' } else { 'T' })
+    } else {
+        ShellAction::RibbonAction(id)
+    }
+}
+
 pub(crate) fn commands(
     lang: UiLang,
     leader: LeaderKey,
@@ -534,7 +542,7 @@ fn shortcuts_cover_all_tabs() {
     }
     assert_eq!(
         shortcut_for("settings", LeaderKey::CtrlB).as_deref(),
-        Some("Ctrl+B T a")
+        Some("Ctrl+B T")
     );
     assert_eq!(shortcut_for("missing", LeaderKey::CtrlB), None);
 }

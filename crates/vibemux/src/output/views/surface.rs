@@ -2,7 +2,7 @@
 use super::*;
 use crate::{
     compositor::{Compositor, LayerSurface, WindowSurface, blit_grid_at},
-    shell::desktop::{chrome, floating},
+    shell::desktop::{chrome, floating, tile_resize},
 };
 use vibe_mux::{
     server::Surfaces,
@@ -206,13 +206,21 @@ fn paint_panes(
                 } else {
                     chrome::Chrome {
                         active,
-                        icon: "□",
+                        icon: chrome::program(title),
                         title,
                         path: &pane.cwd.to_string_lossy(),
                         floating,
                         fixed: pane.fixed_size.is_some(),
                     }
-                    .render(d.tier, d.lang, area, &mut b);
+                    .render_with_badge(
+                        d.tier,
+                        d.lang,
+                        area,
+                        &mut b,
+                        pane.exit_code
+                            .filter(|c| *c != 0)
+                            .map(|_| ("× 1", vibe_tui_kit::theme::palette::RED)),
+                    );
                 }
                 1
             } else {
@@ -378,40 +386,55 @@ impl Views {
     }
 }
 
+pub(super) enum MoveUndo {
+    Layout(String),
+    Swap(PaneId),
+    Resize(char, u32),
+}
+
 impl super::pointer::Pointer {
-    // Tiled swaps apply immediately; floating moves preview until confirmed.
+    // Tiled swaps and resizes apply immediately; floating moves preview until confirmed.
     pub fn keyboard_move(
         &mut self,
         p: &mut FrameProjection,
         pane: PaneId,
         start: bool,
         (key, resize): (Option<K>, bool),
-        floating: bool,
+        (floating, desktop): (bool, &wm::DesktopIntention),
         out: &mut Pending,
     ) {
         let area = self.area;
+        if start {
+            self.initial = None;
+        }
         let Some(tile) = p.tiles.iter_mut().find(|t| t.ids().contains(&pane.0)) else {
             self.moving = None;
             return;
         };
         if start {
-            self.move_swaps.clear();
+            self.move_undo.clear();
             self.moving = Some((pane, tile.rect()));
         }
         let Some((id, mut r)) = self.moving.take() else {
             return;
         };
         if pane != id || area.width == 0 || area.height == 0 {
-            self.move_swaps.clear();
+            self.move_undo.clear();
             return;
         }
         if key == Some(K::Esc) {
-            if !self.move_swaps.is_empty() {
+            if !self.move_undo.is_empty() {
                 let mut commands: Vec<_> = self
-                    .move_swaps
+                    .move_undo
                     .drain(..)
                     .rev()
-                    .map(|(a, b)| format!("swap-pane -s {a} -t {b}"))
+                    .map(|op| match op {
+                        MoveUndo::Layout(script) => script,
+                        MoveUndo::Swap(other) => format!("swap-pane -s {pane} -t {other}"),
+                        MoveUndo::Resize(axis, old) => {
+                            format!("resize-pane -t {pane} -{axis} {old}")
+                        }
+                    })
                     .collect();
                 commands.push(format!("select-pane -t {pane}"));
                 out.script = Some(commands.join(" ; "));
@@ -421,11 +444,28 @@ impl super::pointer::Pointer {
         if !floating {
             let current = tile.rect();
             if key == Some(K::Enter) {
-                self.move_swaps.clear();
+                self.move_undo.clear();
             } else {
                 self.moving = Some((pane, current));
-                if let Some(other) = key.and_then(|k| Self::neighbour(p, current, k)) {
-                    self.move_swaps.push((pane, other));
+                if key == Some(K::Char('=')) {
+                    if let wm::DesktopIntention::Tiled(tree) = desktop
+                        && let Some((cmd, undo)) = tile_resize::equalize(tree)
+                    {
+                        self.initial.get_or_insert_with(|| p.clone());
+                        self.move_undo.push(MoveUndo::Layout(undo));
+                        out.script = Some(cmd);
+                    }
+                } else if resize {
+                    if let Some((axis, old, new)) =
+                        key.and_then(|k| tile_resize::tiled_resize(desktop, area, pane, k))
+                    {
+                        self.initial.get_or_insert_with(|| p.clone());
+                        self.move_undo.push(MoveUndo::Resize(axis, old));
+                        out.script = Some(format!("resize-pane -t {pane} -{axis} {new}"));
+                    }
+                } else if let Some(other) = key.and_then(|k| Self::neighbour(p, current, k)) {
+                    self.initial = None;
+                    self.move_undo.push(MoveUndo::Swap(other));
                     out.script = Some(format!(
                         "swap-pane -s {pane} -t {other} ; select-pane -t {pane}"
                     ));
@@ -461,5 +501,30 @@ impl super::pointer::Pointer {
             rect: r,
             floating: true,
         };
+    }
+}
+
+impl Views {
+    pub(crate) fn gesture(
+        &self,
+        b: &mut Buffer,
+        d: Display,
+        m: &ModelSnapshot,
+        p: &FrameProjection,
+    ) {
+        if let Some((id, r)) = self.pointer.moving {
+            if m.panes[&id].floating {
+                chrome::moving(b, d, r);
+            } else {
+                tile_resize::draw(b, d, m, id, p, self.pointer.initial.as_ref());
+            }
+        }
+    }
+    pub(crate) fn testing_leader(&self) -> bool {
+        matches!(self.page, "settings" | "quick")
+            && self
+                .settings
+                .as_ref()
+                .is_some_and(|s| s.selected == settings::Setting::Leader)
     }
 }

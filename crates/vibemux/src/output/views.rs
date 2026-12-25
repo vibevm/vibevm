@@ -255,6 +255,9 @@ impl Views {
                     } else {
                         &p.title
                     };
+                    if p.exit_code.is_some() {
+                        continue;
+                    }
                     if p.bell {
                         events.push((
                             name.as_str(),
@@ -271,16 +274,19 @@ impl Views {
                     total_exits: 0,
                     recent_exits: vec![],
                     resize_adapted: false,
+                    detached_at: None,
+                    exit_titles: vec![],
+                    away_secs: 0,
                 };
                 let history = self.history.welcome.as_ref().unwrap_or(&empty);
-                for (i, _) in history.recent_exits.iter().enumerate() {
-                    events.push((d.lang.tr("Window", "Окно"), sessions::Event::Exit(i)));
+                for (i, title) in history.exit_titles.iter().enumerate() {
+                    events.push((title.as_str(), sessions::Event::Exit(i)));
                 }
                 sessions::ReturnCard {
                     history,
                     size: w.sizing().size(),
                     session: &s.name,
-                    away: "",
+                    away: &history::away(history, d.lang),
                     events: &events,
                     lang: d.lang,
                     tier: d.tier,
@@ -322,6 +328,14 @@ impl Views {
                             .collect()
                     })
                     .collect();
+                self.picker
+                    .host_status
+                    .clone_from(&self.history.host_status);
+                let rects: std::collections::BTreeMap<_, _> = m
+                    .windows
+                    .iter()
+                    .map(|(&id, w)| (id, history::rectangles(w)))
+                    .collect();
                 let details: Vec<Vec<_>> = m
                     .sessions
                     .values()
@@ -334,7 +348,7 @@ impl Views {
                                 sessions::Desktop {
                                     name: &w.name,
                                     size: w.sizing().size(),
-                                    windows: &[],
+                                    windows: &rects[&l.window],
                                 }
                             })
                             .collect()
@@ -351,8 +365,8 @@ impl Views {
                         path: &paths[i],
                         desktops,
                         clients: &clients[i],
-                        detached_since: "",
-                        activity: self.history.activity.get(&id).copied().unwrap_or(""),
+                        detached_since: self.history.since.get(&id).map_or("", String::as_str),
+                        activity: self.history.activity.get(&id).map_or("", String::as_str),
                     })
                     .collect();
                 if let Some(intent) = code.and_then(|k| self.picker.key(k, &rows)) {
@@ -410,6 +424,8 @@ impl Views {
                     }
                     return;
                 }
+                self.search.launcher.folder =
+                    cwd(s.active_window.unwrap()).to_string_lossy().into_owned();
                 *b = self.search.compose(b.clone(), d.tier, d.lang);
             }
             "windows" | "desktops" | "switcher" => {

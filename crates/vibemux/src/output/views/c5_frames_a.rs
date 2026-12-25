@@ -150,7 +150,7 @@ fn tips_and_shortcuts() {
             for (id, suffix) in [
                 ("new-desktop", "c"),
                 ("new-window", l.tr("W n", "О n")),
-                ("settings", l.tr("T a", "Н")),
+                ("settings", l.tr("T", "Н")),
             ] {
                 assert_eq!(
                     ribbon::commands(l, leader).find(|e| e.0 == id).unwrap().2,
@@ -162,7 +162,7 @@ fn tips_and_shortcuts() {
     for (tab, id, label) in [
         ('С', "new-desktop", "Новый стол · Ctrl+B c"),
         ('О', "new-window", "Новое окно · Ctrl+B О n"),
-        ('Н', "settings", "Все настройки… · Ctrl+B Н"),
+        ('Н', "settings", "Быстрые настройки · Ctrl+B Н"),
     ] {
         let view = pinned(tab, id);
         assert_eq!(view.surface.rect.height, 3);
@@ -171,6 +171,32 @@ fn tips_and_shortcuts() {
             row.contains(label) && row.contains("Поиск везде") && row.contains(" Н "),
             "{row}"
         );
+    }
+    let en_view = ribbon::ribbon_with_tooltip(
+        blank().area,
+        T3,
+        En,
+        RibbonMode::Expanded,
+        false,
+        'T',
+        LeaderKey::CtrlB,
+        Some("settings"),
+    )
+    .unwrap();
+    assert_eq!(en_view.surface.rect.height, 3);
+    let en_row = text(&en_view.surface.cells);
+    assert!(
+        en_row.contains("Quick settings · Ctrl+B T")
+            && en_row.contains("Search everywhere")
+            && en_row.contains(" T "),
+        "{en_row}"
+    );
+    if let Some(dir) = std::env::var_os("VMX_C8_FRAMES_DIR") {
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut b = blank();
+        en_view.paint(&mut b, T3);
+        std::fs::write(dir.join("01-ribbon-quick-settings-en-T3.ansi"), ansi(&b)).unwrap();
     }
 }
 fn dock_view() -> dock::DockView {

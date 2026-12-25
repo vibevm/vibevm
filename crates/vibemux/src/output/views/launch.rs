@@ -127,7 +127,13 @@ impl Views {
         use search::{Intent, Scope};
         let launch = self.search.scope() == Scope::Launch;
         let panel = self.search.actions_open();
+        let first = self.search.first_run() && !panel;
         let shortcut = match code {
+            Some(K::Char('p' | 'P'))
+                if first && matches!(self.search.activate(), Some(Intent::Launch(..))) =>
+            {
+                Some(Action::Favorite(true))
+            }
             Some(K::Char(c)) if panel => match c.to_ascii_lowercase() {
                 's' => Some(Action::NewDesktop),
                 'g' => Some(Action::GridSlot),
@@ -137,6 +143,10 @@ impl Views {
             _ => None,
         };
         match code {
+            Some(K::Left) if first => self.search.step(-1),
+            Some(K::Right) if first => self.search.step(1),
+            Some(K::Tab)
+                if first && !matches!(self.search.activate(), Some(Intent::Launch(..))) => {}
             Some(K::Up) => self.search.step(-1),
             Some(K::Down) => self.search.step(1),
             Some(K::Tab | K::Right)
@@ -437,7 +447,7 @@ mod tests {
         let mut v = open(dir);
         assert_eq!(v.search.launcher.path_commands.as_deref(), Some("1"));
         assert_eq!(v.search.launcher.hidden_graphical, 1);
-        assert!(matches!(v.search.activate(), Some(Intent::Launch(key,_)) if key == "installed"));
+        assert_eq!(v.search.activate(), Some(Intent::Command(A::SplitVertical)));
         for lang in [UiLang::En, UiLang::Ru] {
             let layer = v.search.surface(120, 36, vibe_tui_kit::UiTier::T3, lang);
             let text: String = layer.cells.content.iter().map(|c| c.symbol()).collect();

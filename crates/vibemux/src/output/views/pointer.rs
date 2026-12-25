@@ -12,7 +12,8 @@ pub(crate) struct Pointer {
     pub hover: Option<(u16, u16)>,
     pub dock_focus: Option<WindowId>,
     pub submenu: Option<usize>,
-    pub(super) move_swaps: Vec<(PaneId, PaneId)>,
+    pub(super) move_undo: Vec<super::surface::MoveUndo>,
+    pub(super) initial: Option<FrameProjection>,
     pub moving: Option<(PaneId, R)>,
     last_title: Option<(WindowId, Instant)>,
     pub dock_revealed: bool,
@@ -382,7 +383,11 @@ impl Views {
                 .iter()
                 .find(|(r, _)| r.contains((x, y).into()))
         {
-            self.action(*a, out);
+            let action = match *a {
+                A::RibbonAction(id) => crate::shell::desktop::ribbon::command_action(id, d.lang),
+                other => other,
+            };
+            self.action(action, out);
             return;
         }
         if kind == 1 {
@@ -476,7 +481,7 @@ fn floating_move_and_resize_only_release_on_enter() {
                 PaneId(1),
                 start,
                 (Some(key), resize),
-                true,
+                (true, &layout.desktop),
                 &mut out,
             );
             assert!(out.script.is_none());
