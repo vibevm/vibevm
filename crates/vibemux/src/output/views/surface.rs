@@ -16,6 +16,7 @@ pub(crate) fn panes(
     p: &FrameProjection,
     compositor: &Compositor,
     layers: &[LayerSurface],
+    snap: Option<(Rect, i32)>,
     scroll_offset: usize,
 ) -> Buffer {
     let mut buffers = vec![];
@@ -38,31 +39,56 @@ pub(crate) fn panes(
         } else {
             &pane.title
         };
-        let margin = if r.width > 4 && r.height > 3 {
-            if floating {
-                floating::floating_frame(&mut b, d.tier, d.lang, title, active);
-            } else {
-                chrome::Chrome {
-                    active,
-                    icon: "□",
-                    title,
-                    path: &pane.cwd.to_string_lossy(),
-                    floating,
-                    fixed: pane.fixed_size.is_some(),
+        if matches!(t, ProjectedTile::Stack { .. }) {
+            let mut full = Buffer::empty(Rect::new(r.x, r.y, r.width, r.height));
+            let mut content = Buffer::empty(area);
+            blit_grid_at(
+                grid,
+                0,
+                active,
+                &mut content,
+                if active { scroll_offset } else { 0 },
+            );
+            crate::shell::desktop::resize_ui::paint_stack(
+                &mut full,
+                t,
+                d.tier,
+                d.lang,
+                |id| &m.panes[&PaneId(id.0)].title,
+                &content,
+            );
+            for y in 0..r.height {
+                for x in 0..r.width {
+                    b[(x, y)].clone_from(&full[(x + r.x, y + r.y)]);
                 }
-                .render(d.tier, d.lang, area, &mut b);
             }
-            1
         } else {
-            0
-        };
-        blit_grid_at(
-            grid,
-            margin,
-            active,
-            &mut b,
-            if active { scroll_offset } else { 0 },
-        );
+            let margin = if r.width > 4 && r.height > 3 {
+                if floating {
+                    floating::floating_frame(&mut b, d.tier, d.lang, title, active);
+                } else {
+                    chrome::Chrome {
+                        active,
+                        icon: "□",
+                        title,
+                        path: &pane.cwd.to_string_lossy(),
+                        floating,
+                        fixed: pane.fixed_size.is_some(),
+                    }
+                    .render(d.tier, d.lang, area, &mut b);
+                }
+                1
+            } else {
+                0
+            };
+            blit_grid_at(
+                grid,
+                margin,
+                active,
+                &mut b,
+                if active { scroll_offset } else { 0 },
+            );
+        }
         buffers.push((
             WindowPlacement {
                 id,
@@ -85,5 +111,5 @@ pub(crate) fn panes(
             fixed_size: false,
         })
         .collect();
-    compositor.compose(d.width, d.height, &windows, layers)
+    compositor.compose_with_snap(d.width, d.height, &windows, layers, snap)
 }

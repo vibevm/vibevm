@@ -9,6 +9,9 @@ pub struct Alerts {
 #[derive(Default)]
 pub struct Notifications(BTreeMap<(SessionId, WindowId), Alerts>);
 impl Notifications {
+    pub(crate) fn retain(&mut self, mut keep: impl FnMut(SessionId, WindowId) -> bool) {
+        self.0.retain(|&(s, w), _| keep(s, w));
+    }
     pub fn bell(&mut self, desktop: SessionId, window: WindowId) {
         let alerts = self.0.entry((desktop, window)).or_default();
         alerts.bells = alerts.bells.saturating_add(1);

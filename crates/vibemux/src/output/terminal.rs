@@ -161,6 +161,7 @@ pub(crate) fn decode(b: &[u8]) -> KeyEvent {
         b"\x1b[Z" => K::BackTab,
         b"\x1b[H" => K::Home,
         b"\x1b[F" => K::End,
+        b"\x1b[24~" => K::F(12),
         b"\x1b[5~" => K::PageUp,
         b"\x1b[6~" => K::PageDown,
         b"\x1b[<64M" => return KeyEvent::new(K::Up, M::ALT),
@@ -175,6 +176,18 @@ pub(crate) fn decode(b: &[u8]) -> KeyEvent {
 }
 // The startup probe and piped input carry bytes, not decoded key events.
 // Keep each UTF-8 character and buffered navigation sequence in a single tick.
+pub(super) fn pointer(bytes: &[u8]) -> Option<(u8, u16, u16)> {
+    let mut fields = std::str::from_utf8(bytes)
+        .ok()?
+        .strip_prefix("\x1b[<")?
+        .strip_suffix('M')?
+        .split(';');
+    Some((
+        fields.next()?.parse().ok()?,
+        fields.next()?.parse().ok()?,
+        fields.next()?.parse().ok()?,
+    ))
+}
 fn buffered_key(input: &mut impl io::BufRead) -> io::Result<Vec<u8>> {
     let mut first = [0];
     if input.read(&mut first)? == 0 {
@@ -258,6 +271,18 @@ pub(super) fn drive(mut link: Link, opening: &str, fresh: bool) -> io::Result<()
                 Event::Resize(w, h) => resize = Some(size((w, h))),
                 Event::Key(k) if k.kind != KeyEventKind::Release => key = bytes(k),
                 Event::Mouse(mouse) => match mouse.kind {
+                    MouseEventKind::Down(button)
+                    | MouseEventKind::Drag(button)
+                    | MouseEventKind::Up(button)
+                        if button == event::MouseButton::Left =>
+                    {
+                        let kind = match mouse.kind {
+                            MouseEventKind::Down(_) => 0,
+                            MouseEventKind::Drag(_) => 1,
+                            _ => 2,
+                        };
+                        key = format!("\x1b[<{kind};{};{}M", mouse.column, mouse.row).into_bytes();
+                    }
                     MouseEventKind::ScrollUp => key = b"\x1b[<64M".to_vec(),
                     MouseEventKind::ScrollDown => key = b"\x1b[<65M".to_vec(),
                     _ => (),
@@ -269,6 +294,19 @@ pub(super) fn drive(mut link: Link, opening: &str, fresh: bool) -> io::Result<()
     }
     drop(guard);
     let name = response.name.replace(char::is_control, " ");
+    if tty && !response.closed {
+        use vibe_tui_kit::UiLang;
+        println!(
+            "{}",
+            crate::shell::workflows::sessions::Detached {
+                lang: if russian { UiLang::Ru } else { UiLang::En },
+                name: &name,
+                desktops: response.counts.0,
+                windows: response.counts.1,
+                ssh_host: None
+            }
+        );
+    }
     match (russian, response.closed) {
         (true, true) => println!("[сессия {name} закрыта]"),
         (false, true) => println!("[session {name} closed]"),

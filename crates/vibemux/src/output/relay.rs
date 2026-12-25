@@ -38,6 +38,8 @@ pub(super) struct Reply {
     pub detached: bool,
     pub closed: bool,
     pub name: String,
+    #[serde(default)]
+    pub counts: (usize, usize),
 }
 #[cfg(unix)]
 type Stream = std::os::unix::net::UnixStream;
@@ -169,6 +171,7 @@ impl Peer {
         Ok(Reply {
             text: std::mem::take(&mut m.frame),
             name: m.name.clone(),
+            counts: m.counts,
             detached: effects.detach,
             closed: false,
         })

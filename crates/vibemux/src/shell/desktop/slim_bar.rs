@@ -125,6 +125,17 @@ pub fn render_with_mode(
     ctx: Context<'_>,
     desktop_mode: Option<Mode>,
 ) -> LayerSurface {
+    live(d, model, ctx, desktop_mode, &mut vec![])
+}
+pub(crate) fn live(
+    d: Display,
+    model: &ModelSnapshot,
+    ctx: Context<'_>,
+    desktop_mode: Option<Mode>,
+    hits: &mut Vec<(vibe_mux::wm::Rect, crate::input::LayerHit)>,
+) -> LayerSurface {
+    use crate::input::LayerHit;
+    use vibe_mux::wm::Rect as R;
     use vibe_tui_kit::theme::palette::*;
     let Some(session) = model.sessions.get(&ctx.session) else {
         return notice(d, d.lang.tr("Desktop", "Стол"));
@@ -227,8 +238,10 @@ pub fn render_with_mode(
     let min = if tiny { 3 } else { 6 };
     let shown = links.len().min((available / min) as usize);
     let first = current.saturating_sub(shown / 2).min(links.len() - shown);
+    hits.push((R::new(0, 0, start, 1), LayerHit::Overlay(2)));
     let mut x = start;
     for (i, link) in links.iter().enumerate().skip(first).take(shown) {
+        let begin = x;
         let selected = i == current;
         let mut mark = "";
         for p in model.panes.values().filter(|p| p.window == link.window) {
@@ -287,9 +300,14 @@ pub fn render_with_mode(
             x += 1;
         }
         x += gap;
+        hits.push((
+            R::new(begin, 0, x - begin, 1),
+            LayerHit::Tab(links[i].window),
+        ));
     }
     if x < end {
         paint(x, 1, "+", t.slim_bar);
+        hits.push((R::new(x, 0, 1, 1), LayerHit::Overlay(1)));
     }
     if let Some((name, size)) = owner {
         let mut banner = super::resize_ui::owner_banner(bar.rect, d.tier, d.lang, name, size);

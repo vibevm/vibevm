@@ -17,7 +17,12 @@ use vibe_mux::{
 use vibe_tui_kit::{UiLang, widgets::RibbonMode};
 mod surface;
 pub(crate) use surface::panes;
+mod config;
+mod history;
+mod launch;
 mod local;
+mod pointer;
+pub(super) use history::History;
 mod overlays;
 #[derive(Default)]
 pub(crate) struct Views {
@@ -26,6 +31,11 @@ pub(crate) struct Views {
     picker: sessions::SessionPicker,
     search: search::Search,
     query: String,
+    catalog: Option<crate::services::launcher::LauncherService>,
+    launching: bool,
+    filter_key: bool,
+    pub history: history::DisplayHistory,
+    pub config: config::Config,
     windows: windows::AllWindows,
     desktops: desktops::AllDesktops,
     gallery: Option<grids::Gallery>,
@@ -33,6 +43,8 @@ pub(crate) struct Views {
     preferences: Option<VibemuxSettings>,
     settings: Option<settings::Settings>,
     pub local: local::Local,
+    pub pointer: pointer::Pointer,
+    filter_click: bool,
     cycle: usize,
 }
 impl Views {
@@ -42,6 +54,7 @@ impl Views {
     pub fn close(&mut self) {
         if self.page == "search" {
             self.search.reset();
+            self.launching = false;
         }
         self.page = "";
         self.query.clear();
@@ -65,6 +78,9 @@ impl Views {
             }
             RibbonTab(t) => {
                 self.tab = t;
+                if matches!(t, 'T' | 'Н') {
+                    self.page = "quick";
+                }
                 return;
             }
             Minimize(_) => "minimize-window",
@@ -94,7 +110,12 @@ impl Views {
                     Switcher | RibbonAction("switcher") => "switcher",
                     GridPicker | RibbonAction("grid-picker") => "grids",
                     RibbonAction("settings") => "settings",
+                    RibbonAction("buffers") => "buffers",
                     DisplayPanes => "slots",
+                    RibbonAction("launch") => {
+                        self.launching = true;
+                        "search"
+                    }
                     SearchEverywhere | Help | RibbonAction("help") => "search",
                     _ => "",
                 };
@@ -118,7 +139,19 @@ impl Views {
         if !self.modal() {
             return;
         }
+        self.filter_key =
+            key.is_some_and(|k| k.modifiers.contains(crate::input::KeyModifiers::CONTROL));
         let code = key.map(|k| k.code);
+        let code = if std::mem::take(&mut self.filter_click) {
+            self.filter_key = true;
+            Some(K::Char('t'))
+        } else {
+            code
+        };
+        if code == Some(K::Esc) && self.page == "search" && self.search.actions_open() {
+            self.search.tab();
+            return;
+        }
         if code == Some(K::Esc) {
             self.close();
             return;
@@ -170,12 +203,17 @@ impl Views {
                         ))
                     }
                 }
+                let empty = WelcomeBack {
+                    total_exits: 0,
+                    recent_exits: vec![],
+                    resize_adapted: false,
+                };
+                let history = self.history.welcome.as_ref().unwrap_or(&empty);
+                for (i, _) in history.recent_exits.iter().enumerate() {
+                    events.push((d.lang.tr("Pane", "Панель"), sessions::Event::Exit(i)));
+                }
                 sessions::ReturnCard {
-                    history: &WelcomeBack {
-                        total_exits: 0,
-                        recent_exits: vec![],
-                        resize_adapted: false,
-                    },
+                    history,
                     size: w.sizing().size(),
                     session: &s.name,
                     away: "",
@@ -250,7 +288,7 @@ impl Views {
                         desktops,
                         clients: &clients[i],
                         detached_since: "",
-                        activity: "",
+                        activity: self.history.activity.get(&id).copied().unwrap_or(""),
                     })
                     .collect();
                 if let Some(intent) = code.and_then(|k| self.picker.key(k, &rows)) {
@@ -287,6 +325,13 @@ impl Views {
                         )
                     })
                     .collect();
+                for name in &self.history.buffers {
+                    items.push(search::Item {
+                        name: format!("Clipboard: {name}"),
+                        preview: name.clone(),
+                        intent: search::Intent::Command(A::RibbonAction("buffers")),
+                    });
+                }
                 for (title, a) in [
                     ("Sessions", A::Sessions),
                     ("Grids", A::GridPicker),
@@ -299,37 +344,8 @@ impl Views {
                         intent: search::Intent::Command(a),
                     })
                 }
-                match code {
-                    Some(K::Up) => self.search.step(-1),
-                    Some(K::Down) => self.search.step(1),
-                    Some(K::Tab | K::BackTab) => {
-                        self.search
-                            .cycle_scope(code == Some(K::BackTab), &items, d.lang)
-                    }
-                    Some(K::Enter) => {
-                        let intent = self.search.activate();
-                        self.close();
-                        match intent {
-                            Some(search::Intent::Window(id)) => {
-                                out.script = Some(format!("select-window -t {id}"))
-                            }
-                            Some(search::Intent::Command(a)) => self.action(a, out),
-                            _ => (),
-                        }
-                        return;
-                    }
-                    Some(c) => {
-                        match c {
-                            K::Char(c) => self.query.push(c),
-                            K::Backspace => {
-                                self.query.pop();
-                            }
-                            _ => (),
-                        }
-                        self.search
-                            .set(self.search.scope(), &self.query, &items, d.lang);
-                    }
-                    None => self.search.refresh(&items, d.lang),
+                if self.search_input(code, &items, d.lang, out) {
+                    return;
                 }
                 *b = self.search.compose(b.clone(), d.tier, d.lang);
             }
@@ -358,31 +374,23 @@ impl Views {
                     self.close();
                 }
             }
-            "settings" => {
-                let page = self.settings.get_or_insert_with(|| {
-                    settings::Settings::new(
-                        settings::Preview {
-                            ribbon: RibbonMode::AutoHide,
-                            dock: settings::DockMode::Always,
-                            leader: crate::input::LeaderKey::CtrlB,
-                            reduce_motion: false,
-                            tier: d.tier,
-                            mouse: true,
-                            slim: true,
-                            broadcast: false,
-                            theme: settings::Appearance::System,
-                        },
-                        vibe_tui_kit::collision::Terminal {
-                            macos: cfg!(target_os = "macos"),
-                            konsole: false,
-                        },
-                    )
-                });
-                if let Some(k) = key {
-                    page.receipt(k);
+            "buffers" => {
+                let style = vibe_tui_kit::UiTokens::for_tier(d.tier).ribbon;
+                for (y, text) in std::iter::once(d.lang.tr("Clipboard · Esc", "Буфер обмена · Esc"))
+                    .chain(self.history.buffers.iter().map(String::as_str))
+                    .take(d.height as usize)
+                    .enumerate()
+                {
+                    b.set_stringn(
+                        0,
+                        y as u16,
+                        format!("{text:width$}", width = d.width as usize),
+                        d.width as usize,
+                        style,
+                    );
                 }
-                page.page(d.lang, "", &[], area, b);
             }
+            "settings" | "quick" => self.settings_page(d, key, b),
             _ => self.grids(d, b, key, out, &w.name),
         }
     }

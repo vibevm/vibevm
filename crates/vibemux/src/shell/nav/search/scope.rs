@@ -23,6 +23,9 @@ impl Search {
     }
 
     /// In the dedicated launcher Tab toggles item actions instead of changing scope.
+    pub(crate) fn actions_open(&self) -> bool {
+        self.action.is_some()
+    }
     pub fn tab(&mut self) {
         if matches!(self.activate(), Some(Intent::Launch(..))) {
             self.action = self.action.is_none().then_some(0);

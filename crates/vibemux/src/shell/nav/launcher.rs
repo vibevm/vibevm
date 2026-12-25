@@ -9,49 +9,7 @@ use vibe_tui_kit::{
     theme::{mix_color, palette::*},
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LaunchAction {
-    NewWindow,
-    NewDesktop,
-    GridSlot,
-    Floating,
-    WithArguments,
-    Favorite(bool),
-    Hide,
-    OpenFiles,
-}
-
-impl LaunchAction {
-    pub fn choices(pinned: bool) -> [Self; 8] {
-        use LaunchAction::*;
-        [
-            NewWindow,
-            NewDesktop,
-            GridSlot,
-            Floating,
-            WithArguments,
-            Favorite(!pinned),
-            Hide,
-            OpenFiles,
-        ]
-    }
-
-    pub fn label(self, l: UiLang) -> &'static str {
-        use LaunchAction::*;
-        match self {
-            NewWindow => l.tr("Open in new window", "Открыть в новом окне"),
-            NewDesktop => l.tr("Open on new desktop", "Открыть на новом столе"),
-            GridSlot => l.tr("Open in grid slot", "В слот сетки…"),
-            Floating => l.tr("Open floating", "Открыть плавающим окном"),
-            WithArguments => l.tr("Open with arguments", "С аргументами…"),
-            Favorite(true) => l.tr("Pin to favorites", "Закрепить"),
-            Favorite(false) => l.tr("Unpin from favorites", "Убрать из избранного"),
-            Hide => l.tr("Hide from launch", "Скрыть из запуска"),
-            OpenFiles => l.tr("Show files", "Показать файлы"),
-        }
-    }
-}
-
+pub use super::launch_action::LaunchAction;
 /// Optional catalog details not retained by the discovery service. Never
 /// resolve these on the rendering thread.
 #[derive(Default, Debug, Clone)]
@@ -81,7 +39,11 @@ pub struct Launcher {
 impl Launcher {
     /// Request discovery once; the first paint uses the last published rows.
     pub fn open(service: &mut LauncherService) -> Self {
-        Self::from_snapshot(service.open_launch_gallery())
+        service.open_launch_gallery();
+        Self {
+            show_all: service.show_all,
+            ..Self::from_snapshot(service.all())
+        }
     }
 
     pub fn from_snapshot(entries: Arc<[Entry]>) -> Self {
@@ -95,7 +57,7 @@ impl Launcher {
         if !service.poll_refresh() {
             return false;
         }
-        self.entries = service.rows();
+        self.entries = service.all();
         true
     }
 
@@ -105,7 +67,7 @@ impl Launcher {
         self.show_all = !self.show_all;
         if let Some(service) = service {
             service.toggle_show_all();
-            self.entries = service.rows();
+            self.entries = service.all();
         }
     }
 

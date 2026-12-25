@@ -9,6 +9,7 @@ pub enum LayerHit {
     Overlay(u64),
     Dock(WindowId),
     DesktopDot(u8),
+    Tab(WindowId),
 }
 
 #[derive(Clone, Copy)]
@@ -58,6 +59,7 @@ impl MouseRouter {
             return vec![Shell(match *hit {
                 LayerHit::Overlay(layer) => OverlayClick { layer, x, y },
                 LayerHit::Dock(id) => DockItem(id),
+                LayerHit::Tab(id) => RibbonActionTab(id),
                 LayerHit::DesktopDot(n) => SelectDesktop(n),
             })];
         }

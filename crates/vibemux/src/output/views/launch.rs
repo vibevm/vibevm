@@ -1,0 +1,213 @@
+use super::*;
+use crate::{
+    services::launcher::{self, LauncherService, Target},
+    shell::nav::launcher::{Details, LaunchAction as Action, Launcher},
+};
+use std::{env, path::PathBuf};
+use vibe_app::{Index, LauncherCatalog, SettingsRoot, Storage, SystemCatalogCache, SystemScanEnv};
+
+fn discovery() -> LauncherService {
+    let paths = |key| {
+        env::var_os(key)
+            .map(|p| {
+                env::split_paths(&p)
+                    .filter(|p| p.is_absolute())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    };
+    let mut dirs = paths("XDG_DATA_DIRS");
+    if dirs.is_empty() && cfg!(unix) {
+        dirs.extend([
+            PathBuf::from("/usr/local/share"),
+            PathBuf::from("/usr/share"),
+        ]);
+    }
+    if let Some(home) = env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/share")))
+    {
+        dirs.insert(0, home);
+    }
+    let scan = SystemScanEnv {
+        path_dirs: paths("PATH"),
+        xdg_application_dirs: dirs.into_iter().map(|p| p.join("applications")).collect(),
+        macos_app_dirs: if cfg!(target_os = "macos") {
+            vec!["/Applications".into()]
+        } else {
+            vec![]
+        },
+        windows_start_menu_dirs: ["APPDATA", "PROGRAMDATA"]
+            .into_iter()
+            .filter_map(env::var_os)
+            .map(|p| PathBuf::from(p).join("Microsoft/Windows/Start Menu/Programs"))
+            .collect(),
+        pathext: env::var("PATHEXT")
+            .unwrap_or_default()
+            .split(';')
+            .map(str::to_owned)
+            .collect(),
+        ..Default::default()
+    };
+    LauncherService::new(SystemCatalogCache::default(), scan, || {
+        let Some(path) = super::config::root() else {
+            return vec![];
+        };
+        let root = SettingsRoot::new(&path);
+        let (Ok(i), Ok(s), Ok(c)) = (
+            Index::load(&root),
+            Storage::load(&root),
+            LauncherCatalog::load(&root),
+        ) else {
+            return vec![];
+        };
+        launcher::installed(&i, &s, &c, env::current_dir().ok().as_deref())
+    })
+}
+fn quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+fn command(entry: &launcher::Entry, action: Action) -> Option<String> {
+    let argv = match &entry.target {
+        Target::System(s) => {
+            let mut args = vec![s.executable.to_str()?.to_owned()];
+            args.extend(s.args.clone());
+            args
+        }
+        _ => {
+            let vibe_app::LauncherKey::Installed { package, id } =
+                vibe_app::LauncherKey::parse(&entry.key)?
+            else {
+                return None;
+            };
+            vec!["vibe".into(), "app".into(), "run".into(), package, id]
+        }
+    };
+    if argv.iter().any(|a| a.contains(['\n', '\r', '\0'])) {
+        return None;
+    }
+    let shell = argv.iter().map(|s| quote(s)).collect::<Vec<_>>().join(" ");
+    let op = match action {
+        Action::NewDesktop => "new-window",
+        Action::NewWindow | Action::GridSlot | Action::Floating => "split-window",
+        _ => return None,
+    };
+    let after = if action == Action::Floating {
+        " ; toggle-floating"
+    } else {
+        ""
+    };
+    Some(format!("{op} {}{after}", quote(&shell)))
+}
+impl Views {
+    pub(super) fn search_input(
+        &mut self,
+        code: Option<K>,
+        items: &[search::Item],
+        lang: UiLang,
+        out: &mut Pending,
+    ) -> bool {
+        use search::{Intent, Scope};
+        let launch = self.search.scope() == Scope::Launch;
+        let panel = self.search.actions_open();
+        let shortcut = match code {
+            Some(K::Char(c)) if panel => match c.to_ascii_lowercase() {
+                's' => Some(Action::NewDesktop),
+                'g' => Some(Action::GridSlot),
+                'f' => Some(Action::Floating),
+                _ => None,
+            },
+            _ => None,
+        };
+        match code {
+            Some(K::Up) => self.search.step(-1),
+            Some(K::Down) => self.search.step(1),
+            Some(K::Tab | K::Right)
+                if launch && matches!(self.search.activate(), Some(Intent::Launch(..))) =>
+            {
+                self.search.tab()
+            }
+            Some(K::Left) if panel => self.search.tab(),
+            Some(K::Tab | K::BackTab) => {
+                self.search
+                    .cycle_scope(code == Some(K::BackTab), items, lang)
+            }
+            Some(K::Char('t')) if launch && self.filter_key => self.toggle_filter(items, lang),
+            Some(K::Enter) | Some(K::Char(_)) if code == Some(K::Enter) || shortcut.is_some() => {
+                let intent = self.search.activate();
+                match intent {
+                    Some(Intent::Launch(key, action)) => {
+                        let Some(service) = &self.catalog else {
+                            return false;
+                        };
+                        out.script = service
+                            .rows()
+                            .iter()
+                            .find(|r| r.key == key)
+                            .and_then(|r| command(r, shortcut.unwrap_or(action)));
+                        if out.script.is_none() {
+                            return false;
+                        }
+                        self.close();
+                    }
+                    Some(Intent::Window(id) | Intent::WindowText(id)) => {
+                        out.script = Some(format!("select-window -t {id}"));
+                        self.close();
+                    }
+                    Some(Intent::Command(a)) => {
+                        self.close();
+                        self.action(a, out);
+                    }
+                    _ => self.close(),
+                }
+                return true;
+            }
+            Some(c) if !panel => {
+                match c {
+                    K::Char(c) => self.query.push(c),
+                    K::Backspace => {
+                        self.query.pop();
+                    }
+                    _ => (),
+                };
+                self.search
+                    .set(self.search.scope(), &self.query, items, lang);
+            }
+            None if !launch => self.search.refresh(items, lang),
+            _ => (),
+        }
+        if self.launching || (!launch && self.search.scope() == Scope::Launch) {
+            self.launching = false;
+            let desktop = self.search.launcher.desktop;
+            self.search.launcher = Launcher::open(self.catalog.get_or_insert_with(discovery));
+            self.search.launcher.desktop = desktop;
+            self.search.set(Scope::Launch, &self.query, items, lang);
+        }
+        if self.search.scope() == Scope::Launch
+            && !self.search.actions_open()
+            && let Some(service) = &mut self.catalog
+            && self.search.launcher.poll(service)
+        {
+            for row in service.all().iter() {
+                if let Target::System(s) = &row.target {
+                    self.search.launcher.details.insert(
+                        row.key.clone(),
+                        Details {
+                            description: s
+                                .description
+                                .clone()
+                                .unwrap_or_else(|| s.executable.display().to_string()),
+                            ..Default::default()
+                        },
+                    );
+                }
+            }
+            self.search.refresh(items, lang);
+        }
+        false
+    }
+    fn toggle_filter(&mut self, items: &[search::Item], lang: UiLang) {
+        self.search.launcher.toggle(self.catalog.as_mut());
+        self.search.refresh(items, lang);
+    }
+}

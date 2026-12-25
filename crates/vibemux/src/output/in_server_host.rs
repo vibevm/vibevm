@@ -36,10 +36,14 @@ pub(super) struct Mail {
     pub frame: String,
     pub effects: Pending,
     pub name: String,
+    pub counts: (usize, usize),
 }
 pub(super) type Mailbox = Arc<Mutex<Mail>>;
 #[derive(Clone, Default)]
-pub(super) struct Factory(Arc<Mutex<BTreeMap<u64, Weak<Mutex<Mail>>>>>);
+pub(super) struct Factory(
+    Arc<Mutex<BTreeMap<u64, Weak<Mutex<Mail>>>>>,
+    Arc<Mutex<super::views::History>>,
+);
 impl Factory {
     pub fn lookup(&self, id: u64) -> io::Result<Mailbox> {
         self.0
@@ -58,6 +62,7 @@ impl ClientHostFactory for Factory {
         map.insert(client.0, Arc::downgrade(&mailbox));
         Box::new(Host {
             client,
+            history: self.1.clone(),
             mailbox,
             shell: ShellHost::default(),
             input: InputRouter::new(LeaderKey::CtrlB),
@@ -70,11 +75,12 @@ impl ClientHostFactory for Factory {
     }
 }
 struct Host {
+    history: Arc<Mutex<super::views::History>>,
     client: ClientId,
     mailbox: Mailbox,
     shell: ShellHost,
     input: InputRouter,
-    input_lang: Option<UiLang>,
+    input_lang: Option<(UiLang, LeaderKey)>,
     compositor: Compositor,
     views: Views,
     previous: Option<ratatui_core::buffer::Buffer>,
@@ -99,9 +105,15 @@ impl ClientHost for Host {
             tier: if m.color { UiTier::T3 } else { UiTier::T0 },
             lang: if m.russian { UiLang::Ru } else { UiLang::En },
         };
-        if self.input_lang != Some(d.lang) {
-            self.input = InputRouter::new(LeaderKey::CtrlB).with_tips(ribbon::key_tips(d.lang));
-            self.input_lang = Some(d.lang);
+        self.views.load_config(d);
+        self.history
+            .lock()
+            .unwrap()
+            .update(&model, self.client, &mut self.views.history, d);
+        let leader = self.views.draft().leader;
+        if self.input_lang != Some((d.lang, leader)) {
+            self.input = InputRouter::new(leader).with_tips(ribbon::key_tips(d.lang));
+            self.input_lang = Some((d.lang, leader));
         }
         self.compositor.tier = d.tier;
         if std::mem::take(&mut m.blocked) {
@@ -126,7 +138,7 @@ impl ClientHost for Host {
         );
         if before != self.shell.restart_count() {
             self.views = Views::default();
-            self.input = InputRouter::new(LeaderKey::CtrlB).with_tips(ribbon::key_tips(d.lang));
+            self.input = InputRouter::new(leader).with_tips(ribbon::key_tips(d.lang));
             pending = Pending::default();
         }
         let scene = self
@@ -136,6 +148,25 @@ impl ClientHost for Host {
             let bytes = encode_frame(self.previous.as_ref(), &scene, d.tier);
             m.frame.push_str(&String::from_utf8_lossy(&bytes));
             self.previous = Some(scene);
+        }
+        let s = &model.sessions[&client.session];
+        m.counts = (
+            s.links.len(),
+            model
+                .panes
+                .values()
+                .filter(|p| s.links.iter().any(|l| l.window == p.window))
+                .count(),
+        );
+        if pending.detach
+            && model
+                .clients
+                .values()
+                .filter(|c| c.session == client.session)
+                .count()
+                == 1
+        {
+            self.history.lock().unwrap().leave(client.session);
         }
         m.name = model.sessions[&client.session].name.clone();
         if !key.is_empty() || pending.detach || pending.script.is_some() {
@@ -162,11 +193,11 @@ fn dispatch(
 ) -> crate::shell::host::ShellFrame {
     use crate::{
         compositor::{CompositorLayer, LayerSurface},
-        input::{InputRoute, KeyCode, KeyModifiers, KeyTable, ShellAction as A},
+        input::{InputRoute, KeyCode, KeyTable, ShellAction as A},
         shell::desktop::{dock, green_menu, resize_ui, slim_bar},
     };
     use ratatui_core::layout::Rect;
-    use vibe_tui_kit::widgets::RibbonMode;
+
     shell.tick(model, d, |state, m, f| {
         let client = &m.clients[&id];
         let sid = client.session;
@@ -174,7 +205,9 @@ fn dispatch(
         let wid = session.active_window.unwrap();
         let window = &m.windows[&wid];
         let rect = Rect::new(0, 0, d.width, d.height);
-        let mut key = (!bytes.is_empty()).then(|| super::terminal::decode(bytes));
+        let mouse = super::terminal::pointer(bytes);
+        let mut key =
+            (!bytes.is_empty() && mouse.is_none()).then(|| super::terminal::decode(bytes));
         views.open(opening);
         let pane = window.active_pane;
         let len = surfaces.get(&pane).map_or(0, |g| g.history.len());
@@ -198,7 +231,8 @@ fn dispatch(
         );
 
         if key.is_some_and(|k| {
-            k.code == KeyCode::Char('b') && k.modifiers.contains(KeyModifiers::CONTROL)
+            k.code == views.draft().leader.key().code
+                && k.modifiers == views.draft().leader.key().modifiers
         }) {
             views.close();
             state.green_menu = None;
@@ -231,6 +265,9 @@ fn dispatch(
                 InputRoute::Shell(a) => views.action(a, out),
                 InputRoute::Consumed => (),
             }
+        }
+        if views.modal() && router.table() == KeyTable::Prefix {
+            *router = InputRouter::new(views.draft().leader).with_tips(ribbon::key_tips(d.lang));
         }
         if state.green_menu.is_some() {
             use KeyCode::*;
@@ -268,7 +305,13 @@ fn dispatch(
                 _ => (),
             }
         }
-        let bar = slim_bar::render(
+        views.pointer.layers.clear();
+        views.pointer.ribbon.clear();
+        let floating = m
+            .panes
+            .values()
+            .any(|p| p.window == wid && p.floating && !p.minimized);
+        let mut bar = slim_bar::live(
             d,
             m,
             slim_bar::Context {
@@ -283,17 +326,25 @@ fn dispatch(
                     format!("{:02}:{:02}", minutes / 60 % 24, minutes % 60)
                 },
             },
+            None,
+            &mut views.pointer.layers,
         );
+        if floating {
+            crate::shell::desktop::floating::mode_chip(&mut bar.cells, d.tier, d.lang, true);
+        }
         f.zones = bar.exclusive_zone;
         f.layers.push(bar);
-        if let Some(r) = ribbon::ribbon(
-            rect,
-            d.tier,
-            d.lang,
-            RibbonMode::AutoHide,
-            router.table() == KeyTable::Prefix,
-            views.tab,
-        ) {
+        if !views.modal()
+            && let Some(r) = ribbon::ribbon(
+                rect,
+                d.tier,
+                d.lang,
+                views.draft().ribbon,
+                router.table() == KeyTable::Prefix,
+                views.tab,
+            )
+        {
+            views.pointer.ribbon = r.hits;
             f.layers.push(r.surface);
         }
         let intention = &window.intention;
@@ -302,7 +353,7 @@ fn dispatch(
             d.tier,
             d.lang,
             intention,
-            dock::DockVisibility::Always,
+            views.dock_mode(),
             false,
             |p| dock::DockItem {
                 icon: "□",
@@ -310,6 +361,7 @@ fn dispatch(
                 activity: false,
             },
         ) {
+            views.pointer.layers.extend(v.hits);
             f.zones.bottom = v.surface.exclusive_zone.bottom;
             f.layers.push(v.surface);
         }
@@ -333,20 +385,27 @@ fn dispatch(
             zones.top = 1;
         }
         let local_layers = f.layers.len();
-        let projection = vibe_mux::wm::project(
+        let mut projection = vibe_mux::wm::project(
             intention,
             size,
             zones,
             window.active_pane.0,
             vibe_mux::wm::DEFAULT_MIN_TILE,
         );
-        for tile in &projection.tiles {
-            f.layers
-                .extend(resize_ui::stack_strip(tile, d.tier, d.lang, |p| {
-                    &m.panes[&vibe_mux::protocol::PaneId(p.0)].title
-                }));
-            f.layers
-                .extend(resize_ui::stack_footer(tile, d.tier, d.lang));
+        let area = vibe_mux::wm::Rect::new(
+            0,
+            zones.top,
+            d.width,
+            d.height.saturating_sub(zones.top + zones.bottom),
+        );
+        if !remote {
+            views.pointer.project(&mut projection, area);
+        }
+        if let Some(event) = mouse
+            && !readonly
+            && (!remote || event.2 == 0)
+        {
+            views.pointer_event(event, &projection, state, out, d);
         }
         if projection.summary.tiny_hidden_count > 0 {
             f.layers.push(resize_ui::tiny_strip(
@@ -367,6 +426,7 @@ fn dispatch(
                 &projection,
                 compositor,
                 &desktop,
+                None,
                 views.local.offset(pane),
             );
             let work = Rect::new(
@@ -416,9 +476,17 @@ fn dispatch(
                 &projection,
                 compositor,
                 &f.layers,
+                views.pointer.snap_rect(),
                 views.local.offset(pane),
             )
         };
+        views.pointer.decorate(
+            d,
+            &projection,
+            &mut scene,
+            compositor,
+            views.draft().reduce_motion,
+        );
         views.paint(d, m, id, surfaces, &mut scene, key, out, &projection);
         if readonly && out.script.take().is_some() {
             views.local.blocked();

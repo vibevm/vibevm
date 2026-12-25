@@ -58,6 +58,7 @@ pub enum ShellAction {
     SwapPreviousPane,
     SwapNextPane,
     RibbonTab(char),
+    RibbonActionTab(WindowId),
     RibbonAction(&'static str),
     OverlayClick {
         layer: u64,

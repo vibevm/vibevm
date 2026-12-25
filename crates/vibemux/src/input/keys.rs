@@ -43,7 +43,7 @@ const ARROWS: [(K, Direction); 4] = [
     (K::Up, Direction::Up),
     (K::Down, Direction::Down),
 ];
-const PREFIX: &str = "123456789 o;gGhH>@Frds\"%cxz,&:?q{}[";
+const PREFIX: &str = "123456789 ao;gGhH>@Frds\"%cxz,&:?q{}[";
 const MOVE: &str = "123456789abcdefghijklmnopqrstuvwxyz";
 
 fn stroke(c: char) -> KeyEvent {
@@ -191,7 +191,10 @@ impl InputRouter {
         // when their physical key also has a shifted binding (Р / H).
         if let K::Char(ch) = ev.code
             && (ev.modifiers - M::SHIFT).is_empty()
-            && (binding.is_none() || ch.is_uppercase() || ev.modifiers.contains(M::SHIFT))
+            && (binding.is_none()
+                || self.tips.iter().any(|tip| Some(tip.tab) == binding)
+                || ch.is_uppercase()
+                || ev.modifiers.contains(M::SHIFT))
         {
             let upper = ch.to_uppercase().next().unwrap_or(ch);
             let tabs = || self.tips.iter().map(|t| t.tab);
@@ -216,6 +219,7 @@ impl InputRouter {
         Shell(match c {
             '1'..='9' => SelectDesktop(c as u8 - b'0'),
             ' ' => SearchEverywhere,
+            'a' => RibbonAction("launch"),
             'o' => NextPane,
             ';' => LastPane,
             'g' => {

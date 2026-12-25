@@ -3,6 +3,17 @@ use vibe_mux::model::MuxState;
 /// Borrow the authoritative buffers so changes are visible to mux clients.
 pub struct ClipboardShelf<'a>(pub &'a mut MuxState);
 impl ClipboardShelf<'_> {
+    pub fn snapshot(
+        model: &vibe_mux::protocol::ModelSnapshot,
+    ) -> impl Iterator<Item = String> + '_ {
+        model.paste_buffers.iter().map(|(name, data)| {
+            format!(
+                "{} ({} bytes)",
+                name.replace(char::is_control, " "),
+                data.len()
+            )
+        })
+    }
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.0.paste_buffers.keys().map(String::as_str)
     }

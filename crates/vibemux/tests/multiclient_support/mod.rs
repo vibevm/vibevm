@@ -81,6 +81,9 @@ impl Mux {
         }
         (m, a, b)
     }
+    pub fn settings_path(&self) -> std::path::PathBuf {
+        self.root.path().join(".vibe/settings.toml")
+    }
     pub fn viewer(&self) -> Client {
         self.start(&["attach", "-r", "-t", "demo"], 90, 27)
     }

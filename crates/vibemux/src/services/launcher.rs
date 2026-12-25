@@ -39,7 +39,7 @@ pub fn installed(
     catalog: &LauncherCatalog,
     project: Option<&Path>,
 ) -> Vec<Entry> {
-    vibe_app::launcher_listing_all(index, storage, catalog, project, true)
+    vibe_app::launcher_listing_all_with_system(index, storage, catalog, project, true, None)
         .installations
         .into_iter()
         .flat_map(|app| app.launchers)
@@ -97,7 +97,7 @@ impl Snapshot {
 
 pub struct LauncherService {
     current: Snapshot,
-    show_all: bool,
+    pub(crate) show_all: bool,
     pending: bool,
     request: mpsc::SyncSender<()>,
     updates: mpsc::Receiver<Snapshot>,
@@ -147,6 +147,9 @@ impl LauncherService {
     }
     pub fn toggle_show_all(&mut self) {
         self.show_all = !self.show_all;
+    }
+    pub(crate) fn all(&self) -> Arc<[Entry]> {
+        self.current.all.clone()
     }
     pub fn rows(&self) -> Arc<[Entry]> {
         if self.show_all {

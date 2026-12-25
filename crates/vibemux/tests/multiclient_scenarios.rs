@@ -161,6 +161,11 @@ fn s11_scroll() {
     b.prefix("r");
     a.see("100×30");
     m.run(&["copy-mode", "-t", "demo"]);
+    // A session-targeted copy-mode may select the current size owner.
+    // Release that display before using it as the live writer.
+    b.see("[scroll +0/");
+    m.run(&["copy-mode", "-q", "-t", "demo"]);
+    b.gone("[scroll +");
     b.send("seq 1 70; echo READY\r");
     output(&a, "READY");
     a.prefix("[");
@@ -330,4 +335,63 @@ fn s19_slim_bar() {
     b.capture("m8-slimbar-owner-B");
     let _c = m.viewer();
     check(3);
+}
+
+#[test]
+fn launcher_and_settings_are_live() {
+    let (m, mut a, _b) = Mux::pair();
+    a.prefix("a");
+    a.see("show all");
+    a.send("\x14");
+    a.see("terminal only");
+    a.send("bash");
+    a.see("/usr/bin/bash");
+    a.send("\t");
+    a.see("Actions");
+    a.send("s");
+    a.see("◉ 2");
+    a.send("printf LIVE%s OK\r");
+    a.see("LIVEOK");
+    a.prefix("T");
+    a.see("All settings");
+    a.send("\x1b[B\x1b[B\x1b[B\r");
+    a.send("a");
+    a.gone("All settings");
+    a.see("Settings");
+    assert!(
+        std::fs::read_to_string(m.settings_path())
+            .unwrap()
+            .contains("reduced_motion = true")
+    );
+    a.prefix("d");
+    a.exit("[detached (from session demo)]");
+}
+#[test]
+fn pointer_launch_and_float_snap() {
+    let (_m, mut a, _b) = Mux::pair();
+    let bar = a.see("demo");
+    let x = bar[0]
+        .chars()
+        .enumerate()
+        .filter(|(_, c)| *c == '+')
+        .last()
+        .unwrap()
+        .0
+        + 1;
+    a.send(&format!("\x1b[<0;{x};1M\x1b[<0;{x};1m"));
+    a.see("show all");
+    a.prefix("F");
+    a.see("Floating desktop");
+    let lines = a.see("◱ floating");
+    let row = lines.iter().position(|s| s.contains("◱ floating")).unwrap();
+    let x = lines[row]
+        .chars()
+        .position(|c| c == '╭' || c == '┏')
+        .unwrap()
+        + 10;
+    let y = row + 1;
+    a.send(&format!("\x1b[<0;{x};{y}M\x1b[<32;120;{y}M"));
+    a.see("Right half");
+    a.send(&format!("\x1b[<0;120;{y}m"));
+    a.gone("Right half");
 }
