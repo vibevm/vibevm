@@ -379,6 +379,13 @@ pub(super) fn chrome(s: &mut Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRe
         })
     };
     let mut hint = String::new();
+    let pause = s.stage.paused.as_ref().map(|_| {
+        format!(
+            "{} {}",
+            p.glyph("||", "‖"),
+            l.tr("automation paused", "автоматика на паузе")
+        )
+    });
     if grid {
         add(grid_title.into(), Role::Text);
         add(format!("{} {name}", l.tr("focus", "в фокусе")), Role::Text);
@@ -391,6 +398,9 @@ pub(super) fn chrome(s: &mut Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRe
             ),
             Role::Love,
         );
+        if let Some(text) = &pause {
+            add(text.clone(), Role::Warning);
+        }
         let n = v.groups.get(&RailGroup::Working).map_or(0, Vec::len);
         add(format!("{n} {}", l.tr("working", "работают")), Role::Foam);
         if let Some(id) = v
@@ -426,7 +436,17 @@ pub(super) fn chrome(s: &mut Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRe
             if !i.changes.is_empty() {
                 add(i.changes.clone(), Role::Success);
             }
-            for x in i.extra.split(" · ").filter(|x| !x.is_empty()) {
+        }
+        if let Some(text) = &pause {
+            add(text.clone(), Role::Warning);
+        }
+        if let Some(i) = info {
+            for x in i.extra.split(" · ").filter(|x| {
+                !x.is_empty()
+                    && (pause.is_none()
+                        || !i.extra.contains(" · ")
+                        || x.starts_with(l.tr("context", "контекст")))
+            }) {
                 add(x.into(), Role::Subtext);
             }
         }

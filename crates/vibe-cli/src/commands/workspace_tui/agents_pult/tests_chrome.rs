@@ -5,6 +5,35 @@ use crate::commands::tree::tui::theme::PaletteName;
 use AttentionState::*;
 use ratatui_crossterm::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 
+#[test]
+fn grid_review_ink_and_paused_desktop_match_semantic_roles() {
+    use super::super::{Screen, WorkspaceApp};
+    let tmp = tempfile::tempdir().unwrap();
+    for grid in [true, false] {
+        let mut app = WorkspaceApp::new(Screen::Agents, None, tmp.path().into(), None, true);
+        app.lang = UiLang::Ru;
+        app.theme = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+        vis1b_pult_frames::populate(&mut app, grid, false);
+        let mut b = Buffer::empty(Rect::new(0, 0, 120, 36));
+        vis1b_pult_frames::backdrop(&mut app, &mut b, !grid);
+        app.draw_chrome(Rect::new(0, 0, 120, app.chrome_height_for(120)), &mut b);
+        if grid {
+            let y = (0..36).find(|y| b[(2, *y)].symbol() == "✓").unwrap();
+            for x in [0, 2] {
+                assert_eq!(b[(x, y)].symbol(), if x == 0 { "▌" } else { "✓" });
+                assert_eq!(Some(b[(x, y)].fg), app.theme.role_fg(Role::Success).fg);
+                assert_ne!(Some(b[(x, y)].fg), app.theme.role_fg(Role::Love).fg);
+            }
+        } else {
+            let text: String = b.content.iter().map(|c| c.symbol()).collect();
+            assert!(text.contains("с 14:20"));
+            assert!(text.contains("‖ автоматика на паузе"));
+            assert!(text.contains("контекст 38%"));
+            assert!(!text.contains("АВТОНОМНО"));
+        }
+    }
+}
+
 fn test_rows(n: usize) -> Vec<AgentStatusRecord> {
     let mut engine = StatusEngine::default();
     engine.register(

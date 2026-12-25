@@ -141,11 +141,7 @@ pub(super) fn ansi(buf: &Buffer) -> String {
             if previous != Some(style) {
                 text.push_str("\x1b[0m");
                 for (prefix, color) in [(38, cell.fg), (48, cell.bg)] {
-                    if let Some(hex) = color.to_string().strip_prefix("#") {
-                        let [r, g, b] =
-                            [0, 2, 4].map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap());
-                        write!(text, "\x1b[{prefix};2;{r};{g};{b}m").unwrap();
-                    }
+                    text.push_str(&color_sgr(prefix, color));
                 }
                 for (name, _) in cell.modifier.iter_names() {
                     let n = match name {
@@ -165,4 +161,90 @@ pub(super) fn ansi(buf: &Buffer) -> String {
         text.push_str("\x1b[0m\n");
     }
     text
+}
+
+pub(super) fn color_sgr(prefix: u8, color: ratatui_core::style::Color) -> String {
+    use ratatui_core::style::Color::*;
+    let index = match color {
+        Reset => return String::new(),
+        Rgb(r, g, b) => return format!("\x1b[{prefix};2;{r};{g};{b}m"),
+        Indexed(n) => n,
+        Black => 0,
+        Red => 1,
+        Green => 2,
+        Yellow => 3,
+        Blue => 4,
+        Magenta => 5,
+        Cyan => 6,
+        Gray => 7,
+        DarkGray => 8,
+        LightRed => 9,
+        LightGreen => 10,
+        LightYellow => 11,
+        LightBlue => 12,
+        LightMagenta => 13,
+        LightCyan => 14,
+        White => 15,
+    };
+    format!("\x1b[{prefix};5;{index}m")
+}
+
+#[test]
+fn ansi_preserves_named_indexed_rgb_and_plain_colors() {
+    use ratatui_core::style::Color;
+    for (color, expected) in [
+        (Color::Yellow, "\x1b[38;5;3m"),
+        (Color::Indexed(144), "\x1b[38;5;144m"),
+        (Color::Rgb(12, 34, 56), "\x1b[38;2;12;34;56m"),
+        (Color::Reset, ""),
+    ] {
+        assert_eq!(color_sgr(38, color), expected);
+    }
+}
+
+#[test]
+fn pult_permission_and_syntax_use_theme_ink() {
+    let tmp = tempfile::tempdir().unwrap();
+    for tier in [Tier::T3, Tier::T0] {
+        let mut app = WorkspaceApp::new(Screen::Agents, None, tmp.path().into(), None, true);
+        app.theme = Theme::new(PaletteName::MisanthropicDark, tier);
+        app.lang = UiLang::Ru;
+        vis1b_pult_frames::populate(&mut app, false, tier == Tier::T0);
+        let mut b = Buffer::empty(Rect::new(0, 0, 120, 36));
+        vis1b_pult_frames::backdrop(&mut app, &mut b, false);
+        if tier == Tier::T0 {
+            let output = ansi(&b);
+            assert!(!output.contains("\x1b[38;") && !output.contains("\x1b[48;"));
+            continue;
+        }
+        for (needle, role) in [
+            ("╭ Bash command", Role::Gold),
+            ("cargo test -p auth retry", Role::Text),
+            ("Run the retry tests", Role::Muted),
+            ("Do you want to proceed?", Role::Text),
+            ("❯ 1. Yes", Role::Foam),
+            ("2. Yes, and", Role::Subtext),
+            ("pub fn", Role::VibeOrange),
+            ("fn backoff", Role::Iris),
+            ("backoff(attempt", Role::Foam),
+            ("u32)", Role::Gold),
+            ("100 *", Role::Rose),
+        ] {
+            let (y, x) = b
+                .content
+                .chunks_exact(120)
+                .enumerate()
+                .find_map(|(y, row)| {
+                    let text: String = row.iter().map(|c| c.symbol()).collect();
+                    text.find(needle)
+                        .map(|pos| (y, text[..pos].chars().count()))
+                })
+                .unwrap_or_else(|| panic!("missing {needle}"));
+            assert_eq!(
+                Some(b[(x as u16, y as u16)].fg),
+                app.theme.role_fg(role).fg,
+                "{needle}"
+            );
+        }
+    }
 }

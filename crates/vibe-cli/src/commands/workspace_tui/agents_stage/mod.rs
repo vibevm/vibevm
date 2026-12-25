@@ -128,6 +128,7 @@ pub struct Stage {
     pub status: String,
     pub rail_height: u16,
     pub paused: Option<String>,
+    pub paused_since: Option<String>,
     pub paused_pending: usize,
     pub confirm_resume: bool,
     pub notices: Vec<String>,

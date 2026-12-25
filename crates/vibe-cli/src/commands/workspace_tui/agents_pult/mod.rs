@@ -79,7 +79,7 @@ impl Paint<'_> {
         if self.ascii { ascii } else { rich }
     }
     fn style(&self, r: Role) -> Style {
-        self.theme.text().fg(self.theme.color(r))
+        self.theme.text().patch(self.theme.role_fg(r))
     }
     fn line(&mut self, a: Rect, y: usize, text: impl AsRef<str>, style: Style) {
         if y >= a.height as usize || a.width == 0 {

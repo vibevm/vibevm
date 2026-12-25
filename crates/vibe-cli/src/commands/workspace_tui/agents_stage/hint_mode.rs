@@ -428,22 +428,22 @@ impl Stage {
                 } else {
                     Role::Iris
                 };
-                let tint = theme
-                    .map_or(Style::default(), |t| {
-                        Style::default().bg(t.section_tint(role).bg.unwrap_or_default())
-                    })
-                    .add_modifier(Modifier::UNDERLINED);
-                for (y, line) in (hit.y..pane.bottom()).zip(hit.raw.lines()) {
+                let tint = theme.map_or(Style::default(), |t| t.hint_bg(hit.picked));
+                let block_w = hit
+                    .raw
+                    .lines()
+                    .map(|l| l.width())
+                    .max()
+                    .unwrap_or(0)
+                    .min((pane.right() - hit.x) as usize);
+                for (y, _) in (hit.y..pane.bottom()).zip(hit.raw.lines()) {
                     if y >= pane.y {
-                        buf.set_style(
-                            Rect::new(
-                                hit.x,
-                                y,
-                                line.width().min((pane.right() - hit.x) as usize) as u16,
-                                1,
-                            ),
-                            tint,
-                        );
+                        let tint = if !hit.picked || y == hit.y {
+                            tint.add_modifier(Modifier::UNDERLINED)
+                        } else {
+                            tint.remove_modifier(Modifier::UNDERLINED)
+                        };
+                        buf.set_style(Rect::new(hit.x, y, block_w as u16, 1), tint);
                     }
                 }
                 if pane.contains((hit.x, hit.y).into()) {

@@ -14,7 +14,8 @@ use vibe_agents::{
 };
 use vibe_settings::agents::{Kind, Origin, Preset as Slot, PresetScope};
 
-fn terminal(i: usize, grid: bool, l: UiLang, ascii: bool) -> Terminal {
+fn terminal(i: usize, grid: bool, l: UiLang, ascii: bool, theme: &Theme) -> Terminal {
+    let fg = |role| vis1a_frames::color_sgr(38, theme.role_fg(role).fg.unwrap_or_default());
     let mut term = Terminal::new(if grid { 53 } else { 84 }, if grid { 12 } else { 24 }, 10);
     let mut lines = match i {
         1 => vec![
@@ -115,22 +116,84 @@ fn terminal(i: usize, grid: bool, l: UiLang, ascii: bool) -> Terminal {
             term.feed(b"\r\n");
         }
         let text = super::super::agents_bridge::display_text(line, ascii, l);
-        if !grid && i == 0 && (7..=11).contains(&n) && !ascii {
+        if ascii || theme.tier() == Tier::T0 {
+            term.feed(text.as_bytes());
+            continue;
+        }
+        if !grid && i == 0 && (7..=11).contains(&n) {
+            let bg = vis1a_frames::color_sgr(48, theme.diff_added_bg());
+            term.feed(format!("    {bg}").as_bytes());
+            let padded = format!("{:<70}", text.trim_start());
+            let mut start = 0;
+            for (end, separator) in padded
+                .char_indices()
+                .filter(|(_, c)| !c.is_alphanumeric() && *c != '_')
+            {
+                let word = &padded[start..end];
+                let role = match word {
+                    _ if n == 7 => Role::Muted,
+                    "86" | "87" | "88" | "89" | "90" => Role::Muted,
+                    _ if n == 8 => Role::Gold,
+                    "pub" => Role::VibeOrange,
+                    "fn" => Role::Iris,
+                    "backoff" | "from_millis" | "pow" | "min" => Role::Foam,
+                    "u32" | "Duration" => Role::Gold,
+                    "100" | "2u64" | "6" => Role::Rose,
+                    _ => Role::Text,
+                };
+                let rest = if n == 7 {
+                    Role::Muted
+                } else if n == 8 {
+                    Role::Gold
+                } else {
+                    Role::Text
+                };
+                term.feed(format!("{}{word}{}{separator}", fg(role), fg(rest)).as_bytes());
+                start = end + separator.len_utf8();
+            }
+            term.feed(b"\x1b[0m");
+            continue;
+        }
+        if let Some(inner) = line.strip_prefix("│ ").and_then(|s| s.strip_suffix('│')) {
+            let role = if inner.starts_with("Run ") {
+                Role::Muted
+            } else if inner.starts_with('❯') {
+                Role::Foam
+            } else if inner.trim_start().starts_with(['2', '3']) {
+                Role::Subtext
+            } else {
+                Role::Text
+            };
+            let bold = if inner.starts_with("cargo ") {
+                "\x1b[1m"
+            } else {
+                ""
+            };
+            let inner = inner.replace("   2.", &format!("{}   2.", fg(Role::Subtext)));
             term.feed(
-                format!("    \x1b[48;2;30;42;30m{:<70}\x1b[0m", text.trim_start()).as_bytes(),
+                format!(
+                    "{}│ {}{bold}{inner}\x1b[22m{}│\x1b[0m",
+                    fg(Role::Gold),
+                    fg(role),
+                    fg(Role::Gold)
+                )
+                .as_bytes(),
             );
             continue;
         }
-        let color = if line.starts_with(['╭', '│', '╰']) {
-            "33"
+        let role = if line.starts_with(['╭', '╰']) {
+            Role::Gold
+        } else if i == 1 && line.starts_with("Which variant") {
+            term.feed(b"\x1b[1m");
+            Role::Gold
         } else if line.contains(" + ") || line.contains("change: [−") {
-            "38;2;149;195;119"
+            Role::Success
         } else if line.contains("regressed") || line.contains("change: [+") {
-            "38;2;224;108;101"
+            Role::Love
         } else {
-            "0"
+            Role::Text
         };
-        term.feed(format!("\x1b[{color}m{text}\x1b[0m").as_bytes());
+        term.feed(format!("{}{text}\x1b[0m", fg(role)).as_bytes());
     }
     term
 }
@@ -209,7 +272,7 @@ pub(super) fn populate(app: &mut WorkspaceApp, grid: bool, ascii: bool) {
         if i < 5 {
             session.title = names[i].into();
             session.terminal = Some(std::sync::Arc::new(std::sync::Mutex::new(terminal(
-                i, grid, l, ascii,
+                i, grid, l, ascii, &app.theme,
             ))));
         }
     }
@@ -304,6 +367,7 @@ fn presets(s: &mut Pult, l: UiLang) {
 pub(super) fn backdrop(app: &mut WorkspaceApp, b: &mut Buffer, paused: bool) {
     let st = &mut app.roster.pult.stage;
     st.paused = paused.then(|| "pressure".into());
+    st.paused_since = paused.then(|| "14:20".into());
     st.paused_pending = if paused { 3 } else { 0 };
     b.set_style(b.area, app.theme.base());
     let top = app.chrome_height_for(b.area.width);

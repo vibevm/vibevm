@@ -136,7 +136,7 @@ pub(crate) fn workspace(
     if st.paused.is_some() && a.height > 1 {
         let n = st.paused_pending;
         let reason = st.pause_reason();
-        let info = if l == UiLang::Ru {
+        let mut info = if l == UiLang::Ru {
             let noun = match (n % 100, n % 10) {
                 (11..=14, _) => "запусков",
                 (_, 1) => "запуск",
@@ -147,6 +147,9 @@ pub(crate) fn workspace(
         } else {
             format!("{reason} · {n} runs skipped")
         };
+        if let Some(since) = st.paused_since.as_deref().filter(|s| !s.is_empty()) {
+            info = format!("{} {since} · {info}", l.tr("since", "с"));
+        }
         draw_pause_banner(a, &info, l.tr("R", "К"), l, t, buf);
         a.y += 1;
         a.height -= 1;

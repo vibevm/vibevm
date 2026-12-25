@@ -87,7 +87,10 @@ impl WorkspaceApp {
                 (theme.glyphs().flag_off.to_string(), None, theme.dim())
             });
         }
-        if self.offline && !compact_agents {
+        if self.offline
+            && !compact_agents
+            && !(self.active == Screen::Agents && self.roster.pult.stage.paused.is_some())
+        {
             pills.push((l.tr("OFFLINE", "АВТОНОМНО").into(), None, theme.warning()));
         }
         let mut right = bar.right();

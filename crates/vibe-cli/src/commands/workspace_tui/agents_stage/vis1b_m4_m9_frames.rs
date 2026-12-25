@@ -1,6 +1,7 @@
 #![deny(unsafe_code)]
 use super::*;
 use ratatui_core::buffer::Buffer;
+use unicode_width::UnicodeWidthStr;
 pub(super) fn ansi(buf: &Buffer) -> String {
     use ratatui_core::style::{Color, Modifier};
     use std::fmt::Write;
@@ -536,11 +537,18 @@ fn pair(st: &mut Stage, b: &mut Buffer, t: &Theme, l: UiLang) {
     assert_eq!(marked.label, mark.to_string());
     st.draw_hint_overlay(b, area, t);
     for (dy, _) in marked.raw.lines().enumerate() {
-        let cell = &b[(marked.x + 1, marked.y + dy as u16)];
-        assert!(
-            cell.modifier
-                .contains(ratatui_core::style::Modifier::UNDERLINED)
-        );
+        // The last column also checks padding beyond shorter lines and the nested path.
+        let width = marked
+            .raw
+            .lines()
+            .map(UnicodeWidthStr::width)
+            .max()
+            .unwrap();
+        let cell = &b[(marked.x + width as u16 - 1, marked.y + dy as u16)];
+        if t.tier() != Tier::T0 {
+            assert_eq!(Some(cell.bg), t.hint_bg(true).bg);
+            assert_ne!(Some(cell.bg), t.base().bg);
+        }
     }
     st.draw_hint_status(b, Rect::new(0, h - 3, w, 1), t);
     footer(
