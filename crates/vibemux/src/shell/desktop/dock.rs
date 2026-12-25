@@ -135,7 +135,7 @@ pub fn dock<'a>(
         base
     };
     if floating {
-        Line::styled("▐", caps).render(rect, &mut cells);
+        Line::styled("▐", caps).render(Rect::new(rect.x, rect.y, 1, 1), &mut cells);
         Line::styled("▌", caps).render(Rect::new(rect.right() - 1, rect.y, 1, 1), &mut cells);
     }
     let mut x = rect.x + 1;

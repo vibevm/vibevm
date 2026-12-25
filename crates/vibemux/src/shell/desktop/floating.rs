@@ -129,7 +129,7 @@ pub fn backdrop(mut cells: Buffer, tier: UiTier, dim: f32) -> LayerSurface {
 }
 
 /// `windows` covers visible windows only. Copy the underlay because compositor
-/// surfaces are opaque; never punch dashed glyphs through a pane or its frame.
+/// surfaces are opaque. Guides cross blank cells and frame lines, not terminal text.
 pub fn snap_preview(
     scene: &Buffer,
     area: wm::Rect,
@@ -154,8 +154,6 @@ pub fn snap_preview(
             cell.clone_from(&scene[(x, y)]);
             let horizontal = y == rect.y || y + 1 == rect.bottom();
             let boundary = horizontal || x == rect.x || x + 1 == rect.right();
-            let point = Rect::new(x, y, 1, 1);
-            let covered = windows.iter().any(|w| w.intersects(point));
             if tier == UiTier::T3 {
                 let bg = if cell.bg == Color::Reset { BG } else { cell.bg };
                 let fg = if cell.fg == Color::Reset {
@@ -165,13 +163,16 @@ pub fn snap_preview(
                 };
                 cell.bg = mix_color(bg, ACCD, 0.28);
                 cell.fg = mix_color(fg, cell.bg, 0.50);
-                if boundary && covered {
-                    cell.bg = mix_color(cell.bg, ACC, 0.45);
-                }
-            } else if boundary && covered {
-                cell.modifier.insert(Modifier::REVERSED);
             }
-            if boundary && !covered {
+            if boundary {
+                let window = windows.iter().rev().find(|w| w.contains((x, y).into()));
+                if let Some(w) = window
+                    && cell.symbol() != " "
+                    && !((x == w.x || x + 1 == w.right() || y == w.y || y + 1 == w.bottom())
+                        && matches!(cell.symbol(), "─" | "│" | "╭" | "╮" | "╰" | "╯"))
+                {
+                    continue;
+                }
                 cell.set_symbol(if x == rect.x || x + 1 == rect.right() {
                     "┆"
                 } else {

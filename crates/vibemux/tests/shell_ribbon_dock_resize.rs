@@ -359,15 +359,23 @@ fn large_frames(l: UiLang, t: UiTier) {
     let windows = [Rect::new(3, 3, 58, 20), Rect::new(24, 17, 50, 12)];
     s.pane(windows[0], 0, false, true);
     s.pane(windows[1], 2, false, true);
-    let preview = snap_preview(
-        &s.b,
-        wm::Rect::new(3, 2, 116, 32),
-        &windows,
-        Direction::Right,
-        t,
-        l,
-    );
-    assert_eq!(preview.cells[(61, 17)].symbol(), s.b[(61, 17)].symbol());
+    let preview_for = |scene: &Buffer| {
+        snap_preview(
+            scene,
+            wm::Rect::new(3, 2, 116, 32),
+            &windows,
+            Direction::Right,
+            t,
+            l,
+        )
+    };
+    let preview = preview_for(&s.b);
+    for y in 17..=28 {
+        assert_eq!(preview.cells[(61, y)].symbol(), "┆");
+    }
+    let mut occupied = s.b.clone();
+    occupied[(61, 20)].set_symbol("X");
+    assert_eq!(preview_for(&occupied).cells[(61, 20)].symbol(), "X");
     assert!(text(&preview.cells).contains(l.tr("Right half", "Правая половина")));
     s.b.merge(&preview.cells);
     s.pane(Rect::new(78, 8, 46, 15), 1, true, true);
@@ -435,7 +443,8 @@ fn small_frames(l: UiLang, t: UiTier) {
     );
     assert!(text(&s.b).contains(l.tr("Stack", "Стопка")));
     assert_eq!(s.b[(38, 1)].symbol(), "╭");
-    assert_eq!(s.b[(39, 19)].symbol(), " ");
+    assert_eq!(s.b[(40, 18)].symbol(), l.tr("S", "С"));
+    assert!((39..65).all(|x| s.b[(x, 19)].symbol() == "─"));
     let mut summary = ProjectionSummary {
         size_class: SizeClass::Compact,
         stacked_count: 2,

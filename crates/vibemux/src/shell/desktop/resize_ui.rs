@@ -97,7 +97,7 @@ pub fn stack_footer(tile: &ProjectedTile, tier: UiTier, lang: UiLang) -> Option<
     );
     let rect = Rect::new(
         r.x + 1,
-        r.y + r.height - 1,
+        r.y + r.height - 2,
         (r.width - 2).min(line.width() as u16),
         1,
     );
@@ -202,8 +202,8 @@ pub fn shadow(b: &mut Buffer, r: Rect, tier: UiTier) {
     let mut shade = |x, y| {
         if b.area.contains((x, y).into()) {
             let c = &mut b[(x, y)];
-            c.fg = mix_color(c.fg, BG, 0.38);
-            c.bg = mix_color(c.bg, BG, 0.38);
+            c.fg = mix_color(c.fg, BLACK, 0.38);
+            c.bg = mix_color(c.bg, BLACK, 0.38);
         }
     };
     for y in r.y.saturating_add(1)..r.bottom() {
