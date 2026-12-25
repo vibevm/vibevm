@@ -96,7 +96,7 @@ fn cards_skip_missing_and_blank_details() {
     draw(area, &mut buf, &inbox, &theme, En, None);
     let text = buf.content.iter().map(|c| c.symbol()).collect::<String>();
     assert!(
-        text.contains("Preview  Build") && text.matches("Build").count() > 1,
+        text.contains("live preview") && text.matches("Build").count() > 1,
         "{text}"
     );
     let lines: Vec<String> = buf
@@ -105,9 +105,12 @@ fn cards_skip_missing_and_blank_details() {
         .map(|line| line.iter().map(|c| c.symbol()).collect())
         .collect();
     assert!(!lines.iter().any(|line| line.contains("vibevm")));
-    assert_eq!(lines[3].trim(), "Failures");
-    assert_eq!(lines[5].trim(), "Done");
-    assert_eq!(lines[7].trim(), "Review changes");
+    assert!(lines[4].contains("FAILURES"));
+    assert!(lines[6].contains("DONE"));
+    assert_eq!(
+        lines[8].trim().trim_start_matches('▌').trim(),
+        "Review changes"
+    );
 }
 #[test]
 fn split_and_stacked_preview_bilingual() {
@@ -130,36 +133,39 @@ fn split_and_stacked_preview_bilingual() {
                 assert!(text.contains("latest"));
                 assert_eq!(text.is_ascii(), tier == Tier::T0 && !matches!(l, Ru));
                 let ru = matches!(l, Ru);
-                for expected in if ru {
+                let expected = if ru {
                     [
-                        "Нужен ответ",
-                        "Сбои",
-                        "Готово",
-                        "Прочитано сегодня",
+                        "НУЖЕН ОТВЕТ",
+                        "СБОИ",
+                        "ГОТОВО",
                         "прерван",
-                        "Просмотр",
-                        "Enter Открыть",
-                        "Shift+Г",
-                        "Я Отложить",
-                        "У/Backspace",
+                        "живое превью",
+                        "Г",
+                        "Я",
                     ]
                 } else {
                     [
-                        "Needs answer",
-                        "Failures",
-                        "Done",
-                        "Read today",
+                        "NEEDS ANSWER",
+                        "FAILURES",
+                        "DONE",
                         "interrupted",
-                        "Preview",
-                        "Enter Open",
-                        "Shift+U",
-                        "Z Snooze",
-                        "E/Backspace",
+                        "live preview",
+                        "U",
+                        "Z",
                     ]
-                } {
-                    assert!(text.contains(expected), "{expected}: {text}")
+                };
+                for token in expected {
+                    assert!(text.contains(token), "{token}: {text}");
                 }
-                assert_eq!(text.find("latest").unwrap() < usize::from(w) * 4, w == 120);
+                if w == 120 {
+                    assert!(text.contains(if ru {
+                        "ПРОЧИТАНО СЕГОДНЯ"
+                    } else {
+                        "READ TODAY"
+                    }));
+                }
+                let offset = text.split_once("latest").unwrap().0.chars().count();
+                assert_eq!(offset < usize::from(w) * 12, w == 120);
             }
         }
     }
@@ -569,28 +575,10 @@ fn agents_search_two_phase_activation() {
 }
 
 pub(super) fn export_frame(buf: &Buffer, name: &str) {
-    use ratatui_core::style::Color;
-    use std::fmt::Write;
     let Some(dir) = std::env::var_os("FOLD21_C1_FRAMES_DIR") else {
         return;
     };
-    let mut ansi = String::new();
-    for row in buf.content.chunks(120) {
-        let mut last = None;
-        for cell in row {
-            if last != Some((cell.fg, cell.bg)) {
-                ansi.push_str("\x1b[0m");
-                for (code, color) in [(38, cell.fg), (48, cell.bg)] {
-                    if let Color::Rgb(r, g, b) = color {
-                        write!(ansi, "\x1b[{code};2;{r};{g};{b}m").unwrap();
-                    }
-                }
-                last = Some((cell.fg, cell.bg));
-            }
-            ansi.push_str(cell.symbol());
-        }
-        ansi.push_str("\x1b[0m\n");
-    }
+    let ansi = super::vis1b_inbox_frames::ansi(buf);
     std::fs::write(
         std::path::PathBuf::from(dir).join(format!("{name}-ru-T3.ansi")),
         ansi,

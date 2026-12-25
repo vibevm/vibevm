@@ -2,11 +2,168 @@
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A09-inbox-and-search#inbox"
 );
+use super::render::{View, line};
 use super::*;
+use crate::commands::tree::tui::ui::editor_chrome::*;
 use ratatui_crossterm::crossterm::event::{
     KeyCode::*, KeyEvent, KeyEventKind, KeyModifiers as Mods,
 };
 use vibe_agents::attention::DEFAULT_SNOOZE_MS;
+
+// Keep the physical bindings and their on-screen labels together.
+impl View<'_> {
+    pub fn ribbon(&mut self, a: Rect) {
+        let l = self.l;
+        let tabs = [
+            (l.tr("A", "А"), l.tr("Agent", "Агент")),
+            (l.tr("T", "Т"), l.tr("Text", "Текст")),
+            (l.tr("V", "В"), l.tr("View", "Вид")),
+            (l.tr("R", "П"), l.tr("Review", "Проверка")),
+        ]
+        .into_iter()
+        .map(|(key, label)| AgentsRibbonTab {
+            key: key.chars().next().unwrap(),
+            label: label.into(),
+        })
+        .collect();
+        draw_agents_ribbon(
+            a,
+            &AgentsRibbonSpec {
+                tabs,
+                active_tab: 0,
+                expanded: false,
+                right_context: l.tr("show: all ▾", "показать: все ▾").into(),
+                groups: vec![],
+                all_commands_label: l.tr("All commands", "Все команды").into(),
+            },
+            self.t,
+            self.b,
+        );
+    }
+    pub fn footer(&mut self, a: Rect) {
+        let l = self.l;
+        let i = self.i;
+        let t = self.t;
+        let zero = i.rows.is_empty();
+        let label = l.tr("Inbox: ", "Входящие: ");
+        self.put(a, 0, 0, label, t.role_fg(Role::Iris));
+        let compact = a.width < 90;
+        let mut hint = if compact && zero {
+            l.tr("empty · Right — history · Enter — agent", "пусто · → — история · Enter — к агенту")
+        } else if zero {
+            l.tr("empty · ▸ Read today opens history · Enter — open agent","пусто · ▸ «Прочитано сегодня» раскрывает историю · Enter — к агенту")
+        } else if i.suggestion_focused() {
+            l.tr("1 Mark read · 2 Snooze 15m · 3 Clear · Enter Open","1 Прочитано · 2 Отложить 15 мин · 3 Убрать · Enter Открыть")
+        } else if compact && i.rows[i.cursor].asking(){
+            l.tr("1–3 Answer · U Read · Z Snooze · E Clear · Enter Open", "1–3 Ответ · Г Прочитано · Я Отложить · У Убрать · Enter")
+        } else if i.rows[i.cursor].asking() {
+            l.tr("↑↓ — event · 1 2 3 — answer here · U — read · Z — snooze · E — clear · Enter — open agent", "↑↓ — событие · 1 2 3 — ответить на месте · Г — прочитано · Я — отложить · У — убрать · Enter — к агенту")
+        } else {
+            l.tr("↑↓ — event · U — read · Z — snooze · E — clear · Enter — open agent","↑↓ — событие · Г — прочитано · Я — отложить · У — убрать · Enter — к агенту")
+        }.to_owned();
+        if let Some((id, n, sent)) = &i.answer
+            && i.selected().is_some_and(|v| &v.event_id == id)
+        {
+            hint = if !sent {
+                l.tr("Answer not sent", "Не удалось отправить ответ").into()
+            } else if l == UiLang::En {
+                format!("Sent answer {n}")
+            } else {
+                format!("Ответ {n} отправлен")
+            };
+        }
+        if i.undo_clear.is_some() {
+            hint = l
+                .tr(
+                    "Mark cleared · Ctrl+Z — undo",
+                    "Метка снята · Ctrl+Z — вернуть",
+                )
+                .into();
+        }
+        self.put(
+            a,
+            label.chars().count() as u16,
+            0,
+            &hint,
+            t.role_fg(Role::Subtext),
+        );
+        let mut segments = Vec::new();
+        let mut add = |text: String, role| {
+            segments.push(StatusSegmentStyled {
+                text,
+                role: Some(role),
+                bold: false,
+            })
+        };
+        let waiting = i.rows.iter().filter(|v| v.asking()).count();
+        add(
+            format!("{waiting} {}", l.tr("need answer", "нужен ответ")),
+            if waiting == 0 {
+                Role::Success
+            } else {
+                Role::Love
+            },
+        );
+        if zero {
+            add(
+                format!("{} {}", i.day.runners.len(), l.tr("working", "работают")),
+                Role::Foam,
+            );
+        } else {
+            let failed = i
+                .rows
+                .iter()
+                .filter(|v| v.section == Section::Failed)
+                .count();
+            let done = i
+                .rows
+                .iter()
+                .filter(|v| v.section == Section::Review)
+                .count();
+            add(format!("{failed} {}", l.tr("failed", "сбой")), Role::Love);
+            add(format!("{done} {}", l.tr("done", "готово")), Role::Success);
+        }
+        add(
+            format!("{} {}", i.day.recent.len(), l.tr("read", "прочитано")),
+            Role::Subtext,
+        );
+        add(
+            l.tr("alert: waiting > 2 min", "звать: ждёт > 2 мин").into(),
+            Role::Muted,
+        );
+        if compact {
+            segments.pop();
+        }
+        draw_agents_status(
+            line(a, 1),
+            &segments,
+            Some(&ModeToggle {
+                left: l.tr("Desk", "Пульт").into(),
+                right: l.tr("Agent", "Агент").into(),
+                right_active: false,
+            }),
+            t,
+            self.b,
+        );
+        draw_agents_fkeys(
+            line(a, 2),
+            &[
+                ("F1", l.tr("Search", "Поиск")),
+                ("F2", l.tr("New", "Новый")),
+                ("F3", l.tr("Changes", "Изменения")),
+                ("F4", l.tr("Inspector", "Инспектор")),
+                ("F5", l.tr("Answer", "Ответить")),
+                ("F6", l.tr("Pocket", "Карман")),
+                ("F7", l.tr("Find", "Найти")),
+                ("F8", l.tr("Snooze", "Отложить")),
+                ("F9", l.tr("Ribbon", "Лента")),
+                ("F10", l.tr("Exit", "Выход")),
+            ],
+            t,
+            self.b,
+        );
+    }
+}
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum InboxAction {
     Ignored,
@@ -75,7 +232,7 @@ impl Inbox {
             }
             other => other,
         };
-        if shift && !matches!(code, Char('u' | 'j' | 'k')) {
+        if shift && !matches!(code, Down | Char('u' | 'j' | 'k')) {
             return Ignored;
         }
         let prior = self.selected().cloned();
@@ -116,6 +273,19 @@ impl Inbox {
             return result;
         }
         match code {
+            Down if shift => {
+                if let Some(current) = self.selected()
+                    && let Some(n) = (self.cursor + 1..self.rows.len())
+                        .chain(0..self.cursor)
+                        .find(|&n| {
+                            let other = &self.rows[n].item;
+                            other.agent_id == current.agent_id && other.host_id == current.host_id
+                        })
+                {
+                    self.cursor = n;
+                }
+                return Changed;
+            }
             Down | Char('j') => {
                 self.cursor = (self.cursor + 1).min(self.rows.len().saturating_sub(1));
                 return Changed;

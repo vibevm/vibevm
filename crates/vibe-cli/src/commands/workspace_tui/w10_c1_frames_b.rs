@@ -163,7 +163,7 @@ fn w10_c2_frames() -> anyhow::Result<()> {
     for (i, (name, expected)) in [
         (
             "01-paused-banner",
-            "Автоматизации на паузе: высокая нагрузка · К — возобновить",
+            "Автоматизации на паузе высокая нагрузка · пропущено 3 запуска",
         ),
         (
             "02-resume-prompt-n3",
@@ -198,10 +198,13 @@ fn w10_c2_frames() -> anyhow::Result<()> {
             .collect::<Vec<_>>()
             .join("\n");
         assert!(text.contains(expected), "{text}");
+        if i == 0 {
+            assert!(text.contains("К — возобновить"), "{text}");
+        }
         if i == 3 {
             assert!(
                 text.contains("Enter Открыть")
-                    && text.contains("Проверка кода готов к проверке")
+                    && text.contains("Проверка кода · к проверке")
                     && text.contains("…"),
                 "{text}"
             );

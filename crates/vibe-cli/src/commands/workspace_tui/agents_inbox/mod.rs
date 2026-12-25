@@ -4,6 +4,9 @@ specmark::scope!(
 );
 mod input;
 mod render;
+mod render_zero;
+#[cfg(test)]
+mod vis1b_inbox_frames;
 use super::{Theme, UiLang};
 pub(crate) use input::InboxAction;
 pub(crate) use render::draw;
@@ -109,6 +112,8 @@ pub(crate) struct Inbox {
     opened: BTreeSet<(EventId, u64)>,
     acknowledged: BTreeMap<AgentId, u64>,
     collapsed: usize,
+    now: u64,
+    day: render_zero::Day,
     undo_clear: Option<(EventId, u64)>,
     answer: Option<(EventId, u8, bool)>,
 }
@@ -191,6 +196,7 @@ impl Inbox {
         scope: Option<&SetScope>,
         now: u64,
     ) {
+        self.now = now;
         self.expire_undo(now);
         let selected = self.selected().map(|i| i.event_id.clone());
         let f = &self.filter;
@@ -207,6 +213,7 @@ impl Inbox {
             .visible(now)
             .filter(|i| scope.is_none_or(|s| s.contains(&i.agent_id)))
             .collect();
+        self.day = render_zero::Day::collect(snapshot, &visible, scope, now);
         let mut latest = BTreeMap::new();
         for i in &visible {
             let entry = latest
@@ -257,8 +264,8 @@ impl Inbox {
                 .unwrap_or_else(|| {
                     let section = match state {
                         State::Asking if todo => Section::Ask,
-                        State::Failed => Section::Failed,
                         _ if i.read => Section::Read,
+                        State::Failed => Section::Failed,
                         _ => Section::Review,
                     };
                     (i.created_ms, section, !i.read || todo)
@@ -338,3 +345,143 @@ mod tests;
 #[cfg(test)]
 #[path = "../w10_c1_frames_b.rs"]
 mod w10_c1_frames_b;
+
+use super::agents_bridge::format_agent_detail;
+
+use crate::commands::tree::tui::theme::{Role, Tier};
+use ratatui_core::{buffer::Buffer, layout::Rect, style::Style};
+use vibe_agents::{
+    AskKind, TurnOutcome,
+    sets::{HostQualifiedId, SetMember},
+};
+
+fn detail(r: &Row) -> &str {
+    if let Some(summary) = r.item.summary.as_deref() {
+        return summary;
+    }
+    if let Some(live) = r
+        .live
+        .as_ref()
+        .filter(|l| l.attention_state == r.item.attention_state && l.turn_id == r.item.turn_id)
+    {
+        let d = &live.lead.details;
+        return d
+            .interactive_prompt
+            .as_deref()
+            .or(d.tool_input.as_deref())
+            .or(d.last_assistant_message.as_deref())
+            .or(d.prompt.as_deref())
+            .unwrap_or("");
+    }
+    match r.item.host_id.0.as_str() {
+        "local" => "",
+        host => host,
+    }
+}
+fn label(r: &Row, l: UiLang) -> String {
+    match r.item.attention_state {
+        State::Asking => match r.item.ask_kind {
+            Some(AskKind::Question) => l.tr("question", "вопрос"),
+            Some(AskKind::Permission) => l.tr("permission", "разрешение"),
+            _ => l.tr("decision needed", "нужно решение"),
+        },
+        State::Failed if r.item.outcome == Some(TurnOutcome::Interruption) => {
+            l.tr("interrupted", "прерван")
+        }
+        State::Failed if r.item.outcome == Some(TurnOutcome::Refusal) => {
+            l.tr("model refusal", "отказ модели")
+        }
+        State::Failed if r.item.outcome == Some(TurnOutcome::OutputLimit) => {
+            l.tr("hit output limit", "упёрся в лимит ответа")
+        }
+        State::Failed if r.item.outcome == Some(TurnOutcome::UsageLimit) => {
+            l.tr("account usage limit", "лимит аккаунта")
+        }
+        State::Failed if detail(r).starts_with("job ") => l.tr("CI failed", "CI упал"),
+        State::Failed => l.tr("failed", "упал"),
+        State::Review => l.tr("for review", "к проверке"),
+        State::Working => l.tr("working", "работает"),
+        State::Unknown => l.tr("unknown", "неизвестно"),
+        State::Idle => l.tr("idle", "простаивает"),
+        State::Exited => l.tr("exited", "завершён"),
+    }
+    .into()
+}
+fn clip_ellipsis(text: &str, max: usize, ascii: bool) -> String {
+    use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+    if UnicodeWidthStr::width(text) <= max {
+        return text.to_owned();
+    }
+    let suffix = if ascii { "..." } else { "…" };
+    let sw = UnicodeWidthStr::width(suffix);
+    if max <= sw {
+        return suffix.chars().take(max).collect();
+    }
+    let limit = max - sw;
+    let mut out = String::new();
+    let mut used = 0;
+    for ch in text.chars() {
+        let cw = UnicodeWidthChar::width(ch).unwrap_or(0);
+        if used + cw > limit {
+            break;
+        }
+        out.push(ch);
+        used += cw;
+    }
+    while out.ends_with(' ') {
+        out.pop();
+    }
+    out.push_str(suffix);
+    out
+}
+
+fn wrap_preview(text: &str, max_width: usize, max_lines: usize, ascii: bool) -> Vec<String> {
+    use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+    if max_width == 0 || max_lines == 0 {
+        return Vec::new();
+    }
+    let mut wrapped = Vec::new();
+    for raw in text.lines() {
+        if raw.trim().is_empty() {
+            wrapped.push(String::new());
+            continue;
+        }
+        let mut line = String::new();
+        let mut used = 0;
+        for word in raw.split_whitespace() {
+            let ww = UnicodeWidthStr::width(word);
+            if used > 0 && used + 1 + ww <= max_width {
+                line.push(' ');
+                line.push_str(word);
+                used += 1 + ww;
+                continue;
+            }
+            if used > 0 {
+                wrapped.push(std::mem::take(&mut line));
+                used = 0;
+            }
+            if ww <= max_width {
+                line.push_str(word);
+                used = ww;
+                continue;
+            }
+            for ch in word.chars() {
+                let cw = UnicodeWidthChar::width(ch).unwrap_or(0);
+                if used > 0 && used + cw > max_width {
+                    wrapped.push(std::mem::take(&mut line));
+                    used = 0;
+                }
+                line.push(ch);
+                used += cw;
+            }
+        }
+        if !line.is_empty() {
+            wrapped.push(line);
+        }
+    }
+    if wrapped.len() > max_lines {
+        let rest = wrapped.split_off(max_lines - 1).join(" ");
+        wrapped.push(clip_ellipsis(&rest, max_width, ascii));
+    }
+    wrapped
+}
