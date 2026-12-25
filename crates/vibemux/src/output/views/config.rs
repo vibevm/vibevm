@@ -8,6 +8,16 @@ use settings::{DockMode, Setting::*, SettingsIntent};
 use std::{env, fs, path::PathBuf};
 use vibe_tui_kit::widgets::RibbonTarget;
 
+fn detect_konsole() -> bool {
+    is_konsole(
+        env::var_os("KONSOLE_VERSION").is_some(),
+        env::var("TERM_PROGRAM").ok().as_deref(),
+    )
+}
+fn is_konsole(version: bool, program: Option<&str>) -> bool {
+    version || program.is_some_and(|v| v.eq_ignore_ascii_case("konsole"))
+}
+
 pub(super) fn root() -> Option<PathBuf> {
     env::var_os("VIBE_SETTINGS")
         .filter(|p| !p.is_empty())
@@ -72,7 +82,7 @@ impl Views {
             },
             vibe_tui_kit::collision::Terminal {
                 macos: cfg!(target_os = "macos"),
-                konsole: false,
+                konsole: detect_konsole(),
             },
         ));
         self.preferences = Some(prefs);
@@ -108,10 +118,17 @@ impl Views {
                 DockMode::Off => Dock::Off,
             };
         })?;
+        self.persist_preferences()
+    }
+    pub(super) fn persist_preferences(&mut self) -> Result<(), String> {
+        let prefs = self.preferences.as_ref().ok_or("missing preferences")?;
         if let Some(path) = &self.config.path {
-            if self.config.error
-                || fs::read_to_string(path).unwrap_or_default() != self.config.source
-            {
+            let current = match fs::read_to_string(path) {
+                Ok(text) => text,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+                Err(e) => return Err(e.to_string()),
+            };
+            if self.config.error || current != self.config.source {
                 return Err("settings changed".into());
             }
             if let Some(parent) = path.parent() {
@@ -178,4 +195,53 @@ impl Views {
             );
         }
     }
+}
+
+#[test]
+fn konsole_indicators_are_independent() {
+    assert!(is_konsole(true, None));
+    assert!(is_konsole(false, Some("Konsole")));
+    assert!(!is_konsole(false, Some("xterm")));
+}
+
+#[test]
+fn editor_save_delete_and_conflict() {
+    use crate::input::KeyModifiers as Mods;
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("nested/settings.toml");
+    let mut views = Views::default();
+    views.config.path = Some(path.clone());
+    views.page = "grids";
+    let d = Display {
+        width: 120,
+        height: 36,
+        tier: vibe_tui_kit::UiTier::T3,
+        lang: UiLang::En,
+    };
+    let key = |views: &mut Views, code, mods| {
+        views.grids(
+            d,
+            &mut Buffer::empty(Rect::new(0, 0, 120, 36)),
+            Some(KeyEvent::new(code, mods)),
+            &mut Pending::default(),
+            "test",
+        )
+    };
+    let saved = || {
+        VibemuxSettings::load(&fs::read_to_string(&path).unwrap(), "", "", "")
+            .unwrap()
+            .effective()
+            .grids
+            .contains_key("new")
+    };
+    key(&mut views, K::Char('n'), Mods::NONE);
+    key(&mut views, K::Char('s'), Mods::CONTROL);
+    assert!(saved());
+    key(&mut views, K::Delete, Mods::NONE);
+    assert!(!saved());
+    fs::write(&path, "# concurrent edit").unwrap();
+    key(&mut views, K::Char('n'), Mods::NONE);
+    key(&mut views, K::Char('s'), Mods::CONTROL);
+    assert!(views.config.error);
+    assert_eq!(fs::read_to_string(path).unwrap(), "# concurrent edit");
 }

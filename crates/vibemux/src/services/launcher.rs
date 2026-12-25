@@ -1,11 +1,13 @@
 //! Gallery snapshots. Only the background thread performs discovery or builds rows.
 use std::{
+    collections::HashMap,
     path::Path,
     sync::{Arc, mpsc},
     thread,
 };
 use vibe_app::{
-    Index, LauncherCatalog, Storage, SystemCatalogCache, SystemLauncher, SystemScanEnv,
+    Index, LauncherCatalog, LauncherChange, PinTarget, SettingsRoot, Storage, SystemCatalogCache,
+    SystemLauncher, SystemOrigin, SystemScanEnv,
 };
 
 #[derive(Clone, Debug)]
@@ -24,6 +26,9 @@ pub struct Entry {
     pub target: Target,
 }
 impl Entry {
+    pub fn path_command(&self) -> bool {
+        matches!(&self.target, Target::System(s) if s.origin == SystemOrigin::PathCommand && !s.terminal)
+    }
     pub fn is_tui(&self) -> bool {
         match &self.target {
             Target::InstalledTui => true,
@@ -39,7 +44,7 @@ pub fn installed(
     catalog: &LauncherCatalog,
     project: Option<&Path>,
 ) -> Vec<Entry> {
-    vibe_app::launcher_listing_all_with_system(index, storage, catalog, project, true, None)
+    vibe_app::launcher_listing_all_with_system(index, storage, catalog, project, false, None)
         .installations
         .into_iter()
         .flat_map(|app| app.launchers)
@@ -73,15 +78,34 @@ struct Snapshot {
     terminal: Arc<[Entry]>,
 }
 impl Snapshot {
-    fn build(cache: &SystemCatalogCache, mut rows: Vec<Entry>) -> Self {
-        rows.extend(cache.snapshot_immediate().entries.iter().map(|s| Entry {
-            key: s.key.clone(),
-            name: s.name.clone(),
-            terminal: s.terminal,
-            favorite: false,
-            last_started: None,
-            target: Target::System(s.clone()),
-        }));
+    fn build(
+        cache: &SystemCatalogCache,
+        mut rows: Vec<Entry>,
+        catalog: Option<&LauncherCatalog>,
+    ) -> Self {
+        let layer = catalog.map(LauncherCatalog::layer);
+        rows.extend(
+            cache
+                .snapshot_immediate()
+                .entries
+                .iter()
+                .filter(|s| {
+                    !layer
+                        .and_then(|l| l.launcher(&s.key))
+                        .is_some_and(|l| l.hidden)
+                })
+                .map(|s| Entry {
+                    key: s.key.clone(),
+                    name: s.name.clone(),
+                    terminal: s.terminal,
+                    favorite: layer.is_some_and(|l| l.pins.favorites.contains(&s.key)),
+                    last_started: None,
+                    target: Target::System(s.clone()),
+                }),
+        );
+        Self::sorted(rows)
+    }
+    fn sorted(mut rows: Vec<Entry>) -> Self {
         rows.sort_by(|a, b| {
             b.favorite
                 .cmp(&a.favorite)
@@ -95,7 +119,15 @@ impl Snapshot {
     }
 }
 
+#[derive(Clone, Copy)]
+pub enum Edit {
+    Favorite(bool),
+    Hide,
+}
+
 pub struct LauncherService {
+    root: Option<SettingsRoot>,
+    edits: HashMap<String, Edit>,
     current: Snapshot,
     pub(crate) show_all: bool,
     pending: bool,
@@ -106,22 +138,37 @@ impl LauncherService {
     pub fn new(
         cache: SystemCatalogCache,
         env: SystemScanEnv,
-        mut installed: impl FnMut() -> Vec<Entry> + Send + 'static,
+        installed: impl FnMut() -> Vec<Entry> + Send + 'static,
     ) -> Self {
-        let current = Snapshot::build(&cache, vec![]);
+        Self::with_root(cache, env, installed, None)
+    }
+    pub fn with_root(
+        cache: SystemCatalogCache,
+        env: SystemScanEnv,
+        mut installed: impl FnMut() -> Vec<Entry> + Send + 'static,
+        root: Option<SettingsRoot>,
+    ) -> Self {
+        let current = Snapshot::build(&cache, vec![], None);
         let (request, requests) = mpsc::sync_channel(1);
         let (publish, updates) = mpsc::channel();
+        let settings = root.clone();
         thread::spawn(move || {
             while requests.recv().is_ok() {
                 let scan = cache.refresh_in_background(env.clone());
                 let rows = installed();
                 let _ = scan.join();
-                if publish.send(Snapshot::build(&cache, rows)).is_err() {
+                let catalog = settings
+                    .as_ref()
+                    .and_then(|root| LauncherCatalog::load(root).ok());
+                let snapshot = Snapshot::build(&cache, rows, catalog.as_ref());
+                if publish.send(snapshot).is_err() {
                     break;
                 }
             }
         });
         Self {
+            root,
+            edits: HashMap::new(),
             current,
             show_all: false,
             pending: false,
@@ -139,10 +186,52 @@ impl LauncherService {
     pub fn poll_refresh(&mut self) -> bool {
         if let Ok(snapshot) = self.updates.try_recv() {
             self.current = snapshot;
+            self.apply_edits();
+            if self.root.is_some() {
+                self.edits.clear();
+            }
             self.pending = false;
             true
         } else {
             false
+        }
+    }
+    // Retain session edits across scans, including a refresh already in flight.
+    fn apply_edits(&mut self) {
+        if self.edits.is_empty() {
+            return;
+        }
+        let mut rows = self.current.all.to_vec();
+        rows.retain_mut(|row| {
+            match self.edits.get(&row.key) {
+                Some(Edit::Hide) => return false,
+                Some(Edit::Favorite(pin)) => row.favorite = *pin,
+                None => (),
+            }
+            true
+        });
+        self.current = Snapshot::sorted(rows);
+    }
+    pub fn edit(&mut self, key: String, edit: Edit) -> Result<(), vibe_app::AppError> {
+        if let Some(root) = &self.root {
+            match edit {
+                Edit::Favorite(true) => vibe_app::app_pin(root, &key, PinTarget::Favorites)?,
+                Edit::Favorite(false) => vibe_app::app_unpin(root, &key, PinTarget::Favorites)?,
+                Edit::Hide => vibe_app::launcher_override(root, &key, LauncherChange::Hide)?,
+            };
+        }
+        self.edits.insert(key, edit);
+        self.apply_edits();
+        if self.root.is_some() && !self.pending {
+            self.edits.clear();
+        }
+        Ok(())
+    }
+    pub fn hidden_graphical_count(&self) -> usize {
+        if self.show_all {
+            0
+        } else {
+            self.current.all.len() - self.current.terminal.len()
         }
     }
     pub fn toggle_show_all(&mut self) {

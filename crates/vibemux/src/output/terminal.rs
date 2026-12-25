@@ -210,6 +210,34 @@ fn buffered_key(input: &mut impl io::BufRead) -> io::Result<Vec<u8>> {
     }
     Ok(key)
 }
+fn detect_ssh_host() -> Option<String> {
+    ssh_host(
+        |key| env::var(key).ok(),
+        || std::fs::read_to_string("/etc/hostname").ok(),
+    )
+}
+fn ssh_host(
+    get: impl Fn(&str) -> Option<String>,
+    fallback: impl FnOnce() -> Option<String>,
+) -> Option<String> {
+    if !["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"]
+        .into_iter()
+        .any(|key| get(key).is_some_and(|s| !s.is_empty()))
+    {
+        return None;
+    }
+    ["HOSTNAME", "COMPUTERNAME"]
+        .into_iter()
+        .filter_map(get)
+        .chain(std::iter::once_with(fallback).flatten())
+        .map(|s| s.trim().to_owned())
+        .find(|s| {
+            !s.is_empty()
+                && !s.starts_with('-')
+                && s.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+        })
+}
 pub(super) fn drive(mut link: Link, opening: &str, fresh: bool) -> io::Result<()> {
     let tty = io::stdin().is_terminal() && io::stdout().is_terminal();
     let guard = tty.then(Raw::enter).transpose()?;
@@ -303,7 +331,7 @@ pub(super) fn drive(mut link: Link, opening: &str, fresh: bool) -> io::Result<()
                 name: &name,
                 desktops: response.counts.0,
                 windows: response.counts.1,
-                ssh_host: None
+                ssh_host: detect_ssh_host().as_deref()
             }
         );
     }
@@ -314,4 +342,21 @@ pub(super) fn drive(mut link: Link, opening: &str, fresh: bool) -> io::Result<()
         (false, false) => println!("[detached (from session {name})]"),
     }
     Ok(())
+}
+
+#[test]
+fn ssh_requires_a_session_and_uses_the_server_name() {
+    assert_eq!(ssh_host(|_| Some(String::new()), || panic!()), None);
+    for flag in ["SSH_CLIENT", "SSH_TTY", "SSH_CONNECTION"] {
+        let get = |key: &str| (key == flag || key == "COMPUTERNAME").then(|| "server".into());
+        assert_eq!(ssh_host(get, || panic!()).as_deref(), Some("server"));
+    }
+    assert_eq!(
+        ssh_host(
+            |key| (key == "SSH_CLIENT").then(|| "client".into()),
+            || Some("remote\n".into())
+        )
+        .as_deref(),
+        Some("remote")
+    );
 }

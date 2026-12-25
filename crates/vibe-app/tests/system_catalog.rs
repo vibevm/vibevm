@@ -56,6 +56,19 @@ fn fixture(root: &Path) -> SystemScanEnv {
     }
 }
 #[test]
+fn system_catalog_w3m_is_terminal() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = fixture(dir.path());
+    let bin = &env.path_dirs[0];
+    let exe = |name: &str| bin.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    fs::rename(exe("htop"), exe("w3m")).unwrap();
+    assert!(
+        env.scan()
+            .iter()
+            .any(|r| r.key == "system:path:w3m" && r.terminal)
+    );
+}
+#[test]
 fn injected_only() {
     let dir = tempfile::tempdir().unwrap();
     let env = fixture(dir.path());

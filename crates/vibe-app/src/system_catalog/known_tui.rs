@@ -2,6 +2,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-059#launcher-catalog");
 const INTERACTIVE: &[&str] = &[
     "vim",
+    "w3m",
     "nvim",
     "nano",
     "emacs",

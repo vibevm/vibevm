@@ -64,7 +64,8 @@ const TABS: &[(Entry, &[Entry])] = &[
         Entry("Windows", "Окна", "О", "W", ""),
         &[
             Entry("New window", "Новое окно", "□", "n", "new-window"),
-            Entry("All windows", "Все окна", "▦", "a", "expose"),
+            Entry("All windows", "Все окна", "▦", "w", "expose"),
+            Entry("Launch", "Запуск", "⊕", "a", "launch"),
             Entry("Minimize", "Свернуть", "−", "m", "minimize"),
             Entry("Floating", "Плавающее", "◱", "f", "toggle-floating"),
             Entry("Close", "Закрыть", "✕", "x", "close-window"),
@@ -355,4 +356,19 @@ pub fn ribbon(
         },
         hits,
     })
+}
+
+#[test]
+fn launch_has_a_unique_windows_tip() {
+    assert_eq!(TABS.len(), 7);
+    for lang in [UiLang::En, UiLang::Ru] {
+        let tips = key_tips(lang);
+        let tab = tips.iter().find(|t| t.action == "new-window").unwrap().tab;
+        let actions: Vec<_> = tips
+            .iter()
+            .filter(|t| t.tab == tab && t.key == 'a')
+            .map(|t| t.action)
+            .collect();
+        assert_eq!(actions, ["launch"]);
+    }
 }

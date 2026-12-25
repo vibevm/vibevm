@@ -178,6 +178,7 @@ impl Views {
         let gallery = self
             .gallery
             .get_or_insert_with(|| grids::Gallery::load(prefs));
+        let mut changed = false;
         if self.page == "editor"
             && let Some(editor) = &mut self.editor
         {
@@ -186,6 +187,7 @@ impl Views {
                     grid_editor::Effect::Save(layout) => {
                         if layout.save(prefs).is_ok() {
                             *gallery = grids::Gallery::load(prefs);
+                            changed = true;
                         }
                         self.page = "grids";
                     }
@@ -194,41 +196,45 @@ impl Views {
                 }
             }
             editor.render(b, d.tier);
-            return;
-        }
-        if let Some(action) = key.and_then(|k| gallery.key(k.code)) {
-            use grids::Action::*;
-            match action {
-                Apply(spec) => {
-                    out.script = spec
-                        .to_vmx1()
-                        .map(|s| format!("select-layout '{}'", s.replace('\'', "'\\''")));
-                    self.close();
-                    return;
-                }
-                Edit(layout) => {
-                    self.editor = grid_editor::Editor::new(layout);
-                    self.page = "editor";
-                }
-                New => {
-                    let mut layout = gallery.grids[gallery.selected].clone();
-                    layout.spec.name = "New".into();
-                    layout.spec.id = "new".into();
-                    self.editor = grid_editor::Editor::new(layout);
-                    self.page = "editor";
-                }
-                Back => {
-                    self.close();
-                    return;
-                }
-                Delete(id) => {
-                    if prefs.remove_grid(&id).is_ok() {
-                        *gallery = grids::Gallery::load(prefs);
+        } else {
+            if let Some(action) = key.and_then(|k| gallery.key(k.code)) {
+                use grids::Action::*;
+                match action {
+                    Apply(spec) => {
+                        out.script = spec
+                            .to_vmx1()
+                            .map(|s| format!("select-layout '{}'", s.replace('\'', "'\\''")));
+                        self.close();
+                        return;
                     }
+                    Edit(layout) => {
+                        self.editor = grid_editor::Editor::new(layout);
+                        self.page = "editor";
+                    }
+                    New => {
+                        let mut layout = gallery.grids[gallery.selected].clone();
+                        layout.spec.name = "New".into();
+                        layout.spec.id = "new".into();
+                        self.editor = grid_editor::Editor::new(layout);
+                        self.page = "editor";
+                    }
+                    Back => {
+                        self.close();
+                        return;
+                    }
+                    Delete(id) => {
+                        if prefs.remove_grid(&id).is_ok() {
+                            *gallery = grids::Gallery::load(prefs);
+                            changed = true;
+                        }
+                    }
+                    Default(_) => (),
                 }
-                Default(_) => (),
             }
+            gallery.render(b, d.tier, 1, name);
         }
-        gallery.render(b, d.tier, 1, name);
+        if changed && self.persist_preferences().is_err() {
+            self.config.error = true;
+        }
     }
 }

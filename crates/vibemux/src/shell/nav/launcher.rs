@@ -23,7 +23,7 @@ pub struct Details {
 pub struct Launcher {
     entries: Arc<[Entry]>,
     pub details: HashMap<String, Details>,
-    /// Optional provider labels and usage summaries from an offline catalog.
+    pub hidden_graphical: usize,
     pub path_commands: Option<String>,
     pub providers: HashMap<String, String>,
     pub usage: HashMap<String, String>,
@@ -40,10 +40,32 @@ impl Launcher {
     /// Request discovery once; the first paint uses the last published rows.
     pub fn open(service: &mut LauncherService) -> Self {
         service.open_launch_gallery();
-        Self {
-            show_all: service.show_all,
-            ..Self::from_snapshot(service.all())
+        let mut launcher = Self::default();
+        launcher.sync(service);
+        launcher
+    }
+    pub(crate) fn sync(&mut self, service: &LauncherService) {
+        self.show_all = service.show_all;
+        self.hidden_graphical = service.hidden_graphical_count();
+        self.entries = service.all();
+        self.details.clear();
+        let mut paths = 0;
+        for row in self.entries.iter() {
+            if let Target::System(s) = &row.target {
+                paths += usize::from(row.path_command());
+                self.details.insert(
+                    row.key.clone(),
+                    Details {
+                        description: s
+                            .description
+                            .clone()
+                            .unwrap_or_else(|| s.executable.display().to_string()),
+                        ..Default::default()
+                    },
+                );
+            }
         }
+        self.path_commands = Some(paths.to_string());
     }
 
     pub fn from_snapshot(entries: Arc<[Entry]>) -> Self {
@@ -57,7 +79,7 @@ impl Launcher {
         if !service.poll_refresh() {
             return false;
         }
-        self.entries = service.all();
+        self.sync(service);
         true
     }
 
@@ -67,7 +89,7 @@ impl Launcher {
         self.show_all = !self.show_all;
         if let Some(service) = service {
             service.toggle_show_all();
-            self.entries = service.all();
+            self.hidden_graphical = service.hidden_graphical_count();
         }
     }
 
@@ -83,7 +105,9 @@ impl Launcher {
         let mut recent = Vec::new();
         let mut installed = Vec::new();
         let mut system = Vec::new();
-        for entry in self.entries.iter().filter(|e| self.show_all || e.terminal) {
+        for entry in self.entries.iter().filter(|e| {
+            self.show_all || e.terminal || (e.path_command() && (e.favorite || !needle.is_empty()))
+        }) {
             let info = self.details.get(&entry.key);
             let description = info.map_or("", |d| d.description.as_str());
             if !needle.is_empty()
@@ -96,12 +120,14 @@ impl Launcher {
                 && !self.providers.contains_key(&entry.key);
             let source = if local {
                 "vibe"
+            } else if entry.path_command() {
+                l.tr("system · PATH", "система · PATH")
             } else {
                 self.providers
                     .get(&entry.key)
                     .map_or("system", String::as_str)
             };
-            let kind = if !entry.terminal {
+            let kind = if !entry.terminal && !entry.path_command() {
                 "GUI"
             } else if entry.is_tui() || info.is_some_and(|d| d.tui) {
                 "tui"
@@ -392,8 +418,19 @@ impl Launcher {
                 }
             }
         }
+        let counted;
         let msg = if self.show_all {
             l.tr("All applications · ", "Все приложения · ")
+        } else if self.hidden_graphical > 0 {
+            counted = format!(
+                "{} ({}) · ",
+                l.tr(
+                    "Graphical applications hidden",
+                    "Графические приложения скрыты"
+                ),
+                self.hidden_graphical
+            );
+            &counted
         } else {
             l.tr(
                 "Graphical applications hidden · ",
