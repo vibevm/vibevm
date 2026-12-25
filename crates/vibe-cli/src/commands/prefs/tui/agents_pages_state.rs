@@ -15,6 +15,18 @@ use rat_salsa::Control;
 use ratatui_crossterm::crossterm::event::{Event, KeyCode as K, KeyEventKind};
 use std::collections::BTreeMap;
 
+pub(super) struct Host {
+    pub icon: &'static str,
+    pub name: &'static str,
+    pub kind: &'static str,
+    pub status: &'static str,
+    pub count: &'static str,
+    pub path: &'static str,
+    pub address: &'static str,
+    pub key: &'static str,
+    pub fingerprint: Option<[&'static str; 2]>,
+    pub trusted: bool,
+}
 #[derive(Default)]
 pub(crate) struct AgentsPagesState {
     pub(super) draft: Settings,
@@ -23,6 +35,12 @@ pub(crate) struct AgentsPagesState {
     pub(super) selected: [usize; 9],
     pub(super) offset: [usize; 9],
     pub(super) edit: Option<String>,
+    pub(super) hosts: Vec<Host>,
+    pub(super) host_index: usize,
+    pub(super) local_shells: bool,
+    pub(super) host_confirm: Option<DangerModalState>,
+    pub(super) usage: Option<[usize; 3]>,
+    pub(super) awake_by: Option<String>,
     pub(super) reset_confirm: Option<DangerModalState>,
     // The stage only stores provider IDs; never invent agent names or dates.
     pub(super) details: BTreeMap<String, (String, String)>,
@@ -152,7 +170,7 @@ impl Field {
                 } else {
                     s.limit.saturating_add(1)
                 }
-                .clamp(1, 4096)
+                .clamp(16, 1024)
             }
             _ => {}
         }
@@ -168,7 +186,7 @@ impl Field {
                 let Ok(n) = text.parse::<usize>() else {
                     return false;
                 };
-                if self == Limit && (1..=4096).contains(&n) && s.limit().editable {
+                if self == Limit && (16..=1024).contains(&n) && s.limit().editable {
                     s.limit = n
                 } else if self == Scroll && (1..=100000).contains(&n) {
                     s.scrollback = n
@@ -235,7 +253,9 @@ impl PrefsApp {
         pages::index(self.open_page.as_deref()?)
     }
     pub(super) fn agent_captures(&self) -> bool {
-        self.agents.edit.is_some() || self.agents.reset_confirm.is_some()
+        self.agents.edit.is_some()
+            || self.agents.reset_confirm.is_some()
+            || self.agents.host_confirm.is_some()
     }
     pub(super) fn agent_input(&mut self, event: &Event) -> Option<Control<super::AppEvent>> {
         let Event::Key(k) = event else { return None };
@@ -244,6 +264,19 @@ impl PrefsApp {
             return Some(Control::Unchanged);
         }
         let a = &mut self.agents;
+        if let Some(m) = &mut a.host_confirm {
+            match m.handle_key(*k) {
+                DangerOutcome::Cancelled => a.host_confirm = None,
+                DangerOutcome::Confirmed => {
+                    if let Some(host) = a.hosts.get_mut(a.host_index) {
+                        host.trusted = true;
+                    }
+                    a.host_confirm = None;
+                }
+                _ => {}
+            }
+            return Some(Control::Changed);
+        }
         if let Some(m) = &mut a.reset_confirm {
             match m.handle_key(*k) {
                 DangerOutcome::Cancelled => a.reset_confirm = None,
@@ -298,7 +331,37 @@ impl PrefsApp {
                 return Some(self.request_leave(false));
             }
             _ if !self.form_focused => return None,
+            K::Esc if page == 8 && a.local_shells => a.local_shells = false,
             K::Esc => return Some(self.request_leave(false)),
+            code if page == 8 && !a.local_shells => {
+                let last = a.hosts.len().saturating_sub(1);
+                match code {
+                    K::Down => a.host_index = (a.host_index + 1).min(last),
+                    K::Up => a.host_index = a.host_index.saturating_sub(1),
+                    K::Home | K::PageUp => a.host_index = 0,
+                    K::End | K::PageDown => a.host_index = last,
+                    K::Enter if a.host_index == 0 => a.local_shells = true,
+                    K::Enter | K::Char('p' | 'P' | 'п' | 'П') => {
+                        if let Some(host) = a.hosts.get(a.host_index)
+                            && !host.trusted
+                            && host.fingerprint.is_some()
+                        {
+                            a.host_confirm = Some(DangerModalState::new())
+                        }
+                    }
+                    K::Char('n' | 'N') | K::Delete => {
+                        self.flash = Some(
+                            self.lang
+                                .tr(
+                                    "Host management unavailable",
+                                    "Управление хостами недоступно",
+                                )
+                                .into(),
+                        )
+                    }
+                    _ => return None,
+                }
+            }
             K::Down => a.selected[page] = (i + 1).min(last),
             K::Up => a.selected[page] = i.saturating_sub(1),
             K::PageDown => a.selected[page] = (i + 7).min(last),

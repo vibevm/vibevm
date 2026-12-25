@@ -79,7 +79,16 @@ pub(super) fn agent_footer(r: Rect, b: &mut Buffer, app: &PrefsApp, title: &str)
     use crate::commands::tree::tui::theme::Role;
     let (t, l) = (&app.theme, app.lang);
     let compact = r.width < 90;
-    let (name, hint, style) = if app.agents.reset_confirm.is_some() {
+    let (name, hint, style) = if app.agents.host_confirm.is_some() {
+        (
+            l.tr("Confirmation", "Подтверждение"),
+            l.tr(
+                "host key trust — Cancel focused by default",
+                "доверие ключу — фокус по умолчанию на «Отмена»",
+            ),
+            t.role_fg(Role::Love),
+        )
+    } else if app.agents.reset_confirm.is_some() {
         (
             l.tr("Confirmation", "Подтверждение"),
             l.tr(
@@ -99,6 +108,15 @@ pub(super) fn agent_footer(r: Rect, b: &mut Buffer, app: &PrefsApp, title: &str)
                 "↑↓ — page · Tab — settings",
                 "↑↓ — страница · Tab — настройки",
             )
+        } else if app.agent_page() == Some(8) && !app.agents.local_shells {
+            if compact {
+                l.tr(
+                    "↑↓ host · Enter details · P test",
+                    "↑↓ хост · Enter подробнее · П связь",
+                )
+            } else {
+                l.tr("↑↓ — host · Enter — details · P — test connection · N — add · Del — remove","↑↓ — хост · Enter — подробнее · П — проверить связь · N — добавить · Del — убрать")
+            }
         } else if compact {
             l.tr(
                 "↑↓ field · ←→ value · Tab pages",
@@ -463,4 +481,85 @@ fn render_unsaved(area: Rect, buf: &mut Buffer, app: &PrefsApp, choice: usize, h
     for (i, rect) in Modal::paint(area, &spec, &app.theme, buf).items {
         hits.push(rect, HitTarget::UnsavedSettings(options[i].0));
     }
+}
+
+use crate::commands::tree::tui::ui::DangerModalState;
+pub(super) fn confirm(
+    a: &PrefsApp,
+    r: Rect,
+    b: &mut Buffer,
+    state: &DangerModalState,
+    hits: &mut HitMap,
+) {
+    use crate::commands::tree::tui::{
+        theme::Role,
+        ui::{DangerModal, DangerRow},
+    };
+    let l = a.lang;
+    let host = &a.agents.hosts[a.agents.host_index];
+    let Some([first, last]) = host.fingerprint else {
+        return;
+    };
+    let rows = [
+        (l.tr("Address", "Адрес"), host.address, Role::Text),
+        (l.tr("Key", "Ключ"), host.key, Role::Subtext),
+        (l.tr("Fingerprint", "Отпечаток"), first, Role::Gold),
+        ("", last, Role::Gold),
+    ]
+    .into_iter()
+    .map(|(label, value, role)| DangerRow {
+        glyph: String::new(),
+        glyph_role: Role::Muted,
+        name: label.into(),
+        detail: String::new(),
+        status: format!(
+            "{value:width$}",
+            width = usize::from(r.width.min(68).saturating_sub(20))
+        ),
+        status_role: role,
+    })
+    .collect();
+    let title = format!(
+        "{} {} — {}",
+        l.tr("First connection to", "Первое подключение к"),
+        host.name,
+        l.tr("trust host key?", "довериться ключу?")
+    );
+    let intro = l.tr(
+        "vibevm sees this host for the first time. Verify the fingerprint with whoever granted access to avoid sending agents to the wrong machine.",
+        "vibevm видит этот хост впервые. Сверьте отпечаток с тем, кто выдал доступ, — иначе можно отдать агентам чужую машину.",
+    );
+    let hint = if r.width < 68 {
+        l.tr(
+            "Enter cancel · Tab switch · C copy fingerprint · Esc",
+            "Enter отмена · Tab выбор · С копировать отпечаток · Esc",
+        )
+    } else {
+        l.tr(
+            "Enter — cancel · Tab — switch · C — copy fingerprint · Esc",
+            "Enter — отмена · Tab — к кнопке · С — копировать отпечаток · Esc",
+        )
+    };
+    let saved = l.tr(
+        "Trust saves the key to ~/.ssh/known_hosts.",
+        "После доверия ключ запишется в ~/.ssh/known_hosts.",
+    );
+    let changed = l.tr(
+        "If the key changes, vibevm stops the connection.",
+        "Если позже ключ сменится, vibevm остановит подключение.",
+    );
+    DangerModal::new(intro, vec![], hint, l)
+        .with_title(&title)
+        .with_affected("", rows, None)
+        .with_unaffected(vec![
+            (String::new(), Role::Subtext, saved.into()),
+            (String::new(), Role::Muted, changed.into()),
+        ])
+        .with_offset(8, 0)
+        .with_max_width(68)
+        .with_buttons(
+            l.tr("Cancel", "Отмена"),
+            l.tr("Trust and connect", "Довериться и подключить"),
+        )
+        .render_with_hits(r, b, &a.theme, state, hits);
 }

@@ -37,6 +37,15 @@ pub(super) fn show(b: &mut Buffer, r: Rect, y: u16, line: L, t: &Theme) {
                 .replace('○', "o")
                 .replace(['─', '—'], "-")
                 .replace('·', ".")
+                .replace(['▣', '▢'], "#")
+                .replace('◉', "@")
+                .replace('⇄', "=")
+                .replace(['×', '⊘'], "x")
+                .replace('☾', "*")
+                .replace('⏳', "!")
+                .replace('█', "#")
+                .replace('░', ".")
+                .replace(['«', '»'], "\"")
                 .replace('✎', "_")
                 .replace('…', "...")
                 .replace("↑↓", "UD")
@@ -116,7 +125,7 @@ fn tree(b: &mut Buffer, r: Rect, app: &PrefsApp) {
         t,
     );
 }
-fn control(v: Value, app: &PrefsApp, sel: bool) -> L {
+pub(super) fn control(v: Value, app: &PrefsApp, sel: bool) -> L {
     let (t, l) = (&app.theme, app.lang);
     let band = t.surface_band();
     let mut line = L::default();
@@ -268,7 +277,7 @@ fn block(app: &PrefsApp, row: &pages::Row, sel: bool, w: usize) -> Vec<L> {
         lines.push(L::default());
         lines.push(Line::from(vec![
             span(format!("{} ", row.section), t.role_fg_bold(Role::Iris)),
-            span("─".repeat(n), t.border()),
+            span(rule(n), t.border()),
         ]));
     }
     let f = row.field;
@@ -329,14 +338,6 @@ fn block(app: &PrefsApp, row: &pages::Row, sel: bool, w: usize) -> Vec<L> {
         Scroll if sel => l.tr(
             "More lines use more memory per window: 10k ≈ 4 MB.",
             "Больше строк — больше памяти на каждое окно: 10 тыс ≈ 4 МБ.",
-        ),
-        Limit if !app.agents.draft.limit().editable => l.tr(
-            "1–4096 · set by environment (read only)",
-            "1–4096 · задано окружением (только чтение)",
-        ),
-        Limit => l.tr(
-            "Min 1 · max 4096. New windows wait at the limit.",
-            "Мин. 1 · макс. 4096. При достижении лимита новые окна ждут.",
         ),
         _ => "",
     };
@@ -419,7 +420,7 @@ fn body(app: &mut PrefsApp, page: usize, b: &mut Buffer, r: Rect) {
                     Rect::new(r.x, r.y + y as u16, r.width, 1),
                     t.surface_raised(),
                 );
-                show(b, r, y as u16, Line::styled("▌", t.settings_accent()), t)
+                stripe(b, r, y as u16, t)
             }
             show(b, inner, y as u16, line, t);
             y += 1;
@@ -466,7 +467,9 @@ pub(super) fn draw(r: Rect, b: &mut Buffer, app: &mut PrefsApp, page: usize, hit
         tree(b, frame, app)
     } else {
         let inner = panel(b, right, &app.theme, title, app.form_focused);
-        body(app, page, b, inner)
+        if !super::agents_render_more::draw(app, page, b, inner) {
+            body(app, page, b, inner)
+        }
     }
     let t = &app.theme;
     show(
@@ -485,6 +488,9 @@ pub(super) fn draw(r: Rect, b: &mut Buffer, app: &mut PrefsApp, page: usize, hit
         t,
     );
     super::render::agent_footer(r, b, app, title);
+    if let Some(state) = &app.agents.host_confirm {
+        super::render::confirm(app, frame, b, state, hits);
+    }
     if let Some(state) = &app.agents.reset_confirm {
         let rows = app
             .agents
@@ -545,4 +551,45 @@ pub(super) fn draw(r: Rect, b: &mut Buffer, app: &mut PrefsApp, page: usize, hit
         .with_buttons(l.tr("Cancel", "Отмена"), l.tr("Reset", "Сбросить"))
         .render_with_hits(frame, b, t, state, hits);
     }
+}
+
+pub(super) fn layer(a: &PrefsApp) -> L {
+    let (t, l) = (&a.theme, a.lang);
+    let sub = t.role_fg(Role::Subtext);
+    let changes = match a.agents.dirty {
+        0 => l
+            .tr("no unsaved changes", "несохранённых изменений нет")
+            .into(),
+        1 => l.tr("changed: 1 setting", "изменено: 1 настройка").into(),
+        n => format!("{}: {n}", l.tr("changed", "изменено")),
+    };
+    if a.agents.layer_info {
+        return Line::styled(
+            l.tr(
+                "L1 only · user settings",
+                "Только L1 · пользовательские настройки",
+            ),
+            sub,
+        );
+    }
+    Line::from(vec![
+        span(l.tr("Write layer: ", "Слой записи: "), sub),
+        span("L1", t.role_fg_bold(Role::Text)),
+        span(
+            format!(" ({}) · {changes}", l.tr("user", "пользователь")),
+            sub,
+        ),
+    ])
+}
+
+pub(super) fn stripe(b: &mut Buffer, r: Rect, y: u16, t: &Theme) {
+    show(b, r, y, Line::styled("▌", t.settings_accent()), t)
+}
+
+pub(super) fn meter(fill: usize, width: usize) -> (String, String) {
+    ("█".repeat(fill), "░".repeat(width - fill))
+}
+
+pub(super) fn rule(n: usize) -> String {
+    "─".repeat(n)
 }

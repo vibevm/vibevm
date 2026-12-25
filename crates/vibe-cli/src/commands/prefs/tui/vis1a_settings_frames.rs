@@ -19,7 +19,7 @@ use ratatui_core::{
 };
 use ratatui_crossterm::crossterm::event::{Event, KeyCode as K, KeyEvent, KeyModifiers};
 use vibe_settings::{loader::LayeredRaw, resolver::resolve, schema::Schema};
-fn fixture(page: usize, l: UiLang, tier: Tier) -> PrefsApp {
+pub(super) fn fixture(page: usize, l: UiLang, tier: Tier) -> PrefsApp {
     let schema = Schema::new();
     let prefs = resolve(
         LayeredRaw::default(),
@@ -61,10 +61,10 @@ fn fixture(page: usize, l: UiLang, tier: Tier) -> PrefsApp {
     app.agents.selected[2] = 2;
     app
 }
-fn key(app: &mut PrefsApp, k: K) {
+pub(super) fn key(app: &mut PrefsApp, k: K) {
     let _ = input::handle(&Event::Key(KeyEvent::new(k, KeyModifiers::NONE)), app).unwrap();
 }
-fn frame(app: &mut PrefsApp, w: u16, h: u16) -> Buffer {
+pub(super) fn frame(app: &mut PrefsApp, w: u16, h: u16) -> Buffer {
     let (t, l) = (&app.theme, app.lang);
     let mut b = Buffer::empty(Rect::new(0, 0, w, h));
     b.set_style(b.area, t.base());
@@ -124,7 +124,7 @@ fn frame(app: &mut PrefsApp, w: u16, h: u16) -> Buffer {
 fn tier_ascii(t: &Theme) -> bool {
     t.tier() == Tier::T0
 }
-fn text(app: &mut PrefsApp, w: u16, h: u16) -> String {
+pub(super) fn text(app: &mut PrefsApp, w: u16, h: u16) -> String {
     frame(app, w, h)
         .content()
         .chunks(w as usize)
@@ -194,19 +194,19 @@ fn terminal_scroll_and_edit() {
 fn limits_and_power() {
     let mut a = fixture(5, Ru, Tier::T3);
     let s = text(&mut a, 120, 36);
-    assert!(s.contains("4096") && s.contains("Мин. 1"));
-    for k in [K::Enter, K::Char('4'), K::Enter] {
+    assert!(s.contains("от 16 до 1024"));
+    for k in [K::Enter, K::Char('4'), K::Char('0'), K::Enter] {
         key(&mut a, k)
     }
-    assert_eq!(a.agents.draft.limit, 4);
+    assert_eq!(a.agents.draft.limit, 40);
     let mut a = fixture(6, Ru, Tier::T3);
     for (w, h) in [(120, 36), (64, 24)] {
         let s = text(&mut a, w, h);
         for label in [
-            "не давать уснуть",
-            "только пока работают агенты",
-            "не мешать",
-            "Не выключать экран",
+            "Не давать компьютеру уснуть",
+            "пока агенты работают",
+            "всегда",
+            "Не гасить экран",
         ] {
             assert!(s.contains(label), "{s}");
         }
@@ -219,12 +219,20 @@ fn limits_and_power() {
     key(&mut a, K::Enter);
     assert!(a.agents.draft.screen);
 }
-fn ansi(b: &Buffer) -> String {
+pub(super) fn ansi(b: &Buffer) -> String {
     use std::fmt::Write;
     let mut out = String::new();
     for row in b.content().chunks(b.area.width as usize) {
         let mut prev = None;
+        // Ratatui reserves continuation cells for wide symbols; the terminal
+        // advances across those columns when it writes the leading cell.
+        let mut continuation = 0;
         for cell in row {
+            if continuation > 0 {
+                continuation -= 1;
+                continue;
+            }
+            continuation = Span::raw(cell.symbol()).width().saturating_sub(1);
             let style = cell.style();
             if prev != Some(style) {
                 out.push_str("\x1b[0");
