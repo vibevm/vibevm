@@ -36,7 +36,7 @@ pub(super) fn ansi(buf: &Buffer) -> String {
 }
 
 use super::super::{
-    Screen,
+    Screen, WorkspaceApp,
     agents_pult::Pult,
     search_everywhere::{Category, Item, Match, SearchState, Target as SearchTarget},
     search_render,
@@ -45,7 +45,7 @@ use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::{
         theme::{PaletteName, Role, Theme, Tier},
-        ui::system::wrap::truncate_tail,
+        ui::editor_chrome::*,
     },
 };
 pub(super) fn fold21(fixture: fn() -> Pult) {
@@ -86,47 +86,6 @@ pub(super) fn fold21(fixture: fn() -> Pult) {
     page.key(K::Enter, &mut p.stage.settings);
     p.stage.page = Some(page);
     save(&mut p, "02-grants-reset-prompt-ru-T3.ansi");
-}
-fn fixture(ru: bool, area: Rect, b: &mut Buffer, t: &Theme) -> (Stage, Id) {
-    let mut st = Stage {
-        ru,
-        ..Default::default()
-    };
-    let id = Id::Agent(vibe_agents::sets::HostQualifiedId {
-        host: "local".into(),
-        id: "agent-1".into(),
-    });
-    let mut term = Terminal::new(area.width as usize, (area.height - 1) as usize, 10);
-    term.feed(b"  Bash(cargo test -p auth retry)\r\n    running 6 tests\r\n    test retry::backoff_caps ... ok\r\n    test retry::gives_up_after_6 ... FAILED\r\n\r\n    src/auth/retry.rs:131:9\r\n    assertion failed: attempts <= 6\r\n\r\n  Update src/auth/client.rs:48\r\n    let delay = backoff(attempt);\r\n\r\n  See https://example.org/retry\r\n\r\n  Test src/auth/retry_test.rs:55\r\n    expected: 6 attempts, actual: 7");
-    let s = Session {
-        shell: true,
-        hosted: true,
-        title: "auth-retry".into(),
-        branch: "feat/auth-retry".into(),
-        attention: Some(vibe_agents::AttentionState::Asking),
-        ..Default::default()
-    };
-    s.display.draw(
-        &term,
-        b,
-        Rect::new(area.x, area.y + 1, area.width, area.height - 1),
-        &st.settings.appearance,
-        true,
-        t.tier() == Tier::T0,
-        ru,
-    );
-    st.sessions.insert(
-        id.clone(),
-        Session {
-            terminal: Some(Arc::new(Mutex::new(term))),
-            ..s
-        },
-    );
-    st.order.push(id.clone());
-    st.place(id.clone(), 1, false);
-    st.layout.area = area;
-    st.layout.rail = false;
-    (st, id)
 }
 fn search(l: UiLang) -> SearchState {
     let mut state = SearchState::default();
@@ -185,13 +144,45 @@ fn search(l: UiLang) -> SearchState {
     state.selected = 2;
     state
 }
-fn draw(b: &mut Buffer, t: &Theme, x: u16, y: u16, text: &str, role: Role) {
-    b.set_string(
-        x,
-        y,
-        truncate_tail(text, (b.area.right() - x).into(), t.tier()),
-        t.role_fg(role),
+#[path = "vis1b_m4_m9_shell.rs"]
+mod shell;
+
+fn footer(
+    b: &mut Buffer,
+    t: &Theme,
+    l: UiLang,
+    parts: &[(&str, Role)],
+    keys: &[(&str, &str)],
+    editor: bool,
+) {
+    let a = Rect::new(0, b.area.height - 2, b.area.width, 1);
+    let segments = parts
+        .iter()
+        .map(|&(text, role)| StatusSegmentStyled {
+            text: text.into(),
+            role: Some(role),
+            bold: false,
+        })
+        .collect::<Vec<_>>();
+    let (left, right) = if editor {
+        (l.tr("Text", "Текст"), l.tr("Tree", "Дерево"))
+    } else {
+        (l.tr("Desk", "Пульт"), l.tr("Agent", "Агент"))
+    };
+    draw_agents_status(
+        a,
+        &segments,
+        Some(&ModeToggle {
+            left: left.into(),
+            right: right.into(),
+            right_active: false,
+        }),
+        t,
+        b,
     );
+    if !keys.is_empty() {
+        draw_agents_fkeys(Rect { y: a.y + 1, ..a }, keys, t, b);
+    }
 }
 #[test]
 fn supplementary_frames() {
@@ -199,6 +190,9 @@ fn supplementary_frames() {
         return;
     };
     std::fs::create_dir_all(&dir).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("vibevm");
+    std::fs::create_dir_all(&root).unwrap();
     for (l, tier, w, h) in [
         (UiLang::Ru, Tier::T3, 120, 36),
         (UiLang::En, Tier::T3, 120, 36),
@@ -206,7 +200,7 @@ fn supplementary_frames() {
         (UiLang::Ru, Tier::T3, 64, 24),
     ] {
         let ru = l == UiLang::Ru;
-        let t = Theme::new(PaletteName::RosePine, tier);
+        let t = Theme::new(PaletteName::MisanthropicDark, tier);
         let save = |name: &str, b: &Buffer| {
             let lang = if ru { "ru" } else { "en" };
             std::fs::write(
@@ -217,132 +211,56 @@ fn supplementary_frames() {
         };
         let all = Rect::new(0, 0, w, h);
         let mut base = Buffer::empty(all);
-        base.set_style(all, t.panel());
-        let x = if w > 90 { 30 } else { 0 };
-        let area = Rect::new(x, 4, w - x, h - 7);
-        draw(
-            &mut base,
-            &t,
-            1,
-            0,
-            l.tr("vibevm  >  Agents  >  Desk", "vibevm  >  Агенты  >  Пульт"),
-            Role::Text,
-        );
-        draw(
-            &mut base,
-            &t,
-            1,
-            1,
-            l.tr(
-                "1 Agents   2 Files   3 Tree   4 Log   5 Tasks",
-                "1 Агенты   2 Файлы   3 Дерево   4 Журнал   5 Задачи",
-            ),
-            Role::Iris,
-        );
-        draw(
-            &mut base,
-            &t,
-            1,
-            3,
-            l.tr(
-                "F9 | Agent    Text    View    Review",
-                "F9 | Агент    Текст    Вид    Проверка",
-            ),
-            Role::Subtext,
-        );
-        if x > 0 {
-            base.set_style(Rect::new(0, 4, x, h - 7), t.surface_band());
-            draw(&mut base, &t, 1, 4, l.tr("Roster", "Состав"), Role::Text);
-            for (i, n) in ["auth-retry", "ui-polish", "migrate-db", "docs-fix"]
-                .iter()
-                .enumerate()
-            {
-                draw(
-                    &mut base,
-                    &t,
-                    2,
-                    6 + i as u16 * 3,
-                    n,
-                    if i < 2 { Role::Love } else { Role::Foam },
-                );
-            }
-        }
-        draw(
-            &mut base,
-            &t,
-            x + 1,
-            4,
-            "auth-retry · feat/auth-retry",
-            Role::Iris,
-        );
-        draw(
-            &mut base,
-            &t,
-            1,
-            h - 1,
-            l.tr(
-                "F1 Search   F2 Send   F9 Menu   F10 Close",
-                "F1 Поиск   F2 Отправить   F9 Меню   F10 Закрыть",
-            ),
-            Role::Subtext,
-        );
-        let (mut st, id) = fixture(ru, area, &mut base, &t);
+        let mut app = WorkspaceApp::new(Screen::Agents, None, root.clone(), None, true);
+        app.lang = l;
+        app.theme = Theme::new(PaletteName::MisanthropicDark, tier);
+        let id = shell::pult(&mut app, &mut base);
+        let st = &mut app.roster.pult.stage;
+        let body = st.sizes[&id];
         let mut b = base.clone();
-        st.hint_key(KeyEvent::new(K::Char(';'), M::NONE));
-        assert!(st.hints.is_some());
-        st.draw_hint_overlay(&mut b, area, &t);
-        st.draw_hint_status(&mut b, Rect::new(0, h - 3, w, 1), &t);
-        save("m4-hints", &b);
-        let mut b = base.clone();
-        st.hints = None;
         st.link = Some(
             st.hits(false)
                 .into_iter()
                 .find(|h| h.raw.contains("retry.rs:131"))
                 .unwrap(),
         );
+        st.settings.load_link_preview = false;
         st.menu_link();
-        st.draw_link_overlay(&mut b, area, &t);
-        draw(
+        st.draw_link_overlay(&mut b, body, &t);
+        shell::note(
             &mut b,
             &t,
-            1,
-            h - 3,
             l.tr(
                 "Tab next link · Enter open · C copy · Esc",
                 "Tab следующая ссылка · Enter открыть · С копировать · Esc",
             ),
-            Role::Iris,
+        );
+        footer(
+            &mut b,
+            &t,
+            l,
+            &[
+                ("auth-retry", Role::Text),
+                (l.tr("waiting 0:42", "ждёт вас 0:42"), Role::Love),
+                (
+                    l.tr("link: file, line 131", "ссылка: файл, строка 131"),
+                    Role::Iris,
+                ),
+            ],
+            &[],
+            false,
         );
         save("m8a-links", &b);
-        let mut b = base.clone();
         st.link = None;
         st.link_popup = false;
-        let quote = "if attempt >= MAX_ATTEMPTS {\n    return Err(Timeout);\n}";
-        for (i, text) in [
-            "cargo test -p auth retry",
-            "test retry::backoff_caps ... ok",
-            quote,
-        ]
-        .iter()
-        .enumerate()
-        {
-            let p = vibe_agents::transfer::Provenance {
-                terminal_title: Some("auth-retry".into()),
-                captured_at_ms: 52020000 + i as u64 * 60000,
-                ..Default::default()
-            };
-            st.pocket
-                .capture(vibe_agents::transfer::Fragment::output(text, None, p))
-                .unwrap();
-        }
+        let mut b = base.clone();
         st.compose(Some((
             l.tr(
                 "auth-retry · turn 9 · retry.rs:131",
                 "auth-retry · ход 9 · retry.rs:131",
             )
             .into(),
-            quote.into(),
+            shell::QUOTE.into(),
         )));
         let m = st.message.as_mut().unwrap();
         m.mode = 1;
@@ -352,60 +270,299 @@ fn supplementary_frames() {
                 "Добавь такой же предел попыток в клиент.",
             )
             .into();
-        let s = st.sessions.get_mut(&id).unwrap();
-        s.title = "docs-fix".into();
-        s.attention = Some(vibe_agents::AttentionState::Idle);
         st.draw_message_overlay(&mut b, Rect::new(0, 4, w, h - 7), &t);
-        save("m5-compose", &b);
-        s_restore(&mut st, &id);
-        let mut b = Buffer::empty(all);
-        b.set_style(all, t.panel());
-        draw(
+        shell::note(
             &mut b,
             &t,
-            0,
-            0,
             l.tr(
-                "F9 | File    Edit    View    Navigate    Agent",
-                "F9 | Файл    Правка    Вид    Переход    Агент",
+                "Message: 1 recipient · 1 quote",
+                "Сообщение: 1 получатель · 1 цитата",
             ),
-            Role::Subtext,
         );
-        draw(&mut b, &t, 2, 2, "src/auth/retry.rs", Role::Subtext);
-        for (i, line) in [
-            "pub fn retry(attempt: u32) -> Result<(), Error> {",
-            "    let delay = backoff(attempt);",
-            "    if attempt >= MAX_ATTEMPTS {",
-            "        return Err(Timeout);",
-            "    }",
-            "    schedule(delay)",
-            "}",
-        ]
-        .iter()
-        .enumerate()
-        {
-            let y = i as u16 + 5;
-            if i == 2 {
-                b.set_style(Rect::new(0, y, w, 1), t.code_added_bg());
-            }
-            draw(
-                &mut b,
-                &t,
-                2,
-                y,
-                &format!("{}   {line}", 129 + i),
-                Role::Text,
-            );
-        }
-        st.origin_bar(all, &mut b, &t, &id, Some(44));
+        footer(
+            &mut b,
+            &t,
+            l,
+            &[
+                (l.tr("Message", "Сообщение"), Role::Text),
+                ("auth-retry", Role::Subtext),
+                (st.message.as_ref().unwrap().action(ru), Role::Iris),
+            ],
+            &[
+                ("F2", l.tr("Send", "Отправить")),
+                ("F5", l.tr("To", "Кому")),
+                ("F6", l.tr("Pocket", "Карман")),
+                ("F10", l.tr("Close", "Закрыть")),
+            ],
+            false,
+        );
+        save("m5-compose", &b);
+        st.message = None;
+        let mut b = Buffer::empty(all);
+        shell::editor(&mut app, &mut b, &id);
         save("m8b-editor", &b);
-        let mut b = base;
-        search_render::draw(all, &mut b, &search(l), &t, l);
+        let mut b = base.clone();
+        let results = search(l);
+        search_render::draw(Rect::new(0, 0, w, h - 3), &mut b, &results, &t, l);
+        shell::note(
+            &mut b,
+            &t,
+            l.tr(
+                "Search everywhere: agents and log lines",
+                "Поиск везде: агенты и строки лога",
+            ),
+        );
+        footer(
+            &mut b,
+            &t,
+            l,
+            &[
+                (l.tr("Search everywhere", "Поиск везде"), Role::Text),
+                ("retry", Role::Text),
+                (l.tr("7 matches", "7 совпадений"), Role::Subtext),
+                (l.tr("category: All", "категория: Все"), Role::Subtext),
+            ],
+            &[
+                ("F1", l.tr("Search", "Поиск")),
+                ("F2", l.tr("Keys", "Клавиши")),
+                ("F10", l.tr("Close", "Закрыть")),
+            ],
+            false,
+        );
         save("m9-search", &b);
+        b = base;
+        pair(&mut app.roster.pult.stage, &mut b, &t, l);
+        save("m4-hints", &b);
     }
 }
-fn s_restore(st: &mut Stage, id: &Id) {
-    let s = st.sessions.get_mut(id).unwrap();
-    s.title = "auth-retry".into();
-    s.attention = Some(vibe_agents::AttentionState::Asking);
+
+fn pair(st: &mut Stage, b: &mut Buffer, t: &Theme, l: UiLang) {
+    use crate::commands::tree::tui::ui::system::panel::{ChromePanelSpec, Panel};
+    use ratatui_core::text::Line;
+    let (w, h) = (b.area.width, b.area.height);
+    let wide = w >= 100;
+    let ascii = t.tier() == Tier::T0;
+    let top = if wide { 4 } else { 2 };
+    let rail = if wide { 26 } else { 0 };
+    let a = Rect::new(0, top, w, h - top - 3);
+    for y in top..h - 3 {
+        for x in 0..w {
+            b[(x, y)].reset();
+        }
+    }
+    b.set_style(a, t.base());
+    if wide {
+        shell::compact(b, t, l);
+    }
+    let area = Rect::new(rail, top, w - rail, h - top - 3);
+    st.layout.area = area;
+    st.layout.framed = true;
+    assert!(st.layout.preset(Preset::Pair(Some(if wide {
+        layout::Axis::Across
+    } else {
+        layout::Axis::Down
+    }))));
+    let other = st
+        .sessions
+        .iter()
+        .find(|(_, s)| s.title == "ui-polish")
+        .unwrap()
+        .0
+        .clone();
+    st.place(other, 2, false);
+    st.layout.focus(1);
+    st.layout.rail = false;
+    for (slot, cell) in st.layout.geometry() {
+        let left = slot == 1;
+        let id = &st.layout.view.slots[&slot];
+        let session = st.sessions.get_mut(id).unwrap();
+        let provider = if left { "claude" } else { "codex" };
+        let timer = if left { "0:51" } else { "3:19" };
+        let title = if wide {
+            format!(
+                " {} {} · {provider} ",
+                if ascii { "!" } else { "◆" },
+                session.title
+            )
+        } else {
+            format!(" {} ", session.title)
+        };
+        let pane = Rect::new(cell.x - 2, cell.y, cell.width + 4, cell.height + 1);
+        let inner = Panel::paint_chrome(
+            pane,
+            ChromePanelSpec {
+                left_title: Line::styled(title, t.role_fg_bold(Role::Text)),
+                right_title: Some(Line::styled(
+                    format!(" {} {timer} ", l.tr("waiting", "ждёт")),
+                    t.role_fg(Role::Love),
+                )),
+                bottom_right: None,
+                border_style: if left { t.role_fg(Role::Iris) } else { t.dim() },
+                bg: t.base(),
+                rounded: true,
+                focused: left,
+                inset_x: 1,
+            },
+            t,
+            b,
+        )
+        .inner;
+        let mut term = Terminal::new(44, 27, 10);
+        let mut lines = if left {
+            vec![
+                "",
+                "● Bash(cargo test -p auth retry)",
+                "  │ running 6 tests",
+                "    test retry::backoff_caps ... ok",
+                "    test retry::gives_up_after_6 ... FAILED",
+                "",
+                "  ---- retry::gives_up_after_6 ----",
+                "  thread panicked at",
+                "  src/auth/retry.rs:131:9:",
+                "  assertion `left == right` failed",
+                "    left: 7    right: 6",
+                "",
+                "● The cap is off by one: attempt",
+                "  counts from 0, so 7 tries happen.",
+                "  Fixing the comparison on line 131.",
+                "",
+                "● Update src/auth/retry.rs",
+                "  │ 131 -    if attempt > MAX_ATTEMPTS {",
+                "    131 +    if attempt >= MAX_ATTEMPTS {",
+                "",
+                "* Waiting for permission…",
+            ]
+        } else {
+            vec![
+                "",
+                l.tr(
+                    "> Make ribbon variant 2 compact",
+                    "> Сделай вариант 2 ленты компактным",
+                ),
+                "",
+                "• Edited src/ui/ribbon.rs (+58 -12)",
+                "• Ran just snapshots",
+                "  └ 2 snapshots updated",
+                "    tests/snapshots/ribbon_v2.snap",
+                "",
+                "• Commit cf3c2e1 \"ribbon: compact v2\"",
+                "",
+                "Variant 2 is 3 rows tall and keeps every",
+                "group label. Variant 1 drops the labels.",
+                "",
+                "Which variant should stay: 1 or 2?",
+                "",
+                "▌ Ask Codex to do anything",
+            ]
+        };
+        if !wide && left {
+            lines.drain(2..6);
+            lines.remove(0);
+        }
+        let mut text = lines.join("\r\n");
+        if ascii {
+            text = text
+                .replace('●', "*")
+                .replace('•', "-")
+                .replace(['│', '▌'], "|")
+                .replace('└', "+")
+                .replace('…', "...");
+        }
+        term.feed(text.as_bytes());
+        session
+            .display
+            .draw(&term, b, inner, &st.settings.appearance, left, ascii, st.ru);
+        for (idx, line) in lines.iter().enumerate().take(inner.height.into()) {
+            let role = if line.contains("FAILED") || line.contains("131 -") {
+                Role::Love
+            } else if line.contains("131 +") || line.ends_with("ok") {
+                Role::Success
+            } else if line.contains("permission") || line.starts_with("Which") {
+                Role::Gold
+            } else if line.contains("snapshots updated") || line.contains("Ask Codex") {
+                Role::Muted
+            } else {
+                continue;
+            };
+            b.set_style(
+                Rect::new(inner.x, inner.y + idx as u16, inner.width, 1),
+                t.role_fg(role),
+            );
+        }
+        session.terminal = Some(Arc::new(Mutex::new(term)));
+    }
+    st.hint_key(KeyEvent::new(K::Char(';'), M::NONE));
+    let hits = &mut st.hints.as_mut().unwrap().hits;
+    // Prioritise the failing location, its enclosing panic, and the command.
+    hits.sort_by_key(|h| match h.raw.as_str() {
+        s if s.contains("retry.rs:131") && !s.contains('\n') => 0,
+        s if s.starts_with("----") => 1,
+        s if s.starts_with("cargo") => 2,
+        s if s.starts_with("The cap") => 3,
+        "src/ui/ribbon.rs" => 4,
+        "cf3c2e1" => 5,
+        s if s.starts_with("tests/") => 6,
+        _ => 7,
+    });
+    let alphabet = if st.ru {
+        "абвгдежз"
+    } else {
+        "abcdefgh"
+    };
+    if wide {
+        assert_eq!(
+            hits.len(),
+            8,
+            "{:?}",
+            hits.iter().map(|h| &h.raw).collect::<Vec<_>>()
+        );
+    }
+    for (hit, ch) in hits.iter_mut().zip(alphabet.chars()) {
+        hit.label = ch.to_string();
+    }
+    let count = hits.len();
+    let mark = if st.ru { 'б' } else { 'b' };
+    st.hint_key(KeyEvent::new(K::Tab, M::NONE));
+    st.hint_key(KeyEvent::new(K::Char(mark), M::NONE));
+    let marked = st
+        .hints
+        .as_ref()
+        .unwrap()
+        .hits
+        .iter()
+        .find(|h| h.picked)
+        .unwrap();
+    assert!(marked.raw.starts_with("----"));
+    assert_eq!(marked.label, mark.to_string());
+    st.draw_hint_overlay(b, area, t);
+    for (dy, _) in marked.raw.lines().enumerate() {
+        let cell = &b[(marked.x + 1, marked.y + dy as u16)];
+        assert!(
+            cell.modifier
+                .contains(ratatui_core::style::Modifier::UNDERLINED)
+        );
+    }
+    st.draw_hint_status(b, Rect::new(0, h - 3, w, 1), t);
+    footer(
+        b,
+        t,
+        l,
+        &[
+            (l.tr("Hints", "Метки"), Role::Iris),
+            (
+                &format!(
+                    "{count} {}",
+                    l.tr("targets on 2 agents", "целей на 2 агентах")
+                ),
+                Role::Subtext,
+            ),
+            (
+                &format!("{} {mark}", l.tr("marked:", "отмечено:")),
+                Role::Success,
+            ),
+            (l.tr("clipboard: system", "буфер: система"), Role::Muted),
+        ],
+        &[],
+        false,
+    );
 }
