@@ -54,6 +54,8 @@ mod migrate;
 mod missing;
 pub use missing::{AnswerKind, MissingAnswer};
 mod npm_runtime;
+pub mod system_catalog;
+pub use system_catalog::*;
 mod system_python;
 pub use system_python::{SystemPythonObservation, SystemPythonProbe};
 mod operations;
