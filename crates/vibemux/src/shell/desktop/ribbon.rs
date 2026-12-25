@@ -328,12 +328,28 @@ pub fn ribbon(
         let mut y = u16::from(!compact);
         let limit = if compact { end } else { rect.width };
         for e in items {
-            let line = command(e);
-            let w = line.width() as u16;
-            if x + w > limit && y + 1 < rect.height {
+            let mut line = command(e);
+            if line.width() > usize::from(limit.saturating_sub(x)) && y + 1 < rect.height {
                 x = 1;
                 y += 1;
             }
+            let avail = usize::from(limit.saturating_sub(x));
+            if line.width() > avail {
+                let fixed = line.spans[0].width() + line.spans[2].width();
+                if compact || avail < fixed + 3 {
+                    continue;
+                }
+                let mut label = String::new();
+                for c in e.title(lang).chars() {
+                    label.push(c);
+                    if unicode_width::UnicodeWidthStr::width(label.as_str()) > avail - fixed - 3 {
+                        label.pop();
+                        break;
+                    }
+                }
+                line.spans[1].content = format!(" {label}… ").into();
+            }
+            let w = line.width() as u16;
             put(x, y, line, limit, Some(ShellAction::RibbonAction(e.4)));
             x += w + 2;
         }
@@ -356,6 +372,33 @@ pub fn ribbon(
         },
         hits,
     })
+}
+
+#[test]
+fn pinned_russian_commands_keep_full_badges() {
+    let view = ribbon(
+        Rect::new(0, 0, 120, 40),
+        UiTier::T3,
+        UiLang::Ru,
+        RibbonMode::Expanded,
+        false,
+        'D',
+    )
+    .unwrap();
+    let cells = &view.surface.cells;
+    for e in TABS[0].1 {
+        let (r, _) = view
+            .hits
+            .iter()
+            .find(|(_, a)| matches!(a, ShellAction::RibbonAction(id) if *id == e.4))
+            .unwrap();
+        let text: String = (r.x..r.right()).map(|x| cells[(x, r.y)].symbol()).collect();
+        assert!(text.ends_with(&format!(" {} ", e.3)), "{text:?}");
+        if e.3 == "&" {
+            assert_eq!(r.y + 1, view.surface.rect.height);
+            assert!(text.ends_with("…  & "));
+        }
+    }
 }
 
 #[test]

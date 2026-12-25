@@ -1,0 +1,142 @@
+use super::{Hit, Paint, UiLang};
+use vibe_tui_kit::theme::palette::{CARD, DIM, FAINT};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Section {
+    Favorites,
+    Recent,
+    Installed,
+    System,
+}
+
+pub(super) fn sections(p: &mut Paint, hits: &[Hit]) -> (u16, [(Section, &'static str, u16); 4]) {
+    use Section::*;
+    let l = p.l;
+    let favorites = l.tr("Favorites", "Избранное");
+    let recent = l.tr("Recent", "Недавние");
+    let mut y = 7;
+    if !hits
+        .iter()
+        .any(|r| r.group == favorites || r.group == recent)
+    {
+        p.text(
+            3,
+            y,
+            l.tr("FAVORITES & RECENT", "ИЗБРАННОЕ И НЕДАВНИЕ"),
+            FAINT,
+            CARD,
+            true,
+        );
+        p.text(
+            3,
+            y + 1,
+            l.tr(
+                "Nothing pinned or recent yet — launch an app or press Tab to pin",
+                "Пока пусто — запустите программу или закрепите через Tab",
+            ),
+            DIM,
+            CARD,
+            false,
+        );
+        y += 3;
+    }
+    (
+        y,
+        [
+            (Favorites, favorites, 7),
+            (Recent, recent, 4),
+            (
+                Installed,
+                l.tr("Installed with vibe", "Установлено через vibe"),
+                7,
+            ),
+            (System, l.tr("Found on system", "В системе"), 3),
+        ],
+    )
+}
+
+fn plural(n: usize, one: &'static str, few: &'static str, many: &'static str) -> &'static str {
+    match (n % 100, n % 10) {
+        (11..=14, _) => many,
+        (_, 1) => one,
+        (_, 2..=4) => few,
+        _ => many,
+    }
+}
+
+pub(super) fn summary(l: UiLang, apps: usize, paths: &str) -> String {
+    let n = paths
+        .chars()
+        .filter(char::is_ascii_digit)
+        .collect::<String>()
+        .parse::<usize>()
+        .unwrap_or(0);
+    let app = l.tr(
+        if apps == 1 {
+            "terminal app"
+        } else {
+            "terminal apps"
+        },
+        plural(
+            apps,
+            "терминальная программа",
+            "терминальные программы",
+            "терминальных программ",
+        ),
+    );
+    let command = l.tr(
+        if n == 1 {
+            "PATH command — use search"
+        } else {
+            "PATH commands — use search"
+        },
+        plural(
+            n,
+            "команда в PATH — находится поиском",
+            "команды в PATH — находятся поиском",
+            "команд в PATH — находятся поиском",
+        ),
+    );
+    format!("· {apps} {app} · {paths} {command}")
+}
+
+#[test]
+fn summary_agrees_with_both_counts() {
+    for (counts, app, command) in [
+        (
+            &[1, 21][..],
+            "терминальная программа",
+            "команда в PATH — находится поиском",
+        ),
+        (
+            &[2, 3, 4, 22],
+            "терминальные программы",
+            "команды в PATH — находятся поиском",
+        ),
+        (
+            &[0, 5, 11, 12, 14, 25, 2314],
+            "терминальных программ",
+            "команд в PATH — находятся поиском",
+        ),
+    ] {
+        for &n in counts {
+            let paths = if n == 2314 {
+                "2 314".to_owned()
+            } else {
+                n.to_string()
+            };
+            assert_eq!(
+                summary(UiLang::Ru, n, &paths),
+                format!("· {n} {app} · {paths} {command}")
+            );
+        }
+    }
+    assert_eq!(
+        summary(UiLang::Ru, 1, "2 321"),
+        "· 1 терминальная программа · 2 321 команда в PATH — находится поиском"
+    );
+    assert_eq!(
+        summary(UiLang::En, 1, "1"),
+        "· 1 terminal app · 1 PATH command — use search"
+    );
+}

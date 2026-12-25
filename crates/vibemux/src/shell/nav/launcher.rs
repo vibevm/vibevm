@@ -9,7 +9,9 @@ use vibe_tui_kit::{
     theme::{mix_color, palette::*},
 };
 
+mod gallery;
 pub use super::launch_action::LaunchAction;
+use gallery::Section::*;
 /// Optional catalog details not retained by the discovery service. Never
 /// resolve these on the rendering thread.
 #[derive(Default, Debug, Clone)]
@@ -217,13 +219,8 @@ impl Launcher {
 
     pub(super) fn gallery(&self, p: &mut Paint, hits: &[Hit], selected: usize) {
         let l = p.l;
-        let sections = [
-            (7, l.tr("Favorites", "Избранное")),
-            (14, l.tr("Recent", "Недавние")),
-            (18, l.tr("Installed with vibe", "Установлено через vibe")),
-            (25, l.tr("Found on system", "В системе")),
-        ];
-        for (y, group) in sections {
+        let (mut next_y, sections) = gallery::sections(p, hits);
+        for (kind, group, height) in sections {
             let rows: Vec<_> = hits
                 .iter()
                 .enumerate()
@@ -232,10 +229,12 @@ impl Launcher {
             if rows.is_empty() {
                 continue;
             }
+            let y = next_y;
+            next_y += height;
             let x = p.text(3, y, &group.to_uppercase(), FAINT, CARD, true);
-            if y >= 18 {
+            if matches!(kind, Installed | System) {
                 let mut summary = format!("· {}", rows.len());
-                if y == 18 {
+                if kind == Installed {
                     let n=rows.iter().filter(|(_,r)|matches!(&r.intent, Intent::Launch(k,_) if self.updates.contains_key(k))).count();
                     if n > 0 {
                         let noun = match (n % 100, n % 10) {
@@ -254,18 +253,9 @@ impl Launcher {
                 .iter()
                 .position(|(idx, _)| *idx == selected)
                 .unwrap_or_default();
-            if y == 25 {
+            if kind == System {
                 if let Some(paths) = &self.path_commands {
-                    let summary = format!(
-                        "· {} {} · {} {}",
-                        rows.len(),
-                        l.tr("terminal apps", "терминальных программ"),
-                        paths,
-                        l.tr(
-                            "PATH commands — use search",
-                            "команд в PATH — находятся поиском"
-                        )
-                    );
+                    let summary = gallery::summary(l, rows.len(), paths);
                     p.text(x + 2, y, &summary, DIM, CARD, false);
                 }
                 let mut x = 3;
@@ -293,15 +283,15 @@ impl Launcher {
                 }
                 continue;
             }
-            let cols = if y == 14 {
+            let cols = if kind == Recent {
                 4
-            } else if y == 18 && rows.len() > cols {
+            } else if kind == Installed && rows.len() > cols {
                 cols - 1
             } else {
                 cols
             };
             let start = pos / cols * cols;
-            if y == 18 && rows.len() > start + cols {
+            if kind == Installed && rows.len() > start + cols {
                 let x = 3 + cols as u16 * 13;
                 p.panel(
                     Rect::new(x, y + 1, 12, 5),
@@ -320,7 +310,7 @@ impl Launcher {
                     false,
                 );
             }
-            if y == 7 && rows.len() - start < cols {
+            if kind == Favorites && rows.len() - start < cols {
                 let x = 3 + (rows.len() - start) as u16 * 13;
                 p.panel(
                     Rect::new(x, y + 1, 12, 5),
@@ -335,7 +325,7 @@ impl Launcher {
             for (i, &(idx, r)) in rows.iter().skip(start).take(cols).enumerate() {
                 let sel = idx == selected;
                 let i = i as u16;
-                if y == 14 {
+                if kind == Recent {
                     let x = 3 + i % 2 * ((p.w - 4) / 2);
                     let y = y + 1 + i / 2;
                     let bg = if sel { SEL } else { CARD };
@@ -361,7 +351,7 @@ impl Launcher {
                     mix_color(CARD2, FAINT, 0.6)
                 };
                 p.panel(Rect::new(x, y + 1, 12, 5), edge, bg);
-                let colors = if y == 7 {
+                let colors = if kind == Favorites {
                     [GREEN, ORANGE, BLUE, TEAL, AMBER, BLUE, PINK, RED]
                 } else {
                     [GREEN, ORANGE, AMBER, BLUE, PINK, TEAL, RED, FAINT]
@@ -378,9 +368,9 @@ impl Launcher {
                 );
                 let sub = if r.kind == "GUI" {
                     "GUI"
-                } else if y == 7 && r.local {
+                } else if kind == Favorites && r.local {
                     "◆ vibe"
-                } else if y == 7 {
+                } else if kind == Favorites {
                     if r.badge == "system" {
                         l.tr("system", "система")
                     } else {
@@ -394,7 +384,7 @@ impl Launcher {
                     (
                         y + 4,
                         sub,
-                        if y == 7 && r.local {
+                        if kind == Favorites && r.local {
                             ACC
                         } else if sub == "tui" {
                             TEAL
@@ -437,8 +427,9 @@ impl Launcher {
                 "Графические приложения скрыты · ",
             )
         };
-        let x = p.text(3, 28, msg, FAINT, CARD, false);
-        p.text(x, 28, self.toggle_label(l), TEAL, CARD, false);
+        let y = next_y.min(28);
+        let x = p.text(3, y, msg, FAINT, CARD, false);
+        p.text(x, y, self.toggle_label(l), TEAL, CARD, false);
     }
     fn glyph(&self, r: &Hit, used: &[char]) -> char {
         let Intent::Launch(key, _) = &r.intent else {
