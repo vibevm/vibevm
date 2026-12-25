@@ -458,3 +458,6 @@ mod tests_chrome;
 
 #[cfg(test)]
 mod vis1a_frames;
+
+#[cfg(test)]
+mod vis1a_ext_frames;

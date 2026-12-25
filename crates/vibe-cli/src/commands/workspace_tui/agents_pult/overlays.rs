@@ -200,7 +200,20 @@ pub(crate) fn workspace(
 ) -> Rect {
     st.ru = l == UiLang::Ru;
     if st.paused.is_some() && a.height > 1 {
-        draw_pause_banner(a, st.pause_reason(), l.tr("R", "К"), l, t, buf);
+        let n = st.paused_pending;
+        let reason = st.pause_reason();
+        let info = if l == UiLang::Ru {
+            let noun = match (n % 100, n % 10) {
+                (11..=14, _) => "запусков",
+                (_, 1) => "запуск",
+                (_, 2..=4) => "запуска",
+                _ => "запусков",
+            };
+            format!("{reason} · пропущено {n} {noun}")
+        } else {
+            format!("{reason} · {n} runs skipped")
+        };
+        draw_pause_banner(a, &info, l.tr("R", "К"), l, t, buf);
         a.y += 1;
         a.height -= 1;
     }
@@ -234,6 +247,13 @@ pub(super) fn show(
             l.tr(
                 "dangerous action — Cancel focused by default",
                 "опасное действие — фокус по умолчанию на «Отмена»",
+            ),
+        ),
+        ConfirmTone::Normal if m.has_anchor() => (
+            Role::Iris,
+            l.tr(
+                "normal action — action focused; the link in question is highlighted",
+                "обычное действие — фокус на нём; ссылка, о которой вопрос, подсвечена",
             ),
         ),
         ConfirmTone::Normal => (
@@ -437,26 +457,14 @@ pub(crate) fn confirmations(
                 ),
             )
         } else if let Some(h) = &st.link {
-            normal(
+            panels::network(
                 l,
-                Stage::unc_question(st.ru),
-                l.tr("Open path", "Открыть путь"),
+                &h.raw,
+                st.title(&h.target.0),
+                None,
+                (h.x, h.y),
                 state.confirmed_selected,
             )
-            .with_icon("")
-            .with_max_width(100)
-            .with_subheadline(&h.raw)
-            .with_unaffected(vec![(
-                String::new(),
-                Role::Muted,
-                format!(
-                    "{}: {} · {} {}",
-                    l.tr("Source", "Источник"),
-                    st.title(&h.target.0),
-                    l.tr("pane", "панель"),
-                    h.slot
-                ),
-            )])
         } else {
             return;
         };
@@ -468,8 +476,7 @@ pub(crate) fn confirmations(
     };
     let (targets, verb) = match d.destructive() {
         Some(Item::Quit(v)) => (v, l.tr("Quit and stop", "Выйти и остановить")),
-        Some(Item::Batch(v, true)) => (v, l.tr("Restart", "Перезапустить")),
-        Some(Item::Batch(v, false)) => (v, l.tr("Stop all", "Остановить все")),
+        Some(Item::Batch(v, _)) => (v, d.rows[1].0.as_str()),
         Some(Item::Stop(v, true)) => (v, l.tr("Sleep", "Усыпить")),
         Some(Item::Stop(v, false)) => (v, l.tr("Stop", "Остановить")),
         _ => return,
@@ -524,6 +531,11 @@ pub(crate) fn confirmations(
     } else {
         &d.title
     };
+    if let Some(Item::Batch(_, restart)) = d.destructive() {
+        let m = panels::batch(l, *restart, rows, remote, None, t.tier());
+        show(a, b, t, l, m, &d.focus, ConfirmTone::Danger);
+        return;
+    }
     let m = stop(
         l,
         title,

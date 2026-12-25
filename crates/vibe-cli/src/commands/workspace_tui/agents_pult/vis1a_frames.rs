@@ -88,7 +88,7 @@ fn ribbon(l: UiLang) -> AgentsRibbonSpec {
         all_commands_label: l.tr("All commands", "Все команды").into(),
     }
 }
-fn backdrop(b: &mut Buffer, t: &Theme, l: UiLang, paused: bool) {
+pub(super) fn backdrop(b: &mut Buffer, t: &Theme, l: UiLang, paused: bool) {
     let (w, h) = (b.area.width, b.area.height);
     let ascii = t.tier() == Tier::T0;
     let top = if w < 72 { 2 } else { 3 };
@@ -98,7 +98,10 @@ fn backdrop(b: &mut Buffer, t: &Theme, l: UiLang, paused: bool) {
     if paused {
         draw_pause_banner(
             Rect::new(0, y, w, 1),
-            l.tr("high load", "высокая нагрузка"),
+            l.tr(
+                "since 14:20 · high load · 3 runs skipped",
+                "с 14:20 · высокая нагрузка · пропущено 3 запуска",
+            ),
             l.tr("R", "К"),
             l,
             t,
@@ -303,7 +306,18 @@ fn backdrop(b: &mut Buffer, t: &Theme, l: UiLang, paused: bool) {
         (l.tr("Waiting 0:42", "ждёт вас 0:42"), Role::Danger),
         ("feat/auth-retry", Role::Subtext),
         ("+142 / 37", Role::Success),
-        (l.tr("9 files", "9 файлов"), Role::Subtext),
+        if paused {
+            (
+                if ascii {
+                    l.tr("|| automation paused", "|| автоматика на паузе")
+                } else {
+                    l.tr("‖ automation paused", "‖ автоматика на паузе")
+                },
+                Role::Warning,
+            )
+        } else {
+            (l.tr("9 files", "9 файлов"), Role::Subtext)
+        },
         (l.tr("Context 38%", "контекст 38%"), Role::Subtext),
         ("$0.84", Role::Subtext),
     ]
@@ -312,6 +326,13 @@ fn backdrop(b: &mut Buffer, t: &Theme, l: UiLang, paused: bool) {
         role: Some(role),
         bold: false,
     });
+    let mut segments = Vec::from(segments);
+    if paused {
+        segments.pop();
+        if w < 72 {
+            segments.drain(1..4);
+        }
+    }
     draw_agents_status(
         Rect::new(0, h - 2, w, 1),
         &segments,
@@ -464,7 +485,7 @@ fn export_confirmations() -> anyhow::Result<()> {
     }
     Ok(())
 }
-fn ansi(buf: &Buffer) -> String {
+pub(super) fn ansi(buf: &Buffer) -> String {
     use std::fmt::Write;
     let mut text = String::new();
     for row in buf.content.chunks_exact(usize::from(buf.area.width)) {

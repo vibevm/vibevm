@@ -109,6 +109,11 @@ pub(super) struct Rich {
     pub(super) notes: Vec<(String, Role, String)>,
     pub(super) offset: (i16, i16),
     pub(super) width: Option<u16>,
+    pub(super) fields: Vec<(String, String)>,
+    pub(super) footnote: Option<String>,
+    pub(super) anchor: Option<(u16, u16)>,
+    pub(super) secondary: bool,
+    pub(super) reason: Option<(String, String)>,
 }
 #[derive(Debug, Clone)]
 pub struct DangerModal {
@@ -218,14 +223,23 @@ impl DangerModal {
         let cols = usize::from(w - 6);
         let tier = t.tier();
         let lines = self.lines(t, cols);
-        let h = (lines.len() + 7).min(a.height as usize) as u16;
+        let h = (lines.len() + 7 + 2 * usize::from(r.footnote.is_some())
+            - usize::from(r.secondary && lines.len() > 11))
+        .min(a.height as usize) as u16;
         let shift = |space: u16, d: i16| (space / 2).saturating_add_signed(d).min(space);
-        let p = Rect::new(
+        let mut p = Rect::new(
             a.x + shift(a.width - w, r.offset.0),
             a.y + shift(a.height - h, r.offset.1),
             w,
             h,
         );
+        if let Some((x, y)) = r.anchor {
+            p.x = x.clamp(a.x, a.right() - w);
+            p.y = y.saturating_add(2).clamp(a.y, a.bottom() - h);
+            if p.y <= y && y >= a.y + h {
+                p.y = y - h;
+            }
+        }
         let inner = Window::paint_popup(a, buf, title, p, t.role_fg(self.ink()), t, true);
         if tier == Tier::T0 {
             for y in [p.y, p.bottom() - 1] {
@@ -242,6 +256,19 @@ impl DangerModal {
                 buf[pos].reset();
                 buf[pos].set_style(t.popup_shadow());
             }
+        }
+        if let Some((x, y)) = r.anchor
+            && let Some((_, path)) = r.fields.first()
+            && a.contains((x, y).into())
+            && (y < p.y || y >= p.bottom())
+        {
+            use unicode_width::UnicodeWidthStr;
+            let width = path.width().min(usize::from(a.right() - x)) as u16;
+            buf.set_style(
+                Rect::new(x, y, width, 1),
+                t.section_badge(Role::Iris)
+                    .remove_modifier(ratatui_core::style::Modifier::REVERSED),
+            );
         }
         self.paint_content(inner, buf, t, state, hits, lines);
     }
@@ -307,11 +334,13 @@ impl DangerModal {
                 match warn {
                     "‖" => "||",
                     "⚠" => "!",
+                    "⇄" => "<->",
                     _ => warn,
                 }
             } else {
                 warn
             };
+            let banner = super::system::wrap::display(banner, theme.tier());
             let title = Line::styled(format!(" {warn} {banner} "), theme.role_fg_bold(self.ink()));
             return self.render_rich(area.intersection(buf.area), buf, theme, state, hits, title);
         }
@@ -321,6 +350,7 @@ impl DangerModal {
         };
         let no = self.cancel_label.as_deref().unwrap_or(no);
         let yes = self.confirm_label.as_deref().unwrap_or(yes);
+        let banner = super::system::wrap::display(banner, theme.tier());
         let title = Line::styled(format!(" {warn} {banner} "), theme.danger_badge());
         let mut lines = vec![Line::styled(self.headline.as_str(), theme.title())];
         lines.extend(

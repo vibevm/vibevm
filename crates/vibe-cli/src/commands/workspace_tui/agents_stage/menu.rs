@@ -197,6 +197,23 @@ impl Dialog {
     }
 }
 impl Stage {
+    pub fn batch_labels(restart: bool, ru: bool, n: usize) -> (String, String) {
+        match (restart, ru) {
+            (true, true) => (
+                format!("Перезапустить демон — остановит {n} агентов?"),
+                format!("Перезапустить и остановить {n}"),
+            ),
+            (true, false) => (
+                format!("Restart daemon — stops {n} agents?"),
+                format!("Restart and stop {n}"),
+            ),
+            (false, true) => (
+                "Остановить всех локальных агентов?".into(),
+                format!("Остановить {n}"),
+            ),
+            (false, false) => ("Stop all local agents?".into(), format!("Stop {n}")),
+        }
+    }
     pub fn batch_prompt(&mut self, restart: bool) {
         let targets: Vec<_> = self
             .order
@@ -210,24 +227,24 @@ impl Stage {
             .map(|id| self.target(id))
             .collect();
         let n = targets.len();
+        // Keep the command menu count and daemon defer semantics independent of modal chrome.
         use vibe_agents::daemon::service::{restart_choices, restart_choices_en};
-        let (title, [action, cancel]) = match (restart, self.ru) {
-            (true, true) => (
-                format!("Перезапустить демон? (остановит {n} агентов)"),
-                restart_choices(n),
-            ),
-            (true, false) => (
-                format!("Restart daemon? (stops {n} agents)"),
-                restart_choices_en(n),
-            ),
-            (false, true) => (
-                format!("Остановить всех локальных агентов ({n})"),
-                ["Остановить все".into(), "Отмена".into()],
-            ),
-            (false, false) => (
-                format!("Stop all local agents ({n})"),
-                ["Stop all".into(), "Cancel".into()],
-            ),
+        let (mut title, mut action) = Self::batch_labels(restart, self.ru, n);
+        let cancel = if restart {
+            let [restart_action, defer] = if self.ru {
+                restart_choices(n)
+            } else {
+                restart_choices_en(n)
+            };
+            action = restart_action;
+            defer
+        } else {
+            title = format!("{title} ({n})");
+            if self.ru {
+                "Отмена".into()
+            } else {
+                "Cancel".into()
+            }
         };
         let mut d = Dialog::new(&title);
         d.add(cancel, Item::Cancel);

@@ -200,6 +200,13 @@ impl Stage {
     }
     pub(super) fn link_key(&mut self, k: KeyEvent) -> bool {
         if self.unc {
+            if let K::Char(c) = k.code
+                && "сСcC".contains(c)
+                && let Some(h) = &self.link
+            {
+                self.copy_text(h.raw.clone());
+                return true;
+            }
             match self
                 .normal_focus
                 .get_or_insert_with(DangerModalState::normal)

@@ -413,13 +413,13 @@ fn pult_unc_and_link_popups_render_localized_rows_and_status_bar() {
     assert!(
         ru_unc.contains("Открыть сетевой путь?")
             && ru_unc.contains(r"\\server\share\main.rs")
-            && ru_unc.contains("Источник: links")
-            && ru_unc.contains("▸ Открыть путь"),
+            && ru_unc.contains("окно links")
+            && ru_unc.contains("▸ Открыть"),
         "{ru_unc}"
     );
     let en_unc = render_text(&mut p, &r, 120, Tier::T3, UiLang::En);
     assert!(
-        en_unc.contains("Open network path?") && en_unc.contains("▸ Open path"),
+        en_unc.contains("Open network path?") && en_unc.contains("▸ Open"),
         "{en_unc}"
     );
     p.stage.link = Some(hits[0].clone());
@@ -534,9 +534,9 @@ fn pause_above_workspace() {
         text.lines()
             .next()
             .unwrap()
-            .contains("‖ Автоматизации на паузе")
+            .contains("‖  Автоматизации на паузе")
     );
-    assert!(!text.lines().skip(1).any(|s| s.contains("на паузе")));
+    assert!(text.contains("‖ автоматика на паузе"));
 }
 
 #[test]

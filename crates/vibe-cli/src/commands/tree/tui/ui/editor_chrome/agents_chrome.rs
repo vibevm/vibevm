@@ -101,21 +101,47 @@ pub fn draw_pause_banner(
         return;
     }
     let ascii = theme.tier() == Tier::T0;
-    let icon = if ascii { "||" } else { "‖" };
-    let title = lang.tr("Automations paused", "Автоматизации на паузе");
-    let resume = lang.tr("resume", "возобновить");
+    let badge = theme.section_badge(Role::Warning);
+    let gold = theme.role_fg_bold(Role::Warning);
     fill(a, theme.section_tint(Role::Warning), buf);
-    let text = display(
-        &format!(" {icon} {title}: {reason} · {resume_key} — {resume}"),
-        ascii,
-    );
-    buf.set_stringn(
-        a.x,
-        a.y,
-        text,
-        a.width as usize,
-        theme.role_fg_bold(Role::Warning),
-    );
+    let mut left = vec![
+        Span::raw(" "),
+        Span::styled(if ascii { " || " } else { " ‖ " }, badge),
+        Span::styled(
+            format!(
+                " {} ",
+                lang.tr("Automations paused", "Автоматизации на паузе")
+            ),
+            gold,
+        ),
+    ];
+    let parts: Vec<_> = reason.split(" · ").collect();
+    for (i, s) in parts.iter().enumerate() {
+        if i > 0 {
+            left.push(Span::styled(display(" · ", ascii), theme.key_desc()));
+        }
+        let style = if (i == 0 && parts.len() < 3) || (i == 1 && parts.len() == 3) {
+            theme.role_fg_bold(Role::Text)
+        } else {
+            theme.key_desc()
+        };
+        left.push(Span::styled(display(s, ascii), style));
+    }
+    let resume = lang.tr("resume", "возобновить");
+    let action = if ascii {
+        format!("[{resume_key} - {resume}...]")
+    } else {
+        format!(" {resume_key} — {resume}… ")
+    };
+    let mut right = vec![Span::styled(action, badge)];
+    if a.width >= 80 {
+        right.push(Span::styled(lang.tr(" A ", " Ф "), gold));
+        right.push(Span::styled(
+            display(lang.tr("— details", "— подробнее"), ascii),
+            theme.key_desc(),
+        ));
+    }
+    split_line(a, Line::from(left), Line::from(right), buf);
 }
 /// Pass the ribbon strip, after planning height against the full viewport.
 pub fn draw_agents_ribbon(area: Rect, spec: &AgentsRibbonSpec, theme: &Theme, buf: &mut Buffer) {

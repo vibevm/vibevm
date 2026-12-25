@@ -58,6 +58,29 @@ fn literal_lines(text: &str, cols: usize) -> Vec<String> {
     lines
 }
 impl DangerModal {
+    pub fn with_fields(
+        mut self,
+        fields: Vec<(String, String)>,
+        footnote: String,
+        anchor: (u16, u16),
+    ) -> Self {
+        self.rich.fields = fields;
+        self.rich.footnote = Some(footnote);
+        self.rich.anchor = Some(anchor);
+        self
+    }
+    pub fn has_anchor(&self) -> bool {
+        self.rich.anchor.is_some()
+    }
+    pub fn with_secondary_summary(mut self) -> Self {
+        self.rich.secondary = true;
+        self
+    }
+    pub fn with_reason(mut self, label: &str, reason: &str) -> Self {
+        self.rich.reason = Some((label.into(), reason.into()));
+        self
+    }
+
     pub(super) fn lines(&self, t: &Theme, cols: usize) -> Vec<Line<'_>> {
         let r = &self.rich;
         let tier = t.tier();
@@ -68,7 +91,14 @@ impl DangerModal {
             .filter(|s| !s.is_empty())
         {
             for text in wrap_text(&display(s, tier), cols) {
-                lines.push(Line::styled(text, t.text()));
+                lines.push(Line::styled(
+                    text,
+                    if r.secondary && !lines.is_empty() {
+                        t.key_desc()
+                    } else {
+                        t.text()
+                    },
+                ));
             }
         }
         if let Some((highlight, role)) = &r.highlight {
@@ -77,15 +107,54 @@ impl DangerModal {
             if let Some(line) = last
                 && line.width() + 1 + text.width() <= cols
             {
-                line.style = t.key_desc();
-                line.spans
-                    .push(Span::styled(format!(" {text}"), t.role_fg(*role)));
+                if r.fields.is_empty() {
+                    line.style = t.key_desc();
+                }
+                line.spans.push(Span::styled(
+                    format!(" {text}"),
+                    if r.fields.is_empty() {
+                        t.role_fg(*role)
+                    } else {
+                        t.role_fg_bold(*role)
+                    },
+                ));
             } else {
                 lines.extend(
                     wrap_text(&text, cols)
                         .into_iter()
                         .map(|s| Line::styled(s, t.role_fg(*role))),
                 );
+            }
+        }
+        if !r.fields.is_empty() {
+            lines.push(Line::default());
+            for (index, (label, value)) in r.fields.iter().enumerate() {
+                let margin = 10.min(cols.saturating_sub(2));
+                let style = if index == 0 {
+                    t.role_fg_bold(Role::Text)
+                } else {
+                    t.key_desc()
+                };
+                let value = if index == 0 {
+                    value.clone()
+                } else {
+                    display(value, tier).into_owned()
+                };
+                for (n, text) in literal_lines(&value, cols - margin).into_iter().enumerate() {
+                    let label = if n == 0 && label.width() < margin {
+                        label.as_str()
+                    } else {
+                        ""
+                    };
+                    let pad = " ".repeat(margin.saturating_sub(1 + label.width()));
+                    lines.push(
+                        Line::from(vec![
+                            Span::styled(format!(" {label}{pad}"), t.dim()),
+                            Span::styled(text, style),
+                        ])
+                        .style(t.surface_raised()),
+                    );
+                }
             }
         }
         if let Some(sub) = &r.sub {
@@ -173,6 +242,12 @@ impl DangerModal {
                 ]));
             }
         }
+        if let Some((label, value)) = &r.reason {
+            lines.push(Line::from(vec![
+                Span::styled(format!("{label}: "), t.dim()),
+                Span::styled(display(value, tier), t.role_fg(Role::Gold)),
+            ]));
+        }
         lines
     }
     pub(super) fn paint_content(
@@ -188,7 +263,13 @@ impl DangerModal {
         let ascii = tier == Tier::T0;
         let x = inner.x + 2;
         let cols = usize::from(inner.width - 4);
-        let by = inner.bottom() - 3;
+        let extra = self.rich.footnote.is_some() && inner.height >= 7;
+        let by = inner.bottom() - if extra { 5 } else { 3 };
+        if extra && let Some(note) = &self.rich.footnote {
+            let mark = if ascii { "[ ]" } else { "□" };
+            let text = display(note, tier);
+            buf.set_stringn(x, by + 3, format!("{mark} {text}"), cols, t.dim());
+        }
         for (y, line) in (inner.y + 1..by).zip(lines) {
             buf.set_style(Rect::new(x, y, cols as u16, 1), line.style);
             buf.set_line(x, y, &line, cols as u16);

@@ -1,5 +1,5 @@
 #![deny(unsafe_code)]
-use super::super::agents_stage::{Request, layout::Preset};
+use super::super::agents_stage::{Request, Stage, layout::Preset};
 use super::*;
 
 pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[AgentStatusRecord]) {
@@ -286,7 +286,19 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
             format!("{switch} · {status}")
         };
     }
-    if !status.is_empty() {
+    let pause = if st.paused.is_some() {
+        p.tr("‖ automation paused", "‖ автоматика на паузе")
+    } else {
+        ""
+    };
+    let pause = pause.replace("‖", if p.ascii { "||" } else { "‖" });
+    let reserved = if pause.is_empty() {
+        0
+    } else {
+        pause.chars().count() + 1
+    };
+    let available = usize::from(all.width).saturating_sub(reserved);
+    if !status.is_empty() || reserved > 0 {
         let back = p.tr("Ctrl+] — to Desk", "Ctrl+] — к пульту");
         if st.agent && !st.pass_all && st.message.is_none() {
             let body = status
@@ -305,9 +317,9 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
         }
         let display = |s: &str| super::super::agents_bridge::display_text(s, p.ascii, p.lang);
         let mut line = display(&status);
-        while unicode_width::UnicodeWidthStr::width(line.as_str()) > usize::from(all.width) {
+        while unicode_width::UnicodeWidthStr::width(line.as_str()) > available {
             let Some((shorter, _)) = status.rsplit_once(" · ") else {
-                line = clip_status(&line, all.width.into(), p.ascii);
+                line = clip_status(&line, available, p.ascii);
                 break;
             };
             status.truncate(shorter.len());
@@ -321,6 +333,15 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
         }
         p.clear(Rect::new(all.x, all.y + y, all.width, all.height - y));
         p.line(all, y as usize, &line, iris);
+        if reserved > 0 && y < all.height {
+            p.buf.set_stringn(
+                all.x + available as u16,
+                all.y + y,
+                format!(" {pause}"),
+                all.width as usize - available,
+                p.theme.role_fg(Role::Warning),
+            );
+        }
         if !p.ascii && line.starts_with(toggle) && y < all.height {
             let split = p.tr("Desk", "Пульт").chars().count() as u16;
             for x in 0..st.layout.toggle.width.min(all.width) {
@@ -371,4 +392,154 @@ pub(super) fn clip_status(text: &str, width: usize, ascii: bool) -> String {
     }
     out.extend(suffix.chars().take(width));
     out
+}
+
+pub(super) fn network(
+    l: UiLang,
+    path: &str,
+    pane: &str,
+    time: Option<&str>,
+    anchor: (u16, u16),
+    yes: bool,
+) -> crate::commands::tree::tui::ui::DangerModal {
+    use crate::commands::tree::tui::ui::{DangerModal, danger_modal_rich::ConfirmTone};
+    let host = vibe_agents::term::links::unc::host(path).unwrap_or_default();
+    let mut source = if l == UiLang::Ru {
+        format!("окно {pane} · ответ агента")
+    } else {
+        format!("pane {pane} · agent reply")
+    };
+    if let Some(time) = time {
+        source.push_str(&format!(", {time}"));
+    }
+    let footer = if yes {
+        l.tr(
+            "Enter — open · Esc — cancel · C — copy address",
+            "Enter — открыть · Esc — отмена · С — копировать адрес",
+        )
+    } else {
+        l.tr(
+            "Enter — cancel · Tab — switch · Esc",
+            "Enter — отмена · Tab — к кнопке · Esc",
+        )
+    };
+    let note = if l == UiLang::Ru {
+        format!("Не спрашивать для {host} (0 Настройки ▸ Агенты ▸ Доставка)")
+    } else {
+        format!("Do not ask for {host} (0 Settings ▸ Agents ▸ Delivery)")
+    };
+    DangerModal::new("", vec![], footer, l)
+        .with_tone(ConfirmTone::Normal)
+        .with_icon("⇄")
+        .with_title(Stage::unc_question(l == UiLang::Ru))
+        .with_buttons(l.tr("Cancel", "Отмена"), l.tr("Open", "Открыть"))
+        .with_highlighted_headline(
+            l.tr(
+                "vibevm will contact this computer over the network:",
+                "vibevm обратится по сети к компьютеру",
+            ),
+            host,
+            Role::Gold,
+        )
+        .with_fields(
+            vec![
+                (l.tr("Address", "Адрес").into(), path.into()),
+                (l.tr("From", "Откуда").into(), source),
+                (
+                    l.tr("With", "Чем").into(),
+                    l.tr("in 2 Files, read only", "в 2 Файлы, только чтение")
+                        .into(),
+                ),
+            ],
+            note,
+            anchor,
+        )
+        .with_unaffected(vec![(
+            String::new(),
+            Role::Muted,
+            l.tr(
+                "The agent wrote this address. Cancel if the host is unfamiliar.",
+                "Адрес написал агент. Если сервер незнакомый — отмените.",
+            )
+            .into(),
+        )])
+}
+
+use crate::commands::tree::tui::ui::{DangerModal, danger_modal_rich::DangerRow};
+pub(super) fn batch(
+    l: UiLang,
+    restart: bool,
+    rows: Vec<DangerRow>,
+    remote: usize,
+    upgrade: Option<&str>,
+    tier: Tier,
+) -> DangerModal {
+    let n = rows.len();
+    let ru = l == UiLang::Ru;
+    let (mut title, action) = Stage::batch_labels(restart, ru, n);
+    if restart && tier == Tier::T0 && ru {
+        title = format!("Перезапустить демон? (остановит {n} агентов)");
+    }
+    let header = l.tr("Will stop", "Остановятся");
+    let (intro, summary) = if restart {
+        (
+            l.tr(
+                "The daemon holds agent terminals. Restarting it will stop",
+                "Демон держит терминалы агентов. При перезапуске локальные",
+            ),
+            l.tr(
+                "local agents and close their windows.",
+                "агенты остановятся, их окна закроются.",
+            ),
+        )
+    } else {
+        (
+            l.tr(
+                "Each agent’s turn will end; unsaved replies will be lost.",
+                "Ход каждого агента прервётся; несохранённый ответ пропадёт.",
+            ),
+            l.tr(
+                "The log, worktree and file changes will remain.",
+                "Журнал, дерево и изменения в файлах останутся.",
+            ),
+        )
+    };
+    let mut m = DangerModal::new(intro, vec![summary.into()], "", l)
+        .with_title(title)
+        .with_buttons(l.tr("Cancel", "Отмена"), action)
+        .with_affected(format!("{header} · {n}"), rows, None);
+    let remote_note = match (restart, ru) {
+        (true, true) => format!("Удалённые сеансы ({remote}) переподключатся сами."),
+        (true, false) => format!("Remote sessions ({remote}) will reconnect automatically."),
+        (false, true) => format!("Сеансы на удалённых хостах ({remote}) не затронуты."),
+        (false, false) => format!("Remote sessions ({remote}) are unaffected."),
+    };
+    let mut notes = vec![("●".into(), Role::Success, remote_note)];
+    if restart {
+        notes.push((
+            "●".into(),
+            Role::Success,
+            l.tr(
+                "Inbox, Pocket and automations will remain.",
+                "Входящие, Карман и автоматика сохранятся.",
+            )
+            .into(),
+        ));
+        m = m.with_max_width(72).with_reason(
+            l.tr("Why", "Зачем"),
+            upgrade.unwrap_or(l.tr("daemon restart requested", "запрошен перезапуск демона")),
+        );
+    } else {
+        notes.push((
+            "↺".into(),
+            Role::Muted,
+            l.tr(
+                "Agents stay stopped in Roster — you can resume them.",
+                "Агенты останутся в «Составе» остановленными — их можно возобновить.",
+            )
+            .into(),
+        ));
+        m = m.with_secondary_summary().with_offset(0, 1);
+    }
+    m.with_unaffected(notes)
 }
