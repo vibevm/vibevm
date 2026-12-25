@@ -26,3 +26,5 @@ At the owner gate require the owner's detached decision on that digest. Recheck 
 ### Change authority
 
 Repeat for all selected normative rows. Hand each still-open conflict to a named native follow-up and accountable owner with the original qualified change ID, or resolve it upstream and obtain fresh review. Show the complete closure and disposition list for final acknowledgement. Only on that acknowledgement run `cutover`. The destination ledger records the new writer for this capability only. Partial work, rework, drift or ambiguity leaves the writer upstream. The tool does not lock the standalone OpenSpec writer: later edits mean divergence for review, not another automatic import. Other capabilities and their changes stay upstream. Detaching enhanced tools does not undo native decisions.
+
+Review a lossless transfer map: pair every source normative unit with its destination address or an explicit removal and reason. Preserve scenarios and literal values; stop on any silent omission or condensation. Keep external mappings outside the repository.

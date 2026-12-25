@@ -337,6 +337,68 @@ pub fn listing_all(
         home: catalog.home().display().to_string(),
         revision: catalog.revision(),
         installations,
+        system: None,
+    }
+}
+
+impl LauncherCatalog {
+    pub(crate) fn system_rows(&self, env: &crate::SystemScanEnv) -> Vec<all_wire::SystemLauncher> {
+        use crate::{SystemOrigin, Usage, UserLaunchers};
+        use all_wire::{LauncherKind, PinTarget};
+        let settings = SettingsRoot::new(self.home());
+        let user = UserLaunchers::load(&settings).unwrap_or_default();
+        let usage = Usage::load(&settings).unwrap_or_default();
+        env.scan()
+            .into_iter()
+            .map(|row| {
+                let mut pinned = vec![];
+                if user.pins.favorites.contains(&row.key) {
+                    pinned.push(PinTarget::Favorites);
+                }
+                if user.pins.taskbar.contains(&row.key) {
+                    pinned.push(PinTarget::Taskbar);
+                }
+                let hidden_by = user
+                    .launchers
+                    .iter()
+                    .any(|u| u.key == row.key && u.hidden)
+                    .then_some(all_wire::HiddenBy::User);
+                let facts = usage.launchers.get(&row.key);
+                let origin = match row.origin {
+                    SystemOrigin::DesktopEntry => "desktop_entry".into(),
+                    SystemOrigin::MacApp => "mac_app".into(),
+                    SystemOrigin::WindowsShortcut => "windows_shortcut".into(),
+                    SystemOrigin::PathCommand => "path_command".into(),
+                };
+                let kind = if row.terminal {
+                    LauncherKind::Tui
+                } else if row.origin == SystemOrigin::PathCommand {
+                    LauncherKind::Command
+                } else {
+                    LauncherKind::Gui
+                };
+                all_wire::SystemLauncher {
+                    key: row.key,
+                    slug: row.slug,
+                    name: row.name,
+                    origin,
+                    kind,
+                    executable: row.executable.display().to_string(),
+                    args: row.args,
+                    working_directory: row.working_directory.map(|p| p.display().to_string()),
+                    terminal: row.terminal,
+                    categories: row.categories,
+                    keywords: row.keywords,
+                    description: row.description,
+                    pinned,
+                    hidden_by,
+                    usage: all_wire::LauncherUsage {
+                        starts: facts.map_or(0, |f| f.starts),
+                        last_started: facts.and_then(|f| f.last_started.clone()),
+                    },
+                }
+            })
+            .collect()
     }
 }
 

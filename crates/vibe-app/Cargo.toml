@@ -34,3 +34,6 @@ vibe-registry.workspace = true
 vibe-safefs.workspace = true
 vibe-wire.workspace = true
 zip.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+signal-hook.workspace = true

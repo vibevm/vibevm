@@ -19,6 +19,8 @@
 //! assert!(list(&settings).unwrap().installations.is_empty());
 //! ```
 
+#![deny(unsafe_code)]
+
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-059#library-first");
 
 mod activation;
@@ -52,6 +54,8 @@ mod migrate;
 mod missing;
 pub use missing::{AnswerKind, MissingAnswer};
 mod npm_runtime;
+pub mod system_catalog;
+pub use system_catalog::*;
 mod system_python;
 pub use system_python::{SystemPythonObservation, SystemPythonProbe};
 mod operations;
@@ -86,17 +90,18 @@ pub use agents::{
 pub use alternatives::{
     DefaultChange, listing as alternatives_listing, reserved_commands, set_default, set_slot_off,
 };
+pub use catalog::processes::HostProcesses;
 pub use catalog::{
     ApplicationEvent, EVENTS_PROTOCOL, EventKind, EventTail, HomeEvent, LAUNCHER_KEY_SEPARATOR,
-    LauncherCatalog, LauncherChange, LauncherUsage, PinTarget, ProcessState, ProcessTable,
-    RUNNING_PROTOCOL, StartRequest, USER_LAUNCHERS_PROTOCOL, Usage, UserCollection, UserLauncher,
-    UserLaunchers, UserPins, WatchRequest, bump_revision, collection_add as app_collection_add,
-    collection_create as app_collection_create, collection_delete as app_collection_delete,
-    collection_order as app_collection_order, collection_remove as app_collection_remove,
-    collection_rename as app_collection_rename, collections, drop_package, launcher_key,
-    launcher_override, pin as app_pin, record_event, revision as catalog_revision,
-    revision_document, running, seed_package, split_launcher_key, start as start_launcher,
-    stop_launcher, unpin as app_unpin, watch,
+    LaunchContext, LauncherCatalog, LauncherChange, LauncherKey, LauncherUsage, PinTarget,
+    ProcessState, ProcessTable, RUNNING_PROTOCOL, StartRequest, USER_LAUNCHERS_PROTOCOL, Usage,
+    UserCollection, UserLauncher, UserLaunchers, UserPins, WatchRequest, bump_revision,
+    collection_add as app_collection_add, collection_create as app_collection_create,
+    collection_delete as app_collection_delete, collection_order as app_collection_order,
+    collection_remove as app_collection_remove, collection_rename as app_collection_rename,
+    collections, drop_package, launcher_key, launcher_override, pin as app_pin, record_event,
+    revision as catalog_revision, revision_document, running, seed_package, split_launcher_key,
+    start as start_launcher, stop_launcher, unpin as app_unpin, watch,
 };
 pub use codes::{ErrorClass, ErrorCode, error_codes};
 pub use derive::{derive_launchers, hicolor as hicolor_icon_set, import_desktop};

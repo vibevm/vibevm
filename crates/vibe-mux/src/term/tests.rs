@@ -16,6 +16,165 @@ fn reflow() {
     }
 }
 #[test]
+fn reflow_corpus_preserves_marks_images_vs16_and_conpty_history() {
+    use ShellMark::*;
+    let mut t = Terminal::new(120, 4, 100);
+    t.feed(b"abc\x1b]133;A;cl=m\x07\x1b[1m\x1b7\x1b[0m");
+    t.feed(&[b'x'; 116]);
+    t.feed("❤\u{fe0f}界🙂\x1b]133;B;aid=123\x07".as_bytes());
+    assert_eq!(t.grid().rows[0].cells.len(), 119);
+    assert_eq!(t.grid().rows[1].cells[0].text, "❤\u{fe0f}");
+    t.state.grid.rows[1].image = Some((7, 6));
+    t.feed(&[b'y'; 114]);
+    t.feed(b"\x1b]133;D;42;aid=123\x07");
+    assert_eq!(
+        t.events().collect::<Vec<_>>(),
+        [
+            Event::ShellMark(Prompt),
+            Event::ShellMark(Input),
+            Event::ShellMark(Finish(Some(42)))
+        ]
+    );
+    assert_eq!(osc133::parse("A;aid=123"), Some(Prompt));
+    assert_eq!(osc133::parse("D;0;aid=123"), Some(Finish(Some(0))));
+    assert_eq!(osc133::parse("D;bad;aid=123"), None);
+    let before = t.grid().clone();
+    for width in [40, 80, 25, 60, 160, 30, 90, 45, 70, 120] {
+        t.resize(width, 4, false);
+        let g = t.grid();
+        assert_eq!(g.clean_copy(), before.clean_copy());
+        assert_eq!(g.x, g.rows[g.y].cells.len());
+        let rows = g.history.iter().chain(&g.rows);
+        assert_eq!(rows.clone().flat_map(|r| &r.marks).count(), 3);
+        let mut offset = 0;
+        let mut anchors = Vec::new();
+        let mut images = Vec::new();
+        for row in rows {
+            anchors.extend(row.marks.iter().map(|m| (offset + m.col, m.mark)));
+            if let Some((id, x)) = row.image {
+                images.push((id, offset + usize::from(x)));
+            }
+            offset += row.cells.len();
+        }
+        assert_eq!(
+            anchors,
+            [(3, Prompt), (125, Input), (239, Finish(Some(42)))]
+        );
+        assert_eq!(images, [(7, 125)]);
+    }
+    let g = t.grid();
+    assert_eq!((g.x, g.y), (120, 1));
+    assert_eq!(g.saved, before.saved);
+    assert_eq!(
+        g.rows[0].marks,
+        [RowMark {
+            col: 3,
+            mark: Prompt
+        }]
+    );
+    assert_eq!(
+        g.rows[1].marks,
+        [
+            RowMark {
+                col: 6,
+                mark: Input
+            },
+            RowMark {
+                col: 120,
+                mark: Finish(Some(42))
+            }
+        ]
+    );
+    assert_eq!(g.rows[1].image, Some((7, 6)));
+    t.feed(b"!\x1b8");
+    assert_eq!(t.grid().rows[2].cells[0].text, "!");
+    assert_eq!((t.grid().x, t.grid().y), (3, 0));
+    assert!(t.grid().style.bold);
+
+    let mut t = Terminal::new(10, 2, 100);
+    t.feed(b"abcdefghijklmnop\r\nlive\r\nend");
+    for (width, count) in [(4, 4), (10, 2)] {
+        t.resize(width, 2, true);
+        assert_eq!(t.grid().history.len(), count);
+        assert_eq!(t.grid().clean_copy(), "abcdefghijklmnop\nlive\nend");
+        assert_eq!(t.grid().screen_copy(false), "live\nend");
+    }
+    let mut t = Terminal::new(80, 2, 100);
+    t.feed(b"a\x1b[75G");
+    for width in [5, 80] {
+        t.resize(width, 2, false);
+        assert!(t.grid().history.is_empty());
+        assert_eq!(t.grid().rows[0].cells.len(), 1);
+        assert!(!t.grid().rows[0].wrapped);
+    }
+}
+
+#[test]
+fn pixel_size_csi_t_and_dcs_passthrough() {
+    let mut t = Terminal::new(80, 24, 0);
+    let queries = b"\x1b[14t\x1b[16t\x1b[18t";
+    t.feed(b"live");
+    let size = TermSize {
+        xpixel: 640,
+        ypixel: 384,
+        ..TermSize::cells(80, 24)
+    };
+    t.resize_size(size, false);
+    assert_eq!(t.feed(queries), b"\x1b[4;384;640t\x1b[6;16;8t\x1b[8;24;80t");
+    t.resize_size(
+        TermSize {
+            xpixel: 800,
+            ypixel: 480,
+            ..size
+        },
+        true,
+    );
+    assert_eq!(
+        t.feed(queries),
+        b"\x1b[4;480;800t\x1b[6;20;10t\x1b[8;24;80t"
+    );
+    assert_eq!(t.grid().clean_copy(), "live");
+    t.resize(40, 12, false);
+    assert_eq!(t.feed(queries), b"\x1b[4;0;0t\x1b[6;0;0t\x1b[8;12;40t");
+
+    use AllowPassthrough::*;
+    for allow_passthrough in [Off, On, All] {
+        let mut t = Terminal::configured(
+            80,
+            24,
+            0,
+            TerminalConfig {
+                allow_passthrough,
+                ..Default::default()
+            },
+        );
+        let clipboard = b"\x1bPtmux;\x1b\x1b]52;c;aGVsbG8=\x07\x1b\\";
+        t.replay(clipboard);
+        assert_eq!(t.events().count(), 0);
+        for byte in clipboard {
+            t.feed(std::slice::from_ref(byte));
+        }
+        t.feed(b"a\x1bPtmux;\x1b\x1b[5 q\x1b\x1b]2;wrapped\x1b\x1b\\\x1b\\b");
+        assert_eq!(t.grid().clean_copy(), "ab");
+        if allow_passthrough == Off {
+            assert_eq!(t.modes().cursor_shape, 0);
+            assert_eq!(t.title(), "");
+            assert_eq!(t.events().count(), 0);
+        } else {
+            assert_eq!(t.modes().cursor_shape, 5);
+            assert_eq!(t.title(), "wrapped");
+            assert_eq!(
+                t.events().collect::<Vec<_>>(),
+                [Event::Osc52(Osc52Write {
+                    selections: "c".into(),
+                    text: "hello".into()
+                })]
+            );
+        }
+    }
+}
+
+#[test]
 fn modes() {
     let mut t = Terminal::new(10, 4, 0);
     assert_eq!(

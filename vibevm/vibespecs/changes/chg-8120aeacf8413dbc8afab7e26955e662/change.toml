@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-8120aeacf8413dbc8afab7e26955e662"
+selected_node = "."
+slug = "restore-prop-104"
+title = "Restore PROP-104 editor hint rules"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

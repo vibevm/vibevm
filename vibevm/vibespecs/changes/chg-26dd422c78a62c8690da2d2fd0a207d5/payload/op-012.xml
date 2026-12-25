@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <acceptance title="11. Acceptance and evidence">
+    <p><ACC-BEFORE-AFTER-RULE fact="true" status="impl/done">Compare the same baseline scenarios and fixtures before and after each change. The Tier 2 report prints a baseline beside each workspace row (`LAT-TIER2-REPORT`).</ACC-BEFORE-AFTER-RULE></p>
+    <p><ACC-FROZEN-WITNESSES fact="true" status="impl/done">The default test gate includes event coalescing, CSI 2026 output, input routing, asynchronous Branches loading, Tier 1 budgets, modal rendering, document fidelity, layout, projection, input and embedding. The Files hotspot checks require two 500-row panes to synchronise without recloning rows during navigation or idle ticks, and unchanged repeat draws to reuse Commit rows and Log branch and badge projections. These checks use private counters.</ACC-FROZEN-WITNESSES></p>
+    <acceptance-method title="Baseline matrix, fixtures and measurement method">
+      <p><ACC-BASELINE-MATRIX fact="true" status="impl/done">The baseline matrix: Markdown fixtures 1 KiB (about 30 lines with headings, bold, a list and a code fence), 100 KiB (about 2,000 lines), 2 MiB (about 40,000 lines), Long-line (100 KiB with several 4–16 KiB lines of inline markup) and Images (50 KiB referencing 4 real PNGs); actions Down, Right, Char `a`, Backspace, Enter, PageDown, Paste 16 KiB, Search (Ctrl+F plus a query) and Open to first frame; sizes 120×36 plus 80×24 and 240×70; other screens Files (500 entries), Commit (50 modified files, one with a 400-line diff), Log (200 commits), Branches (50 branches), the F3 Viewer (100 KiB, 2 MiB, long-line), DiffViewer (two 1,500-line files), tab switches and ghost Release / Moved events; live PTY idle after 700 ms against a 50 ms burst; SSH at 10 KB/s with 50 ms RTT and at 50 KB/s with 20 ms RTT.</ACC-BASELINE-MATRIX></p>
+      <p><ACC-BASELINE-FIXTURES fact="true" status="impl/done">Exact fixtures: Markdown files of 1,024 / 102,400 / 2,097,152 bytes (30 / 2,007 / 40,329 LF); Long-line is 102,400 bytes of inline markup in 4, 8, 12 and 16 KiB lines; Images is 51,200 bytes with four relative 16×8 RGB PNGs; Paste sends 16,384 bytes (2,048 lines); Search batches Ctrl+F, `i`, `t` and then one draw; N = 30 normally and N = 6 for slow points; the diff fixture is two 1,500-line files that differ on every seventh line.</ACC-BASELINE-FIXTURES></p>
+      <p><ACC-PTY-METHOD fact="true" status="impl/done">Use a Python PTY (`pty.fork`) at 120×36 with release `vibe wt`, a fresh HOME and Git repository and `TERM=xterm-256color`. For W1 set only TERM for terminal capabilities and use 60 files of 150 lines and 40 branches. For W6 add `COLORTERM=truecolor`, use 500 files and two Markdown files (102,400 B / 2,007 LF and 2,097,152 B / 40,329 LF), and press End then F4 to open `zz.md` for Live. Each scenario takes one warm-up and 30 measured Downs: idle sends Up, waits for the response and drains 700 ms before each Down; burst sends 31 Downs every 50 ms. Each scenario records median, p95 and p99 in ms, bytes per frame and the modelled SSH wire time at 10 KB/s and 50 KB/s. Bytes per frame count everything from `CSI ?2026h` through `CSI ?2026l` inclusive (16 B per pair).</ACC-PTY-METHOD></p>
+    </acceptance-method>
+    <acceptance-captures title="Capture method">
+      <p><ACC-CAPTURE-METHOD fact="true" status="impl/done">Visual acceptance uses paired `.ansi` + `.png` captures as PROP-103 prescribes. Temporary capture tests render real `shell::draw` or widget buffers on the MisanthropicDark theme and serialize the rows with the crossterm backend; live captures come from the PTY; `tools/ansi-shot.py` rasterizes each frame to PNG.</ACC-CAPTURE-METHOD></p>
+      <p><ACC-CAPTURE-CHECKS fact="true" status="impl/done">Every capture is checked automatically: valid UTF-8 with ANSI escapes; after SGR removal a printable cell grid whose rows all have the exact terminal display width and whose row count matches the size in the file name; the expected scene and menu text; ASCII only for T0; and each PNG decodes fully with non-uniform RGB pixels (W2 also required more than 5 KiB). A contact sheet is then inspected by eye.</ACC-CAPTURE-CHECKS></p>
+    </acceptance-captures>
+    <acceptance-w1 title="W1 latency gate">
+      <p><ACC-W1 fact="true" status="impl/done">Check idle and burst Files input with the blocking poll and coalescing loop (`LAT-BLOCKING-POLL`). Worker results are polled without a wakeup channel. Earlier input routes and double Shift precede Release filtering, and pointer movement is handled by each route (`LAT-GHOST-EVENTS-RULE`, `LAT-GHOST-EVENTS-RULE-2`). For the release budgets see `TUI-LATENCY-GATE`.</ACC-W1></p>
+      <p><ACC-W1-TESTS fact="true" status="impl/done">W1 regression tests beyond the witnesses: event-loop unit tests check that an event forwarded to the loop is processed before later batched input and that quitting stops the batch early; that a framed draw still ends synchronized output with `\x1b[?2026l` and flushes when the write or draw fails; that a wheel over a tab followed by a click still lands on the tab; that hover asks for a redraw only when something changed; and that the terminal is restored after a partial init and on unwind. Deterministic Branches worker tests check that a delayed load of repository A loses to a newer load of a distinct repository B, with the overlay cleared on the switch, and that a late A cannot overwrite a synchronous refresh of B or turn the loading state back on, even after a failed synchronous refresh. The return-stack test that enters Branches (key `6`) waits for the asynchronous load before its draw, content and F3-return checks; production navigation gets no synchronous test-only shortcut.</ACC-W1-TESTS></p>
+      <p><ACC-W1-CACHE-TESTS fact="true" status="impl/done">W1 cache and viewer tests: in Log, that a ref or HEAD update to the same OID still refreshes the badges and that a budget change refits cleanly, with tree rows and badges drawn at 140 columns or more; in Files, that in a shared-root dual pane a fresher listing B on the right plus a metadata re-sort of an older listing A on the left never overwrites B, and that entering a cached root while its listing is still pending never shows empty rows; in the Viewer, empty text, leading and interior blank lines, a trailing LF, UTF-8 and ANSI escapes, the hex toggle, window reload and discarding a stale async completion; and DiffViewer paging over hidden context, now through fold rows and `[` / `]` navigation.</ACC-W1-CACHE-TESTS></p>
+    </acceptance-w1>
+    <acceptance-w2 title="W2 modal engine">
+      <p><ACC-W2 fact="true" status="impl/done">Check each modal kind at T3 through T0 at 120×36, 80×24 and minimum size against `MODAL-FRAME-DESIGN` and `LAT-BUDGET-MODAL-ROWS-RULE`.</ACC-W2></p>
+      <p><ACC-W2-REGRESSION fact="true" status="impl/done">Check the modal interior, backdrop scrim without DIM and T0 ASCII frames (`+`, `=`, `|`). The Commit tests for labels, the conditional hint, the fitted notice beside the divider, the disabled foreground at dynamically located labels, undo, both submit keys and `[x] Amend` stay green. `moving_exclusion_on_hit_preserves_only_unscrimmed_dim` seeds `x` with DIM | BOLD in both cells so it tests visible-glyph scrimming and DIM stripping on all four tiers: the excluded cell stays as seeded, the other keeps only BOLD (on T1 light its colours are `(Gray, White)`), and T0 leaves the buffer unchanged.</ACC-W2-REGRESSION></p>
+      <p><ACC-W2-MERGE-WITNESS fact="true" status="impl/done">Merge popup witness at 100×20 over a backdrop seeded with fg `Rgb(210,90,60)` and bg `Rgb(35,55,115)`: on T3 the backdrop cell (2,0) has both fg and bg changed, and (50,10) has bg `Rgb(43,42,38)` (`#2b2a26`, the raised modal surface). On T0 with the Unicode frame preference the popup still draws ASCII, a `+` corner at x &gt; 0 and y &gt; 0 with `=` at the mirrored column (98 − corner x), and (2,0) keeps its unscrimmed fg. On T0 ASCII the corner is the same `+` and every cell is ASCII.</ACC-W2-MERGE-WITNESS></p>
+      <p><ACC-W2-HISTORY-DANGER-WITNESS fact="true" status="impl/done">HistoryDanger / DeleteTag witness at 120×36: the HistoryDanger Reset popup is not full screen; backdrop (1,1) still shows `b` with scrimmed fg and bg; no cell carries DIM; the right border on row 18 sits at x &lt; 119 and the cell to its left has bg `Rgb(43,42,38)`. DeleteTag on T0 with the Unicode frame preference draws an ASCII `+` frame with (1,1) fg unscrimmed, and on T0 ASCII shows `=`.</ACC-W2-HISTORY-DANGER-WITNESS></p>
+      <p><ACC-W2-CONTRIB-WITNESS fact="true" status="impl/done">Contrib Name modal witness at 120×36: `hits.hit(0,0) == Block`; (2,2) shows backdrop `b` with scrimmed fg and bg; no DIM; (60,5) is still backdrop `b` and (60,18) has bg `Rgb(43,42,38)`. On T0 with the Unicode frame preference all output is ASCII with a `+` present and (2,2) fg unscrimmed, because system dialogs enforce ASCII on T0 even with that preference; on T0 ASCII a `=` is present.</ACC-W2-CONTRIB-WITNESS></p>
+    </acceptance-w2>
+    <acceptance-w3 title="W3 fast buffer and embeddable widget">
+      <p><ACC-W3 fact="true" status="impl/done">Check synchronised ReadOnly and EditableRegions panes with virtual rows and cursor reveal across concealed ranges (`WGT-EMBED-PROOF-RULE`). See `LAT-BUDGET-WIDGET-BENCH-RULE` for the release benchmark.</ACC-W3></p>
+      <ACC-W3-SCALING title="Editor cost follows the viewport" kind="req" key="ACC-W3-SCALING">
+        <p><ACC-W3-SCALING-RULE fact="true" status="impl/done">Wrapping work must be bounded by visible rows on the first draw, absent on an unchanged draw and confined to the edited line on a single-line insertion.</ACC-W3-SCALING-RULE></p>
+        <ACC-W3-SCALING-S1 title="Wrap calls across sizes" kind="scenario" key="ACC-W3-SCALING-S1">
+          <list ordered="false">
+            <item>**GIVEN** text `"x" × 63 + "\n"` repeated `kib × 16` times for kib 1, 100 and 2048, the cursor restored to the middle line at column 4 with `scroll_top` = line − 3, a 120×36 area and the default theme</item>
+            <item>**WHEN** the widget draws, draws again unchanged, executes `InsertChar('!')` and draws</item>
+            <item>**THEN** the first draw has `wrap_calls` in 1..=36 with a visible cursor, the second has 0, the edit returns `Edited`, the redraw has 1, and the cell left of the cursor on screen row 3 is `!`</item>
+          </list>
+        </ACC-W3-SCALING-S1>
+      </ACC-W3-SCALING>
+    </acceptance-w3>
+    <acceptance-w4 title="W4 source editor and minimap">
+      <p><ACC-W4 fact="true" status="impl/done">Check source editing with each minimap style and with the map hidden, plus binary and large-file refusal paths (`SRC-OPEN-REFUSALS-RULE`). See `LAT-BUDGET-SOURCE-EDITOR` for the release rows.</ACC-W4></p>
+    </acceptance-w4>
+    <acceptance-w5 title="W5 Markdown migration">
+      <p><ACC-W5 fact="true" status="impl/done">For 2 MiB Markdown, check Live and Split under `LAT-BUDGET-MARKDOWN-ROWS` and require live PTY burst latency below 16 ms.</ACC-W5></p>
+      <p><ACC-W5-LONG-LINE fact="true" status="spec/plan">Add a Markdown long-line gate row with a limit of 2 KB per frame.</ACC-W5-LONG-LINE></p>
+    </acceptance-w5>
+    <acceptance-w6 title="W6 Commit message migration">
+      <p><ACC-W6 fact="true" status="impl/done">Check the Commit message widget against `CMT-MESSAGE-BUDGET` and run the headless, PTY and modelled SSH comparisons under `ACC-BEFORE-AFTER-RULE` and `LAT-BUDGET-WIRE-MODEL`.</ACC-W6></p>
+      <ACC-W6-MD-FOOTER title="One clickable exit in every Markdown mode" kind="req" key="ACC-W6-MD-FOOTER">
+        <p><ACC-W6-MD-FOOTER-RULE fact="true" status="impl/done">W6 acceptance keeps the compact-footer test green: in every Markdown mode and both languages the footer keeps one clickable Close. The behaviour itself is stated in the PROP-100 ledger ([MD-INV-170](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-170), [MD-INV-174](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-174), [MD-INV-122](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-122), [MD-INV-186](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-186)); the scenario is the test vector.</ACC-W6-MD-FOOTER-RULE></p>
+        <ACC-W6-MD-FOOTER-S1 title="Close once in each mode" kind="scenario" key="ACC-W6-MD-FOOTER-S1">
+          <list ordered="false">
+            <item>**GIVEN** EN and RU × Live / Split / Source / Reading, a 64×24 area and the default theme</item>
+            <item>**WHEN** the Markdown editor renders</item>
+            <item>**THEN** `Close` / `Закрыть` appears exactly once, row 23 contains `F10: Close` (`F10: Закрыть`) or `10Close` (`10Закрыть`), and a mouse-key rectangle at that x on row 23 maps to F10</item>
+          </list>
+        </ACC-W6-MD-FOOTER-S1>
+      </ACC-W6-MD-FOOTER>
+      <ACC-W6-100MIB-ROUNDTRIP title="100 MiB byte-for-byte round trip" kind="req" key="ACC-W6-100MIB-ROUNDTRIP">
+        <p><ACC-W6-100MIB-ROUNDTRIP-RULE fact="true" status="impl/done">Require a byte-for-byte round trip at 100 MiB: inputs of 104,857,600 bytes with 80-byte lines (terminators included) in LF, CRLF and Mixed (alternating CRLF / LF) pass through `decode_bytes` and `encode_text` unchanged. Open time is measured on `decode_bytes` alone, including its internal CRLF round-trip check.</ACC-W6-100MIB-ROUNDTRIP-RULE></p>
+        <ACC-W6-100MIB-ROUNDTRIP-S1 title="100 MiB round trips by line ending" kind="scenario" key="ACC-W6-100MIB-ROUNDTRIP-S1">
+          <list ordered="false">
+            <item>**GIVEN** 104,857,600-byte UTF-8 inputs with 80-byte lines in LF, CRLF and Mixed (alternating)</item>
+            <item>**WHEN** each is decoded and encoded</item>
+            <item>**THEN** all outputs equal their inputs byte for byte</item>
+          </list>
+        </ACC-W6-100MIB-ROUNDTRIP-S1>
+      </ACC-W6-100MIB-ROUNDTRIP>
+    </acceptance-w6>
+    <acceptance-closing title="Closing gate">
+      <p><ACC-CLOSING-BUILD fact="true" status="impl/done">Before merge, the production build is clean (`cargo check -p vibe-cli` exits 0; warnings allowed) and `cargo fmt --all -- --check` passes.</ACC-CLOSING-BUILD></p>
+    </acceptance-closing>
+  </acceptance>
+</spec>

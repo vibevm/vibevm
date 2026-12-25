@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <distribution title="13. Binary size and distribution">
+    <p><SYNTAX-SIZE-DECISION fact="true" status="impl/done">All 19 grammars are bundled, and the size cost is accepted. The three heaviest grammars, SQL, C++ and Kotlin, account for most of the growth. The options not chosen were 12 core grammars, 16 grammars without SQL, C++ and Kotlin, and the 4 core grammars only.</SYNTAX-SIZE-DECISION></p>
+    <p><SYNTAX-LINK-GATE fact="true" status="impl/done">Bundled grammars add no C++ runtime and no new dynamic library. Every grammar parser and scanner is C, so the release binary links neither `libstdc++` nor `libc++` on any platform. On Linux GNU the binary needs only `libgcc_s.so.1`, `libm.so.6`, `libc.so.6` and `ld-linux-x86-64.so.2`, and the musl build is a static PIE. The shipped Windows binary is built with the static C runtime and must not import `VCRUNTIME140.dll`, which a default MSVC build would import.</SYNTAX-LINK-GATE></p>
+    <p><SYNTAX-LINK-CHECK fact="true" status="spec/plan">A release check is to assert these link properties on each platform's binary. Nothing in the repository runs it yet; the Windows build recipe only lists a manual import check.</SYNTAX-LINK-CHECK></p>
+    <p><SYNTAX-PLATFORM-BUILDS fact="true" status="impl/work">A release build with all 19 grammars must pass, and the all-languages tests must pass in release mode, on Linux (GNU and `x86_64-unknown-linux-musl`), macOS and Windows MSVC. This is checked on build hosts and cannot be verified from source.</SYNTAX-PLATFORM-BUILDS></p>
+  </distribution>
+</spec>

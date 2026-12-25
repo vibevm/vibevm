@@ -1,19 +1,1052 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <spec xmlns="https://vibevm.org/spec/1">
   <title id="root">PROP-100 — Workspace TUI syntax highlighting, syntax themes, Markdown fence highlighting, and minimap parity</title>
+  <scope title="0. Scope and boundaries">
+    <p><SYNTAX-SCOPE fact="true" status="impl/done">This spec covers source highlighting in the Workspace TUI. It defines the tree-sitter engine and its language registry, the token roles, the ten syntax themes and their settings page, the minimap and search colours, Markdown fence highlighting, the eight Markdown corrections and the 186-row Markdown capability ledger, the release speed and size gates, and the third-party notices. The editor core is defined in [PROP-099 — Workspace TUI editor core](spec://org.vibevm.core/vibevm/common/PROP-099#root): text storage and the splice journal, the editor widget and its providers, the minimap geometry and styles, the unified Markdown modes and the base latency gate. This spec relies on those parts and does not restate them.</SYNTAX-SCOPE></p>
+    <p><SYNTAX-LANGUAGE-COUNT fact="true" status="impl/done">The binary bundles 19 grammar packages. They give 21 language ids, because the TypeScript package also provides `tsx` and the XML package also provides `dtd`. Markdown stays on the existing Markdown host, so the product colours 20 languages. No tree-sitter Markdown grammar is bundled. A host grammar may be added only for a gap that the Markdown host demonstrably cannot cover.</SYNTAX-LANGUAGE-COUNT></p>
+    <p><SYNTAX-MODULE-RULES fact="true" status="impl/done">Every production file of the editor `syntax` module declares `#![deny(unsafe_code)]`, which also covers its test files, and every file of the module stays below 600 lines. Rendering (`draw()`) performs no I/O. It does not enqueue requests, parse, wait, or scan text outside the viewport.</SYNTAX-MODULE-RULES></p>
+  </scope>
   <engine title="1. Incremental parsing and language coverage">
-    <p><SYNTAX-ENGINE-AND-LANGUAGES fact="true" status="impl/done">`SyntaxSession` submits incremental edits to a cancellable background `SyntaxWorker`. Discard obsolete results and keep plain text usable while parsing. F9 overrides language detection; files &gt; 10 MiB stay plain. All 19 bundled grammars (21 language IDs including `tsx` and `dtd`) share one `tree-sitter 0.27.0` and one `tree-sitter-language 0.1.8` runtime. HTML confines JavaScript and CSS injections to `&lt;script&gt;` and `&lt;style&gt;` bodies. Queries distinguish JSON, YAML and TOML keys and headings, booleans and nulls, operators, brackets, delimiters and SQL keywords. The original MIT `kotlin_highlights.scm` recognizes capitalized types. Release binaries retain all 21 third-party notices for `vibe --notices`.</SYNTAX-ENGINE-AND-LANGUAGES></p>
+    <p><SYNTAX-ENGINE-AND-LANGUAGES fact="true" status="impl/done">Sections 1 to 5 specify the engine: an incremental background parse that keeps plain text usable ([SYNTAX-WORKER-THREAD](#SYNTAX-WORKER-THREAD), [SYNTAX-PARSE-MODEL](#SYNTAX-PARSE-MODEL)), the language choice by detection or F9 ([SYNTAX-DETECT-ORDER](#SYNTAX-DETECT-ORDER), [SYNTAX-F9-LANGUAGE](#SYNTAX-F9-LANGUAGE)), the 19 bundled grammars on one runtime ([SYNTAX-BUNDLE-ALL19](#SYNTAX-BUNDLE-ALL19)), their queries ([SYNTAX-QUERY-COMPLETENESS](#SYNTAX-QUERY-COMPLETENESS)) and HTML injections ([SYNTAX-HTML-INJECTIONS](#SYNTAX-HTML-INJECTIONS)), with notices in section 14.</SYNTAX-ENGINE-AND-LANGUAGES></p>
+    <p><SYNTAX-RUNTIME-PIN fact="true" status="impl/done">The workspace pins `tree-sitter = "=0.27.0"` and `tree-sitter-language = "=0.1.8"`. Every grammar package is pinned to an exact version too. The lockfile holds exactly one copy of the runtime. The runtime accepts grammar ABI 13 to 15, and all 21 bundled parsers are generated at ABI 14 or 15.</SYNTAX-RUNTIME-PIN></p>
+    <p><SYNTAX-WORKER-THREAD fact="true" status="impl/done">Each syntax session owns one dedicated thread named `editor-syntax`. That thread owns the parser, the previous tree, the compiled query and the query cursor. The request channel holds one request. When it is full, the UI keeps the newest pending request and sends it again at the next poll. The UI never waits on a worker lock or a blocking send. Dropping the worker cancels the current job and joins the thread.</SYNTAX-WORKER-THREAD></p>
+    <p><SYNTAX-DOC-KEY fact="true" status="impl/done">A result is identified by `DocKey = (incarnation, language, registry generation, choice epoch)`. A demand carries the key, the document version and a viewport sequence number. The session discards any reply, including an error reply, whose key or version is no longer current.</SYNTAX-DOC-KEY></p>
+    <p><SYNTAX-CANCELLATION fact="true" status="impl/done">Cancellation is cooperative and epoch-based. Superseded work counts as cancelled; it never switches the document to plain text.</SYNTAX-CANCELLATION></p>
+    <p><SYNTAX-VIEWPORT-REUSE fact="true" status="impl/done">A viewport-only change does not cancel the running parse. The session sends a new request for the same document version; the worker finishes the work in hand and then runs only the query for the new window, because the tree for that version already exists.</SYNTAX-VIEWPORT-REUSE></p>
+    <p><SYNTAX-PARSE-MODEL fact="true" status="impl/done">The first parse covers the whole document. Later parses copy the last successful tree, apply `Tree::edit` once for each journal entry in order, check that each entry's version follows the previous one, and reparse with the edited tree. If the edit chain is not contiguous with the stored baseline, the worker parses the whole document again instead of applying a suffix to the wrong tree.</SYNTAX-PARSE-MODEL></p>
+    <p><SYNTAX-JOURNAL-USE fact="true" status="impl/done">The session reads the opt-in splice journal of `TextDocument` (PROP-099) and keeps the last 64 edits. The journal sits on the document's splice operation, so it records direct range replacements (Replace and Replace All) as well as edits made through the editor widget. When the journal has a gap or overflows, cached runs are shifted by the net line displacement of the edit until a new result arrives.</SYNTAX-JOURNAL-USE></p>
+    <p><SYNTAX-POINT-MAPPING fact="true" status="impl/done">Tree-sitter edit points are zero-based LF rows and UTF-8 byte columns, never scalar or display columns. A document whose line breaks are only LF or CRLF uses a logarithmic fast path for points. A lone CR, or any of U+000B, U+000C, U+0085, U+2028 or U+2029, switches the fast path off; the check includes the CR just before an edit, because an edit can remove the LF that followed it.</SYNTAX-POINT-MAPPING></p>
+    <p><SYNTAX-QUERY-WINDOW fact="true" status="impl/done">Queries run over the visible rows plus 8 lines on each side, clamped to the document. This bounds query work only; the first parse still reads the whole document. Visible ranges are queried again after every edit, even when the tree reports no structural change.</SYNTAX-QUERY-WINDOW></p>
+    <p><SYNTAX-QUERY-LIMITS fact="true" status="impl/done">The query cursor has a match limit of 4096. A run that exceeds the match limit, or that collects more than 100,000 candidate captures, is abandoned as a failure. A partial result is never published.</SYNTAX-QUERY-LIMITS></p>
+    <p><SYNTAX-WATCHDOG fact="true" status="impl/done">A cold parse may run for at most 2 s and an incremental parse for at most 500 ms. The worker checks the deadline and the cancellation flag every 256 progress ticks. These limits are separate from the p95 release gates.</SYNTAX-WATCHDOG></p>
+    <p><SYNTAX-FATAL-FALLBACK fact="true" status="impl/done">A fatal failure (the grammar or query cannot load, the worker is lost, the watchdog fires, or a limit is exceeded) clears the coloured layer and shows the document as `Plain text`. No popup appears, and edits, encoding and undo history are kept. The session does not retry on each frame. It retries only after an explicit F9 choice or a reopen.</SYNTAX-FATAL-FALLBACK></p>
+    <p><SYNTAX-WAKE-PUMP fact="true" status="impl/done">The event loop normally waits up to 100 ms for input. While a syntax result or a blame result is pending, the wait is capped at 4 ms. After every input batch (at most 64 events) or timeout the loop drains syntax replies without blocking, then returns to the normal wait once nothing is pending. This is bounded polling, not an OS interrupt. The loop polls for syntax replies before its single draw, so a reply that is already ready is merged into the frame of the key that caused it. Only the latency gate harness draws the key frame first and counts the coloured repaint separately.</SYNTAX-WAKE-PUMP></p>
+    <p><SYNTAX-EDITOR-FAST-PATH fact="true" status="impl/done">While a file editor is open outside Settings, the shell draws only the editor and skips the screen behind it, so syntax colour, theme changes and markers never depend on a background redraw.</SYNTAX-EDITOR-FAST-PATH></p>
+    <p><SYNTAX-LINE-CACHE fact="true" status="impl/done">`SyntaxLineCache` stores, per line, neutral `TokenRun {local_chars, token}` runs and never a resolved colour or style. It also holds the shared minimap sample snapshot. An empty authoritative line is distinct from a line with no data yet.</SYNTAX-LINE-CACHE></p>
+    <p><SYNTAX-WINDOW-CACHE fact="true" status="impl/done">There is no off-screen line cache. Each reply replaces the cached runs with the runs of its query window, and off-screen colour comes only from the minimap samples, so the cache is bounded by the window size and the sample count.</SYNTAX-WINDOW-CACHE></p>
+    <p><SYNTAX-IDENTICAL-REPLY fact="true" status="impl/done">A reply whose runs equal the cached ones is accepted without marking the frame dirty, so it causes no extra frame.</SYNTAX-IDENTICAL-REPLY></p>
+    <p><SYNTAX-PROVISIONAL-REMAP fact="true" status="impl/done">On each splice the session shifts the cached runs of the visible rows plus 8 lines on each side through the edit, so a styled line is never blanked while it waits for a result. Provisional runs are for painting only and never count as convergence.</SYNTAX-PROVISIONAL-REMAP></p>
+    <p><SYNTAX-OVERLAP-RULES fact="true" status="impl/done">Overlapping captures resolve deterministically. The smallest span wins first. Among equal spans the lower rank wins: Type, Constant, Number, Function and Method rank 0, Variable ranks 2, and every other token ranks 1; in Kotlin, Attribute also ranks 0. Remaining ties go to the later query pattern, except in Kotlin and YAML, where the earlier pattern wins. Adjacent runs with the same token are merged.</SYNTAX-OVERLAP-RULES></p>
+    <p><SYNTAX-LANGUAGE-SPECIAL-CASES fact="true" status="impl/done">In XML, a property capture inside an attribute is coloured as Attribute, and a delimiter inside an attribute value is coloured as String. In Kotlin, a `;` that no capture covers is filled in as Punctuation.</SYNTAX-LANGUAGE-SPECIAL-CASES></p>
+    <p><SYNTAX-DECORATION-PROVIDER fact="true" status="impl/done">`SyntaxDecorationProvider` reads a frame-stable, immutable cache view that it shares with the minimap; the worker never writes to live UI state. It adds only a foreground style, from `Theme::syntax_style(token)` or, on the page canvas, `page_syntax_style(token)`. It adds no background, concealment, replacement, action, reveal or diagnostic, and it never changes the raw-to-visual mapping.</SYNTAX-DECORATION-PROVIDER></p>
+    <p><SYNTAX-OVERLAY-ORDER fact="true" status="impl/done">Layers paint in this order, each above the previous: cursor-line background, syntax foreground, search highlight, selection, caret. The cursor-line background survives syntax colouring.</SYNTAX-OVERLAY-ORDER></p>
+    <SYNTAX-ERROR-RECOVERY title="Recoverable syntax errors" kind="req" key="SYNTAX-ERROR-RECOVERY">
+      <p><SYNTAX-ERROR-RECOVERY-RULE fact="true" status="impl/done">A recoverable syntax error leaves only the error region plain. Error and missing nodes are skipped; valid siblings and descendants keep their colours. Zero-length missing nodes consume no text. Edits shift cached colours at once, before the worker replies, and files over 10 MiB bypass parsing even when a language is forced.</SYNTAX-ERROR-RECOVERY-RULE></p>
+      <SYNTAX-ERROR-RECOVERY-S1 title="Error recovery, provisional remap and large-file bypass" kind="scenario" key="SYNTAX-ERROR-RECOVERY-S1">
+        <list ordered="false">
+          <item>**GIVEN** a syntax session and `broken.rs` with text `fn bad( { let a = ;\nfn good() -&gt; i32 { 42 }\n`, attached as a full document with visible lines 0..2, parse converged</item>
+          <item>**THEN** line 1 column 0 is Keyword (the valid function after the syntax error stays coloured)</item>
+          <item>**WHEN** `// header\n` is inserted at offset 0 and the session is notified with visible lines 0..3</item>
+          <item>**THEN** before the worker replies, line 2 column 0 is still Keyword (the shifted line keeps its provisional colour)</item>
+          <item>**WHEN** the parse for the new version converges</item>
+          <item>**THEN** line 0 column 0 is Comment</item>
+          <item>**WHEN** the same session attaches, with visible lines 0..4, `mod.ts` = `const n: number = 7;\n`, then `main.go` = `package main\nfunc main() {}\n`, then `app.js` = `function run() { return "ok"; }\n`</item>
+          <item>**THEN** each converges, and the token is Keyword at line 0 column 0 for `mod.ts`, line 1 column 0 for `main.go`, and line 0 column 0 for `app.js`</item>
+          <item>**WHEN** `huge.rs` with text `fn huge() {}\n` is attached as a plain-only document with a declared size of 11 MiB, visible lines 0..1, and the language choice is then forced to `builtin.rust`</item>
+          <item>**THEN** the status label is `Plain · large file` (normal) and `Plain | large file` (T0), and the parse count is unchanged</item>
+        </list>
+      </SYNTAX-ERROR-RECOVERY-S1>
+    </SYNTAX-ERROR-RECOVERY>
+    <SYNTAX-SAMPLED-REMAP title="Sampled minimap tokens survive edits" kind="req" key="SYNTAX-SAMPLED-REMAP">
+      <p><SYNTAX-SAMPLED-REMAP-RULE fact="true" status="impl/done">Before the worker replies to an edit, the shared minimap sample is kept unchanged when the line count is unchanged, and shifted by the line delta when lines are inserted or removed.</SYNTAX-SAMPLED-REMAP-RULE></p>
+      <SYNTAX-SAMPLED-REMAP-S1 title="Same-line edit and newline edit" kind="scenario" key="SYNTAX-SAMPLED-REMAP-S1">
+        <list ordered="false">
+          <item>**GIVEN** `perf.rs` with text `fn alpha() -&gt; usize {\n    let x = 42;\n    x + 1\n}\nfn beta() -&gt; bool { true }\n`, attached as a full document with visible lines 0..5, parse converged</item>
+          <item>**THEN** sampled minimap tokens exist, their line count equals the document's line count, and line 0 has a token</item>
+          <item>**WHEN** `0` is inserted at character offset 34 (just before `42`) and the session is notified with visible lines 0..5, before the worker replies</item>
+          <item>**THEN** sampled tokens still exist, their line count equals the document's, and they are the same shared snapshot instance as before the edit; the parse then converges</item>
+          <item>**WHEN** `// top\n` is inserted at offset 0 and the session is notified with visible lines 0..6, before the worker replies</item>
+          <item>**THEN** sampled tokens still exist, their line count equals the new line count, and the segments of line 1 equal the original segments of line 0</item>
+        </list>
+      </SYNTAX-SAMPLED-REMAP-S1>
+    </SYNTAX-SAMPLED-REMAP>
+    <SYNTAX-PRIORITIES title="Decoration priorities" kind="req" key="SYNTAX-PRIORITIES">
+      <p><SYNTAX-PRIORITIES-RULE fact="true" status="impl/done">The decoration registry defines `SYNTAX_PRIORITY = 20 &lt; DIALECT_PRIORITY = 40 &lt; INTERACTIVE_PRIORITY = 100` (`u8`). The dialect slot is reserved and no placeholder provider is installed. Spans are collected in ascending priority, so a higher priority patch wins in layout.</SYNTAX-PRIORITIES-RULE></p>
+      <SYNTAX-PRIORITIES-S1 title="Dialect slot between syntax and interactive" kind="scenario" key="SYNTAX-PRIORITIES-S1">
+        <list ordered="false">
+          <item>**GIVEN** the editor's decoration priority constants</item>
+          <item>**THEN** syntax priority is 20, dialect priority is 40, interactive priority is 100, and 20 &lt; 40 &lt; 100</item>
+          <item>**GIVEN** a decoration registry with three providers, each emitting one style span over characters 0..3, registered in the order interactive (100), syntax (20), dialect (40), and the one-line text `let x = 1;\n` under Misanthropic Dark at T3</item>
+          <item>**WHEN** the spans for line 0 are collected</item>
+          <item>**THEN** their priorities are, in order, 20, 40, 100</item>
+        </list>
+      </SYNTAX-PRIORITIES-S1>
+    </SYNTAX-PRIORITIES>
+    <SYNTAX-THEME-RECOLOR title="Theme changes never reparse" kind="req" key="SYNTAX-THEME-RECOLOR">
+      <p><SYNTAX-THEME-RECOLOR-RULE fact="true" status="impl/done">A palette, syntax-theme or tier change resolves styles again from the cached tokens. It never starts a parse or a query. The editor, the minimap and Markdown fences all recolour without a parse.</SYNTAX-THEME-RECOLOR-RULE></p>
+      <SYNTAX-THEME-RECOLOR-S1 title="Rust mapping and recolouring on shell.rs" kind="scenario" key="SYNTAX-THEME-RECOLOR-S1">
+        <list ordered="false">
+          <item>**GIVEN** a document `shell.rs` with text `fn check(x: usize) -&gt; bool {\n    let ok = true || false;\n    let m = KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::NONE;\n    let ch = 'o';\n    let hit = matches!(x, 1);\n    ok &amp;&amp; hit &amp;&amp; ch == 'o' &amp;&amp; m == 0\n}\n`, attached as a full document with visible lines 0..7, and the parse has converged</item>
+          <item>**THEN** on line 1 `true` and `false` are Constant; on line 2 `CONTROL`, `ALT` and `NONE` are Constant; on line 3 `'o'` is String; on line 4 `matches` is Function</item>
+          <item>**WHEN** the syntax decoration provider decorates line 1 under Misanthropic Dark T3 and again under Misanthropic Light T3</item>
+          <item>**THEN** the dark spans are non-empty, every dark span has syntax priority 20, the dark and light span lists differ, and the session's parse count has not changed</item>
+        </list>
+      </SYNTAX-THEME-RECOLOR-S1>
+      <SYNTAX-THEME-RECOLOR-S2 title="Source editor recolours without reparse" kind="scenario" key="SYNTAX-THEME-RECOLOR-S2">
+        <list ordered="false">
+          <item>**GIVEN** a source editor on `demo.rs` with text `fn main() {\n    let ok = true || false;\n    let ch = 'o';\n    let m = matches!(ok, true);\n    println!("{ch} {m}");\n}\n`, English UI, default preferences, syntax converged</item>
+          <item>**THEN** the syntax status label is `Rust`</item>
+          <item>**WHEN** the editor renders into 120×16 under Misanthropic Dark T3</item>
+          <item>**THEN** screen row 14 (status bar) contains `Rust`, and on row 1 the second character of `fn ` has the Keyword foreground (the caret covers the first)</item>
+          <item>**WHEN** it renders again under Misanthropic Light T3</item>
+          <item>**THEN** that same cell's foreground differs from the dark render and the editor's parse count is unchanged</item>
+        </list>
+      </SYNTAX-THEME-RECOLOR-S2>
+    </SYNTAX-THEME-RECOLOR>
   </engine>
-  <themes title="2. Independent syntax and interface colors">
-    <p><SYNTAX-THEMES-AND-SETTINGS fact="true" status="impl/done">Choose Flat Vibrant by default, Super Vibrant or one of eight calm themes matching the eight UI palettes. Persist palette and syntax theme independently. Apply contrast correction against Surface0 and preserve OKLCH hue when projecting to T2 (256 colors). `Settings → Appearance → Syntax highlighting` shows ten swatches and a six-line Rust preview that updates before saving and matches the live tree-sitter parse token for token. The `[m]` actions on the two pages match once without linking future changes.</SYNTAX-THEMES-AND-SETTINGS></p>
+  <detection title="2. Language detection and choice">
+    <p><SYNTAX-DETECT-ORDER fact="true" status="impl/done">Automatic detection uses the real file path, not the shortened title. It tries, in order: the exact base name (case-sensitive), then the dot suffixes starting at the first dot with the longest suffix first, then a shebang on the first line. Detection is repeated when the path or the first line changes. An unknown or ambiguous result gives `Plain text`.</SYNTAX-DETECT-ORDER></p>
+    <p><SYNTAX-SHEBANG fact="true" status="impl/done">The shebang check reads the first line, cut to at most 512 bytes. It takes the base name of the interpreter, or, for `env`, skips options (including `-S`) and `NAME=value` assignments and takes the next word. A versioned `python3.N` counts as `python3`. Detection never runs a program and never searches `PATH`.</SYNTAX-SHEBANG></p>
+    <p><SYNTAX-CHOICE-MODEL fact="true" status="impl/done">The language choice of a session is `Auto` (the default), `Plain`, or `Use(id)`. A choice made with F9 belongs to the current editor session only. It is reset when the document closes and is never written to settings. Choosing again, or reopening, clears an earlier fatal failure.</SYNTAX-CHOICE-MODEL></p>
+    <p><SYNTAX-LARGE-FILE fact="true" status="impl/done">A document opened as plain-only, or whose raw size is above 10 × 1,048,576 bytes, is shown as `Plain · large file` (`Plain | large file` on T0). It gets no worker, no tree, no query and no coloured minimap, and F9 cannot override this. A file of exactly 10 MiB is still eligible. The same ceiling applies when the decoded text grows past 10 MiB during editing. The open-time block stays until the document is reopened; a document that was eligible at open is highlighted again once its decoded text shrinks back under the ceiling. The text is never re-encoded for this check.</SYNTAX-LARGE-FILE></p>
+    <p><SYNTAX-STATUS-LABEL fact="true" status="impl/done">The status bar shows the display name of the active language, `Plain text` when there is none, and `Plain · large file` (`Plain | large file` on T0) for a large document. A known language paints its first plain frame at once; the session never waits for the worker before drawing.</SYNTAX-STATUS-LABEL></p>
+    <SYNTAX-DETECT-PRECEDENCE title="Detection precedence" kind="req" key="SYNTAX-DETECT-PRECEDENCE">
+      <p><SYNTAX-DETECT-PRECEDENCE-RULE fact="true" status="impl/done">Exact names beat suffixes and suffixes beat shebangs. Upper-case `.H` and `.C` select C++, while lower-case `.h` selects C. C++ for a `.h` file is chosen only through F9.</SYNTAX-DETECT-PRECEDENCE-RULE></p>
+      <SYNTAX-DETECT-PRECEDENCE-S1 title="Precedence examples" kind="scenario" key="SYNTAX-DETECT-PRECEDENCE-S1">
+        <list ordered="false">
+          <item>**GIVEN** the built-in core registry</item>
+          <item>**WHEN** `Dockerfile.py` is detected **THEN** it is `containerfile`</item>
+          <item>**WHEN** `containerfile.prod` is detected **THEN** it is `containerfile`</item>
+          <item>**WHEN** `.profile` with first line `#!/bin/python` is detected **THEN** it is `bash`</item>
+          <item>**WHEN** `a.H` is detected **THEN** it is `cpp`; **WHEN** `a.h` is detected **THEN** it is `c`</item>
+          <item>**WHEN** `x.dtd` is detected **THEN** it is `dtd`</item>
+          <item>**WHEN** `run` with first line `#!/usr/bin/env -S python3.12 -B` is detected **THEN** it is `python`</item>
+          <item>**WHEN** `#!/bin/dash` is the first line **THEN** it is `bash`; **WHEN** `#!/usr/bin/env kotlinc` is the first line **THEN** it is `kotlin`</item>
+        </list>
+      </SYNTAX-DETECT-PRECEDENCE-S1>
+      <SYNTAX-DETECT-PRECEDENCE-S2 title="Core detection and scoped registration" kind="scenario" key="SYNTAX-DETECT-PRECEDENCE-S2">
+        <list ordered="false">
+          <item>**GIVEN** the built-in core language registry</item>
+          <item>**THEN** the embedded third-party syntax notices contain `tree-sitter-typescript`, and the registry's notices text contains `Max Brunsfeld`</item>
+          <item>**WHEN** languages are detected with empty content for `main.rs` inside a `src` folder, `app.ts`, `view.tsx`, `main.go` and `notes.unknownext`</item>
+          <item>**THEN** they resolve to `builtin.rust`, `builtin.typescript`, `builtin.tsx`, `builtin.go` and no language respectively</item>
+          <item>**WHEN** a file named `run` (no extension) with content `#!/usr/bin/env node\nconsole.log(1)\n` is detected</item>
+          <item>**THEN** it resolves to `builtin.javascript` through the shebang</item>
+          <item>**WHEN** a scoped language is registered with id `ext.demo`, display name `Demo`, alias `demo`, suffix `demo`, no exact names and no shebangs</item>
+          <item>**THEN** the registry generation increases and `sample.demo` is detected as `ext.demo`</item>
+          <item>**WHEN** the registration handle is removed</item>
+          <item>**THEN** removal reports success and `sample.demo` is detected as no language</item>
+        </list>
+      </SYNTAX-DETECT-PRECEDENCE-S2>
+    </SYNTAX-DETECT-PRECEDENCE>
+    <SYNTAX-F9-LANGUAGE title="F9 language picker" kind="req" key="SYNTAX-F9-LANGUAGE">
+      <p><SYNTAX-F9-LANGUAGE-RULE fact="true" status="impl/done">The F9 menu of the source editor offers the action `editor.syntax.language`, named "Language" / «Язык», with the description "Choose syntax highlighting language for the current editor session" / «Выбрать язык подсветки синтаксиса для текущего сеанса редактора». The id, names and descriptions are declared as action metadata; the menu shows only the name, and no action catalogue registers the id yet. The picker is titled " Language " / « Язык ». It lists "Automatic" / «Автоматически», then "Plain text" / «Обычный текст», then every registered language by display name. Up and Down wrap around, Enter applies the choice, and F9 or Esc closes the picker. For a plain-only document the choice is ignored.</SYNTAX-F9-LANGUAGE-RULE></p>
+      <SYNTAX-F9-LANGUAGE-S1 title="Override, large file and action metadata" kind="scenario" key="SYNTAX-F9-LANGUAGE-S1">
+        <list ordered="false">
+          <item>**GIVEN** the source editor's syntax action catalogue</item>
+          <item>**THEN** it contains the action `editor.syntax.language` with a non-empty English name and a non-empty English description</item>
+          <item>**GIVEN** a source editor on `scratch.unknown` with text `fn custom() -&gt; i32 { 1 }\n`</item>
+          <item>**THEN** the syntax status label is `Plain text`</item>
+          <item>**WHEN** the language is set to `builtin.rust` (the F9 → Language choice) and syntax converges</item>
+          <item>**THEN** the label is `Rust`</item>
+          <item>**GIVEN** a source editor on `huge.rs` with text `fn huge() {}\n` opened as a large (plain-only, over 10 MiB) file</item>
+          <item>**THEN** the label is `Plain · large file`, and `Plain | large file` on T0</item>
+          <item>**WHEN** the language is set to `builtin.rust`</item>
+          <item>**THEN** the parse count stays 0</item>
+        </list>
+      </SYNTAX-F9-LANGUAGE-S1>
+    </SYNTAX-F9-LANGUAGE>
+  </detection>
+  <languages title="3. Bundled languages">
+    <p><SYNTAX-BUNDLE-ALL19 fact="true" status="impl/done">The owner chose bundle option A: all 19 grammar packages are compiled into the binary and every one is registered. No grammar sits behind an optional feature, and no grammar is loaded at runtime or fetched over the network.</SYNTAX-BUNDLE-ALL19></p>
+    <p><SYNTAX-LANGUAGE-IDS fact="true" status="impl/done">Built-in language ids are `builtin.&lt;name&gt;`. The aliases of a built-in language are its short name plus its suffixes. Alias lookup ignores case and gives no result when an alias is ambiguous. For C++ the aliases are `cpp`, `c++`, `cc`, `cxx`, `hpp`, `hxx` and `hh`; the upper-case suffixes `C` and `H` are not aliases.</SYNTAX-LANGUAGE-IDS></p>
+    <p><SYNTAX-LANG-RUST fact="true" status="impl/done">Rust (`builtin.rust`, package `tree-sitter-rust 0.24.2`): suffix `.rs`; shebang interpreter `rust-script`; fence aliases `rust`, `rs`. The query is the package's highlight query plus own rules: an identifier starting with an upper-case letter is a type, an identifier matching `^[A-Z][A-Z0-9_]+$` is a constant, the operators `= == != &lt; &lt;= &gt; &gt;= &amp;&amp; || ! + - * / % += -= *= /= %= &amp; | ^ &lt;&lt; &gt;&gt; &amp;= |= ^= &lt;&lt;= &gt;&gt;= =&gt; -&gt; .. ..= ?` are operators, character literals are strings, boolean literals are built-in constants, and integer and float literals are numbers.</SYNTAX-LANG-RUST></p>
+    <p><SYNTAX-LANG-TYPESCRIPT fact="true" status="impl/done">TypeScript (`builtin.typescript`, package `tree-sitter-typescript 0.23.2`): suffixes `.ts`, `.mts`, `.cts`; shebang interpreter `ts-node`; fence aliases `ts`, `typescript`. The query is the TypeScript highlights, then the JavaScript highlights, then a shared JavaScript addition that marks `?` and `...` as operators and `:` as a delimiter.</SYNTAX-LANG-TYPESCRIPT></p>
+    <p><SYNTAX-LANG-TSX fact="true" status="impl/done">TSX (`builtin.tsx`, from the TypeScript package): suffix `.tsx`; shebang interpreter `tsx`; fence alias `tsx`. The query is the TypeScript highlights, then the JSX highlights, then the JavaScript highlights and the shared JavaScript addition.</SYNTAX-LANG-TSX></p>
+    <p><SYNTAX-LANG-JAVASCRIPT fact="true" status="impl/done">JavaScript (`builtin.javascript`, package `tree-sitter-javascript 0.25.0`): suffixes `.js`, `.cjs`, `.mjs`, `.jsx`; shebang interpreters `node`, `nodejs`; fence aliases `js`, `javascript`. The query is the JSX highlights, then the JavaScript highlights and the shared JavaScript addition.</SYNTAX-LANG-JAVASCRIPT></p>
+    <p><SYNTAX-LANG-GO fact="true" status="impl/done">Go (`builtin.go`, package `tree-sitter-go 0.25.0`): suffix `.go`; no shebang; fence aliases `go`, `golang`. The query adds the brackets `( ) [ ] { }`, the delimiters `, ; . :` and the operators `&amp;^` and `&amp;^=` to the package query.</SYNTAX-LANG-GO></p>
+    <p><SYNTAX-LANG-PYTHON fact="true" status="impl/done">Python (`builtin.python`, package `tree-sitter-python 0.25.0`): suffixes `.py`, `.pyi`, `.pyw`; shebang interpreters `python`, `python2`, `python3` and any `python3.N`; fence aliases `py`, `python`. The query adds the brackets, the delimiters `, ; . :` and the `@` operator.</SYNTAX-LANG-PYTHON></p>
+    <p><SYNTAX-LANG-JAVA fact="true" status="impl/done">Java (`builtin.java`, package `tree-sitter-java 0.23.5`): suffix `.java`; no shebang; fence alias `java`. The query adds the brackets, the operators `= == != &lt; &lt;= &gt; &gt;= &amp;&amp; || ! + - * / % += -= *= /= %= &amp; | ^ ~ &lt;&lt; &gt;&gt; &gt;&gt;&gt; ++ -- ? : -&gt; &amp;= |= ^= &lt;&lt;= &gt;&gt;= &gt;&gt;&gt;= ...` and the delimiters `, ; . ::`.</SYNTAX-LANG-JAVA></p>
+    <p><SYNTAX-LANG-KOTLIN fact="true" status="impl/done">Kotlin (`builtin.kotlin`, package `tree-sitter-kotlin-ng 1.1.0`): suffixes `.kt`, `.kts`; shebang interpreters `kotlin`, `kotlinc`; fence aliases `kt`, `kotlin`. The package ships no highlight query, so the product uses its own original MIT query `kotlin_highlights.scm`, written from the grammar's node types only. In it, comments and shebangs are comments; character, string and multi-line string literals are strings; escapes are escapes; numbers are numbers; `true`, `false` and `null` are built-in constants and enum entries are constants; annotations and use-site targets are attributes; declared class, object, alias and type-parameter names and user types are types; member functions are methods and top-level functions are functions; a call to a capitalised name is a type; parameters are parameters; labels are labels; the Kotlin keywords and modifiers, plus `break` and `continue`, are keywords; the Kotlin operators are operators; brackets, delimiters and the string-template markers `$` and `${` are punctuation; any other identifier is a variable.</SYNTAX-LANG-KOTLIN></p>
+    <p><SYNTAX-LANG-C fact="true" status="impl/done">C (`builtin.c`, package `tree-sitter-c 0.24.2`): suffixes `.c`, `.h`; no shebang; fence alias `c`. A `.h` file is C unless F9 selects C++. The query adds the brackets and a shared C addition: `true` and `false` are built-in constants; `&gt;= &lt;= &lt;&lt; &gt;&gt; / % ! ~ ^ | ? : *= /= %= &amp;= |= ^= &lt;&lt;= &gt;&gt;= ...` are operators; `[[` and `]]` are brackets; `,` and `::` are delimiters.</SYNTAX-LANG-C></p>
+    <p><SYNTAX-LANG-CPP fact="true" status="impl/done">C++ (`builtin.cpp`, package `tree-sitter-cpp 0.23.4`): suffixes `.cc`, `.cpp`, `.cxx`, `.hpp`, `.hxx`, `.hh`, `.C`, `.H`; no shebang; fence aliases `cpp`, `c++`, `cc`, `cxx`. The query is the C query, then the C++ query, then the brackets, the shared C addition, and the operators `&lt;=&gt;`, `-&gt;*` and `.*`.</SYNTAX-LANG-CPP></p>
+    <p><SYNTAX-LANG-BASH fact="true" status="impl/done">Bash (`builtin.bash`, package `tree-sitter-bash 0.25.1`): suffixes `.sh`, `.bash`, `.ebuild`, `.eclass`; exact names `.bashrc`, `.bash_profile`, `.bash_login`, `.bash_logout`, `.profile`; shebang interpreters `sh`, `bash`, `dash`; fence aliases `sh`, `bash`, `shell`, `zsh`. The query adds the brackets plus `[[ ]] (( )) $( ${ $(( $[`, the delimiters `; ;; ;&amp; ;;&amp; ,`, the shell operators (comparison, redirection, arithmetic and assignment forms), and marks the commands `true` and `false` as built-in constants.</SYNTAX-LANG-BASH></p>
+    <p><SYNTAX-LANG-TOML fact="true" status="impl/done">TOML (`builtin.toml`, package `tree-sitter-toml-ng 0.7.0`): suffix `.toml`; fence alias `toml`. Own rules come first: keys of `[table]` and `[[array]]` headers are headings, keys of pairs are types, and strings are strings. They are followed by the package query from its literals section on.</SYNTAX-LANG-TOML></p>
+    <p><SYNTAX-LANG-YAML fact="true" status="impl/done">YAML (`builtin.yaml`, package `tree-sitter-yaml 0.7.2`): suffixes `.yaml`, `.yml`; fence aliases `yaml`, `yml`. Own rules come first: mapping keys (quoted, plain or block scalars, in block and flow style) are types, and quoted, plain-string and block scalars are strings. The package query follows.</SYNTAX-LANG-YAML></p>
+    <p><SYNTAX-LANG-JSON fact="true" status="impl/done">JSON (`builtin.json`, package `tree-sitter-json 0.24.8`): suffix `.json`; fence alias `json`. Own rules come first: pair keys are types and strings are strings. The package query follows, then `{ } [ ]` as brackets and `, :` as delimiters.</SYNTAX-LANG-JSON></p>
+    <p><SYNTAX-LANG-XML fact="true" status="impl/done">XML (`builtin.xml`, package `tree-sitter-xml 0.7.0`): suffixes `.xml`, `.svg`, `.xsd`, `.xslt`, `.xsl`, `.rng`; fence aliases `xml`, `svg`. The query is the package's XML highlight query.</SYNTAX-LANG-XML></p>
+    <p><SYNTAX-LANG-DTD fact="true" status="impl/done">DTD (`builtin.dtd`, from the XML package): suffix `.dtd`; no fence alias. The query is the package's DTD highlight query.</SYNTAX-LANG-DTD></p>
+    <p><SYNTAX-LANG-HTML fact="true" status="impl/done">HTML (`builtin.html`, package `tree-sitter-html 0.23.2`): suffixes `.html`, `.htm`; fence alias `html`. The query is the package highlights, plus quoted attribute values as strings, the package injection rules, and `=` as an operator.</SYNTAX-LANG-HTML></p>
+    <p><SYNTAX-LANG-CSS fact="true" status="impl/done">CSS (`builtin.css`, package `tree-sitter-css 0.25.0`): suffix `.css`; fence alias `css`. The query adds `[` and `]` as brackets and `|` as an operator.</SYNTAX-LANG-CSS></p>
+    <p><SYNTAX-LANG-SQL fact="true" status="impl/done">SQL (`builtin.sql`, package `tree-sitter-sequel 0.3.13`): suffix `.sql`; fence alias `sql`. The query adds `ASC` and `DESC` as keywords, `NULL` as a built-in constant, `[` and `]` as brackets, and `:` and `::` as operators.</SYNTAX-LANG-SQL></p>
+    <p><SYNTAX-LANG-CONTAINERFILE fact="true" status="impl/done">Containerfile (`builtin.containerfile`, package `tree-sitter-containerfile 0.9.2`): suffixes `.docker`, `.container`, `.dockerfile`, `.containerfile`; exact names `Dockerfile`, `dockerfile`, `Containerfile`, `containerfile`, and each of those followed by a dot and a non-empty suffix; fence aliases `dockerfile`, `docker`, `containerfile`. The query adds `[ ]` as brackets, `, :` as delimiters and `=` as an operator.</SYNTAX-LANG-CONTAINERFILE></p>
+    <p><SYNTAX-LANG-DIFF fact="true" status="impl/done">Diff (`builtin.diff`, package `tree-sitter-diff 0.1.0`): suffixes `.diff`, `.patch`; fence aliases `diff`, `patch`. The query is the package query unchanged.</SYNTAX-LANG-DIFF></p>
+    <p><SYNTAX-QUERY-CACHE fact="true" status="impl/done">Each language's composed query is compiled once per process and shared through a cache. A test compiles every composed query of the 21 languages.</SYNTAX-QUERY-CACHE></p>
+    <p><SYNTAX-SCANNERS fact="true" status="impl/done">Fourteen of the grammars use an external scanner written in C and five have no scanner. No grammar uses a C++ scanner, so the build links no C++ runtime for syntax.</SYNTAX-SCANNERS></p>
+    <SYNTAX-ALL19-ROLES title="Every bundled grammar parses and maps roles" kind="req" key="SYNTAX-ALL19-ROLES">
+      <p><SYNTAX-ALL19-ROLES-RULE fact="true" status="impl/done">Every bundled grammar is detected from its file name, parses, and maps representative captures to the expected token roles.</SYNTAX-ALL19-ROLES-RULE></p>
+      <SYNTAX-ALL19-ROLES-S1 title="Representative samples" kind="scenario" key="SYNTAX-ALL19-ROLES-S1">
+        <list ordered="false">
+          <item>**GIVEN** each sample opened as a full document named by its file name, all lines visible, the worker polled until idle, and a parse count above 0; each needle is read at its first occurrence</item>
+          <item>**WHEN** `sample.rs` = `// comment\npub fn compute(n: usize) -&gt; &amp;'static str { let s = "ok"; let _ = 42; s }\n` **THEN** `// comment` Comment, `pub` Keyword, `compute` Function, `"ok"` String, `42` Number</item>
+          <item>**WHEN** `sample.ts` = `// note\nexport function greet(name: string): number { const s = "hi"; return 7; }\n` **THEN** `// note` Comment, `export` Keyword, `greet` Function, `"hi"` String, `7` Number</item>
+          <item>**WHEN** `sample.tsx` = `// ui\nexport function App() { const n = 3; return &lt;div className="box"&gt;{n}&lt;/div&gt;; }\n` **THEN** `// ui` Comment, `export` Keyword, `"box"` String, `3` Number</item>
+          <item>**WHEN** `sample.js` = `// js\nfunction run(x) { const msg = "hello"; return x + 99; }\n` **THEN** `// js` Comment, `function` Keyword, `run` Function, `"hello"` String, `99` Number</item>
+          <item>**WHEN** `sample.py` = `# py\ndef solve(count):\n    msg = "ready"\n    return count + 12\n` **THEN** `# py` Comment, `def` Keyword, `solve` Function, `"ready"` String, `12` Number</item>
+          <item>**WHEN** `sample.go` = `// go\npackage main\nfunc calc(v int) string { _ = 5; return "done" }\n` **THEN** `// go` Comment, `package` Keyword, `calc` Function, `"done"` String, `5` Number</item>
+          <item>**WHEN** `sample.java` = `// java\nclass Demo { int run() { String s = "ok"; return 8; } }\n` **THEN** `// java` Comment, `class` Keyword, `Demo` Type, `"ok"` String, `8` Number</item>
+          <item>**WHEN** `sample.kt` = `// kt\n@Demo\nclass Engine {\n    fun start(limit: Int): String { val s = "go"; val n = 42; return s }\n}\n` **THEN** `// kt` Comment, `Demo` Attribute, `class` Keyword, `Engine` Type, `start` Method, `"go"` String, `42` Number</item>
+          <item>**WHEN** `sample.c` = `/* c */\nint add(int a) { const char *s = "sum"; return a + 10; }\n` **THEN** `/* c */` Comment, `return` Keyword, `add` Function, `"sum"` String, `10` Number</item>
+          <item>**WHEN** `sample.cpp` = `// cpp\nclass Box { public: int count() { auto s = "box"; return 64; } };\n` **THEN** `// cpp` Comment, `class` Keyword, `Box` Type, `"box"` String, `64` Number</item>
+          <item>**WHEN** `sample.sh` = `#!/usr/bin/env bash\n# sh\nif [ 1 -eq 1 ]; then echo "ok"; fi\n` **THEN** `# sh` Comment, `if` Keyword, `"ok"` String</item>
+          <item>**WHEN** `sample.toml` = `# toml\n[server]\nhost = "localhost"\nport = 8080\n` **THEN** `# toml` Comment, `server` Heading, `host` Type, `"localhost"` String, `8080` Number</item>
+          <item>**WHEN** `sample.yaml` = `# yaml\nservice:\n  host: "api"\n  retries: 3\n` **THEN** `# yaml` Comment, `host` Type, `"api"` String, `3` Number</item>
+          <item>**WHEN** `sample.json` = `{\n  "name": "vibevm",\n  "count": 19,\n  "ok": true\n}\n` **THEN** `"name"` Type, `"vibevm"` String, `19` Number, `true` Constant</item>
+          <item>**WHEN** `sample.xml` = `&lt;!-- xml --&gt;\n&lt;spec id="1"&gt;&lt;item&gt;text&lt;/item&gt;&lt;/spec&gt;\n` **THEN** `&lt;!-- xml --&gt;` Comment, `spec` Tag, `id` Attribute, `"1"` String</item>
+          <item>**WHEN** `sample.html` = `&lt;!-- html --&gt;\n&lt;div class="card"&gt;&lt;style&gt;body { color: red; }&lt;/style&gt;&lt;script&gt;const x = 42;&lt;/script&gt;&lt;/div&gt;\n` **THEN** `&lt;!-- html --&gt;` Comment, `div` Tag, `class` Attribute, `"card"` String, `const` Keyword, `42` Number (embedded CSS and JS are injected)</item>
+          <item>**WHEN** `sample.css` = `/* css */\n.panel { margin: 12px; color: "red"; }\n` **THEN** `/* css */` Comment, `12px` Number, `"red"` String</item>
+          <item>**WHEN** `sample.sql` = `-- sql\nSELECT id, name FROM users WHERE active = 1 AND role = 'admin';\n` **THEN** `-- sql` Comment, `SELECT` Keyword, `'admin'` String, `1` Number</item>
+          <item>**WHEN** `Dockerfile` = `# docker\nFROM rust:1.85\nENV MODE="release"\nRUN echo ok\n` **THEN** `# docker` Comment, `FROM` Keyword, `"release"` String</item>
+          <item>**WHEN** `sample.diff` = `--- a/file.rs\n+++ b/file.rs\n@@ -1,2 +1,2 @@\n-old\n+new\n` **THEN** `-old` Keyword, `+new` String</item>
+        </list>
+      </SYNTAX-ALL19-ROLES-S1>
+    </SYNTAX-ALL19-ROLES>
+  </languages>
+  <tokens title="4. Token roles and capture mapping">
+    <p><SYNTAX-TOKEN-SET fact="true" status="impl/done">Highlighting uses 16 language-independent tokens, in this fixed order: Keyword, Type, Function, Method, Variable, Constant, String, Number, Comment, Operator, Punctuation, Attribute, Tag, Heading, Link, Escape. Tokens are separate from the UI roles of the palette, and a token's position in the list indexes its style.</SYNTAX-TOKEN-SET></p>
+    <p><SYNTAX-CAPTURE-MAP fact="true" status="impl/done">Capture names map to tokens as follows. Exact names are checked first: `function.method` is Method, `string.escape` is Escape, `markup.heading` is Heading, `markup.link` is Link, `markup.raw` is String, and `tag.error` has no token. Then the first segment decides: `function` is Function; `type` and `constructor` are Type; `variable`, `property`, `label`, `parameter` and `field` are Variable; `constant` and `boolean` are Constant; `keyword`, `conditional` and `storageclass` are Keyword (so `keyword.operator` is Keyword); `string` is String; `escape` is Escape; `comment` is Comment; `number` and `float` are Number; `attribute` is Attribute; `operator` is Operator; `punctuation` and `delimiter` are Punctuation; `tag` is Tag.</SYNTAX-CAPTURE-MAP></p>
+    <p><SYNTAX-CAPTURE-UNMAPPED fact="true" status="impl/done">Any other capture gets no token and stays in the host text colour. This includes `embedded`, `spell`, `error`, plain `markup`, `namespace`, `import`, `charset`, `keyframes`, `media` and `supports`.</SYNTAX-CAPTURE-UNMAPPED></p>
+    <SYNTAX-RUST-GO-REFINEMENTS title="Rust and Go query refinements" kind="req" key="SYNTAX-RUST-GO-REFINEMENTS">
+      <p><SYNTAX-RUST-GO-REFINEMENTS-RULE fact="true" status="impl/done">In Rust, capitalised names (`Some`, `Ok`, `None`, `KeyCode::Char`, `KeyCode::F`) are Type, in calls and expressions too, while all-caps names such as `CONTROL`, `ALT` and `NONE` stay Constant. Rust operators are Operator. Go brackets are Punctuation.</SYNTAX-RUST-GO-REFINEMENTS-RULE></p>
+      <SYNTAX-RUST-GO-REFINEMENTS-S1 title="Types, operators and brackets" kind="scenario" key="SYNTAX-RUST-GO-REFINEMENTS-S1">
+        <list ordered="false">
+          <item>**GIVEN** `check.rs` with text `fn f(k: KeyCode) -&gt; Option&lt;u8&gt; {\n    let a = Some(KeyCode::Char('x'));\n    let b = Ok(KeyCode::F(9));\n    if a == b &amp;&amp; true || false { match k { _ =&gt; () } }\n}\n`, attached as a full document with visible lines 0..10</item>
+          <item>**WHEN** the parse converges</item>
+          <item>**THEN** on line 1: column 10 `=` is Operator, column 12 `Some` is Type, column 26 `Char` is Type</item>
+          <item>**THEN** on line 2: column 12 `Ok` is Type, column 24 `F` is Type, not Constant</item>
+          <item>**THEN** on line 3: column 9 `==`, column 14 `&amp;&amp;`, column 22 `||` and column 45 `=&gt;` are Operator</item>
+          <item>**GIVEN** `check.go` with text `package p\nfunc f(a []int) { _ = a[0] }\n`, visible lines 0..5</item>
+          <item>**WHEN** the parse converges</item>
+          <item>**THEN** on line 1: column 6 `(`, column 9 `[` and column 16 `{` are Punctuation</item>
+        </list>
+      </SYNTAX-RUST-GO-REFINEMENTS-S1>
+    </SYNTAX-RUST-GO-REFINEMENTS>
+    <SYNTAX-QUERY-COMPLETENESS title="Booleans, operators, brackets and delimiters" kind="req" key="SYNTAX-QUERY-COMPLETENESS">
+      <p><SYNTAX-QUERY-COMPLETENESS-RULE fact="true" status="impl/done">Queries mark booleans and null as Constant, operators as Operator, and brackets and delimiters as Punctuation across the bundled languages. SQL clause keywords, including the `keyword.operator` words `AND` and `ON`, are Keyword. A Kotlin call to a capitalised name is Type.</SYNTAX-QUERY-COMPLETENESS-RULE></p>
+      <SYNTAX-QUERY-COMPLETENESS-S1 title="Completeness samples" kind="scenario" key="SYNTAX-QUERY-COMPLETENESS-S1">
+        <list ordered="false">
+          <item>**GIVEN** each sample opened as a full document with all lines visible, the worker polled until idle, parse count above 0, and each needle checked at its first occurrence</item>
+          <item>**WHEN** `check.cpp` = `bool f(int a, int b) { if (a &gt;= b) { std::cout &lt;&lt; a; return true; } return false; }\n` **THEN** `true`, `false` Constant; `&gt;=`, `&lt;&lt;` Operator; `(`, `)`, `{`, `}`, `,`, `;`, `::` Punctuation</item>
+          <item>**WHEN** `check.c` = `int g(int a, int b) { if (a &gt;= b &amp;&amp; a != 0) { return a &lt;&lt; 1; } return 0; }\n` **THEN** `&gt;=`, `&amp;&amp;`, `!=`, `&lt;&lt;` Operator; `(`, `,`, `;` Punctuation</item>
+          <item>**WHEN** `Check.java` = `class C { boolean ok(int a, int b) { int x = a; return x &lt; b &amp;&amp; b &gt; 0 ? true : false; } }\n` **THEN** `=`, `&lt;`, `&gt;`, `&amp;&amp;` Operator; `true`, `false` Constant; `(`, `)`, `{`, `,`, `;` Punctuation</item>
+          <item>**WHEN** `check.json` = `{ "ok": true, "nil": null, "arr": [1, 2] }\n` **THEN** `{`, `:`, `,`, `[`, `]`, `}` Punctuation; `true`, `null` Constant</item>
+          <item>**WHEN** `check.sql` = `SELECT a FROM t JOIN u ON t.id = u.id WHERE a &gt; 1 AND b = 2 GROUP BY a ORDER BY a DESC;\n` **THEN** `SELECT`, `JOIN`, `ON`, `AND`, `GROUP`, `BY`, `ORDER`, `DESC` Keyword; `=`, `&gt;` Operator; `;` Punctuation</item>
+          <item>**WHEN** `Check.kt` = `data class Order(val id: Long)\nfun main() { val o = Order(17L); val ok = true; val n = null }\n` **THEN** `Order(17L)` Type; `true`, `null` Constant; `=` Operator; `(`, `)`, `;` Punctuation</item>
+          <item>**WHEN** `check.py` = `def f(a, b): return True if a == b else None\n` **THEN** `True`, `None` Constant; `==` Operator; `(`, `,`, `)`, `:` Punctuation</item>
+          <item>**WHEN** `check.go` = `package p\nfunc f(a, b int) bool { return a == b &amp;&amp; true }\n` **THEN** `true` Constant; `==`, `&amp;&amp;` Operator; `(`, `,`, `)`, `{`, `}` Punctuation</item>
+        </list>
+      </SYNTAX-QUERY-COMPLETENESS-S1>
+    </SYNTAX-QUERY-COMPLETENESS>
+  </tokens>
+  <injections title="5. Embedded languages">
+    <p><SYNTAX-HTML-INJECTIONS fact="true" status="impl/done">Only the HTML host injects child languages. The raw text of a `script` element is parsed as JavaScript and the raw text of a `style` element as CSS, only where that text meets the visible range. At most 32 regions and at most 128 KiB of child text are handled per pass. Each region is parsed whole and queried over the visible part only. Injection does not recurse beyond one level. A child that cannot be parsed loses its own colours only; the host keeps its colours.</SYNTAX-HTML-INJECTIONS></p>
+    <p><SYNTAX-HTML-INJECTIONS-LIMIT fact="true" status="spec/plan">Injections other than HTML `script` and `style` (for example the JavaScript injection rules for tagged templates, and any rule that needs host logic for offsets) are deferred until each has an approved child grammar and a test.</SYNTAX-HTML-INJECTIONS-LIMIT></p>
+  </injections>
+  <themes title="6. Independent syntax and interface colors">
+    <p><SYNTAX-THEMES-AND-SETTINGS fact="true" status="impl/done">Sections 6 and 7 specify the ten syntax themes, kept independent of the UI palette ([SYNTAX-THEME-CATALOGUE](#SYNTAX-THEME-CATALOGUE), [SYNTAX-SETTING-KEY](#SYNTAX-SETTING-KEY)), their contrast correction and tier projection ([SYNTAX-CONTRAST-FLOORS](#SYNTAX-CONTRAST-FLOORS), [SYNTAX-T2-PROJECTION](#SYNTAX-T2-PROJECTION), [SYNTAX-T1-T0](#SYNTAX-T1-T0)), and the Settings page with its live preview and one-shot Match actions ([SYNTAX-SETTINGS-PAGE-LAYOUT](#SYNTAX-SETTINGS-PAGE-LAYOUT), [SYNTAX-SETTINGS-PREVIEW](#SYNTAX-SETTINGS-PREVIEW), [SYNTAX-MATCH-ACTIONS](#SYNTAX-MATCH-ACTIONS)).</SYNTAX-THEMES-AND-SETTINGS></p>
+    <p><SYNTAX-THEME-CATALOGUE fact="true" status="impl/done">The ten syntax themes, in display and storage order, are: `flat-vibrant` "Flat Vibrant" / «Яркая» (the default); `super-vibrant` "Super Vibrant" / «Сверхъяркая»; and eight calm themes named after the UI palettes, which keep the palette name in both languages: `misanthropic-dark` "Misanthropic Dark", `misanthropic-light` "Misanthropic Light", `rose-pine` "Rosé Pine", `catppuccin-mocha` "Catppuccin Mocha", `catppuccin-macchiato` "Catppuccin Macchiato", `catppuccin-frappe` "Catppuccin Frappé", `catppuccin-latte` "Catppuccin Latte", `midnight` "Midnight". One id list drives the options, parsing and labels.</SYNTAX-THEME-CATALOGUE></p>
+    <p><SYNTAX-THEME-MODEL fact="true" status="impl/done">The model is `SyntaxTheme::{FlatVibrant, SuperVibrant, Calm(PaletteName)}`. A calm id must match exactly; the palette parser's habit of mapping an unknown name to Misanthropic Dark is not used here. A missing, unknown or non-string value resolves to Flat Vibrant, and the stored value is not rewritten.</SYNTAX-THEME-MODEL></p>
+    <p><SYNTAX-THEME-WRITE-VALIDATION fact="true" status="impl/work">An explicit write of `vibe.tree.syntax-theme` must name one of the ten ids. The settings page can only offer those ten options. A write through the generic settings command is checked only for the string type, so an unknown id can still be stored; it then resolves to Flat Vibrant.</SYNTAX-THEME-WRITE-VALIDATION></p>
+    <p><SYNTAX-SHADE-TABLE fact="true" status="impl/done">One central table in the theme module holds the approved vibrant shades. The table below is normative. Values are sRGB before contrast correction. Variable always uses the active UI palette's Text colour. Tag shares Keyword's shades, Heading shares Function's, and Constant shares Number's.</SYNTAX-SHADE-TABLE></p>
+    <table>
+      <tr>
+        <td>Token</td>
+        <td>Flat dark</td>
+        <td>Super dark</td>
+        <td>Flat light</td>
+        <td>Super light</td>
+      </tr>
+      <tr>
+        <td>Keyword, Tag</td>
+        <td>`f59ac5`</td>
+        <td>`ff66c3`</td>
+        <td>`9b336c`</td>
+        <td>`ba027a`</td>
+      </tr>
+      <tr>
+        <td>Type</td>
+        <td>`73cff1`</td>
+        <td>`2ee2ff`</td>
+        <td>`066d8e`</td>
+        <td>`066d8e`</td>
+      </tr>
+      <tr>
+        <td>Function, Heading</td>
+        <td>`e0c572`</td>
+        <td>`fbdf12`</td>
+        <td>`7a6001`</td>
+        <td>`7d6201`</td>
+      </tr>
+      <tr>
+        <td>Method</td>
+        <td>`c7ce89`</td>
+        <td>`d8f05f`</td>
+        <td>`656818`</td>
+        <td>`676c05`</td>
+      </tr>
+      <tr>
+        <td>Variable</td>
+        <td>UI Text</td>
+        <td>UI Text</td>
+        <td>UI Text</td>
+        <td>UI Text</td>
+      </tr>
+      <tr>
+        <td>String</td>
+        <td>`96d089`</td>
+        <td>`79f343`</td>
+        <td>`327122`</td>
+        <td>`227403`</td>
+      </tr>
+      <tr>
+        <td>Number, Constant</td>
+        <td>`c5aaf7`</td>
+        <td>`b58ffe`</td>
+        <td>`6f47a7`</td>
+        <td>`7313d5`</td>
+      </tr>
+      <tr>
+        <td>Comment</td>
+        <td>`8e8d9e`</td>
+        <td>`948dab`</td>
+        <td>`6b6a7a`</td>
+        <td>`6e6686`</td>
+      </tr>
+      <tr>
+        <td>Operator</td>
+        <td>`e2bbcc`</td>
+        <td>`f8a7d3`</td>
+        <td>`6b4a59`</td>
+        <td>`8d4369`</td>
+      </tr>
+      <tr>
+        <td>Punctuation</td>
+        <td>`b0aea7`</td>
+        <td>`c1bdb3`</td>
+        <td>`605d57`</td>
+        <td>`57554f`</td>
+      </tr>
+      <tr>
+        <td>Attribute</td>
+        <td>`f5a574`</td>
+        <td>`fea24e`</td>
+        <td>`9b4e01`</td>
+        <td>`a75001`</td>
+      </tr>
+      <tr>
+        <td>Link</td>
+        <td>`8fb9f7`</td>
+        <td>`66afff`</td>
+        <td>`215db3`</td>
+        <td>`0650da`</td>
+      </tr>
+      <tr>
+        <td>Escape</td>
+        <td>`77dac2`</td>
+        <td>`3bf5c4`</td>
+        <td>`04715a`</td>
+        <td>`047258`</td>
+      </tr>
+    </table>
+    <p><SYNTAX-VIBRANT-POLARITY fact="true" status="impl/done">A vibrant theme uses its light columns when the active UI palette is light and its dark columns otherwise. Only Misanthropic Light and Catppuccin Latte are light.</SYNTAX-VIBRANT-POLARITY></p>
+    <p><SYNTAX-CALM-SOURCE fact="true" status="impl/done">A calm theme takes its colours from its own source palette, not from the active UI palette. Keyword, Heading and Escape use the source palette's Rose role; Type uses Gold; Function, Method and Link use Foam; Variable uses Text; Constant and Number use VibeOrange; String uses the third rainbow colour (lime); Comment uses Muted; Operator and Punctuation use Subtext; Attribute and Tag use Love.</SYNTAX-CALM-SOURCE></p>
+    <p><SYNTAX-CONTRAST-CLAMP fact="true" status="impl/done">Contrast is the ratio `(Ymax + 0.05) / (Ymin + 0.05)` of sRGB linear luminances. A colour that already meets its floor is used unchanged. Otherwise the colour is converted to OKLCH, its hue and chroma are held, and its lightness is stepped by 0.01 (up on dark palettes, down on light ones) until the rounded sRGB result meets the floor or lightness reaches 0 or 1. Each trial is brought into gamut by lowering chroma in steps of 0.002, and channels round half to even.</SYNTAX-CONTRAST-CLAMP></p>
+    <p><SYNTAX-STYLE-PRECOMPUTE fact="true" status="impl/done">Styles are resolved once for each combination of palette, syntax theme and tier, when the theme is built, into a `[Style; 16]` array. Rendering only indexes that array by token. The settings page builds each option's swatch theme while it renders.</SYNTAX-STYLE-PRECOMPUTE></p>
+    <p><SYNTAX-T2-PAGE-CANVAS fact="true" status="impl/done">On the page canvas at T2 with the Midnight palette, the page is brighter than Surface0. A token whose projected colour misses its floor against the page background there falls back to the cached contrast-safe projection that the diff views use.</SYNTAX-T2-PAGE-CANVAS></p>
+    <p><SYNTAX-MODIFIERS fact="true" status="impl/done">On every tier, Keyword and Heading are bold, Comment is italic and Link is underlined. At T0, String is also underlined, so strings stay distinct without colour.</SYNTAX-MODIFIERS></p>
+    <SYNTAX-CONTRAST-FLOORS title="Contrast floors" kind="req" key="SYNTAX-CONTRAST-FLOORS">
+      <p><SYNTAX-CONTRAST-FLOORS-RULE fact="true" status="impl/done">Every token colour must reach a minimum contrast against the active UI palette's Surface0 (not Base, and not the Surface1 cursor line). The floor is 3.0 for every token when the calm theme matches the active UI palette, 3.6 for Comment otherwise, and 4.5 for every other token. Across 8 palettes × 10 themes × 16 tokens there are 0 failures out of 1,280 checks at T3.</SYNTAX-CONTRAST-FLOORS-RULE></p>
+      <SYNTAX-CONTRAST-FLOORS-S1 title="Approved shades and all 1,280 checks" kind="scenario" key="SYNTAX-CONTRAST-FLOORS-S1">
+        <list ordered="false">
+          <item>**GIVEN** the Misanthropic Dark palette at T3 with the default syntax theme</item>
+          <item>**THEN** the syntax theme is Flat Vibrant and the foregrounds are Keyword `#f59ac5`, Type `#73cff1`, Function `#e0c572`, String `#96d089`, Number `#c5aaf7`, Attribute `#f5a574`</item>
+          <item>**GIVEN** all 8 UI palettes × all 10 syntax themes × all 16 tokens at T3 (1,280 checks)</item>
+          <item>**WHEN** each token foreground is compared with the palette's Surface0 background</item>
+          <item>**THEN** every foreground is an RGB colour and its contrast ratio (tolerance 1e-6) is at least 3.0 when the theme is the calm theme of that same palette, otherwise at least 3.6 for Comment and at least 4.5 for every other token</item>
+        </list>
+      </SYNTAX-CONTRAST-FLOORS-S1>
+    </SYNTAX-CONTRAST-FLOORS>
+    <SYNTAX-T2-PROJECTION title="256-colour projection" kind="req" key="SYNTAX-T2-PROJECTION">
+      <p><SYNTAX-T2-PROJECTION-RULE fact="true" status="impl/done">At T2, syntax colours use their own projection; the UI quantizer is unchanged. Surface0 is first quantized to an xterm index. Tokens are then placed in priority order: Keyword, Type, Function, String, Number, Attribute, Escape, Link, Method, Operator, Punctuation, Variable, Constant, Tag, Heading, Comment. A token whose input colour equals an earlier token's reuses that index. Any other token takes an unused index from 16 to 255 that meets its floor against the quantized Surface0. Candidates in the grayscale ramp (232 and above), and candidates with OKLCH chroma below 0.045, are a fallback for a chromatic token (chroma 0.04 or more). Among the rest, the candidate that best keeps hue, chroma and lightness wins. Near-neutral tokens use a plain colour-distance score, and remaining ties go to the lower index. The result is 0 of 80 combinations with a collision between unequal colours, and 0 of 1,280 floor misses.</SYNTAX-T2-PROJECTION-RULE></p>
+      <SYNTAX-T2-PROJECTION-S1 title="No collisions and no contrast misses" kind="scenario" key="SYNTAX-T2-PROJECTION-S1">
+        <list ordered="false">
+          <item>**GIVEN** every one of the 8 palettes × 10 syntax themes, built once at T3 and once at T2</item>
+          <item>**WHEN** each of the 16 tokens is projected to T2</item>
+          <item>**THEN** T2 Surface0 is an xterm indexed colour and every token foreground is an xterm indexed colour</item>
+          <item>**THEN** each token's indexed colour reaches the same floor against the indexed Surface0 colour (3.0 for the matching calm theme, 3.6 for Comment, 4.5 otherwise, tolerance 1e-6)</item>
+          <item>**THEN** any two tokens whose T3 colours differ never share the same T2 index</item>
+        </list>
+      </SYNTAX-T2-PROJECTION-S1>
+      <SYNTAX-T2-PROJECTION-S2 title="Vibrant hue is preserved" kind="scenario" key="SYNTAX-T2-PROJECTION-S2">
+        <list ordered="false">
+          <item>**GIVEN** all 8 palettes × Flat Vibrant and Super Vibrant, each built at T3 and T2, and the 12 chromatic tokens Keyword, Type, Function, String, Number, Attribute, Escape, Link, Method, Constant, Tag, Heading</item>
+          <item>**WHEN** each token's T3 colour is compared with its T2 index</item>
+          <item>**THEN** the index is below 232 and its OKLCH chroma is at least 0.045</item>
+          <item>**THEN** its contrast against the T2 Surface0 colour is at least 4.5 (tolerance 1e-6)</item>
+          <item>**THEN** for each token whose T3 colour no earlier token in the theme used, the OKLCH hue drift is at most the larger of 30° and (best feasible drift + 12°), where best feasible is the smallest drift among unused indices 16 to 231 that also reach contrast 4.5 and chroma 0.045</item>
+        </list>
+      </SYNTAX-T2-PROJECTION-S2>
+      <SYNTAX-T2-PROJECTION-S3 title="Light vibrant regressions stay fixed" kind="scenario" key="SYNTAX-T2-PROJECTION-S3">
+        <list ordered="false">
+          <item>**GIVEN** Misanthropic Light at T2 with Flat Vibrant, and with Super Vibrant</item>
+          <item>**WHEN** the syntax styles are built</item>
+          <item>**THEN** with Flat Vibrant, Keyword is not xterm 95, Method is not xterm 239, and Attribute is not xterm 88</item>
+          <item>**THEN** with Super Vibrant, Method is not xterm 238 and Attribute is not xterm 58</item>
+        </list>
+      </SYNTAX-T2-PROJECTION-S3>
+    </SYNTAX-T2-PROJECTION>
+    <SYNTAX-T1-T0 title="16-colour and monochrome tiers" kind="req" key="SYNTAX-T1-T0">
+      <p><SYNTAX-T1-T0-RULE fact="true" status="impl/done">At T1, both vibrant themes use one 16-colour table (dark / light): Keyword and Tag LightMagenta / Magenta; Type LightCyan / Cyan; Function and Heading LightYellow / Yellow; String LightGreen / Green; Number and Constant Magenta / Blue; Method Yellow / Green; Variable White / Black; Comment DarkGray / DarkGray; Operator and Punctuation Gray / Black; Attribute LightRed / Red; Escape Cyan / Cyan; Link LightBlue / Blue. Keyword, Type, Function, String and Number get five distinct indices in each polarity. Calm themes at T1 reuse the UI's 16-colour role mapping of their token roles. At T0 every token uses the terminal default colour.</SYNTAX-T1-T0-RULE></p>
+      <SYNTAX-T1-T0-S1 title="Five distinct slots and T0 modifiers" kind="scenario" key="SYNTAX-T1-T0-S1">
+        <list ordered="false">
+          <item>**GIVEN** Misanthropic Dark and Misanthropic Light, each with Flat Vibrant and Super Vibrant, at T1</item>
+          <item>**WHEN** the syntax styles are built</item>
+          <item>**THEN** the foregrounds of Keyword, Type, Function, String and Number are pairwise distinct</item>
+          <item>**GIVEN** Misanthropic Dark with Flat Vibrant at T0</item>
+          <item>**WHEN** the syntax styles are built</item>
+          <item>**THEN** Keyword uses the terminal default foreground and is bold, Comment is italic, Link is underlined, and String is underlined</item>
+        </list>
+      </SYNTAX-T1-T0-S1>
+    </SYNTAX-T1-T0>
   </themes>
-  <minimap title="3. Minimap colors and search priority">
-    <p><SYNTAX-MINIMAP-AND-SEARCH-MARKERS fact="true" status="impl/done">The 14-segment minimap uses the same queries and token classification for visible lines and off-screen samples, with &lt;= 280 representative lines. Refresh the samples after parsing even when a block-comment edit changes colors far beyond the edited line. `SearchHighlightProvider` at priority 100 overlays Accent markers for the active match and Gold markers for secondary matches.</SYNTAX-MINIMAP-AND-SEARCH-MARKERS></p>
+  <settings title="7. Syntax theme setting and Settings page">
+    <p><SYNTAX-SETTING-KEY fact="true" status="impl/done">The key is `vibe.tree.syntax-theme`, a string of user scope, with the default `flat-vibrant` and the description "syntax highlighting theme". It is stored next to `vibe.tree.palette` and is written to the same layer as the palette: the local project layer when a project is open, the user layer otherwise. There is no separate editor-preference field and no direct writer. Palette and syntax theme are stored and changed independently.</SYNTAX-SETTING-KEY></p>
+    <p><SYNTAX-SETTING-ELISION fact="true" status="impl/done">Saving follows the settings rule that a value equal to the schema default is dropped from the written layer file. Saving Flat Vibrant therefore removes the key from that layer. If a lower layer holds another theme, that theme takes effect, and after the reload the page shows the re-resolved value.</SYNTAX-SETTING-ELISION></p>
+    <p><SYNTAX-SETTING-EXPLICIT-FLAT fact="true" status="spec/plan">An explicit choice of Flat Vibrant over a lower layer that holds another theme is to stay written in its layer, distinct from clearing the key. Default elision does not make this distinction yet.</SYNTAX-SETTING-EXPLICIT-FLAT></p>
+    <p><SYNTAX-SETTING-COUNTS fact="true" status="impl/done">The change added exactly one settings key and one page. At design time the counts were: schema keys 28 → 29, resolved keys 26 → 27, Settings pages 20 → 21, leaf pages 16 → 17 and Appearance pages 6 → 7, while the four page groups and the 8 palette options stayed unchanged; the new key has 10 options. Later work has grown the tree settings schema, which holds 57 entries at the base revision of this spec.</SYNTAX-SETTING-COUNTS></p>
+    <p><SYNTAX-SETTINGS-PAGE fact="true" status="impl/done">The page `vibe.prefs.appearance.syntax-highlighting` is named "Syntax highlighting" / «Подсветка синтаксиса» and described as "Choose a syntax theme for the source editor.". Its form note reads "Source editor syntax theme." / «Тема подсветки исходного кода.». It sits under Appearance with weight 15, after Palette (weight 10) and before Rendering tier (weight 20), and it holds the single key `vibe.tree.syntax-theme`.</SYNTAX-SETTINGS-PAGE></p>
+    <p><SYNTAX-SETTINGS-STRIP-CACHE fact="true" status="spec/plan">The ten swatch strips are to be cached when the UI palette or tier changes and reused for the selected row. Today the page builds a theme for each option on every render.</SYNTAX-SETTINGS-STRIP-CACHE></p>
+    <SYNTAX-SETTINGS-PAGE-LAYOUT title="Page layout and keys" kind="req" key="SYNTAX-SETTINGS-PAGE-LAYOUT">
+      <p><SYNTAX-SETTINGS-PAGE-LAYOUT-RULE fact="true" status="impl/done">The page shows the ten themes as radio buttons with the ○ / ● flag glyphs, each labelled by the theme's localised name. Each option has a strip of six `██` swatches for Keyword, Type, Function, String, Number and Attribute, drawn on Surface0 for the current UI palette and tier. Swatches are hidden on tiers with ASCII frames (T0). Up and Down step through the radios and stop at the first and last option, Left and Right cycle through them, Enter and Space advance to the next option as on any selection field, and a mouse click selects an option; each step updates the draft theme and the preview at once, before saving, and marks the page as changed. The page reserves 7 pinned rows on the syntax page (6 preview rows and the Match action) and 1 on the palette page, always leaving a row for the selected radio. At 120×36 all ten options are visible together with the preview and the Match row.</SYNTAX-SETTINGS-PAGE-LAYOUT-RULE></p>
+      <SYNTAX-SETTINGS-PAGE-LAYOUT-S1 title="Registration, radios, preview and Down key" kind="scenario" key="SYNTAX-SETTINGS-PAGE-LAYOUT-S1">
+        <list ordered="false">
+          <item>**GIVEN** the built-in settings registry tree</item>
+          <item>**THEN** under the Appearance group the page `vibe.prefs.appearance.syntax-highlighting` comes after `vibe.prefs.appearance.palette` and before `vibe.prefs.appearance.tier`</item>
+          <item>**GIVEN** a settings app built from the tree schema with empty layers (defaults)</item>
+          <item>**WHEN** the page is opened focused on `vibe.tree.syntax-theme`</item>
+          <item>**THEN** the draft syntax theme is Flat Vibrant</item>
+          <item>**WHEN** the form renders at 80×32</item>
+          <item>**THEN** the screen contains `Flat Vibrant`, `Super Vibrant`, `Match with UI`, `fn ` and `#[` (the preview needs no parser), and a clickable region exists for settings action 3</item>
+          <item>**WHEN** the form is focused and the user presses Down</item>
+          <item>**THEN** the draft syntax theme is Super Vibrant and the app reports unsaved changes</item>
+        </list>
+      </SYNTAX-SETTINGS-PAGE-LAYOUT-S1>
+      <SYNTAX-SETTINGS-PAGE-LAYOUT-S2 title="Radio and action hits stay distinct" kind="scenario" key="SYNTAX-SETTINGS-PAGE-LAYOUT-S2">
+        <list ordered="false">
+          <item>**GIVEN** the syntax page focused on `vibe.tree.syntax-theme` with option 9 selected by mouse</item>
+          <item>**WHEN** the form renders, in Russian, at 80×24 on T0 and at 120×36 on T3</item>
+          <item>**THEN** the selected radio row maps to field 0 option 9, the bottom pinned row maps to settings action 3, and the six preview rows above it map to nothing</item>
+          <item>**WHEN** the action is triggered</item>
+          <item>**THEN** the syntax theme becomes the calm Misanthropic Dark theme and the action is no longer available</item>
+        </list>
+      </SYNTAX-SETTINGS-PAGE-LAYOUT-S2>
+    </SYNTAX-SETTINGS-PAGE-LAYOUT>
+    <SYNTAX-SETTINGS-PREVIEW title="Six-line Rust preview" kind="req" key="SYNTAX-SETTINGS-PREVIEW">
+      <p><SYNTAX-SETTINGS-PREVIEW-RULE fact="true" status="impl/done">The syntax page shows a fixed, pre-tokenised six-line Rust sample on Surface0 in the draft theme: `// Track visits`, `#[derive(Debug)] struct Count(u32);`, `pub fn show(n: u32) {`, `    const MAX: u32 = 42;`, `    println!("{n}/{MAX}");`, `}`. Its tokens equal those of a live tree-sitter parse for every non-blank character. In `#[derive(Debug)]`, `#` and `derive` are Attribute, `[`, `(` and `)]` are Punctuation, and `Debug` is Type; `println!` is Function.</SYNTAX-SETTINGS-PREVIEW-RULE></p>
+      <SYNTAX-SETTINGS-PREVIEW-S1 title="Preview matches the parser" kind="scenario" key="SYNTAX-SETTINGS-PREVIEW-S1">
+        <list ordered="false">
+          <item>**GIVEN** the preview sample, which has exactly 6 lines</item>
+          <item>**WHEN** its text (each line ending in a newline) is parsed live as `preview.rs`, full document, visible lines 0..6</item>
+          <item>**THEN** the parse count is above 0, and for every non-blank character the preview's token equals the live token at the same row and column</item>
+          <item>**THEN** on line 1, column 0 is Attribute, 1 Punctuation, 2 Attribute, 8 Punctuation, 9 Type, 14 Punctuation, 15 Punctuation</item>
+          <item>**WHEN** the preview is rendered pinned into a 60×7 area under Misanthropic Dark T3, English UI</item>
+          <item>**THEN** cell (1,1) shows `[` in the Punctuation foreground, cell (2,1) shows `d` in the Attribute foreground, and cell (9,1) shows `D` in the Type foreground</item>
+        </list>
+      </SYNTAX-SETTINGS-PREVIEW-S1>
+    </SYNTAX-SETTINGS-PREVIEW>
+    <SYNTAX-MATCH-ACTIONS title="One-shot Match actions" kind="req" key="SYNTAX-MATCH-ACTIONS">
+      <p><SYNTAX-MATCH-ACTIONS-RULE fact="true" status="impl/done">The syntax page ends with `[m] Match with UI` / `[m] Как тема интерфейса` (action `settings.appearance.match_syntax_to_ui`, description "Use the current UI palette for syntax highlighting once." / «Однократно применить палитру интерфейса к подсветке синтаксиса.»). It sets only the draft syntax theme to the calm theme of the active UI palette. The palette page ends with `[m] Match with syntax highlighting` / `[m] Как подсветка синтаксиса` (action `settings.appearance.match_ui_to_syntax`, description "Set the UI palette from the current syntax theme once." / «Однократно подобрать палитру интерфейса по теме подсветки.»). It sets only the draft palette: to the calm theme's source palette, or, for either vibrant theme, to Misanthropic Light when the draft palette is light and to Misanthropic Dark otherwise. The target is computed from the effective draft each time, and no link is stored, so later changes stay independent. An action whose target equals the draft is disabled: drawn dim, with no click target and no change. Both actions are triggered by `m` or `M` when focus is not in a text field and provenance is closed, or by clicking the label (`HitTarget::SettingsAction(3)`). Both go through the normal preview, apply, reset and discard flow and the chosen write layer.</SYNTAX-MATCH-ACTIONS-RULE></p>
+      <SYNTAX-MATCH-ACTIONS-S1 title="One-shot, disabled when matched, never coupled" kind="scenario" key="SYNTAX-MATCH-ACTIONS-S1">
+        <list ordered="false">
+          <item>**GIVEN** default settings (UI palette Misanthropic Dark, syntax theme Flat Vibrant), the syntax page opened focused on `vibe.tree.syntax-theme`, and the form focused</item>
+          <item>**WHEN** the user presses `m`</item>
+          <item>**THEN** the syntax theme becomes the calm Misanthropic Dark theme and the app reports unsaved changes</item>
+          <item>**WHEN** the form renders at 80×32</item>
+          <item>**THEN** no clickable region exists for settings action 3 (Match with UI is disabled because syntax already matches the UI)</item>
+          <item>**GIVEN** a fresh settings app with the page `vibe.prefs.appearance.palette` opened focused on `vibe.tree.palette`, form focused</item>
+          <item>**WHEN** the user presses Down</item>
+          <item>**THEN** the palette is no longer Misanthropic Dark, and the form rendered at 80×32 shows `Match with syntax highlighting`</item>
+          <item>**WHEN** the user presses `m`</item>
+          <item>**THEN** the palette becomes Misanthropic Dark (the match for Flat Vibrant) and the syntax theme stays Flat Vibrant</item>
+          <item>**WHEN** the same form renders at 80×24 with Misanthropic Dark, Flat Vibrant at T0</item>
+          <item>**THEN** it renders without panicking and still shows `Match with syntax highlighting`</item>
+        </list>
+      </SYNTAX-MATCH-ACTIONS-S1>
+      <SYNTAX-MATCH-ACTIONS-S2 title="Match targets" kind="scenario" key="SYNTAX-MATCH-ACTIONS-S2">
+        <list ordered="false">
+          <item>**WHEN** the UI palette is Latte and the syntax theme is Super Vibrant **THEN** Match with syntax highlighting targets Misanthropic Light</item>
+          <item>**WHEN** the UI palette is Midnight and the syntax theme is Flat Vibrant **THEN** it targets Misanthropic Dark</item>
+          <item>**WHEN** the UI palette is Latte and the syntax theme is calm Midnight **THEN** it targets Midnight; **WHEN** the UI palette is Midnight and the theme is calm Latte **THEN** it targets Latte</item>
+          <item>**WHEN** the palette already equals the target **THEN** the action is disabled</item>
+        </list>
+      </SYNTAX-MATCH-ACTIONS-S2>
+    </SYNTAX-MATCH-ACTIONS>
+  </settings>
+  <minimap title="8. Minimap colors and search priority">
+    <p><SYNTAX-MINIMAP-AND-SEARCH-MARKERS fact="true" status="impl/done">Section 8 specifies minimap colour, which uses the same token classification for visible lines and off-screen samples ([SYNTAX-MINIMAP-SAMPLES](#SYNTAX-MINIMAP-SAMPLES), [SYNTAX-MINIMAP-PARITY](#SYNTAX-MINIMAP-PARITY), [SYNTAX-MINIMAP-CASCADE](#SYNTAX-MINIMAP-CASCADE)), the search markers drawn from the marker bins ([SYNTAX-SEARCH-MARKERS](#SYNTAX-SEARCH-MARKERS)), and the in-text search highlight that the search highlight provider draws at priority 100 ([SYNTAX-SEARCH-HIGHLIGHT](#SYNTAX-SEARCH-HIGHLIGHT)).</SYNTAX-MINIMAP-AND-SEARCH-MARKERS></p>
+    <p><SYNTAX-MINIMAP-SCOPE fact="true" status="impl/done">Minimap styles, widths, fallbacks and geometry belong to PROP-099. This section defines only the colours the minimap takes from syntax and the search markers.</SYNTAX-MINIMAP-SCOPE></p>
+    <p><SYNTAX-MINIMAP-SAMPLES fact="true" status="impl/done">After each accepted parse the worker samples at most 280 representative lines (the midpoints of equal buckets of the document) and computes exact segments for the visible rows. Sampling uses the same collection and overlap rules as visible highlighting. The sample is stored as token ids on the session snapshot, never as colours, and is shared as one immutable snapshot.</SYNTAX-MINIMAP-SAMPLES></p>
+    <p><SYNTAX-MINIMAP-SEGMENTS fact="true" status="impl/done">Each sampled line is split into 14 segments across its first 120 source columns. In each segment the token covering the most columns wins, and every token other than Variable and Punctuation beats Variable and Punctuation; on equal weight the earlier run stays. A line of only whitespace has no segments.</SYNTAX-MINIMAP-SEGMENTS></p>
+    <p><SYNTAX-MINIMAP-CELL-COLOUR fact="true" status="impl/done">Each minimap glyph cell takes one foreground: the token that the most sampled lines in that cell vote for, with ties going to the top line. A cell with no token keeps the dim fallback colour, and the viewport thumb keeps its Surface1 background. Empty masks stay blank, and the Overview style remains a ruler with no invented text sample. A theme switch recolours the minimap without a parse or a query.</SYNTAX-MINIMAP-CELL-COLOUR></p>
+    <p><SYNTAX-MINIMAP-REUSE fact="true" status="impl/done">After an edit the worker reuses the sample buckets that the edit did not touch. For Rust it compares the top-level items at the representative rows. For other languages it uses the tree's changed ranges plus the edit ranges. Touched buckets are queried again with the same collection and overlap rules.</SYNTAX-MINIMAP-REUSE></p>
+    <p><SYNTAX-SEARCH-MARKER-REFRESH fact="true" status="impl/done">The hit list and the markers are recomputed after every key the search bar handles, including query edits, Replace and Replace All, and after a paste into the query. An empty query, Esc, F10 and closing clear them. The bar takes every editing key while it is open, so no edit can leave stale markers behind.</SYNTAX-SEARCH-MARKER-REFRESH></p>
+    <p><SYNTAX-MINIMAP-FRAME-BOUND fact="true" status="impl/done">Markers are binned when the hits change, never while drawing, and there is at most one per row. The minimap draws from bounded row samples within the first 120 source columns plus the visible cells, so frame work depends on the minimap height, never on the document length or the hit count.</SYNTAX-MINIMAP-FRAME-BOUND></p>
+    <SYNTAX-MINIMAP-PARITY title="Off-screen segments equal visible segments" kind="req" key="SYNTAX-MINIMAP-PARITY">
+      <p><SYNTAX-MINIMAP-PARITY-RULE fact="true" status="impl/done">For every bundled grammar, the segments sampled for an off-screen line equal the segments computed when that line is visible.</SYNTAX-MINIMAP-PARITY-RULE></p>
+      <SYNTAX-MINIMAP-PARITY-S1 title="All 19 grammars" kind="scenario" key="SYNTAX-MINIMAP-PARITY-S1">
+        <list ordered="false">
+          <item>**GIVEN** each sample placed after 120 blank lines, parsed once with visible lines 110..140 (sample in view) and once with visible lines 0..20 (sample off-screen)</item>
+          <item>**GIVEN** the samples `a.rs` = `pub fn demo(x: usize) -&gt; Option&lt;u32&gt; { Some(42) }`; `a.ts` = `export function demo(x: number): string { return "ok"; }`; `a.tsx` = `export const App = () =&gt; &lt;div className="hi"&gt;{42}&lt;/div&gt;;`; `a.js` = `function demo(x) { const s = "ok"; return x === 42; }`; `a.py` = `def demo(x): return "ok" if x == 42 else None`; `a.go` = `package p\nfunc demo(x int) string { return "ok" }`; `a.java` = `class Demo { String run() { return "ok"; } }`; `a.kt` = `fun demo(limit: Int): String { val x = Order(17L); return "ok" }`; `a.c` = `int demo(int x) { return x &gt;= 42 ? 1 : 0; }`; `a.cpp` = `bool demo(int x) { std::cout &lt;&lt; x; return x &gt;= 42; }`; `a.sh` = `if [ "$x" = "ok" ]; then echo 42; fi`; `a.toml` = `[server]\nhost = "localhost"\nport = 8080`; `a.yaml` = `service:\n  host: "api"\n  port: 8080`; `a.json` = `{ "name": "vibe", "count": 19, "ok": true }`; `a.xml` = `&lt;spec id="root"&gt;&lt;title&gt;Vibe&lt;/title&gt;&lt;/spec&gt;`; `a.html` = `&lt;div class="card"&gt;hello&lt;/div&gt;`; `a.css` = `.card { margin: 12px; color: "red"; }`; `a.sql` = `SELECT id FROM users WHERE active = 1 AND role = 'admin' ORDER BY id DESC;`; `Dockerfile` = `FROM rust:1.85\nENV MODE="release"`; `a.diff` = `--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old\n+new`, each ending in a newline</item>
+          <item>**WHEN** the sampled minimap tokens of both parses are read for every line of the sample</item>
+          <item>**THEN** both parses produce sampled tokens, each in-view line has at least one coloured segment, and the off-screen segments equal the in-view segments line for line</item>
+        </list>
+      </SYNTAX-MINIMAP-PARITY-S1>
+    </SYNTAX-MINIMAP-PARITY>
+    <SYNTAX-MINIMAP-CASCADE title="Cascades refresh off-screen colours" kind="req" key="SYNTAX-MINIMAP-CASCADE">
+      <p><SYNTAX-MINIMAP-CASCADE-RULE fact="true" status="impl/done">Minimap rows beyond the viewport carry per-segment token colours. An edit that recolours far beyond the edited line, such as opening a block comment, refreshes those samples after the parse.</SYNTAX-MINIMAP-CASCADE-RULE></p>
+      <SYNTAX-MINIMAP-CASCADE-S1 title="Block comment cascade" kind="scenario" key="SYNTAX-MINIMAP-CASCADE-S1">
+        <list ordered="false">
+          <item>**GIVEN** a source editor on `map.rs` whose first line is `/` followed by 400 lines `pub fn item_{i}(x: usize) -&gt; &amp;'static str { "hello_{i}" }`, minimap visible, rendered at 120×36 under Misanthropic Dark T3, syntax converged</item>
+          <item>**THEN** the minimap is at least 6 columns wide, and its non-blank cells in the bottom half use at least 3 distinct foreground colours</item>
+          <item>**WHEN** the user presses End and types `*` on line 0 (opening a `/*` block comment), syntax converges, and the editor re-renders</item>
+          <item>**THEN** the bottom half of the minimap has non-blank cells and at least 80% of them use the Comment foreground</item>
+        </list>
+      </SYNTAX-MINIMAP-CASCADE-S1>
+      <SYNTAX-MINIMAP-CASCADE-S2 title="Tinting from a shared snapshot" kind="scenario" key="SYNTAX-MINIMAP-CASCADE-S2">
+        <list ordered="false">
+          <item>**GIVEN** the text `pub fn alpha() {}\nlet s = "hello";\n// comment line\n` repeated 4 times, a token snapshot cycling Keyword, String, Comment by line, and a Braille minimap of normal width, visible, area width 120, tier T3</item>
+          <item>**WHEN** the minimap renders into a 10×12 area for 12 total rows, scroll top 0, 4 viewport rows, no markers, under Misanthropic Dark T3</item>
+          <item>**THEN** every non-blank cell's foreground is the Keyword, String or Comment foreground, at least one cell is tinted, and at least one tinted cell keeps the Surface1 thumb background</item>
+          <item>**WHEN** the same snapshot renders under Misanthropic Light T3</item>
+          <item>**THEN** the foreground of cell (0,0) differs from the dark render</item>
+        </list>
+      </SYNTAX-MINIMAP-CASCADE-S2>
+    </SYNTAX-MINIMAP-CASCADE>
+    <SYNTAX-SEARCH-MARKERS title="Search markers in the minimap" kind="req" key="SYNTAX-SEARCH-MARKERS">
+      <p><SYNTAX-SEARCH-MARKERS-RULE fact="true" status="impl/done">Search hits from the editor's find results are binned with `y = line × height / total`, so there are never more markers than rows. Every hit counts, including hits on unsampled lines. Ordinary hits use the Gold role; the active hit uses the Selection role and always wins its bin. With zero height, zero lines or no hits there are no markers. The Braille and HalfBlock minimap draws a marker as `▪` in its rightmost column, the active one in the colour of the active cursor background (the Selection colour when that has none). The overview ruler draws a marker as `*` in its role colour; a match marker on the viewport thumb keeps the thumb glyph (`█`, or `#` on T0) in the marker colour, and on T0 a marker on the thumb is also reversed. Markers come from the UI palette, never from the syntax theme. Esc or closing the search clears the highlighted ranges and the markers.</SYNTAX-SEARCH-MARKERS-RULE></p>
+      <SYNTAX-SEARCH-MARKERS-S1 title="Bins and thumb collisions" kind="scenario" key="SYNTAX-SEARCH-MARKERS-S1">
+        <list ordered="false">
+          <item>**GIVEN** a 10,000-line document with 500 hits on every 20th line, the active hit on line 40, and a marker height of 20</item>
+          <item>**WHEN** search marker bins are built</item>
+          <item>**THEN** there are between 1 and 20 bins, the bin of line 40 has the Selection role, and at least one bin has another role</item>
+          <item>**GIVEN** an Overview right margin, a 1×10 area, and two match markers: line 2 with role Accent and line 90 with role Gold</item>
+          <item>**WHEN** it renders for 100 total rows, scroll top 0, 30 viewport rows, under Misanthropic Dark T3</item>
+          <item>**THEN** cell (0,0) keeps the thumb glyph `█` in the Accent foreground, and cell (0,9) shows `*` in the Gold foreground</item>
+          <item>**WHEN** the same markers render under Misanthropic Dark T0</item>
+          <item>**THEN** cell (0,0) shows `#` with a reversed or underlined modifier, and cell (0,9) shows `*`</item>
+        </list>
+      </SYNTAX-SEARCH-MARKERS-S1>
+      <SYNTAX-SEARCH-MARKERS-S2 title="Editor search fills and clears markers" kind="scenario" key="SYNTAX-SEARCH-MARKERS-S2">
+        <list ordered="false">
+          <item>**GIVEN** a source editor on `hits.rs` with 80 lines `let other_{i} = {i};`, except lines 5 and 60 which read `let needle_5 = 5;` and `let needle_60 = 60;`, syntax converged, rendered at 120×24 under Misanthropic Dark T3</item>
+          <item>**WHEN** the user presses Ctrl+F, types `needle`, and the editor re-renders</item>
+          <item>**THEN** in the rightmost column, on some row from 1 up to the height minus 4, a cell has the Accent or Gold foreground</item>
+          <item>**WHEN** the user presses Esc</item>
+          <item>**THEN** the editor stays open, and after re-render no cell in that column range has the Accent foreground</item>
+        </list>
+      </SYNTAX-SEARCH-MARKERS-S2>
+    </SYNTAX-SEARCH-MARKERS>
+    <SYNTAX-SEARCH-HIGHLIGHT title="Search highlight over syntax" kind="req" key="SYNTAX-SEARCH-HIGHLIGHT">
+      <p><SYNTAX-SEARCH-HIGHLIGHT-RULE fact="true" status="impl/done">`SearchHighlightProvider` runs at `INTERACTIVE_PRIORITY` (100), above syntax. Every visible match is highlighted: the active match with the UI's active-cursor style (Accent badge, bold, and underlined on T1) plus bold, and other matches with Base text on a Gold background. On T0 the active match is reversed, underlined and bold, and other matches are reversed.</SYNTAX-SEARCH-HIGHLIGHT-RULE></p>
+      <SYNTAX-SEARCH-HIGHLIGHT-S1 title="Active and secondary matches" kind="scenario" key="SYNTAX-SEARCH-HIGHLIGHT-S1">
+        <list ordered="false">
+          <item>**GIVEN** a source editor on `find.rs` with text `fn alpha() {\n    let shell = "shell";\n    let next = shell;\n}\n`, rendered at 120×20 under Misanthropic Dark T3, syntax converged</item>
+          <item>**WHEN** the user presses Ctrl+F, types `shell`, and the editor re-renders</item>
+          <item>**THEN** in the text body at least 5 cells have the Accent background (the active match)</item>
+          <item>**THEN** at least 10 other body cells have a background that is neither Surface0, Surface1 nor the terminal default (the other two visible matches)</item>
+        </list>
+      </SYNTAX-SEARCH-HIGHLIGHT-S1>
+    </SYNTAX-SEARCH-HIGHLIGHT>
+    <SYNTAX-CARET-ACCENT title="The caret keeps UI colours" kind="req" key="SYNTAX-CARET-ACCENT">
+      <p><SYNTAX-CARET-ACCENT-RULE fact="true" status="impl/done">The caret is always drawn in the UI caret colours (Base text on an Accent background), on any token. Syntax never tints the caret.</SYNTAX-CARET-ACCENT-RULE></p>
+      <SYNTAX-CARET-ACCENT-S1 title="Caret on a keyword" kind="scenario" key="SYNTAX-CARET-ACCENT-S1">
+        <list ordered="false">
+          <item>**GIVEN** a source editor on `demo.rs` with text `pub fn demo() -&gt; bool {\n    // comment line\n    true\n}\n`, English UI, rendered at 120×20 under Misanthropic Dark T3, syntax converged and rendered again</item>
+          <item>**WHEN** the text body (left of the minimap) is inspected</item>
+          <item>**THEN** some cell shows `p` with the Accent background and the Base foreground, so the caret on `pub` uses the UI caret colours, not the Keyword colour</item>
+        </list>
+      </SYNTAX-CARET-ACCENT-S1>
+    </SYNTAX-CARET-ACCENT>
   </minimap>
-  <fences title="4. Markdown fences and editing invariants">
-    <p><SYNTAX-MARKDOWN-FENCES-AND-CAVEATS fact="true" status="impl/done">Live, Source, Split and Reading isolate each fence body for tree-sitter. Known languages start with `Role::Text` foreground on the `theme.code()` background. Borders and unlabelled or unknown fences retain `theme.code()`. The 186-row regression ledger covers eight corrections: vertical movement holds the projected column; paging counts visual rows and retains the selection anchor; list continuation handles plus and expandable quotes and resets checked boxes; heading and quote cycles preserve indentation; bounded SHA-256 disk image revalidation outside paint handles replacement, deletion, recreation and symlink swaps; prose wraps at word boundaries with cell fallback while code stays literal; Telegram conversion and diagnostics agree on backtick and tilde fences, indentation, marker length, CRLF and unclosed blocks; table widths reset across non-table rows, including images and rules.</SYNTAX-MARKDOWN-FENCES-AND-CAVEATS></p>
+  <fences title="9. Markdown fences and editing invariants">
+    <p><SYNTAX-MARKDOWN-FENCES-AND-CAVEATS fact="true" status="impl/done">Sections 9 to 11 specify fence highlighting in all four Markdown modes ([SYNTAX-FENCE-RULES](#SYNTAX-FENCE-RULES), [SYNTAX-FENCE-ISOLATION](#SYNTAX-FENCE-ISOLATION), [SYNTAX-FENCE-BASE-STYLE](#SYNTAX-FENCE-BASE-STYLE), [SYNTAX-FENCE-MODES](#SYNTAX-FENCE-MODES)), the eight corrections to the Markdown editor ([MD-CAVEATS-SCOPE](#MD-CAVEATS-SCOPE)) and the 186-row capability ledger ([MD-INV-LEDGER-RULE](#MD-INV-LEDGER-RULE)).</SYNTAX-MARKDOWN-FENCES-AND-CAVEATS></p>
+    <p><SYNTAX-FENCE-RULES fact="true" status="impl/done">One transition function decides fences for rendering, image discovery and syntax injection. A fence line has at most three leading spaces and a run of at least three equal backticks or tildes. A backtick opener may not have a backtick in its info string. A fence closes only on the same marker, with a run at least as long as the opener and nothing but blanks after it.</SYNTAX-FENCE-RULES></p>
+    <p><SYNTAX-FENCE-ALIASES fact="true" status="impl/done">The language of a fence is the first whitespace-separated word after the marker run, lower-cased in ASCII and looked up in this table: `rust` `rs` → Rust; `ts` `typescript` → TypeScript; `tsx` → TSX; `js` `javascript` → JavaScript; `go` `golang` → Go; `py` `python` → Python; `java` → Java; `kt` `kotlin` → Kotlin; `c` → C; `cpp` `c++` `cc` `cxx` → C++; `sh` `bash` `shell` `zsh` → Bash; `toml` → TOML; `yaml` `yml` → YAML; `json` → JSON; `xml` `svg` → XML; `html` → HTML; `css` → CSS; `sql` → SQL; `dockerfile` `docker` `containerfile` → Containerfile; `diff` `patch` → Diff. Words after the first (attributes) are ignored. There is no default language and no guess from file names.</SYNTAX-FENCE-ALIASES></p>
+    <p><SYNTAX-FENCE-ELIGIBILITY fact="true" status="impl/done">A fence is highlighted only when it is closed, has at least one body line and its info word is in the alias table. An unknown word, an empty info string, an unclosed fence, an empty body and a Markdown fence (which would be recursive) all stay plain code. No fence is highlighted in a document larger than 10 MiB.</SYNTAX-FENCE-ELIGIBILITY></p>
+    <p><SYNTAX-FENCE-ISOLATION fact="true" status="impl/done">Each eligible body is parsed alone, as a verbatim copy of the lines between the opener and the closer: both edges are excluded, and indentation and the exact line endings are kept. The Markdown document itself is never parsed by tree-sitter. Each Markdown editor owns one syntax session for its fences and handles one body at a time, starting with the body nearest the cursor. Results are stored per body as line-relative token runs, never as colours.</SYNTAX-FENCE-ISOLATION></p>
+    <SYNTAX-FENCE-INVALIDATION title="Fence results follow edits" kind="req" key="SYNTAX-FENCE-INVALIDATION">
+      <p><SYNTAX-FENCE-INVALIDATION-RULE fact="true" status="impl/done">After an edit, a fence that lies wholly outside the edited lines keeps its tokens and shifts with the text. A fence is reused only when both of its edges still pair after rebasing; marker state alone never proves that the info or the body is unchanged. A fence that the edit touches, including a change to the opener's info word only, is parsed again. Undo and redo discard obsolete work.</SYNTAX-FENCE-INVALIDATION-RULE></p>
+      <SYNTAX-FENCE-INVALIDATION-S1 title="Info edit reparses the body" kind="scenario" key="SYNTAX-FENCE-INVALIDATION-S1">
+        <list ordered="false">
+          <item>**GIVEN** a Markdown editor with text `` ```rust\nfunction run() { const x = "ok"; }\n```\n ``, fence syntax converged</item>
+          <item>**WHEN** the user presses End, Backspace 4 times and types `js`, so the opener becomes `` ```js ``, and fence syntax converges</item>
+          <item>**THEN** the fence parse count has increased</item>
+          <item>**WHEN** it renders at 80×12 under Misanthropic Dark T3</item>
+          <item>**THEN** `function` has the Keyword foreground (highlighted as JavaScript)</item>
+        </list>
+      </SYNTAX-FENCE-INVALIDATION-S1>
+      <SYNTAX-FENCE-INVALIDATION-S2 title="Shift reuse and undo replay" kind="scenario" key="SYNTAX-FENCE-INVALIDATION-S2">
+        <list ordered="false">
+          <item>**GIVEN** a Markdown editor with text `host\n```rs\npub fn f() {}\n```\n`, fence syntax converged</item>
+          <item>**WHEN** `intro\n` is inserted at the start</item>
+          <item>**THEN** no fence work is pending, the parse count is unchanged, line 2 has no runs and line 3 has runs</item>
+          <item>**WHEN** the body line is replaced by `// changed`, the edit is undone and syntax converges, and then the edit is redone and syntax converges</item>
+          <item>**THEN** the first token of line 3 differs between the undone and the redone state</item>
+        </list>
+      </SYNTAX-FENCE-INVALIDATION-S2>
+      <SYNTAX-FENCE-INVALIDATION-S3 title="Verbatim body and skipped fences" kind="scenario" key="SYNTAX-FENCE-INVALIDATION-S3">
+        <list ordered="false">
+          <item>**GIVEN** the text `host\r\n   ~~~~RS attrs\r\n  // 🦀\r\n~~~\r\n~~~~~\r\n```rust\n```\n```markdown\nfn nope() {}\n```\n```\nfn plain() {}\n```\n```js\nfunction unclosed() {}\n`</item>
+          <item>**WHEN** the fence bodies are extracted for highlighting</item>
+          <item>**THEN** exactly one fence body is highlighted, it covers lines 2..4, and its text is `  // 🦀\r\n~~~\r\n` (the shorter `~~~` stays inside the four-tilde fence)</item>
+        </list>
+      </SYNTAX-FENCE-INVALIDATION-S3>
+    </SYNTAX-FENCE-INVALIDATION>
+    <SYNTAX-FENCE-BASE-STYLE title="Fence base style" kind="req" key="SYNTAX-FENCE-BASE-STYLE">
+      <p><SYNTAX-FENCE-BASE-STYLE-RULE fact="true" status="impl/done">Inside a highlighted fence, text with no token uses the UI Text foreground on the code background, and tokens use the syntax theme. An unlabelled or unknown fence keeps the code style for its whole body. Fence frames and labels always keep the code style.</SYNTAX-FENCE-BASE-STYLE-RULE></p>
+      <SYNTAX-FENCE-BASE-STYLE-S1 title="Known and plain fences" kind="scenario" key="SYNTAX-FENCE-BASE-STYLE-S1">
+        <list ordered="false">
+          <item>**GIVEN** a Markdown editor on `Doc.md` with text `` # Title\n\n```rust\nif plain_ident &gt;= 4 { }\n```\n\n```bash\nworker status_arg --queue\n```\n\n```\nunlabelled_body\n```\n ``, fence syntax converged, Misanthropic Dark T3, where the code background is the theme's code background or Surface1 if none</item>
+          <item>**THEN** the Text foreground differs from the code foreground</item>
+          <item>**WHEN** it renders in Live mode at 100×24</item>
+          <item>**THEN** `plain_ident` (rust fence) and `status_arg` (bash fence) use the Text foreground on the code background</item>
+          <item>**THEN** `unlabelled_body` and the first fence frame border `│` use the code foreground on the code background</item>
+          <item>**WHEN** the user presses Ctrl+E once (Source mode) and it re-renders</item>
+          <item>**THEN** the mode is Source, `plain_ident` uses the Text foreground on the code background, and `unlabelled_body` uses the code foreground</item>
+        </list>
+      </SYNTAX-FENCE-BASE-STYLE-S1>
+    </SYNTAX-FENCE-BASE-STYLE>
+    <SYNTAX-FENCE-MODES title="Fences in every Markdown mode" kind="req" key="SYNTAX-FENCE-MODES">
+      <p><SYNTAX-FENCE-MODES-RULE fact="true" status="impl/done">Fence bodies are highlighted in Source, Live, Split and Reading from the same per-body result. In Source the opener and closer stay literal code. In Live and Reading the edges are frames carrying the opener's label, and a focused edge in Live shows its raw text. Split shows Source on the left and Reading on the right when the inner width is at least 44 columns, both coloured from the one result; below 44 columns it draws one pane. On the page canvas, fence tokens use the page syntax style with no background of their own. Markdown markup, frames, labels, links and headings stay on the UI palette. A syntax-theme switch recolours fences without a parse.</SYNTAX-FENCE-MODES-RULE></p>
+      <SYNTAX-FENCE-MODES-S1 title="Rust fence in all modes" kind="scenario" key="SYNTAX-FENCE-MODES-S1">
+        <list ordered="false">
+          <item>**GIVEN** a Markdown editor on `Doc.md` with text `` # Heading\n\n```rust\npub fn demo() -&gt; &amp;'static str { "hello" }\n```\n\n```unknownlang\npub fn plain_code() {}\n```\n ``, fence syntax converged</item>
+          <item>**THEN** the fence parse count is above 0</item>
+          <item>**WHEN** it renders in Live mode at 120×24 under Misanthropic Dark T3</item>
+          <item>**THEN** the first `pub` has the Keyword foreground, `"hello"` the String foreground, and `plain_code` the code foreground</item>
+          <item>**WHEN** the user presses Ctrl+E (Source mode) and it re-renders **THEN** the mode is Source and `pub` has the Keyword foreground</item>
+          <item>**WHEN** the user presses Ctrl+E again (Reading mode) and it re-renders **THEN** the preview mode is Reading and `pub` has the Keyword foreground</item>
+          <item>**WHEN** the user presses F4 (Split mode) and it re-renders **THEN** the mode is Split and `pub` has the Keyword foreground in both the left half (columns 0..60) and the right half (columns 60..120)</item>
+          <item>**WHEN** it renders under Misanthropic Dark with the Super Vibrant theme at T3 **THEN** the fence parse count is unchanged and `pub` has the Super Vibrant Keyword foreground</item>
+        </list>
+      </SYNTAX-FENCE-MODES-S1>
+    </SYNTAX-FENCE-MODES>
+    <SYNTAX-FENCE-POLL title="Workspace polls fence results" kind="req" key="SYNTAX-FENCE-POLL">
+      <p><SYNTAX-FENCE-POLL-RULE fact="true" status="impl/done">The workspace polls fence results of every open Markdown editor, including the original-text editor of a review, through the same wake pump as source editors. Each Markdown poll also runs the image revalidation check with a 2 s interval.</SYNTAX-FENCE-POLL-RULE></p>
+      <SYNTAX-FENCE-POLL-S1 title="Workspace polls a Rust fence to completion" kind="scenario" key="SYNTAX-FENCE-POLL-S1">
+        <list ordered="false">
+          <item>**GIVEN** a temporary folder with `demo.md` holding `` ```rust\nfn main() {}\n```\n ``, opened from Files in the workspace editor</item>
+          <item>**THEN** the workspace reports pending syntax work</item>
+          <item>**WHEN** the workspace polls syntax every 5 ms until nothing is pending (5 s limit)</item>
+          <item>**THEN** nothing is pending and at least one poll requested a redraw</item>
+        </list>
+      </SYNTAX-FENCE-POLL-S1>
+    </SYNTAX-FENCE-POLL>
   </fences>
-  <budgets title="5. Release syntax budgets">
-    <p><SYNTAX-PERFORMANCE-BUDGETS fact="true" status="impl/done">Measure the immediate frame separately from convergence to color. Cold 100 KiB opens must converge in &lt;= 250 ms. Warm 1 MiB opens require &lt;= 250 ms for Rust and SQL and &lt;= 400 ms for C++. Warm 2 MiB Rust and TypeScript require &lt;= 450 ms. For 2 MiB Rust, edit-to-color p95 must be &lt;= 50 ms. Immediate typing must stay within 8 ms and 450 B; block-comment cascades must converge in &lt;= 100 ms. Theme switches trigger zero additional parses and files &gt; 10 MiB trigger zero parses.</SYNTAX-PERFORMANCE-BUDGETS></p>
+  <caveats title="10. Markdown corrections («Сомнительное»)">
+    <p><MD-CAVEATS-SCOPE fact="true" status="impl/done">Eight disputed items of the Markdown inventory were corrected together under one acceptance check. They keep the inventory's caveat numbers 2, 3, 10, 11, 12, 17, 19 and 20, which are not the numbers of the capability rows in section 11. Items 17, 2 and 3 share one visual-row model; items 10, 11 and 20 are small host fixes; item 12 is safe image refresh; item 19 is diagnostics parity. Every correction kept all 186 capability rows working.</MD-CAVEATS-SCOPE></p>
+    <MD-CAVEAT-17 title="17. Prose wraps by words" kind="req" key="MD-CAVEAT-17">
+      <p><MD-CAVEAT-17-RULE fact="true" status="impl/done">Original caveat: «Перенос идёт по знакам, а не по словам» (prose wrapped by characters, not by words). Markdown prose soft-wraps at word boundaries. A word longer than the row falls back to wrapping by cells. Code stays literal.</MD-CAVEAT-17-RULE></p>
+      <MD-CAVEAT-17-S1 title="Words stay whole" kind="scenario" key="MD-CAVEAT-17-S1">
+        <list ordered="false">
+          <item>**GIVEN** a Markdown editor titled `Draft` (English UI) with text `alpha beta gamma delta epsilon`</item>
+          <item>**WHEN** it renders into a 22×10 area under Misanthropic Dark T3</item>
+          <item>**THEN** the words span at least 2 screen rows, and each of `alpha`, `beta`, `gamma`, `delta`, `epsilon` appears whole on a single row</item>
+        </list>
+      </MD-CAVEAT-17-S1>
+    </MD-CAVEAT-17>
+    <MD-CAVEAT-02 title="2. Up and Down follow visual rows" kind="req" key="MD-CAVEAT-02">
+      <p><MD-CAVEAT-02-RULE fact="true" status="impl/done">Original caveat: «↑ / ↓ считают перенос по сырому тексту» (Up and Down counted wrapping on the raw text). Up and Down move by the rows that Live actually shows after hiding markup and drawing frames, and they hold the projected column. There is no phantom row from raw-text wrapping.</MD-CAVEAT-02-RULE></p>
+      <MD-CAVEAT-02-S1 title="Hidden markup and wrapped paragraphs" kind="scenario" key="MD-CAVEAT-02-S1">
+        <list ordered="false">
+          <item>**GIVEN** a Markdown editor with text `**alpha** **beta** **gamma** **delta** **epsilon**\nsecond line` (50 raw characters but 34 visible columns in Live while the cursor is at column 0), rendered into a 44×12 area under Misanthropic Dark T3</item>
+          <item>**THEN** the cursor is at row 0, column 0</item>
+          <item>**WHEN** the user presses Down **THEN** the cursor moves to row 1</item>
+          <item>**WHEN** the user presses Up **THEN** the cursor is back on row 0</item>
+          <item>**GIVEN** a Markdown editor with text `one two three four five six seven eight nine ten eleven twelve\nafter`, rendered into a 32×12 area</item>
+          <item>**WHEN** the user presses Home, then Down</item>
+          <item>**THEN** the cursor stays on row 0 (the second visual row of the wrapped paragraph) with a column above 0 and below the paragraph length</item>
+        </list>
+      </MD-CAVEAT-02-S1>
+    </MD-CAVEAT-02>
+    <MD-CAVEAT-03 title="3. Paging counts visual rows" kind="req" key="MD-CAVEAT-03">
+      <p><MD-CAVEAT-03-RULE fact="true" status="impl/done">Original caveat: «PgUp / PgDn шагают исходными строками» (paging stepped by source lines while scrolling went by screen rows). PageUp and PageDown move by the inner visual height, inside a paragraph taller than the screen too, and keep the selection anchor.</MD-CAVEAT-03-RULE></p>
+      <MD-CAVEAT-03-S1 title="Paging inside a tall paragraph" kind="scenario" key="MD-CAVEAT-03-S1">
+        <list ordered="false">
+          <item>**GIVEN** a Markdown editor whose first line is `word ` repeated 80 times followed by `\ntail line`, rendered into a 26×8 area under Misanthropic Dark T3, cursor at row 0, column 0</item>
+          <item>**WHEN** the user presses PageDown **THEN** the cursor stays on row 0 with a column above 0</item>
+          <item>**WHEN** the user presses PageUp **THEN** the cursor is on row 0 with a column smaller than after PageDown</item>
+        </list>
+      </MD-CAVEAT-03-S1>
+    </MD-CAVEAT-03>
+    <MD-CAVEAT-10 title="10. List continuation" kind="req" key="MD-CAVEAT-10">
+      <p><MD-CAVEAT-10-RULE fact="true" status="impl/done">Original caveat: «Продолжение списков не совпадает с отрисовкой» (list continuation did not match rendering). Enter at the end of a list item continues the markers `- [ ] `, `- [x] `, `- [X] `, `**&gt; `, `&gt;! `, `- `, `* `, `+ `, `&gt; ` and `N. ` (with N + 1), keeping the leading spaces. A checked task box continues as unchecked `- [ ] `.</MD-CAVEAT-10-RULE></p>
+      <MD-CAVEAT-10-S1 title="Plus, expandable quote and checked box" kind="scenario" key="MD-CAVEAT-10-S1">
+        <list ordered="false">
+          <item>**GIVEN** a Markdown editor titled `Draft` with text `  + alpha`</item>
+          <item>**WHEN** the user presses End, then Enter **THEN** the text is `  + alpha\n  + `</item>
+          <item>**WHEN** the same keys are pressed on `  **&gt; hidden` **THEN** the text is `  **&gt; hidden\n  **&gt; `</item>
+          <item>**WHEN** the same keys are pressed on `  - [x] done` **THEN** the text is `  - [x] done\n  - [ ] `</item>
+          <item>**WHEN** the same keys are pressed on `- [X] DONE` **THEN** the text is `- [X] DONE\n- [ ] `</item>
+        </list>
+      </MD-CAVEAT-10-S1>
+    </MD-CAVEAT-10>
+    <MD-CAVEAT-11 title="11. Heading and quote cycles keep indentation" kind="req" key="MD-CAVEAT-11">
+      <p><MD-CAVEAT-11-RULE fact="true" status="impl/done">Original caveat: «Циклы заголовка и цитаты видят маркер только в первой колонке» (the cycles saw a marker only in the first column). Both cycles look for the marker after leading spaces and keep those spaces. The heading cycle goes `# ` → `## ` → `### ` → no marker → `# `. The quote cycle goes no marker → `&gt; ` → `&gt;! ` → no marker, and an expandable quote `**&gt; ` goes to no marker.</MD-CAVEAT-11-RULE></p>
+      <MD-CAVEAT-11-S1 title="Indented heading and expandable quote" kind="scenario" key="MD-CAVEAT-11-S1">
+        <list ordered="false">
+          <item>**GIVEN** a Markdown editor with text `  # Title` and the cursor moved with End</item>
+          <item>**WHEN** the heading cycle runs three times **THEN** the text becomes `  ## Title`, then `  ### Title`, then `  Title`</item>
+          <item>**GIVEN** a Markdown editor with text `  **&gt; secret` and the cursor moved with End</item>
+          <item>**WHEN** the quote cycle runs three times **THEN** the text becomes `  secret`, then `  &gt; secret`, then `  &gt;! secret`</item>
+        </list>
+      </MD-CAVEAT-11-S1>
+    </MD-CAVEAT-11>
+    <MD-CAVEAT-12 title="12. Same-path image refresh" kind="req" key="MD-CAVEAT-12">
+      <p><MD-CAVEAT-12-RULE fact="true" status="impl/done">Original caveat: «Картинка не обновляется, если файл изменился на диске» (an image did not refresh when its file changed on disk). Image previews are revalidated outside painting, scrolling and key handling, at most once per interval (2 s in the workspace). Files are read only through `vibe_safefs` with the existing safe relative-path rules, so a symlink swap or a special file is refused. Each read file gets a SHA-256 fingerprint and is decoded again only when the fingerprint changes. The cache keeps at most 32 paths, reads at most 8 MiB per file and keeps previews of at most 128 × 48 pixels. A path is at most 2,048 bytes, a scanned line at most 64 KiB, and a line yields at most 32 images. A failure is cached too, with the static message "Invalid or oversized image" for a file that does not decode. Revalidation reports a change only when the preview or failure actually changes; it never edits the document.</MD-CAVEAT-12-RULE></p>
+      <MD-CAVEAT-12-S1 title="Change, delete, recreate and rate limit" kind="scenario" key="MD-CAVEAT-12-S1">
+        <list ordered="false">
+          <item>**GIVEN** a folder with `pic.png` holding a 69-byte 1×1 red PNG, and an image cache refreshed for that folder with the line `![a](pic.png)`</item>
+          <item>**THEN** `pic.png` has a red preview</item>
+          <item>**WHEN** revalidation runs with nothing changed **THEN** it reports no change</item>
+          <item>**WHEN** `pic.png` is overwritten with a different 69-byte 1×1 green PNG and revalidation runs **THEN** it reports a change, the preview pixels differ from the red ones, and an immediate second revalidation reports no change</item>
+          <item>**WHEN** `pic.png` is deleted and revalidation runs **THEN** it reports a change and the preview is gone; another revalidation reports no change</item>
+          <item>**WHEN** the red PNG is written again and revalidation runs **THEN** it reports a change and the preview pixels equal the original red pixels</item>
+          <item>**WHEN** at time `now` the green PNG is written and a due-check runs with a 2 s interval **THEN** it detects the change</item>
+          <item>**WHEN** the red PNG is written and a due-check runs at `now` + 200 ms **THEN** it is skipped</item>
+          <item>**WHEN** a due-check runs at `now` + 3 s **THEN** it detects the change</item>
+        </list>
+      </MD-CAVEAT-12-S1>
+      <MD-CAVEAT-12-S2 title="Symlink swap is refused" kind="scenario" key="MD-CAVEAT-12-S2">
+        <list ordered="false">
+          <item>**GIVEN** (Unix only) a document folder with `pic.png` holding the red PNG, a separate folder with `outside.png` holding the green PNG, and a cache showing the preview of `![a](pic.png)`</item>
+          <item>**WHEN** `pic.png` is replaced by a symlink to `outside.png` and revalidation runs</item>
+          <item>**THEN** it reports a change and `pic.png` has no preview, because the safe filesystem layer refuses the symlink target</item>
+        </list>
+      </MD-CAVEAT-12-S2>
+    </MD-CAVEAT-12>
+    <MD-CAVEAT-19 title="19. Telegram fence parity" kind="req" key="MD-CAVEAT-19">
+      <p><MD-CAVEAT-19-RULE fact="true" status="impl/done">Original caveat: «Проверка Telegram пропускает только блоки `` ``` ``» (the Telegram check skipped only backtick blocks, while the editor also treats `~~~` as code). Telegram diagnostics and the Telegram converter use the same fence rules as the editor: backtick and tilde markers, at most three spaces of indent (four spaces is not a fence), a closer of the same marker at least as long, CRLF line endings, and an unclosed fence that runs to the end of the document and suppresses diagnostics inside it. Content inside a fence is not diagnosed. Line numbers stay one-based.</MD-CAVEAT-19-RULE></p>
+      <MD-CAVEAT-19-S1 title="Tilde and long fences" kind="scenario" key="MD-CAVEAT-19-S1">
+        <list ordered="false">
+          <item>**GIVEN** the Markdown `` ~~~rust\n# Not a heading\n![img](pic.png)\n&lt;b&gt;raw&lt;/b&gt;\n~~~\n  ````python\n--- \n```\n  ````   \n# Real heading\n ``</item>
+          <item>**WHEN** Telegram diagnostics run **THEN** exactly 1 issue is reported, on line 10, of kind heading-flattened</item>
+          <item>**WHEN** the Markdown is converted to Telegram **THEN** the preformatted entities carry the languages `rust` then `python`, and the converted text still contains ` ``` ` (the shorter backticks stay literal inside the four-backtick fence)</item>
+        </list>
+      </MD-CAVEAT-19-S1>
+      <MD-CAVEAT-19-S2 title="Indent, CRLF and unclosed fences" kind="scenario" key="MD-CAVEAT-19-S2">
+        <list ordered="false">
+          <item>**WHEN** diagnostics run on `~~~sh\r\n# inside\r\n~~~\r\n# outside\r\n` **THEN** exactly 1 issue is reported, on line 4</item>
+          <item>**WHEN** they run on `    ~~~\n# real\n    ~~~\n` (four-space-indented `~~~` is not a fence) **THEN** exactly 1 issue is reported, on line 2</item>
+          <item>**WHEN** they run on `~~~rust\n# inside unclosed\n` **THEN** no issues are reported</item>
+        </list>
+      </MD-CAVEAT-19-S2>
+    </MD-CAVEAT-19>
+    <MD-CAVEAT-20 title="20. Table widths reset" kind="req" key="MD-CAVEAT-20">
+      <p><MD-CAVEAT-20-RULE fact="true" status="impl/done">Original caveat: «Ширины колонок таблицы не сбрасываются» (column widths did not reset when only an image or a rule stood between two tables). Any row that is not a table row ends the table, so the next table computes its own column widths. This includes image rows and horizontal rules.</MD-CAVEAT-20-RULE></p>
+      <MD-CAVEAT-20-S1 title="Rule between two tables" kind="scenario" key="MD-CAVEAT-20-S1">
+        <list ordered="false">
+          <item>**GIVEN** a Markdown editor with `| a | b |\n| - | - |\n| 1 | 2 |\n`, switched to Reading mode with Ctrl+E twice, rendered at 80×18 under Misanthropic Dark T3</item>
+          <item>**GIVEN** a second editor with `| very_wide_column_header_one | second |\n| --- | --- |\n| long_content_value_here | x |\n---\n| a | b |\n| - | - |\n| 1 | 2 |\n`, switched to Reading mode the same way and rendered the same way</item>
+          <item>**THEN** both editors report Reading mode</item>
+          <item>**WHEN** the first screen row containing ` a ` is taken from each render</item>
+          <item>**THEN** the two rows are identical</item>
+        </list>
+      </MD-CAVEAT-20-S1>
+    </MD-CAVEAT-20>
+  </caveats>
+  <inventory title="11. Markdown capability ledger (186 rows)">
+    <p><MD-INV-LEDGER-RULE fact="true" status="impl/done">The Markdown editor's capabilities are recorded as 186 rows, MD-INV-001 to MD-INV-186 in ledger order, and each row states the current behaviour. Row numbers are not the caveat numbers of section 10. The rows describe two presentations of the same editor: the framed composer that the Repos and Contribute caption forms open, and the frameless file session that F4 opens on a Markdown file; where the two differ, the row says so. Six rows are partial: [MD-INV-024](#MD-INV-024), [MD-INV-028](#MD-INV-028), [MD-INV-046](#MD-INV-046), [MD-INV-052](#MD-INV-052), [MD-INV-069](#MD-INV-069) because file sessions lack the feature, and [MD-INV-180](#MD-INV-180) because pictures are still shaded with block glyphs at T0. A row that only repeats another is reduced to a cross-reference. Buffer, undo, file input and output, and the editor shell belong to [PROP-099 — Workspace TUI editor core](spec://org.vibevm.core/vibevm/common/PROP-099#root); these rows record the Markdown behaviour.</MD-INV-LEDGER-RULE></p>
+    <inventory-modes title="Modes">
+      <p><MD-INV-001 fact="true" status="impl/done">Live is the default mode. The document is edited with its Markdown rendered in place and the markup characters hidden. The syntax of the element under the cursor is revealed for editing.</MD-INV-001></p>
+      <p><MD-INV-002 fact="true" status="impl/done">Source mode shows the raw text with no loss, Markdown highlighting and a line-number gutter. Fenced code bodies also get the fence language's syntax highlighting, kept separate from the surrounding Markdown. In file sessions the Source sheet has the same line-number gutter.</MD-INV-002></p>
+      <p><MD-INV-003 fact="true" status="impl/done">Reading is view-only. No cursor is drawn and editing keys do nothing; the remaining keys only scroll. In the composer presentation the sheet frame is single-line and the frame title carries `[RO]`. File sessions draw a frameless sheet and show `read-only` / «только чтение» in the status bar instead.</MD-INV-003></p>
+      <p><MD-INV-004 fact="true" status="impl/done">Split shows Source on the left and the rendered preview on the right. In the composer presentation a `╦║╩` divider (ASCII `+|+`) separates the halves. The top border carries the label ` Preview ` / « Просмотр » when the right half is at least 12 cells wide. File sessions draw two frameless sheets side by side, with no divider glyphs: Source with its line-number gutter on the left, the preview on the right. The gap between them is 2 cells, or 4 cells when the body is at least 120 columns wide.</MD-INV-004></p>
+      <p><MD-INV-005 fact="true" status="impl/done">In Split the preview follows the cursor line and keeps it vertically centred. The Reading pane follows the cursor the same way while search is open. Both presentations behave this way.</MD-INV-005></p>
+      <p><MD-INV-006 fact="true" status="impl/done">In the composer presentation, Split is drawn as a single Live pane without the divider when the inner sheet width is below 44 cells. File sessions have no such threshold and always draw both Split sheets.</MD-INV-006></p>
+      <p><MD-INV-007 fact="true" status="impl/done">F3 / Ctrl+E cycle the modes: Live or Split → Source → Reading → Live. In file sessions these are the default chords of the remappable Markdown-editor keymap (action `Cycle view` / «Сменить режим»).</MD-INV-007></p>
+      <p><MD-INV-008 fact="true" status="impl/done">F4 / Alt+P switch to Split from any mode, and from Split back to Live. In file sessions they are default chords of the remappable keymap. Split is refused while Editor Zen is active, and an editor locked to Reading stays in Reading.</MD-INV-008></p>
+      <p><MD-INV-009 fact="true" status="impl/done">Changing mode, or toggling Telegram mode, leaves the text, the undo/redo history and the modified flag unchanged and creates no new document revision.</MD-INV-009></p>
+      <p><MD-INV-010 fact="true" status="impl/done">Save (F2 / Ctrl+S) and close (Esc / F10 / Ctrl+W) also work in Reading. Closing a modified document brings up the unsaved-changes prompt.</MD-INV-010></p>
+    </inventory-modes>
+    <inventory-rendering title="Rendered elements in Live, Reading and the Split preview">
+      <p><MD-INV-011 fact="true" status="impl/done">Headings `#` to `######` followed by a space are drawn without the hashes. H1 and H2 are bold in the accent colour, H3 is bold in the normal text colour, H4 is bold in the subtext colour, and H5–H6 use the subtext colour without bold. On the monochrome tier there is no colour and levels 1–4 are bold. No heading level is underlined.</MD-INV-011></p>
+      <p><MD-INV-012 fact="true" status="impl/done">`**…**` is rendered bold with the asterisks hidden.</MD-INV-012></p>
+      <p><MD-INV-013 fact="true" status="impl/done">`*…*` and `_…_` are rendered italic with the markers hidden.</MD-INV-013></p>
+      <p><MD-INV-014 fact="true" status="impl/done">`__…__` is rendered underlined, not bold, with the underscores hidden.</MD-INV-014></p>
+      <p><MD-INV-015 fact="true" status="impl/done">`~~…~~` is rendered struck through with the tildes hidden.</MD-INV-015></p>
+      <p><MD-INV-016 fact="true" status="impl/done">A spoiler `||…||` is masked with `▒` repeated to the display width of its text (`#` on ASCII tiers), and the pipes are hidden.</MD-INV-016></p>
+      <p><MD-INV-017 fact="true" status="impl/done">Inline code is delimited by any number of backticks and closed by the next run of the same backticks. It is shown in code style with the backticks hidden, and its contents are not parsed as Markdown.</MD-INV-017></p>
+      <p><MD-INV-018 fact="true" status="impl/done">Inline emphasis can be nested, for example bold inside a link label. Nesting is parsed up to a depth of 16; anything deeper is shown literally.</MD-INV-018></p>
+      <p><MD-INV-019 fact="true" status="impl/done">A backslash before an ASCII punctuation character is hidden, and the escaped character is shown literally instead of being read as markup.</MD-INV-019></p>
+      <p><MD-INV-020 fact="true" status="impl/done">A link `[text](address)` is shown as its label, underlined in the accent colour, with the brackets and the destination hidden. Unicode tiers add no `↗` arrow; ASCII tiers append ` -&gt;`.</MD-INV-020></p>
+      <p><MD-INV-021 fact="true" status="impl/done">The list markers `- `, `* ` and `+ ` are shown as `•` (ASCII tiers: `- `).</MD-INV-021></p>
+      <p><MD-INV-022 fact="true" status="impl/done">Task markers: `- [ ] ` is shown as `☐`, and `- [x] ` / `- [X] ` as `✓` (ASCII tiers: `[ ] ` and `[x] `).</MD-INV-022></p>
+      <p><MD-INV-023 fact="true" status="impl/done">A quote line `&gt; ` is shown with a `▎` bar (ASCII `&gt; `). In the composer presentation the quote text is drawn in the muted subtext colour. File sessions draw one `▎` bar per nesting level, so `&gt; &gt; ` becomes `▎ ▎ `, and wrapped rows hang under the bars.</MD-INV-023></p>
+      <p><MD-INV-024 fact="true" status="impl/work">Expandable quotes `&gt;! ` and `**&gt; ` are shown with the `▸▎` marker (ASCII `&gt;&gt; `) and muted text. In file sessions `**&gt; ` keeps the `▸▎` marker, but a `&gt;! ` line is laid out as an ordinary quote: a `▎` bar followed by a literal `!`.</MD-INV-024></p>
+      <p><MD-INV-025 fact="true" status="impl/done">In the composer presentation a fenced code block is drawn as a box. The top edge is `╭─ language ─╮`, showing the clipped info string, which only appears when the box is at least 7 cells wide. Body rows are `│ … │` in code style and wrap inside the box, and the bottom edge is `╰─╯`; ASCII tiers use `+ - |`. The body stays literal and gets separate syntax highlighting for the fence language. File sessions paint fenced code differently: as a code-background band on the T2/T3 tiers, with `╭─╮ │ ╰─╯` edges on T1, and with `+ - |` edges on T0. The first word of the info string is right-aligned on the opening row.</MD-INV-025></p>
+      <p><MD-INV-026 fact="true" status="impl/done">Fence recognition is specified in [SYNTAX-FENCE-RULES](#SYNTAX-FENCE-RULES); the Telegram converter and diagnostics follow the same rules ([MD-CAVEAT-19](#MD-CAVEAT-19)).</MD-INV-026></p>
+      <p><MD-INV-027 fact="true" status="impl/done">Inside a fenced code block Markdown is not parsed, and image references are neither indexed nor loaded.</MD-INV-027></p>
+      <p><MD-INV-028 fact="true" status="impl/work">In the composer presentation a horizontal rule is drawn as a solid dim `─` line across the full pane width (`-` on ASCII tiers). A rule is `---`, `***` or `___`: at least three of the same marker, with spaces allowed between them. File sessions draw no rule. The line is shown as its literal characters, and a spaced form such as `- - -` is treated as a list item.</MD-INV-028></p>
+      <p><MD-INV-029 fact="true" status="impl/done">Table rows `|…|` are drawn with `│` column bars and the delimiter row as `├─┼─┤` (ASCII `+ - |`), with column widths shared across the block. Any non-table row ends the block and resets the widths, including an image line or a horizontal rule, and the width scan stops at image and fence lines (caveat #20). File sessions draw a complete grid with `┌┬┐` and `└┴┘` borders and a bold header row.</MD-INV-029></p>
+      <p><MD-INV-030 fact="true" status="impl/done">In the composer presentation, columns shrink to fit the pane width; the widest column loses one cell at a time. Long cells are clipped. Widths are measured in display cells, so CJK and other wide characters are counted correctly. In file sessions columns keep their natural width and a wider table overflows horizontally. In Reading, ←/→ scroll such a table one column at a time.</MD-INV-030></p>
+      <p><MD-INV-031 fact="true" status="impl/done">In the composer presentation, inline markup inside table cells is shown as plain text, with the markers removed and no styling. File sessions hide the markers but keep the inline styles in cells.</MD-INV-031></p>
+      <p><MD-INV-032 fact="true" status="impl/done">Ordered list items are shown as written, numbers included, with no marker substitution. File sessions indent the wrapped rows of an item under its text.</MD-INV-032></p>
+      <p><MD-INV-033 fact="true" status="impl/done">A line's leading spaces are kept as indentation. In file-session Reading, consecutive prose lines are joined into one paragraph, so the indentation of a joined continuation line is dropped.</MD-INV-033></p>
+      <p><MD-INV-034 fact="true" status="impl/done">In Source the Markdown markers stay visible but muted, line prefixes are drawn in the accent colour, and inline styles are still applied. The text stays lossless, character for character.</MD-INV-034></p>
+      <p><MD-INV-035 fact="true" status="impl/done">Long lines wrap to the pane width. Display widths are taken from grapheme clusters, so wide characters and composite emoji stay whole. In the composer presentation wrapping is always on: prose breaks at word boundaries, falling back to cell-level breaks for over-long words, and code wraps literally by cell (caveat #17). File sessions wrap prose by Unicode line-breaking rules, and a soft hyphen becomes a visible `-` at the break. There, Alt+Z or Shift+F5 switches soft wrap off, after which long lines scroll horizontally with `‹` / `›` overflow markers (`&lt;` / `&gt;` on T0). Reading always wraps prose.</MD-INV-035></p>
+    </inventory-rendering>
+    <inventory-reveal title="Reveal at the cursor">
+      <p><MD-INV-036 fact="true" status="impl/done">Only the element under the cursor is revealed; other elements on the same line stay hidden.</MD-INV-036></p>
+      <p><MD-INV-037 fact="true" status="impl/done">An element counts as under the cursor from its first character through its last. The position immediately after it reveals it only when the element ends the line.</MD-INV-037></p>
+      <p><MD-INV-038 fact="true" status="impl/done">Away from the cursor, a link shows only its underlined label. With the cursor on it, the whole `[text](address)` source is shown, with the brackets and the destination muted.</MD-INV-038></p>
+      <p><MD-INV-039 fact="true" status="impl/done">Emphasis markers are hidden. They appear, muted, when the cursor is on that element.</MD-INV-039></p>
+      <p><MD-INV-040 fact="true" status="impl/done">With the cursor on a spoiler, its text is shown in the muted spoiler style, together with the muted `||` markers.</MD-INV-040></p>
+      <p><MD-INV-041 fact="true" status="impl/done">A line prefix (heading hashes, list marker, task box or quote marker) is revealed only when the cursor is inside the prefix itself. This is independent of the inline elements on the rest of the line.</MD-INV-041></p>
+      <p><MD-INV-042 fact="true" status="impl/done">An escaping backslash becomes visible when the cursor is on the escape.</MD-INV-042></p>
+      <p><MD-INV-043 fact="true" status="impl/done">In Live, a fence line under the cursor is shown as its literal source. Otherwise, and always in Reading, it is drawn as the edge of the code block.</MD-INV-043></p>
+      <p><MD-INV-044 fact="true" status="impl/done">In Live, the table row under the cursor is not laid out as part of the table, while the other rows stay rendered. In the composer presentation that row still gets the normal Live inline rendering, where only the element touched by the cursor expands. In file sessions the row is shown as raw source.</MD-INV-044></p>
+      <p><MD-INV-045 fact="true" status="impl/done">A horizontal rule under the cursor is shown as its source text. File sessions show rule lines as source text at all times.</MD-INV-045></p>
+      <p><MD-INV-046 fact="true" status="impl/work">In the composer presentation, a line holding an image is shown, when the cursor is on it, as an `Image markdown` box containing the editable source line, and the picture is still drawn below the box. File sessions draw no pictures; an image reference is laid out as ordinary inline text.</MD-INV-046></p>
+      <p><MD-INV-047 fact="true" status="impl/done">Nothing is revealed in Reading or in the Split preview. No cursor is drawn there and all elements stay rendered.</MD-INV-047></p>
+      <p><MD-INV-048 fact="true" status="impl/done">In Source everything is always shown in full.</MD-INV-048></p>
+      <p><MD-INV-049 fact="true" status="impl/done">While markup is hidden, the cursor is drawn on the correct visible cell, mapped through the rendered layout. ↑/↓ move by rendered cells and keep a sticky horizontal goal column, even across hidden syntax (caveat #2).</MD-INV-049></p>
+      <p><MD-INV-050 fact="true" status="impl/done">In the composer presentation the cursor line is highlighted across the full width, and the cursor is a highlighted, underlined, bold cell. On T0 there is no line highlight, and the cursor cell is inverted and underlined. File sessions draw the cursor as an inverted, underlined cell without a line highlight.</MD-INV-050></p>
+      <p><MD-INV-051 fact="true" status="impl/done">In the composer presentation outside Reading, when the top visible row falls in the middle of a wrapped line, its first cell is marked inverted and muted. File sessions instead mark wrapped continuation rows with `↪` in the margin when that mark is enabled.</MD-INV-051></p>
+    </inventory-reveal>
+    <inventory-images title="Images">
+      <p><MD-INV-052 fact="true" status="impl/work">In the composer presentation, an inline image `![alt](path)` that resolves to a readable picture is drawn in the text flow as coloured half-block cells `▀`, each carrying two pixel rows. Tiers without 256 colours fall back to shading. File-session pages draw no picture: the markup goes through the ordinary inline projection and shows as link-styled text.</MD-INV-052></p>
+      <p><MD-INV-053 fact="true" status="impl/done">The supported picture formats are PNG, JPEG, BMP and TIFF. The format is detected from the file content, not the extension, and any other format is refused as unsupported. The decoder also refuses pictures larger than 4096×4096 pixels.</MD-INV-053></p>
+      <p><MD-INV-054 fact="true" status="impl/done">A decoded picture takes the full width of the text column. Its height follows its aspect ratio, clamped to 6–12 rows, and it is centred in that area. This applies to the composer presentation.</MD-INV-054></p>
+      <p><MD-INV-055 fact="true" status="impl/done">A non-empty alt text appears as a dimmed caption, centred on its own row below the picture or below the not-found placeholder.</MD-INV-055></p>
+      <p><MD-INV-056 fact="true" status="impl/done">When the caret is not on the line, any text before and after an image on the same source line is kept and drawn as separate rows above and below the picture, in source order. Nothing on the line is dropped.</MD-INV-056></p>
+      <p><MD-INV-057 fact="true" status="impl/done">One source line can hold up to 32 images. Image discovery scans only the first 64 KiB of a line; this is a scan prefix, not a limit on document size. A destination longer than 2048 bytes is not treated as an image.</MD-INV-057></p>
+      <p><MD-INV-058 fact="true" status="impl/done">The image parser accepts an angle-bracketed destination with spaces (`![a](&lt;folder/a b.png&gt;)`) and an optional title in double or single quotes, which is metadata only and never part of the path. It also accepts balanced parentheses inside an unbracketed path (`folder/a(1).png`) and nested brackets in the alt text (`![a [nested]](x.png)`). Cyrillic and emoji alt text keep exact source offsets.</MD-INV-058></p>
+      <p><MD-INV-059 fact="true" status="impl/done">These are not images: an escaped `\![…]`, image syntax inside inline code with any number of backticks, incomplete or unclosed syntax (including an unterminated title), and lines inside fenced code blocks. An escaped backslash before the image (`\\![a](x)`) still yields an image.</MD-INV-059></p>
+      <p><MD-INV-060 fact="true" status="impl/done">Only local relative paths below the document's folder are loaded. The folder is the file's own folder in a file session and the form's folder in a composer. Refused: empty paths; URLs and anything else containing `:`; absolute paths; `..` components; paths containing `\`, `%`, `?`, `#` or control characters. Such a destination gets the placeholder.</MD-INV-060></p>
+      <p><MD-INV-061 fact="true" status="impl/done">Image files are read through a capability-relative safe reader. It refuses symbolic links at the leaf, at an ancestor or at the root, hard-linked files (link count other than 1), FIFOs, directories and other non-regular files, and it follows no link.</MD-INV-061></p>
+      <p><MD-INV-062 fact="true" status="impl/done">An image file may be at most 8 MiB. A larger, missing or unsafe file shows `Image unavailable or unsafe path`. A corrupt, unsupported or over-large picture shows `Invalid or oversized image`. In both cases a message appears where the picture would be.</MD-INV-062></p>
+      <p><MD-INV-063 fact="true" status="impl/done">When no picture is available, the composer presentation draws a placeholder box whose top edge is labelled `Image`, containing `[ Image not found: path — reason ]`. The path is sanitised and clipped to the width, and ASCII tiers use `-` instead of `—`.</MD-INV-063></p>
+      <p><MD-INV-064 fact="true" status="impl/done">The placeholder gives one of four reasons: `Local relative image paths only`, `Image base directory unavailable`, `Image unavailable or unsafe path` or `Invalid or oversized image`. A destination that is not in the cache falls back to `Image not found`.</MD-INV-064></p>
+      <p><MD-INV-065 fact="true" status="impl/done">The image cache holds at most 32 destinations, each decoded preview reduced to at most 128×48 pixels. Images load when the editor is created and when an edit changes the set of image destinations, never while drawing. Failed loads are cached too, and a SHA-256 content digest prevents re-decoding identical bytes. Outside painting, a file session rechecks all cached destinations every two seconds, covering same-path changes, deletion, recreation and symlink swaps (caveat #12). That interval does not promise an immediate refresh, and composers have no such timer.</MD-INV-065></p>
+      <p><MD-INV-066 fact="true" status="impl/done">Editing a destination loads the new path. A different base folder empties the cache and reloads everything. Destinations no longer in the text are dropped from the cache. Unchanged paths are also re-read by the periodic recheck (caveat #12).</MD-INV-066></p>
+      <p><MD-INV-067 fact="true" status="impl/done">The alt caption is made terminal-safe. Control characters and bidi or zero-width formatting characters are removed, and the caption is limited to 160 characters, ending in `…` when clipped (`...` on ASCII tiers).</MD-INV-067></p>
+      <p><MD-INV-068 fact="true" status="impl/done">Picture colour follows the terminal tier. True colour uses exact RGB. The 256-colour tier uses the nearest 6×6×6 colour-cube index. Lower tiers draw shading glyphs `░▒▓█` chosen by luminance. Transparent pixels are blended with the editor background colour.</MD-INV-068></p>
+      <p><MD-INV-069 fact="true" status="impl/work">In the composer presentation, pictures appear in Live, in Reading and in the Split preview pane; Source shows only the text. File sessions render all four modes on frameless pages that draw no pictures.</MD-INV-069></p>
+    </inventory-images>
+    <inventory-editing title="Editing">
+      <p><MD-INV-070 fact="true" status="impl/done">Typed characters, including Cyrillic and emoji, are inserted at the caret. Characters typed with Alt held are not inserted.</MD-INV-070></p>
+      <p><MD-INV-071 fact="true" status="impl/done">Backspace deletes the character left of the caret, and at the start of a line it joins the line to the previous one. In the file-session Live page, Backspace at the start of a block that follows a hidden structural separator moves the caret to the end of the previous block instead of deleting the invisible line break, unless both blocks are plain paragraphs.</MD-INV-071></p>
+      <p><MD-INV-072 fact="true" status="impl/done">Delete removes the character right of the caret, and at the end of a line it joins the next line. On a hidden blank separator in the file-session Live page, Backspace and Delete remove the separator and merge two plain paragraphs with a space; otherwise they only move the caret across it.</MD-INV-072></p>
+      <p><MD-INV-073 fact="true" status="impl/done">Enter splits the line at the caret and is Unicode-safe. In the file-session Live page with zero paragraph spacing, Enter at the very end of a line opens a temporary empty row, which is withdrawn if the caret leaves it unused.</MD-INV-073></p>
+      <p><MD-INV-074 fact="true" status="impl/done">Enter on a list or quote line continues the marker on the new line, keeping the leading indentation. This covers `- `, `* `, `+ `, `&gt; `, `&gt;! `, `**&gt; `, `- [ ] ` and `N. `. Checked items `- [x] ` and `- [X] ` continue as an unchecked `- [ ] ` (caveat #10). A numbered item continues with the next number and later items of the same list are renumbered, except that a list whose items are all `1.` keeps `1.`.</MD-INV-074></p>
+      <p><MD-INV-075 fact="true" status="impl/done">Enter on a list or quote item that has no text after its marker removes the marker and leaves an empty line, which ends the list. A numbered list is renumbered at the same time.</MD-INV-075></p>
+      <p><MD-INV-076 fact="true" status="impl/done">Enter with the caret inside or before a marker does not copy the marker; the line simply splits.</MD-INV-076></p>
+      <p><MD-INV-077 fact="true" status="impl/done">Tab inserts two spaces at the caret, replacing any selection. On a line that carries a list or quote marker, outside fenced code and Reading, Tab instead indents the item, or every selected item line, by two spaces, and Shift+Tab outdents it; numbered lists are renumbered.</MD-INV-077></p>
+      <p><MD-INV-078 fact="true" status="impl/done">Keyboard selection extends from an anchor with Shift plus the arrows, Home, End, PgUp, PgDn, Ctrl+Home, Ctrl+End, Ctrl+← and Ctrl+→. Shift page steps move by visual rows and keep the anchor (caveat #3). Ctrl+A selects the whole document.</MD-INV-078></p>
+      <p><MD-INV-079 fact="true" status="impl/done">Mouse selection works by dragging and by Shift+click. A double click selects a word and a triple click selects the paragraph. A plain click on the `- [` marker cells of a task item toggles the task. Clicks into the text do nothing in Reading or while search is open.</MD-INV-079></p>
+      <p><MD-INV-080 fact="true" status="impl/done">The selected range is highlighted with the active selection style, or with reverse video on the monochrome tier.</MD-INV-080></p>
+      <p><MD-INV-081 fact="true" status="impl/done">With a selection, typing a character, Enter or Tab replaces it, and Backspace or Delete deletes it. The exception is Tab on list or quote lines, which indents those lines instead.</MD-INV-081></p>
+      <p><MD-INV-082 fact="true" status="impl/done">Ctrl+C with a selection copies it to the editor's internal clipboard. A file session also writes it to the terminal clipboard through OSC 52.</MD-INV-082></p>
+      <p><MD-INV-083 fact="true" status="impl/done">Ctrl+C with no selection does not copy; it formats the word under the caret as inline code, the same as Alt+C, and inserts the placeholder `code` when no word is there.</MD-INV-083></p>
+      <p><MD-INV-084 fact="true" status="impl/done">Ctrl+X cuts the selection into the internal clipboard (forwarded through OSC 52 the same way) and deletes it. Without a selection, Ctrl+X does nothing.</MD-INV-084></p>
+      <p><MD-INV-085 fact="true" status="impl/done">Ctrl+V pastes the internal clipboard at the caret, replacing any selection, when that clipboard is not empty. The paste goes through the same sanitising path as a terminal paste.</MD-INV-085></p>
+      <p><MD-INV-086 fact="true" status="impl/done">A terminal (bracketed) paste may be multi-line. CRLF and lone CR become LF, tabs become two spaces, other control characters are removed, input is capped at 256 KiB, and the result replaces the selection. Pasting a single `http://` or `https://` URL over a selection turns the selection into a link `[selection](url)`. Pastes are ignored in Reading and while search is open.</MD-INV-086></p>
+      <p><MD-INV-087 fact="true" status="impl/done">Copied or cut text is offered to the terminal clipboard only when it is at most 49146 bytes; anything larger stays in the internal clipboard only.</MD-INV-087></p>
+      <p><MD-INV-088 fact="true" status="impl/done">Ctrl+Z undoes, and Ctrl+Y or Ctrl+Shift+Z redoes. History holds up to 64 steps. Each step restores the caret and the scroll position. Caret movement creates no steps, and a new edit clears the redo stack. Undo and redo are not available in Reading.</MD-INV-088></p>
+      <p><MD-INV-089 fact="true" status="impl/done">A paste, a cut, Replace All and each formatting command are each recorded as one atomic undo step. The exception is pasting a URL over a selection: inserting the URL and wrapping it into a link take two steps.</MD-INV-089></p>
+      <p><MD-INV-090 fact="true" status="impl/done">Bold (Ctrl+B; toolbar button `B`, `Ж` in Russian) wraps the target in `**…**`. Repeating it on already wrapped text removes the delimiters. With no word at the caret it inserts the placeholder `**bold**`.</MD-INV-090></p>
+      <p><MD-INV-091 fact="true" status="impl/done">Italic (Ctrl+I; toolbar button `I`, `К` in Russian) toggles `*…*` in the same way, with the placeholder `italic`.</MD-INV-091></p>
+      <p><MD-INV-092 fact="true" status="impl/done">Underline (Ctrl+U; toolbar button `U`, `Ч` in Russian) toggles `__…__`, with the placeholder `underline`. Underscores that are part of the delimiters are not counted as part of the word.</MD-INV-092></p>
+      <p><MD-INV-093 fact="true" status="impl/done">Strikethrough is Alt+S (toolbar button `S`, `З` in Russian); it toggles `~~…~~`, with the placeholder `strike`. Ctrl+D no longer strikes: it duplicates the current line below as one undo step, moves the caret to the copy, and is also listed as `Duplicate line` («Дублировать строку») in the F9 Actions menu.</MD-INV-093></p>
+      <p><MD-INV-094 fact="true" status="impl/done">Spoiler (Alt+O or Ctrl+O; toolbar button `||`) toggles `||…||`, with the placeholder `spoiler`.</MD-INV-094></p>
+      <p><MD-INV-095 fact="true" status="impl/done">Inline code (Alt+C, or Ctrl+C without a selection; toolbar button `Code`, `Код` in Russian) toggles single backticks, with the placeholder `code`.</MD-INV-095></p>
+      <p><MD-INV-096 fact="true" status="impl/done">Alt+1 to Alt+6 set heading level 1 to 6 on the current line, replacing any existing `#`–`######` marker. The composer toolbar shows buttons `H1`, `H2` and `H3` for Alt+1–Alt+3. Leading spaces before the marker are preserved (caveat #11).</MD-INV-096></p>
+      <p><MD-INV-097 fact="true" status="impl/done">Ctrl+H cycles the current line through no heading → `# ` → `## ` → `### ` → no heading. Indented markers are recognised and the leading spaces are kept (caveat #11).</MD-INV-097></p>
+      <p><MD-INV-098 fact="true" status="impl/done">Quote (Alt+Q or Ctrl+Q; toolbar button `Quote`, `Цитата` in Russian) cycles the line through no quote → `&gt; ` → `&gt;! ` → no quote. An expandable `**&gt; ` marker is recognised and removed. Indented markers are handled and the leading spaces are kept (caveat #11).</MD-INV-098></p>
+      <p><MD-INV-099 fact="true" status="impl/done">Link (Ctrl+K; toolbar button `Link`, `Ссылка` in Russian) turns the word under the caret into `[word](https://)`, or inserts `[text](https://)` when there is no word, and puts the caret at the start of the link text. With a selection it produces `[selection](https://)` and puts the caret after `https://`.</MD-INV-099></p>
+      <p><MD-INV-100 fact="true" status="impl/done">Image insertion is Alt+G (toolbar button `Image`, `Изображение` in Russian, also in the F9 Actions menu). It inserts `![alt](./image.png)` with the caret on the `alt` caption, and it does nothing in Telegram mode. Ctrl+G does not insert an image; it opens the Go to Line prompt (`Go to line` / «Перейти к строке»).</MD-INV-100></p>
+      <p><MD-INV-101 fact="true" status="impl/done">Inline formatting and Link act on the active selection first, wrapping it or unwrapping it when it is already delimited. Without a selection they act on the word under the caret (letters, digits and `_`), or insert the placeholder when there is no word. Heading and quote commands act on the current line.</MD-INV-101></p>
+      <p><MD-INV-102 fact="true" status="impl/done">Key-release events and unrecognised Ctrl or Alt combinations never change the text.</MD-INV-102></p>
+    </inventory-editing>
+    <inventory-navigation title="Navigation, search and mouse">
+      <p><MD-INV-103 fact="true" status="impl/done">Left and Right move the caret by one character. Left at the start of a line goes to the end of the previous line, and Right at the end of a line goes to the start of the next one.</MD-INV-103></p>
+      <p><MD-INV-104 fact="true" status="impl/done">Up and Down move by visual (wrapped, projected) rows rather than source lines. They keep a sticky horizontal goal column across shorter rows, so the caret lands on the right visible cell even where Live hides Markdown syntax (caveat #2).</MD-INV-104></p>
+      <p><MD-INV-105 fact="true" status="impl/done">Home and End move the caret to the start and the end of the current source line.</MD-INV-105></p>
+      <p><MD-INV-106 fact="true" status="impl/done">Ctrl+Home and Ctrl+End move the caret to the start and the end of the document; with Shift they extend the selection.</MD-INV-106></p>
+      <p><MD-INV-107 fact="true" status="impl/done">PgUp and PgDn move the caret by a page of visual rows, not source lines, even inside one tall wrapped paragraph. They keep the goal column and, with Shift, the selection anchor (caveat #3). A page is the viewport height in the composer presentation, and the viewport height minus 2 (at least 1) in file sessions.</MD-INV-107></p>
+      <p><MD-INV-108 fact="true" status="impl/done">Ctrl+← and Ctrl+→ jump by whitespace-delimited words within a line and continue to the previous or next line at a line boundary; Shift extends the selection.</MD-INV-108></p>
+      <p><MD-INV-109 fact="true" status="impl/done">After every keyboard move or edit the view scrolls so the caret's visual row stays on screen. The only exception is a mouse-wheel scroll, which is kept until the next key press.</MD-INV-109></p>
+      <p><MD-INV-110 fact="true" status="impl/done">An editor opened with a target line, for example from file search, puts the caret at the start of that 1-based line and scrolls the line to the top of the view. When the external editor is preferred, the line number is passed to it instead.</MD-INV-110></p>
+      <p><MD-INV-111 fact="true" status="impl/done">In Reading, Up and Down scroll the preview by one row, PgUp and PgDn by a page, and Home and End to the top and the bottom. In file sessions, Left and Right also scroll Reading sideways by 4 cells.</MD-INV-111></p>
+      <p><MD-INV-112 fact="true" status="impl/done">F7 or Ctrl+F opens a search bar row reading `Find: …` (`Поиск: …`) with a right-aligned `[n/total]` counter, or `No matches` (`Нет совпадений`) when nothing is found. Matching is literal and ignores case, and it is recomputed as the query is typed. The current hit is shown as the selection; other hits are not highlighted.</MD-INV-112></p>
+      <p><MD-INV-113 fact="true" status="impl/done">While the search bar is open, Enter or F3 goes to the next hit and Up or Shift+F3 to the previous one, wrapping around at either end.</MD-INV-113></p>
+      <p><MD-INV-114 fact="true" status="impl/done">Esc closes the search bar and leaves the editor open.</MD-INV-114></p>
+      <p><MD-INV-115 fact="true" status="impl/done">Ctrl+R opens the bar with a second `Replace:` (`Замена:`) field. Tab switches between the two fields, Enter replaces the selected hit and moves to the next one, and Alt+A replaces every match as one undoable edit. Matching is literal and ignores case.</MD-INV-115></p>
+      <p><MD-INV-116 fact="true" status="impl/done">Search also works in Reading, where the preview is re-centred on the hit's line. Ctrl+R does not open replace there, and switching to Reading drops an open replace field.</MD-INV-116></p>
+      <p><MD-INV-117 fact="true" status="impl/done">While the search bar is open it takes every other key, ignores clicks in the text and refuses paste. Some keys still get through: F2, Ctrl+S and F10, and the shortcuts handled before search, which are Alt+←, Alt+→ and Alt+E navigation, the F9 menu and Ctrl+G (Go to Line).</MD-INV-117></p>
+      <p><MD-INV-118 fact="true" status="impl/done">A click puts the caret on the character under the pointer by visual cell, so wide characters, wrapped rows and hidden Markdown syntax map correctly. Shift+click or a drag extends a selection. A double click on the same cell within 450 ms selects the word, a triple click selects the paragraph, and a plain click on a `- [ ]` task marker toggles it.</MD-INV-118></p>
+      <p><MD-INV-119 fact="true" status="impl/done">A click on a rendered image, an image fallback box or a table row puts the caret inside that source line, no further than the line's end.</MD-INV-119></p>
+      <p><MD-INV-120 fact="true" status="impl/done">The mouse wheel scrolls by 3 rows, scrolling the preview when in Reading. The caret does not move, and the view does not jump back to it until the next key press.</MD-INV-120></p>
+      <p><MD-INV-121 fact="true" status="impl/done">In the composer presentation, clicking a toolbar chip does exactly what pressing its shortcut does.</MD-INV-121></p>
+      <p><MD-INV-122 fact="true" status="impl/done">Clicking a slot of the bottom KeyBar sends its function key. In the composer presentation this covers F2, F3, F4, F7, F9 and F10. In file sessions the shell KeyBar does the same, except that clicking F5 opens Go to and clicking F9 moves focus to the ribbon.</MD-INV-122></p>
+      <p><MD-INV-123 fact="true" status="impl/done">In Reading, clicks in the text never move the caret or select anything; toolbar and KeyBar clicks still work.</MD-INV-123></p>
+    </inventory-navigation>
+    <inventory-width title="Width and layout">
+      <p><MD-INV-124 fact="true" status="impl/done">The composer presentation shows the text in a centred column. Its width defaults to 78 (from `vibe.editor.column-width`) and is kept within 40–160. On narrow screens it shrinks to the area minus 4 cells of margin, but not below 40 cells, or the whole area when that is narrower. File sessions are no longer forced to Fit: they open with the same defaults and then apply the width mode and column width remembered for that document.</MD-INV-124></p>
+      <p><MD-INV-125 fact="true" status="impl/done">Fit mode lets the text use the full available width. File sessions also offer Fit as a layout command and remember the choice per document.</MD-INV-125></p>
+      <p><MD-INV-126 fact="true" status="impl/done">Alt+U, or a click on the width chip, switches between column and Fit. The chip reads `[↔ Col N]` (`[↔ Колонка N]`) or `[↔ Fit]` (`[↔ По ширине]`). Alt+Z no longer changes the width: in file sessions Alt+Z (or Shift+F5) toggles soft wrap, and in composers it does nothing.</MD-INV-126></p>
+      <p><MD-INV-127 fact="true" status="impl/done">The `-` and `+` chips (Alt+[ and Alt+], also Alt+, and Alt+., and Ctrl+- and Ctrl+= or Ctrl++) narrow or widen the column in steps of 4 within 40–160 and switch to column mode. In file sessions the editor shell takes these chords, and while the sheet-size lock is on, which is the default, it refuses the change with `Sheet sizes are locked — Ctrl+L or Layout → Lock (F9 L L)` / «Размеры листа закреплены — Ctrl+L или Макет → Замок (F9 Д Д)». The Markdown editor's own width handler, used when no shell takes the chord, refuses a locked page with `Page size locked` / «Размер страницы закреплён». Composers have no lock.</MD-INV-127></p>
+      <p><MD-INV-128 fact="true" status="impl/done">Changing the width never marks the document as modified and is never written to the settings file. In composers the change lasts only for that editor; file sessions remember it per document in the editor's own document store.</MD-INV-128></p>
+      <p><MD-INV-129 fact="true" status="impl/done">Line wrapping in every mode is specified in [MD-INV-035](#MD-INV-035).</MD-INV-129></p>
+      <p><MD-INV-130 fact="true" status="impl/done">Line numbers appear only in Source and in the source pane of Split, in a gutter as wide as the number of digits plus 2 cells. The current line's number is highlighted, and wrapped continuation rows have a blank gutter. File sessions likewise number lines only in Source and Split.</MD-INV-130></p>
+      <p><MD-INV-131 fact="true" status="impl/done">On every draw the editor clears and paints the whole rectangle it was given, margins and chrome included, so nothing from the screen underneath shows through.</MD-INV-131></p>
+    </inventory-width>
+    <inventory-telegram title="Telegram mode and composers">
+      <p><MD-INV-132 fact="true" status="impl/done">The Telegram chip reads `[ ] Telegram` when off, `[✓] Telegram` when on and `[x] Telegram` on ASCII-frame tiers. Alt+T or a click on it toggles Telegram mode, which checks the text against Telegram caption rules. Toggling only recomputes the diagnostics; it creates no document revision and does not mark the document as modified. The caption composers open with Telegram mode already on.</MD-INV-132></p>
+      <p><MD-INV-133 fact="true" status="impl/done">In Telegram mode the composer status line shows `UTF-16: n / 1024` instead of the line, word and character counts. Here n is the UTF-16 length of the caption after conversion for Telegram, so Markdown syntax is not counted; the conversion treats code fences the same way the diagnostics do (caveat #19). File sessions show the same figure as a status-bar segment.</MD-INV-133></p>
+      <p><MD-INV-134 fact="true" status="impl/done">The counter is muted below 870, shown in warning colour from 870 to 1024 and in danger colour above 1024.</MD-INV-134></p>
+      <p><MD-INV-135 fact="true" status="impl/done">When there are issues, the status line adds `⚠ N non-TG` (`⚠ N не для TG`), where N is the number of issues. ASCII-frame tiers show `!` instead of `⚠`.</MD-INV-135></p>
+      <p><MD-INV-136 fact="true" status="impl/done">In the composer presentation, a line with a Telegram issue gets a `⚠` (`!` on ASCII-frame tiers) in the gutter. Live, Reading and the Split preview use a 2-cell gutter for it; in Source it sits next to the line number. File sessions list the issues in the shell's problem list instead.</MD-INV-136></p>
+      <p><MD-INV-137 fact="true" status="impl/done">When the caret's line has an issue and the composer is at least 10 rows tall, an extra row below the status line explains the issue in the interface language, for example `Tables are sent as plain text.` (`Таблица будет отправлена обычным текстом.`).</MD-INV-137></p>
+      <p><MD-INV-138 fact="true" status="impl/done">Diagnostics recognise seven kinds of issue: an inline image, a table, a horizontal rule, an HTML tag, a heading (shown as bold in Telegram), an unsafe link URL, and a caption longer than 1024 UTF-16 units, which is reported on line 1. Each kind is reported at most once per line. Fenced code is skipped. A fence is 3 or more backticks or tildes indented by up to three spaces and is closed by the same marker at least as long; CRLF input is handled, and an unclosed fence ends the scan (caveat #19). Escaped text and inline code are not flagged.</MD-INV-138></p>
+      <p><MD-INV-139 fact="true" status="impl/done">In Telegram mode the composer presentation draws table rows as ordinary text instead of a grid. The file-session page renderer still draws grid tables in Telegram mode.</MD-INV-139></p>
+      <p><MD-INV-140 fact="true" status="impl/done">The image command in Telegram mode and Ctrl+G are specified in [MD-INV-100](#MD-INV-100).</MD-INV-140></p>
+      <p><MD-INV-141 fact="true" status="impl/done">The Telegram limit and the optional character limit only warn: text is never cut, and F2 or Ctrl+S still saves.</MD-INV-141></p>
+      <p><MD-INV-142 fact="true" status="impl/done">In the Repos caption composer, with the Text option selected, Enter, `e` or a click on the text preview opens the Markdown editor in Telegram mode, titled `Post caption` (`Подпись сообщения`). Saving puts the text back into the form; closing without changes simply returns to the form.</MD-INV-142></p>
+      <p><MD-INV-143 fact="true" status="impl/done">In the Contribute composer, Enter with the Text option selected opens the same editor, with the same title and in Telegram mode.</MD-INV-143></p>
+      <p><MD-INV-144 fact="true" status="impl/done">Closing a composer's editor with unsaved changes shows a danger dialog: `Discard editor changes?` (`Отменить изменения редактора?`) in Repos, or `Discard changes?` (`Отменить изменения?`) with `Unsaved text will be lost.` (`Несохранённый текст будет потерян.`) in Contribute. In the dialog, `d` discards and Enter or Esc keeps editing; in Repos `k` also keeps editing. The `Keep editing` (`Продолжить`) and `Discard changes` (`Отменить изменения`) buttons can be clicked, a button too clipped to show its label cannot be clicked, and clicks behind the dialog are blocked.</MD-INV-144></p>
+      <p><MD-INV-145 fact="true" status="impl/done">The composer editor's title and its image base folder are specified in [MD-INV-142](#MD-INV-142) and [MD-INV-060](#MD-INV-060).</MD-INV-145></p>
+      <p><MD-INV-146 fact="true" status="impl/done">The Repos form has a `Description:` (`Описание:`) label and a `[File] [Text]` (`[Файл] [Текст]`) switch. Text mode shows the first two lines of the caption, sanitised, and then `N chars · 1024 · Enter/e: edit` (`N chars · 1024 · Enter/e: редактор`). File mode shows the path and then `✓ N chars · N lines`, an error, or `Enter a UTF-8 file path` (`Укажите путь к файлу UTF-8`). The Contribute form shows `N - Edit with Enter (session-only)` (`N - Редактор по Enter (только сеанс)`) instead.</MD-INV-146></p>
+    </inventory-telegram>
+    <inventory-file title="File sessions">
+      <p><MD-INV-147 fact="true" status="impl/done">Pressing F4 on a file whose extension is `.md` or `.markdown`, in any letter case, opens it in the built-in Markdown editor. Two settings send it to the external editor instead: the global "prefer external editor" preference, or the panel's `ExternalMd` option.</MD-INV-147></p>
+      <p><MD-INV-148 fact="true" status="impl/done">Shift+F4 in a file panel asks for a name (`New file:` / `Новый файл:`). The name must be a relative path inside the current directory. The editor then opens that new file, and a Markdown name opens the built-in Markdown editor.</MD-INV-148></p>
+      <p><MD-INV-149 fact="true" status="impl/done">Pressing F4 on a result in the file search dialog opens the file in the editor with the cursor already on the matching line.</MD-INV-149></p>
+      <p><MD-INV-150 fact="true" status="impl/done">The file panel embedded in the Worktrees tab opens Markdown files the same way, including at a given line. Closing the editor returns to the Worktrees tab.</MD-INV-150></p>
+      <p><MD-INV-151 fact="true" status="impl/done">The `ExternalMd` item in the file manager's Options menu (Russian `Внешний редактор Markdown`) toggles a per-panel preference that sends Markdown files to the external editor. The panel status line reports `External Markdown editor: ON` or `OFF`.</MD-INV-151></p>
+      <p><MD-INV-152 fact="true" status="impl/done">A Markdown file opens only if it is a regular file (not a link or directory) inside a real parent directory, is at most 2 MiB, and is not classified as binary (a NUL byte in its first 8 KiB, unless it has a UTF-16 BOM). The editor is not limited to UTF-8: it decodes by BOM, by UTF-8 validity or by encoding detection. A file whose round trip would not reproduce the original bytes opens locked in Reading mode with the notice `Read-only: saving as … would change the original bytes`. F4 checks the size first and refuses a larger file with `File exceeds editor size limit`; the later `File exceeds 2 MiB` check is unreachable today. These errors, and others such as `Expected a regular file, not a link or directory` or `Binary file contains NUL`, appear in the file panel's status line.</MD-INV-152></p>
+      <p><MD-INV-153 fact="true" status="impl/done">A Markdown path that does not exist opens as an empty document. The file is created on the first save, and that save never overwrites a file that appeared at the path in the meantime.</MD-INV-153></p>
+      <p><MD-INV-154 fact="true" status="impl/done">On save, the file keeps its original encoding and BOM, its line endings (CRLF, LF or mixed) and whether it ended with a final newline.</MD-INV-154></p>
+      <p><MD-INV-155 fact="true" status="impl/done">F2 or Ctrl+S saves the file and the editor stays open. A transient `Saved` / `Сохранено` notice appears in the status bar.</MD-INV-155></p>
+      <p><MD-INV-156 fact="true" status="impl/done">Saving is atomic. The content is written to a temporary file in the same directory, flushed and synced to disk, then moved over the target. An existing file's permissions carry over to the new copy.</MD-INV-156></p>
+      <p><MD-INV-157 fact="true" status="impl/done">Before writing, the save re-reads the file. It compares a content digest with the last loaded or saved bytes, then the file's size and modification time. If the file changed outside the editor, the save is refused with `File changed externally; save refused` / `Файл изменён снаружи; сохранение отменено`. When the buffer has unsaved edits the user gets an external-change conflict choice; a buffer with no edits is reloaded instead (`Reloaded external change` / `Файл обновлён снаружи`).</MD-INV-157></p>
+      <p><MD-INV-158 fact="true" status="impl/done">While a worktree operation is running, saving is refused with `Worktree operation in progress; save refused`.</MD-INV-158></p>
+      <p><MD-INV-159 fact="true" status="impl/done">A save error appears as a transient notice in the file session's status bar at the bottom of the editor. It replaces that bar's contents until the next input, and the editor stays open with its edits.</MD-INV-159></p>
+      <p><MD-INV-160 fact="true" status="impl/done">The editor tracks unsaved changes. The flag clears after a save, or when the text is edited back to the last saved content. In the composer's framed presentation a ` *` follows the title in the frame. In file sessions a ` ●` (` *` on ASCII tiers) appears next to the file name on the ribbon tab row, or in the status bar when the ribbon is hidden.</MD-INV-160></p>
+      <p><MD-INV-161 fact="true" status="impl/done">Esc, F10 or Ctrl+W closes the editor at once when there are no unsaved changes. With unsaved changes it asks first.</MD-INV-161></p>
+      <p><MD-INV-162 fact="true" status="impl/done">The close prompt is titled `Save changes?` / `Сохранить изменения?` and asks `Save changes to NAME?`. Its buttons are Save / Discard / Cancel (`Сохранить` / `Не сохранять` / `Отмена`). ←/→ and Tab/Shift+Tab move between buttons, Enter confirms, `s`, `d` and `c` choose directly, Esc cancels, and the buttons can be clicked. Cancel has focus by default.</MD-INV-162></p>
+      <p><MD-INV-163 fact="true" status="impl/done">Save in the close prompt saves and then closes the editor. If the save fails, the editor stays open and shows the error notice.</MD-INV-163></p>
+      <p><MD-INV-164 fact="true" status="impl/done">Closing the editor returns to where it was opened: the Files screen, or the Worktrees tab for its embedded panel. An editor opened from the Log screen returns to the previous Log view.</MD-INV-164></p>
+      <p><MD-INV-165 fact="true" status="impl/done">After a successful save, both the Files panels and the Worktrees embedded panel refresh.</MD-INV-165></p>
+      <p><MD-INV-166 fact="true" status="impl/done">With a file session open, F1, Ctrl+P, Ctrl+Shift+P or a double Shift opens `Search Everywhere` (`Поиск везде`) over the editor.</MD-INV-166></p>
+      <p><MD-INV-167 fact="true" status="impl/done">The file-session sheet and width are specified in [MD-INV-124](#MD-INV-124), [MD-INV-168](#MD-INV-168) and [MD-INV-178](#MD-INV-178).</MD-INV-167></p>
+    </inventory-file>
+    <inventory-status title="Status line and toolbars">
+      <p><MD-INV-168 fact="true" status="impl/done">In the composer's framed presentation the sheet has a double-line frame while editing and a single-line frame in Reading. On Tier 0 the frame uses ASCII `+ - |`. File sessions draw no frame: a page sheet sits under the editor shell's ribbon. In Reading, the file session's status bar shows `read-only` / `только чтение`.</MD-INV-168></p>
+      <p><MD-INV-169 fact="true" status="impl/done">The composer's frame shows the title, or just the file name when the title is a path, followed by ` *` when there are unsaved changes and ` [RO]` in Reading. In Split, when the inner width is at least 44, the label is cut to fit the left half. File sessions show the file name, shortened from the end when needed, at the right of the ribbon tab row.</MD-INV-169></p>
+      <p><MD-INV-170 fact="true" status="impl/done">The composer's first toolbar row holds these clickable chips: the mode chip (`[Live]`/`[Живой]`, `[Source]`/`[Исходник]`, `[Read]`/`[Чтение]`, and `[Mode]`/`[Режим]` in Split), `[Split]`/`[Рядом]`, `[ ] Telegram` or `[✓] Telegram`, the width chip `[↔ Col N]`/`[↔ Колонка N]` or `[↔ Fit]`/`[↔ По ширине]` (Alt+U), and `-` and `+`. The row has no Save or Close chip. File sessions replace this toolbar with the editor shell's ribbon.</MD-INV-170></p>
+      <p><MD-INV-171 fact="true" status="impl/done">The composer's second toolbar row holds the formatting chips B I U S `||` Code H1 H2 H3 Quote Link Image. In Russian they read Ж К Ч З `||` Код H1 H2 H3 Цитата Ссылка Изображение.</MD-INV-171></p>
+      <p><MD-INV-172 fact="true" status="impl/done">In the composer toolbar, the mode chip is highlighted outside Split and the Split chip is highlighted in Split. In Reading the other chips are dimmed.</MD-INV-172></p>
+      <p><MD-INV-173 fact="true" status="impl/done">The composer status line reads `N lines · N words · N chars · title   Ln X, Col Y`. In Russian it reads `N строк · N слов · N зн. · название   Стр. X, Кол. Y`, with the line unit declined (`строка`/`строки`/`строк`). On ASCII tiers the separator is `|`, and the title is shortened or dropped when space is short. Telegram mode replaces the counts with the UTF-16 meter. The file session's status bar is different: `Line X, Col Y` / `Строка X, столбец Y`, `Words: N` / `Слов: N`, the encoding and line ending, the view modes and a width control.</MD-INV-173></p>
+      <p><MD-INV-174 fact="true" status="impl/done">The composer's bottom KeyBar shows F2 Save (`Сохранить`, short `Сохр.`), F3 Mode (`Режим`), F4 Split (`Рядом`), F7 Find (`Поиск`), F9 Menu (`Меню`) and F10 Close (`Закрыть`). F9 comes before F10 and opens the `Actions` / `Действия` menu. Whether a slot is shown depends on the available width. The file session's KeyBar shows F1 Search, F2 Save, F3 Mode, F4 Split, F5 Go to, F7 Find, F9 Ribbon (`Лента`) and F10 Close.</MD-INV-174></p>
+      <p><MD-INV-175 fact="true" status="impl/done">While search is open and there is room, a separate search row appears above the status line. The KeyBar stays visible. This holds in both the composer and file sessions.</MD-INV-175></p>
+      <p><MD-INV-176 fact="true" status="impl/done">Toolbar, status, KeyBar and hint labels are in Russian or English, following the interface language.</MD-INV-176></p>
+      <p><MD-INV-177 fact="true" status="impl/done">The editor has an optional advisory character limit. When set, the composer status line shows ` / limit` after the counts. The editor reports a warning state from 85 % of the limit and an exceeded state above it, and never truncates the text. No current caller sets a limit.</MD-INV-177></p>
+    </inventory-status>
+    <inventory-settings title="Settings">
+      <p><MD-INV-178 fact="true" status="impl/done">The user setting `vibe.editor.width` is `centered-column` (the default) or `fit-to-screen`. It is read when an editor opens.</MD-INV-178></p>
+      <p><MD-INV-179 fact="true" status="impl/done">The column-width setting `vibe.editor.column-width` is specified in [MD-INV-124](#MD-INV-124).</MD-INV-179></p>
+    </inventory-settings>
+    <inventory-tiers title="Colour tiers and narrow screens">
+      <p><MD-INV-180 fact="true" status="impl/work">Every glyph the editor adds at Tier 0 is ASCII; document text, such as Cyrillic, is drawn as written. The substitutions are: frames, tables, rules and code-block edges use `+ - |`; `!` replaces `⚠`; the Telegram chip reads `[x] Telegram`; `=` replaces `↔`; list markers show as `- `, task boxes as `[x]` / `[ ]`, quotes as `&gt; ` and expandable quotes as `&gt;&gt; `; links get ` -&gt;`; a hidden spoiler is masked with `#`; and the status separator becomes `|`. One gap remains: pictures are still shaded with `░▒▓█` at Tier 0.</MD-INV-180></p>
+      <p><MD-INV-181 fact="true" status="impl/done">The Tier 0 cursor, cursor line and selection are specified in [MD-INV-050](#MD-INV-050) and [MD-INV-080](#MD-INV-080).</MD-INV-181></p>
+      <p><MD-INV-182 fact="true" status="impl/done">In the composer's framed presentation, a sheet smaller than 6×5 cells is drawn without its frame and title.</MD-INV-182></p>
+      <p><MD-INV-183 fact="true" status="impl/done">In the composer, a height below 10 leaves one toolbar row, without the formatting chips. Below 8 the bottom KeyBar is dropped and only the status line remains. File sessions use their own height plan: the KeyBar needs 4 rows, the status bar 8, the ribbon tabs 12 and the ribbon command row 18.</MD-INV-183></p>
+      <p><MD-INV-184 fact="true" status="impl/done">When the width is below 5, fenced code and the focused image's source box are drawn without a frame. Below 7, a frame edge is drawn without its label.</MD-INV-184></p>
+      <p><MD-INV-185 fact="true" status="impl/done">At widths from 0 to 7 and at a 1×1 area, nothing is drawn outside the given area and nothing panics.</MD-INV-185></p>
+      <p><MD-INV-186 fact="true" status="impl/done">A toolbar chip that does not fit is not drawn; the row stops at the first chip that would overflow. The KeyBar first tries full labels, then bare key numbers, then short labels. If that still does not fit, it drops whole slots before the Close slot and never cuts a label. The file session's ribbon narrows tabs, then omits those that do not fit.</MD-INV-186></p>
+    </inventory-tiers>
+  </inventory>
+  <budgets title="12. Release syntax budgets">
+    <p><SYNTAX-PERFORMANCE-BUDGETS fact="true" status="impl/done">Section 12 specifies the release syntax budgets: open-to-colour ceilings ([SYNTAX-GATE-OPEN-COLD](#SYNTAX-GATE-OPEN-COLD), [SYNTAX-GATE-OPEN-WARM](#SYNTAX-GATE-OPEN-WARM), [SYNTAX-GATE-CPP-CEILING](#SYNTAX-GATE-CPP-CEILING)), keystroke limits ([SYNTAX-GATE-CURSOR-TYPING](#SYNTAX-GATE-CURSOR-TYPING)), edit-to-colour latency ([SYNTAX-GATE-EDIT-TO-COLOR](#SYNTAX-GATE-EDIT-TO-COLOR)), cascade repaint ([SYNTAX-GATE-CASCADE](#SYNTAX-GATE-CASCADE)) and zero parses on a theme switch or for files over 10 MiB ([SYNTAX-GATE-THEME-SWITCH](#SYNTAX-GATE-THEME-SWITCH), [SYNTAX-GATE-LARGE-FILE](#SYNTAX-GATE-LARGE-FILE)).</SYNTAX-PERFORMANCE-BUDGETS></p>
+    <p><SYNTAX-GATE-BASELINE fact="true" status="impl/done">Syntax work keeps the editor-core release gate of PROP-099 (77 of 77 scenarios) unchanged and adds its own rows beside it. The editor-core limits hold with highlighting on: a non-scrolling cursor move takes at most 8 ms at p95 and writes at most 600 B; an ordinary keystroke takes at most 8 ms and writes at most 450 B (the target; 600 B is the hard ceiling).</SYNTAX-GATE-BASELINE></p>
+    <p><SYNTAX-GATE-MEASUREMENT fact="true" status="impl/done">The syntax rows run the real source editor at 120×36, T3, Braille minimap, Flat Vibrant on Misanthropic Dark, with the production scheduling and a measuring backend that counts terminal bytes. Each sample records the immediate frame and, separately, the time until the visible text shows the correct colours for that version; provisional colours do not count. Percentiles are nearest-rank p50, p95 and maximum. Cursor, typing, edit-to-color and cascade rows take 15 samples, so p95 equals the maximum. Open rows take 5 samples; each cold sample runs in a fresh process with startup and fixture building untimed, and warm samples reuse the compiled query with a fresh document and tree. The theme-switch and large-file rows take one sample. Thresholds are never relaxed silently: a miss is reported with its trace for an owner decision.</SYNTAX-GATE-MEASUREMENT></p>
+    <p><SYNTAX-GATE-ROW-NAMES fact="true" status="impl/done">Row names follow the pattern `SourceEditor {size} syntax ON · {grammar} · T3 · 120×36 · Braille · Flat Vibrant · {action}`, where the action is `open-to-color (cold)`, `open-to-color (warm)`, `cursor`, `typing`, `edit-to-color` or `theme-switch`. Cascade rows are named `SourceEditor 2 MiB syntax-cascade-repaint · Rust · T3 · {cols}×{rows} · {Braille|Overview} · Flat Vibrant · block-open`. The large-file row is `SourceEditor &gt;10 MiB Plain · large file · Rust`. The report table lists N, immediate and converged p50/p95/max in ms, peak dirty cells, maximum immediate bytes, maximum cumulative repaint bytes, maximum parse count (the delta for the theme row), the budget and PASS or FAIL.</SYNTAX-GATE-ROW-NAMES></p>
+    <p><SYNTAX-GATE-OPEN-COLD fact="true" status="impl/done">Cold open-to-color rows and their ceilings: 100 KiB Rust 250 ms; 2 MiB Rust 600 ms; 100 KiB SQL 250 ms; 100 KiB C++ 250 ms.</SYNTAX-GATE-OPEN-COLD></p>
+    <p><SYNTAX-GATE-OPEN-WARM fact="true" status="impl/done">Warm open-to-color rows and their ceilings: 1 MiB Rust 250 ms; 2 MiB Rust 450 ms; 2 MiB TypeScript 450 ms; 1 MiB SQL 250 ms; 1 MiB C++ 400 ms.</SYNTAX-GATE-OPEN-WARM></p>
+    <p><SYNTAX-GATE-OPEN-DECISION fact="true" status="impl/done">The first plan required 2 MiB open-to-color within 250 ms at p95. A single full parse with honest ceilings replaced it: 2 MiB warm 450 ms and 2 MiB cold 600 ms, plus the 100 KiB cold and 1 MiB warm rows at 250 ms, while the plain first frame stays under 8 ms and never waits for the parse. The two-phase alternative, which coloured a prefix of up to 256 KiB first and built the full tree later, was not taken. The open rows check only convergence.</SYNTAX-GATE-OPEN-DECISION></p>
+    <p><SYNTAX-GATE-CPP-CEILING fact="true" status="impl/done">The 1 MiB C++ warm row has its own 400 ms ceiling, because the C++ grammar's GLR parser runs at about 2.75 MiB/s on one core. The 250 ms ceiling stays for Rust and SQL.</SYNTAX-GATE-CPP-CEILING></p>
+    <p><SYNTAX-GATE-CURSOR-TYPING fact="true" status="impl/done">For 100 KiB and 2 MiB Rust, the cursor row alternates Left and Right and requires at most 8 ms and 600 B for the immediate frame. The typing row alternates a space and Backspace and requires at most 8 ms and 450 B; each typing sample must cause a real reparse to count.</SYNTAX-GATE-CURSOR-TYPING></p>
+    <p><SYNTAX-GATE-EDIT-TO-COLOR fact="true" status="impl/done">For 2 MiB Rust, every typing sample must reach correct visible colours within 50 ms (the p95 gate over 15 samples).</SYNTAX-GATE-EDIT-TO-COLOR></p>
+    <p><SYNTAX-GATE-THEME-SWITCH fact="true" status="impl/done">Switching the syntax theme on the open 2 MiB Rust document must cause 0 parses.</SYNTAX-GATE-THEME-SWITCH></p>
+    <p><SYNTAX-GATE-LARGE-FILE fact="true" status="impl/done">Opening an 11 MiB Rust document must cause 0 parses and show `Plain · large file`.</SYNTAX-GATE-LARGE-FILE></p>
+    <p><SYNTAX-GATE-UNBUILT-ROWS fact="true" status="spec/plan">The gate is to add these rows of the design, which it does not run yet: a p99 ≤ 16 ms check for the cursor; a wrapping keystroke at ≤ 2,048 B; paired syntax-OFF control rows; a separate cursor Down/Up row and separate InsertChar and Backspace rows; an open row that checks the plain first frame stays under 8 ms; a 2 MiB row with minimap search markers; `MarkdownEditor {Source|Live|Split|Reading} fenced syntax ON` rows that check both Split panes; slash-only and full two-key (`/` then `*`) variants of the block-comment cascade, the quote-opening cascade and the undo of each cascade; a check that a cascade recolours at least half of the visible code rows; a long-line stress row; T1 and 240×70 grids and TS and Go fixtures; and at least 100 samples per row.</SYNTAX-GATE-UNBUILT-ROWS></p>
+    <SYNTAX-GATE-FIXTURES title="Gate fixtures" kind="req" key="SYNTAX-GATE-FIXTURES">
+      <p><SYNTAX-GATE-FIXTURES-RULE fact="true" status="impl/done">Gate fixtures are valid source files of an exact byte size. They repeat one numbered line per language, then pad with spaces and a final newline. Rust: `pub fn item_{i}(x: usize) -&gt; bool { let s = "val"; let ok = true; x &gt; {i} &amp;&amp; ok &amp;&amp; !s.is_empty() }`. TypeScript: `export function item_{i}(x: number): boolean { const s = "val"; return x &gt; {i} &amp;&amp; s.length &gt; 0; }`. SQL: `SELECT id, name FROM users WHERE active = 1 AND role = 'admin' AND id &gt; {i} ORDER BY id;`. C++: `class Box_{i} { public: int count(int x) const { auto s = "box"; return x + {i}; } };`.</SYNTAX-GATE-FIXTURES-RULE></p>
+      <SYNTAX-GATE-FIXTURES-S1 title="Exact sizes" kind="scenario" key="SYNTAX-GATE-FIXTURES-S1">
+        <list ordered="false">
+          <item>**WHEN** a `rs` fixture of 4096 bytes is generated **THEN** it is exactly 4096 bytes long and contains `fn item_`</item>
+          <item>**WHEN** a `ts` fixture of 4096 bytes is generated **THEN** it is exactly 4096 bytes long and contains `function item_`</item>
+        </list>
+      </SYNTAX-GATE-FIXTURES-S1>
+    </SYNTAX-GATE-FIXTURES>
+    <SYNTAX-GATE-CASCADE title="Cascade repaint" kind="req" key="SYNTAX-GATE-CASCADE">
+      <p><SYNTAX-GATE-CASCADE-RULE fact="true" status="impl/done">The cascade fixture is the 2 MiB Rust fixture with `/` on its first line; the measured key types `*` after it, which opens a block comment. The immediate frame must take at most 8 ms and write at most 450 B (600 B hard ceiling). The visible text must converge within 100 ms. All terminal writes from the key until convergence, including intermediate frames, the status bar and the minimap, must total at most `4096 + 8 × cols × rows` bytes: 38,656 B at 120×36, 19,456 B at 80×24 and 138,496 B at 240×70. The full terminal size counts, not the body width. Rows run at 120×36 with Braille and at 80×24 with the Overview fallback. The gate checks that at least 8 visible rows change token colour, so a parse error with no colour change does not pass.</SYNTAX-GATE-CASCADE-RULE></p>
+      <SYNTAX-GATE-CASCADE-S1 title="Byte limit formula" kind="scenario" key="SYNTAX-GATE-CASCADE-S1">
+        <list ordered="false">
+          <item>**WHEN** the cascade byte limit is computed for 120×36, 80×24 and 240×70 terminals</item>
+          <item>**THEN** the limits are 38,656, 19,456 and 138,496 bytes respectively</item>
+        </list>
+      </SYNTAX-GATE-CASCADE-S1>
+      <SYNTAX-GATE-CASCADE-S2 title="Cascade smoke and theme switch" kind="scenario" key="SYNTAX-GATE-CASCADE-S2">
+        <list ordered="false">
+          <item>**WHEN** the block-comment cascade smoke is measured on a 120×36 terminal</item>
+          <item>**THEN** at least 8 visible rows change token colour, the cumulative repaint is at most 38,656 bytes, and the immediate keystroke repaint is at most 600 bytes</item>
+          <item>**WHEN** the theme-switch probe is measured</item>
+          <item>**THEN** the parse delta is 0 and the rendered foreground colours changed</item>
+        </list>
+      </SYNTAX-GATE-CASCADE-S2>
+    </SYNTAX-GATE-CASCADE>
   </budgets>
+  <distribution title="13. Binary size and distribution">
+    <p><SYNTAX-SIZE-DECISION fact="true" status="impl/done">All 19 grammars are bundled, and the size cost is accepted. The three heaviest grammars, SQL, C++ and Kotlin, account for most of the growth. The options not chosen were 12 core grammars, 16 grammars without SQL, C++ and Kotlin, and the 4 core grammars only.</SYNTAX-SIZE-DECISION></p>
+    <p><SYNTAX-LINK-GATE fact="true" status="impl/done">Bundled grammars add no C++ runtime and no new dynamic library. Every grammar parser and scanner is C, so the release binary links neither `libstdc++` nor `libc++` on any platform. On Linux GNU the binary needs only `libgcc_s.so.1`, `libm.so.6`, `libc.so.6` and `ld-linux-x86-64.so.2`, and the musl build is a static PIE. The shipped Windows binary is built with the static C runtime and must not import `VCRUNTIME140.dll`, which a default MSVC build would import.</SYNTAX-LINK-GATE></p>
+    <p><SYNTAX-LINK-CHECK fact="true" status="spec/plan">A release check is to assert these link properties on each platform's binary. Nothing in the repository runs it yet; the Windows build recipe only lists a manual import check.</SYNTAX-LINK-CHECK></p>
+    <p><SYNTAX-PLATFORM-BUILDS fact="true" status="impl/work">A release build with all 19 grammars must pass, and the all-languages tests must pass in release mode, on Linux (GNU and `x86_64-unknown-linux-musl`), macOS and Windows MSVC. This is checked on build hosts and cannot be verified from source.</SYNTAX-PLATFORM-BUILDS></p>
+  </distribution>
+  <notices title="14. Third-party notices">
+    <p><SYNTAX-NOTICES-FILE fact="true" status="impl/done">`crates/vibe-cli/THIRD-PARTY-SYNTAX-NOTICES.txt` holds the full licence text and copyright notices of the runtime and every grammar. Each section is headed `&lt;crate&gt; &lt;version&gt; (MIT)`. The runtime section adds the Unicode/ICU licence of the bundled Unicode sources, the notices of `umachine.h`, `utf8.h` and `utf16.h`, and the public-domain notice of `endian.h`. Then come `tree-sitter-language 0.1.8` and the 19 grammar crates. The Containerfile grammar adds its second MIT notice (Camden Cheek, 2021).</SYNTAX-NOTICES-FILE></p>
+    <p><SYNTAX-NOTICES-CLI fact="true" status="impl/done">`vibe --notices`, given as the only argument, prints the embedded notices to standard output and exits with success. It runs before any ordinary start-up step (only the hidden native helper mode is checked earlier). Because the command reads the text, link-time optimisation cannot strip the notices from a release binary.</SYNTAX-NOTICES-CLI></p>
+    <p><SYNTAX-LICENSE-POLICY fact="true" status="impl/done">Nine grammar crates ship no licence file in their archives, although their metadata says MIT: TypeScript (and TSX), Java, Kotlin, C++, TOML, JSON, XML, HTML and diff. Their MIT licence is accepted only because the packaged parser sources, scanners and queries match the pinned upstream revision byte for byte; all 103 compared files matched. A mismatch would have kept that grammar out and been reported. The notices file carries the MIT text for all nine.</SYNTAX-LICENSE-POLICY></p>
+    <p><SYNTAX-WASM-NOTICE fact="true" status="impl/done">The runtime's WebAssembly standard-library sources carry a musl notice. The native build links no WebAssembly assets, so that notice is not shipped; it must be added if those assets are ever redistributed.</SYNTAX-WASM-NOTICE></p>
+    <p><SYNTAX-KOTLIN-QUERY-LICENSE fact="true" status="impl/done">The Kotlin highlight query is original work under MIT, written against the node types of `tree-sitter-kotlin-ng 1.1.0` without copying any third-party query. Its header names the grammar version it targets.</SYNTAX-KOTLIN-QUERY-LICENSE></p>
+    <p><SYNTAX-GLOBAL-NOTICES fact="true" status="spec/plan">Only the root licence and the syntax notices ship with the binary today. A workspace-wide notice collector for all other dependencies, checked by self-check, is a P2 backlog item.</SYNTAX-GLOBAL-NOTICES></p>
+    <SYNTAX-NOTICES-COVERAGE title="Notices cover every crate" kind="req" key="SYNTAX-NOTICES-COVERAGE">
+      <p><SYNTAX-NOTICES-COVERAGE-RULE fact="true" status="impl/done">The notices file is embedded in the binary with `include_str!` and returned by `LanguageRegistry::third_party_notices()`. It names the runtime and every bundled grammar crate with its exact version: 21 crate notices in all.</SYNTAX-NOTICES-COVERAGE-RULE></p>
+      <SYNTAX-NOTICES-COVERAGE-S1 title="Embedded notice list" kind="scenario" key="SYNTAX-NOTICES-COVERAGE-S1">
+        <list ordered="false">
+          <item>**GIVEN** the built-in core language registry</item>
+          <item>**WHEN** its third-party notices text is read</item>
+          <item>**THEN** it contains each of `tree-sitter 0.27.0`, `tree-sitter-language 0.1.8`, `tree-sitter-rust 0.24.2`, `tree-sitter-typescript 0.23.2`, `tree-sitter-javascript 0.25.0`, `tree-sitter-python 0.25.0`, `tree-sitter-go 0.25.0`, `tree-sitter-java 0.23.5`, `tree-sitter-kotlin-ng 1.1.0`, `tree-sitter-c 0.24.2`, `tree-sitter-cpp 0.23.4`, `tree-sitter-bash 0.25.1`, `tree-sitter-toml-ng 0.7.0`, `tree-sitter-yaml 0.7.2`, `tree-sitter-json 0.24.8`, `tree-sitter-xml 0.7.0`, `tree-sitter-html 0.23.2`, `tree-sitter-css 0.25.0`, `tree-sitter-sequel 0.3.13`, `tree-sitter-containerfile 0.9.2`, `tree-sitter-diff 0.1.0`</item>
+        </list>
+      </SYNTAX-NOTICES-COVERAGE-S1>
+    </SYNTAX-NOTICES-COVERAGE>
+  </notices>
+  <seam title="15. Language registration seam">
+    <p><SYNTAX-REGISTER-LANGUAGE fact="true" status="impl/done">Built-in languages and future contributors use the same registration path. `register_language` takes a `LanguageDescriptorV1` and returns a scoped `RegistrationHandle`. It rejects an id without a `.`, an id starting with `builtin.`, an id with an empty segment and a blank display name ("invalid or reserved language"), and any id, suffix, exact name or shebang that is already registered ("duplicate language or detection rule"). Removing a handle unregisters the language, and both registering and removing increase the registry generation, which invalidates results keyed by the old generation.</SYNTAX-REGISTER-LANGUAGE></p>
+    <p><SYNTAX-DESCRIPTOR-V1 fact="true" status="impl/work">The planned descriptor is `LanguageDescriptorV1 {schema, owner, id, display_name, aliases, exact_names, suffixes, shebangs, grammar?, queries, capture_map, injection_allowlist, provider_factory?}`, where the grammar entry names a trusted handle, ABI, source version and digest, and each query carries its kind, provenance, digest and licence. The descriptor in code has only `id`, `display_name`, `aliases`, `exact_names`, `suffixes` and `shebangs`; a registered language can be detected and named but cannot yet bring its own grammar or queries.</SYNTAX-DESCRIPTOR-V1></p>
+    <p><SYNTAX-REGISTER-PROVIDER fact="true" status="spec/plan">`register_provider(target_id, provider_id, factory)` will register a style provider for a language and return a scoped handle or a typed error. A combined language-and-provider registration is atomic. Registration rejects duplicate ids, missing targets, incompatible ABI or queries, cycles and unapproved collisions; built-in mappings can be overridden only explicitly by the host. A provider receives a versioned, bounded range demand off the UI thread and returns neutral runs only; the host validates limits, coordinates, token ids, generation and priority, and resolves styles from its cache during `decorate_line`. Providers get no actions, concealment or replacement.</SYNTAX-REGISTER-PROVIDER></p>
+    <p><SYNTAX-SEAM-BOUNDARIES fact="true" status="impl/done">The seam exposes no runtime Rust trait ABI and loads no native scanners. No plugin loader ships. A future plugin system may bridge sandboxed handles or versioned out-of-process messages to this seam.</SYNTAX-SEAM-BOUNDARIES></p>
+  </seam>
+  <deferred title="16. Deferred scope">
+    <p><SYNTAX-DIALECT-DEFERRED fact="true" status="spec/plan">The visible VibeVM spec-dialect layer moves whole to the separate spec-editor work; only the dialect priority slot is reserved here. It needs at least two delivery steps. The first decides off the UI thread whether a file is an authored spec (excluding generated, dependency and derived copies, honouring nested packages, verified bindings, layers, versions and explicit roots); a file name, namespace or folder alone cannot prove membership. The second adds span adapters for the XML and Markdown spec forms, built on the authoritative parsers, with their semantic vocabulary and composition tests. No grammar is duplicated, and no partial demo, lookup, completion, diagnostic or action ships before them.</SYNTAX-DIALECT-DEFERRED></p>
+    <p><SYNTAX-F3-DEFERRED fact="true" status="spec/plan">Highlighting in the F3 viewer needs its own adapter. The viewer reads 256 KiB windows with an 8 KiB overlap, sanitises text and has a hex mode; an adapter needs stable lexical context across window boundaries, a raw-to-display map and generation-aware invalidation.</SYNTAX-F3-DEFERRED></p>
+    <p><SYNTAX-DIFF-LINE-HIGHLIGHT fact="true" status="impl/done">Per-line highlighting is used by the diff viewer (PROP-105) and by the file manager's pair viewer, which shares its view. It detects the language from the path and the first line with the bundled registry, then parses each displayed line on its own, reading at most its first 8,192 bytes. Node kinds map to Comment, String, Number, Type, Function and Keyword, and the colours come from the palette's diff syntax styles. Runs are cached per side and line, and the cache is emptied when it holds 1,024 lines.</SYNTAX-DIFF-LINE-HIGHLIGHT></p>
+    <p><SYNTAX-DIFF-DEFERRED fact="true" status="spec/plan">Whole-side highlighting in the diff viewer needs a separate adapter, which is not built. By default the viewer compares up to 512 KiB or 10,000 lines and asks before showing a larger comparison, with a hard cap of 8 MiB; the adapter was designed for up to 1 MiB or 4,000 lines per side. It needs side and line provenance, one parse context per side and a run painter that keeps the signs, hunks and add/delete backgrounds. A grammar for patch files does not solve comparison.</SYNTAX-DIFF-DEFERRED></p>
+    <p><SYNTAX-PLUGIN-DISTRIBUTION-DEFERRED fact="true" status="spec/plan">Distributing grammars on demand is a separate scope that needs its own installer, trust and update design. Grammars are never loaded lazily over the network, and never from rendering.</SYNTAX-PLUGIN-DISTRIBUTION-DEFERRED></p>
+  </deferred>
+  <acceptance title="17. Acceptance evidence">
+    <p><SYNTAX-DIFFICULT-FIXTURES fact="true" status="spec/plan">A set of 20 hard deterministic fixtures is to cover grammars, malformed input, Unicode, multi-line tokens, rapid edits, nested and unknown fences, and fallback boundaries. Stale-result and flicker tests are to inspect every frame with a paused worker, out-of-order replies and close/reopen at version zero, comparing final tokens with a fresh parse. Fence tests are to cover both marker kinds, aliases with attributes, longer and mismatched closers, invalid backtick info, 0, 3 and 4 spaces of indent, CRLF, emoji, CJK and combining marks, a viewport starting mid-fence, widths below 5, Split at 43 and 44 columns, edge focus and stale replies. The existing tests cover part of this.</SYNTAX-DIFFICULT-FIXTURES></p>
+  </acceptance>
 </spec>

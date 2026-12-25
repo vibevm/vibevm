@@ -47,6 +47,8 @@ use crate::loader::LayeredRaw;
 use crate::schema::Schema;
 
 mod merge;
+mod paths;
+use paths::{defaults_from_schema, lookup_dotted};
 
 use merge::merge_layer;
 
@@ -363,6 +365,20 @@ pub fn resolve(
     cli: toml::Table,
     env: toml::Table,
 ) -> ResolvedPrefs {
+    resolve_with_trust(raw, schema, cli, env, false)
+}
+
+/// Only an independent user decision may grant repository trust.
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-040#restricted-l2"
+)]
+pub fn resolve_with_trust(
+    mut raw: LayeredRaw,
+    schema: &Schema,
+    mut cli: toml::Table,
+    mut env: toml::Table,
+    repo_trusted: bool,
+) -> ResolvedPrefs {
     let defaults = defaults_from_schema(schema);
     let mut merged = toml::Table::new();
     let mut provenance: BTreeMap<String, Origin> = BTreeMap::new();
@@ -370,6 +386,14 @@ pub fn resolve(
 
     // §2 #precedence-law — lowest to highest. Each call deep-merges one layer
     // over `merged`, recording the winner on every leaf it touches.
+    for (layer, origin) in [
+        (&mut raw.l2, Origin::L2),
+        (&mut raw.l3, Origin::L3),
+        (&mut cli, Origin::Cli),
+        (&mut env, Origin::Env),
+    ] {
+        paths::filter(layer, origin, schema, repo_trusted, &mut diagnostics);
+    }
     for (over, origin) in [
         (&defaults, Origin::Default),
         (&raw.l1, Origin::L1),
@@ -397,68 +421,6 @@ pub fn resolve(
         cli,
         env,
         diagnostics,
-    }
-}
-
-// ── read-path helpers (private; pure, no env, no panic) ─────────────────────
-
-/// Materialise the built-in defaults layer from the schema's `KeyMeta.default`
-/// (PROP-040 §2 `#precedence-law` — defaults are the lowest layer). Keys with
-/// no default contribute nothing.
-fn defaults_from_schema(schema: &Schema) -> toml::Table {
-    let mut out = toml::Table::new();
-    for path in schema.keys() {
-        // `schema.keys()` yields borrowed paths; `get` resolves each back to
-        // its `KeyMeta`. Filter to keys that actually declare a default.
-        if let Some(meta) = schema.get(path)
-            && let Some(default) = &meta.default
-        {
-            set_dotted(&mut out, path, default.clone());
-        }
-    }
-    out
-}
-
-/// Look up a dotted path in a TOML table, walking nested tables. Returns the
-/// value at the path (leaf or intermediate table). `None` when any segment is
-/// absent or an intermediate segment is not a table.
-fn lookup_dotted<'a>(table: &'a toml::Table, path: &str) -> Option<&'a toml::Value> {
-    if path.is_empty() {
-        return None;
-    }
-    let mut segments = path.split('.');
-    let last = segments.next_back()?;
-    let mut current = table;
-    for seg in segments {
-        current = current.get(seg)?.as_table()?;
-    }
-    current.get(last)
-}
-
-/// Insert `value` at a dotted path in a TOML table, creating intermediate
-/// tables as needed. Silently no-ops on a kind conflict at an intermediate
-/// segment (defaults should not collide; if they do, the later one loses).
-fn set_dotted(table: &mut toml::Table, path: &str, value: toml::Value) {
-    if path.is_empty() {
-        return;
-    }
-    let mut segments = path.split('.').peekable();
-    let mut current = table;
-    while let Some(seg) = segments.next() {
-        if segments.peek().is_none() {
-            // Leaf — a defaults entry is declared once per path; insert.
-            current.insert(seg.to_owned(), value);
-            return;
-        }
-        // Intermediate — descend, creating an empty table when missing.
-        let entry = current
-            .entry(seg.to_owned())
-            .or_insert_with(|| toml::Value::Table(toml::Table::new()));
-        match entry {
-            toml::Value::Table(t) => current = t,
-            // Prior default at this segment is a non-table; cannot descend.
-            _ => return,
-        }
     }
 }
 

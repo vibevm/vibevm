@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The write half shared by every fold (PROP-080 FOLD-INPUT-DRIFT, FOLD-WRITE-ORDER, FOLD-POST-VERIFY).
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-WRITE-ORDER");
@@ -39,6 +40,7 @@ fn plan(operations: Vec<PlannedOperation>) -> FoldPlan {
         change: "shorten".to_string(),
         freshness: Freshness::Fresh,
         operations,
+        landing_map: Vec::new(),
         would_drop: Vec::new(),
         diagnostics: Vec::new(),
     }

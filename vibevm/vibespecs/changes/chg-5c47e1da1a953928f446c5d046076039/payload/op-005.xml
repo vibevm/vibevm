@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <tokens title="4. Token roles and capture mapping">
+    <p><SYNTAX-TOKEN-SET fact="true" status="impl/done">Highlighting uses 16 language-independent tokens, in this fixed order: Keyword, Type, Function, Method, Variable, Constant, String, Number, Comment, Operator, Punctuation, Attribute, Tag, Heading, Link, Escape. Tokens are separate from the UI roles of the palette, and a token's position in the list indexes its style.</SYNTAX-TOKEN-SET></p>
+    <p><SYNTAX-CAPTURE-MAP fact="true" status="impl/done">Capture names map to tokens as follows. Exact names are checked first: `function.method` is Method, `string.escape` is Escape, `markup.heading` is Heading, `markup.link` is Link, `markup.raw` is String, and `tag.error` has no token. Then the first segment decides: `function` is Function; `type` and `constructor` are Type; `variable`, `property`, `label`, `parameter` and `field` are Variable; `constant` and `boolean` are Constant; `keyword`, `conditional` and `storageclass` are Keyword (so `keyword.operator` is Keyword); `string` is String; `escape` is Escape; `comment` is Comment; `number` and `float` are Number; `attribute` is Attribute; `operator` is Operator; `punctuation` and `delimiter` are Punctuation; `tag` is Tag.</SYNTAX-CAPTURE-MAP></p>
+    <p><SYNTAX-CAPTURE-UNMAPPED fact="true" status="impl/done">Any other capture gets no token and stays in the host text colour. This includes `embedded`, `spell`, `error`, plain `markup`, `namespace`, `import`, `charset`, `keyframes`, `media` and `supports`.</SYNTAX-CAPTURE-UNMAPPED></p>
+    <SYNTAX-RUST-GO-REFINEMENTS title="Rust and Go query refinements" kind="req" key="SYNTAX-RUST-GO-REFINEMENTS">
+      <p><SYNTAX-RUST-GO-REFINEMENTS-RULE fact="true" status="impl/done">In Rust, capitalised names (`Some`, `Ok`, `None`, `KeyCode::Char`, `KeyCode::F`) are Type, in calls and expressions too, while all-caps names such as `CONTROL`, `ALT` and `NONE` stay Constant. Rust operators are Operator. Go brackets are Punctuation.</SYNTAX-RUST-GO-REFINEMENTS-RULE></p>
+      <SYNTAX-RUST-GO-REFINEMENTS-S1 title="Types, operators and brackets" kind="scenario" key="SYNTAX-RUST-GO-REFINEMENTS-S1">
+        <list ordered="false">
+          <item>**GIVEN** `check.rs` with text `fn f(k: KeyCode) -&gt; Option&lt;u8&gt; {\n    let a = Some(KeyCode::Char('x'));\n    let b = Ok(KeyCode::F(9));\n    if a == b &amp;&amp; true || false { match k { _ =&gt; () } }\n}\n`, attached as a full document with visible lines 0..10</item>
+          <item>**WHEN** the parse converges</item>
+          <item>**THEN** on line 1: column 10 `=` is Operator, column 12 `Some` is Type, column 26 `Char` is Type</item>
+          <item>**THEN** on line 2: column 12 `Ok` is Type, column 24 `F` is Type, not Constant</item>
+          <item>**THEN** on line 3: column 9 `==`, column 14 `&amp;&amp;`, column 22 `||` and column 45 `=&gt;` are Operator</item>
+          <item>**GIVEN** `check.go` with text `package p\nfunc f(a []int) { _ = a[0] }\n`, visible lines 0..5</item>
+          <item>**WHEN** the parse converges</item>
+          <item>**THEN** on line 1: column 6 `(`, column 9 `[` and column 16 `{` are Punctuation</item>
+        </list>
+      </SYNTAX-RUST-GO-REFINEMENTS-S1>
+    </SYNTAX-RUST-GO-REFINEMENTS>
+    <SYNTAX-QUERY-COMPLETENESS title="Booleans, operators, brackets and delimiters" kind="req" key="SYNTAX-QUERY-COMPLETENESS">
+      <p><SYNTAX-QUERY-COMPLETENESS-RULE fact="true" status="impl/done">Queries mark booleans and null as Constant, operators as Operator, and brackets and delimiters as Punctuation across the bundled languages. SQL clause keywords, including the `keyword.operator` words `AND` and `ON`, are Keyword. A Kotlin call to a capitalised name is Type.</SYNTAX-QUERY-COMPLETENESS-RULE></p>
+      <SYNTAX-QUERY-COMPLETENESS-S1 title="Completeness samples" kind="scenario" key="SYNTAX-QUERY-COMPLETENESS-S1">
+        <list ordered="false">
+          <item>**GIVEN** each sample opened as a full document with all lines visible, the worker polled until idle, parse count above 0, and each needle checked at its first occurrence</item>
+          <item>**WHEN** `check.cpp` = `bool f(int a, int b) { if (a &gt;= b) { std::cout &lt;&lt; a; return true; } return false; }\n` **THEN** `true`, `false` Constant; `&gt;=`, `&lt;&lt;` Operator; `(`, `)`, `{`, `}`, `,`, `;`, `::` Punctuation</item>
+          <item>**WHEN** `check.c` = `int g(int a, int b) { if (a &gt;= b &amp;&amp; a != 0) { return a &lt;&lt; 1; } return 0; }\n` **THEN** `&gt;=`, `&amp;&amp;`, `!=`, `&lt;&lt;` Operator; `(`, `,`, `;` Punctuation</item>
+          <item>**WHEN** `Check.java` = `class C { boolean ok(int a, int b) { int x = a; return x &lt; b &amp;&amp; b &gt; 0 ? true : false; } }\n` **THEN** `=`, `&lt;`, `&gt;`, `&amp;&amp;` Operator; `true`, `false` Constant; `(`, `)`, `{`, `,`, `;` Punctuation</item>
+          <item>**WHEN** `check.json` = `{ "ok": true, "nil": null, "arr": [1, 2] }\n` **THEN** `{`, `:`, `,`, `[`, `]`, `}` Punctuation; `true`, `null` Constant</item>
+          <item>**WHEN** `check.sql` = `SELECT a FROM t JOIN u ON t.id = u.id WHERE a &gt; 1 AND b = 2 GROUP BY a ORDER BY a DESC;\n` **THEN** `SELECT`, `JOIN`, `ON`, `AND`, `GROUP`, `BY`, `ORDER`, `DESC` Keyword; `=`, `&gt;` Operator; `;` Punctuation</item>
+          <item>**WHEN** `Check.kt` = `data class Order(val id: Long)\nfun main() { val o = Order(17L); val ok = true; val n = null }\n` **THEN** `Order(17L)` Type; `true`, `null` Constant; `=` Operator; `(`, `)`, `;` Punctuation</item>
+          <item>**WHEN** `check.py` = `def f(a, b): return True if a == b else None\n` **THEN** `True`, `None` Constant; `==` Operator; `(`, `,`, `)`, `:` Punctuation</item>
+          <item>**WHEN** `check.go` = `package p\nfunc f(a, b int) bool { return a == b &amp;&amp; true }\n` **THEN** `true` Constant; `==`, `&amp;&amp;` Operator; `(`, `,`, `)`, `{`, `}` Punctuation</item>
+        </list>
+      </SYNTAX-QUERY-COMPLETENESS-S1>
+    </SYNTAX-QUERY-COMPLETENESS>
+  </tokens>
+</spec>

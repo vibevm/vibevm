@@ -231,6 +231,7 @@ pub(super) fn platform(target: &str) -> (PlatformDistributionFragment, Vec<u8>, 
         DistributionComponentName::VibeAppProxy,
         DistributionComponentName::Vwt,
         DistributionComponentName::Jsonslug,
+        DistributionComponentName::Vibemux,
     ] {
         let path = format!("{}{suffix}", name.as_str());
         let bytes = format!("{}:{target}", name.as_str()).into_bytes();
@@ -526,6 +527,13 @@ fn a_manifest_reads_back_equal_whatever_order_its_components_were_pushed_in() {
         .collect();
     assert_eq!(
         names,
-        ["jsonslug", "vibe", "vibe-app-proxy", "vibe-index", "vwt"]
+        [
+            "jsonslug",
+            "vibe",
+            "vibe-app-proxy",
+            "vibe-index",
+            "vibemux",
+            "vwt"
+        ]
     );
 }

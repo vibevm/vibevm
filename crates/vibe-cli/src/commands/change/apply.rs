@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! `vibe change fold`: fold a change into its documents.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-COMMAND");
 
@@ -45,6 +46,13 @@ fn native(
     }
     let result = apply_fold(selected, &model, &docs, evaluation)?;
     print_result(ctx, &result.change, &result)?;
+    if !ctx.is_json() {
+        for d in &result.diagnostics {
+            if d.code == "unlanded-item" {
+                print!("{}", super::dialect::diagnostic_line(d));
+            }
+        }
+    }
     Ok((result.outcome != FoldOutcome::Applied).then_some(crate::exit_code::GENERAL))
 }
 
@@ -127,7 +135,9 @@ fn print_operation_outcome(outcome: OperationOutcome, code: Option<&str>) {
 
 fn print_plan(ctx: &Context, shown: &str, plan: &FoldPlan) -> anyhow::Result<()> {
     if ctx.is_json() {
-        println!("{}", serde_json::to_string_pretty(plan)?);
+        let mut preview = serde_json::to_value(plan)?;
+        preview["landing_map"] = serde_json::to_value(&plan.landing_map)?;
+        println!("{}", serde_json::to_string_pretty(&preview)?);
         return Ok(());
     }
     println!(
@@ -139,6 +149,18 @@ fn print_plan(ctx: &Context, shown: &str, plan: &FoldPlan) -> anyhow::Result<()>
     for op in &plan.operations {
         print!("  {} {} {} ", op.id, op.class, op.target);
         print_operation_outcome(op.outcome, op.code);
+    }
+    for entry in &plan.landing_map {
+        if let Some(address) = &entry.address {
+            println!("  landing {} -> {address}", entry.item);
+        } else if entry.operation.is_none()
+            || plan
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "unlanded-item" && d.address.as_ref() == Some(&entry.item))
+        {
+            println!("  unlanded-item: {}", entry.item);
+        }
     }
     for drop in &plan.would_drop {
         println!(

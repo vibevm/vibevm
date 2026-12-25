@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <review title="6. Review operations">
+    <p><GIE-CL-SETTINGS fact="true" status="impl/done">Review follows the Git client's workflow settings in the user file under [vibe.git]:
+- commit-mode: Staging by default; a repository override in &lt;git_common_dir&gt;/vwt/settings.toml (schema 1) wins over the user file;
+- accept-commits-immediately: default false;
+- accept-message-template: default «edit: {path}»;
+- accept-run-hooks: default true.
+Lists are hidden in Staging mode. The change model is PROP-098 GIT-CLIENT-CHANGE-MODEL.</GIE-CL-SETTINGS></p>
+    <p><GIE-CL-ACCEPT fact="true" status="impl/done">«Принять» / Accept on a hunk stages that hunk, in both modes. With accept-commits-immediately = true it instead commits exactly that hunk past the index and keeps the rest of the index. The commit message is the list comment or else the accept-message-template. Hooks run according to accept-run-hooks. One vwt undo reverts the commit.</GIE-CL-ACCEPT></p>
+    <p><GIE-CL-FACADE fact="true" status="impl/done">The editor reads and changes Git state only through the client facade:
+- file_changes, stage_selection, unstage_selection, preview_stage_selection, move_to_changelist, accept_hunk and resolve_accept_message;
+- reanchor_place, for checkbox selections;
+- inspect_accept_all and accept_hunks_bulk_checked, for accepting a whole file.
+accept_hunk itself commits when immediate is on. The editor does not call commit_hunk.</GIE-CL-FACADE></p>
+    <p><GIE-S225-HUNKS fact="true" status="impl/done">review_hunks returns ReviewHunk { key, span, dirty, saved }. A missing map refuses with «Refresh changes / Обновите изменения», and a stale one with «Changes stale; refresh / Обновите изменения». Whether a hunk is dirty comes from a separate disk-to-buffer LineMap, where a zero-length range counts as overlapping at its edge. A hunk has a saved target only when exactly one Git client hunk has a disk range equal to the span and HEAD lines (on the HEAD base) or index lines (on the Index base) equal to the old lines.</GIE-S225-HUNKS></p>
+    <p><GIE-S225-INDEXABLE fact="true" status="impl/work">Accept, unstage, move and accept-all need a HEAD or Index base. On any other base the refusal names Reject («Отклонить»), the action that works on every base, and never points to Restore, which no longer exists. Today the code refuses with «Requires HEAD or Index; use Restore / Нужна база HEAD или индекс: Вернуть как было», which names the removed Restore action.</GIE-S225-INDEXABLE></p>
+    <p><GIE-S225-RECHECK fact="true" status="impl/done">Before accept, unstage, move or accept-all acts, it re-reads file_changes and requires the same revision, mode and disk SHA. Otherwise it refuses with «Git changed; refresh / Обновите изменения Git».</GIE-S225-RECHECK></p>
+    <p><GIE-UNSTAGE fact="true" status="impl/done">Unstage (review.unstage) uses preview_stage_selection to find the single index hunk whose key fields match, and unstages it. It refuses with «No exact index hunk» or «Ambiguous index hunk».</GIE-UNSTAGE></p>
+    <p><GIE-MOVE-LIST fact="true" status="impl/done">Move to changelist works only in lists mode; otherwise it refuses with «Not in changelists mode». In the popup, m opens «Move to list» / «Перенести в список». If there is no other list it shows «No other lists / Нет других списков».</GIE-MOVE-LIST></p>
+    <p><GIE-CHECKBOXES fact="true" status="impl/done">In lists mode on a HEAD or Index base, a checkbox appears only beside a saved, unambiguous hunk that belongs to a list. An unsaved hunk shows its sign without a box. Toggling, by click or command, writes the Git client's selection for the place, the same store the Git client screens use. It refuses with «No saved selection», or with «Selection changed» if the stored selection has moved.</GIE-CHECKBOXES></p>
+    <p><GIE-ACCEPT-ALL-PLAN fact="true" status="impl/done">inspect_accept_all returns BulkAcceptPlan { mode, immediate, eligible_hunks, excluded_ambiguous_count, list_breakdown, is_split_across_lists, active_list_hunks, message_proposal, file_revision }. Each list_breakdown entry is BulkListSlice { list_id, list_name, active, hunk_keys }. accept_hunks_bulk and accept_hunks_bulk_checked return Staged (with dry_run) or Committed { message, message_source, run_hooks, report }. They refuse with one of:
+- «empty bulk selection»;
+- «stale bulk snapshot»;
+- «stale, staged or ambiguous HEAD-to-worktree target»;
+- «duplicate hunk»;
+- «invalid HEAD-to-worktree ordinal».</GIE-ACCEPT-ALL-PLAN></p>
+    <p><GIE-ACCEPT-ALL-MODAL fact="true" status="impl/done">The M1 modal is titled «Accept file changes» / «Принять изменения файла».
+- With immediate on, Accept all first refuses while lines are selected («Clear selected lines first / Снимите выделение строк»). Its first row reads «One commit: {n} {noun}{list}.» / «Один коммит: {n} {noun}{list}.». {list} is « from list "{name}"» / « из списка «{name}»» in lists mode and empty in Staging mode. It names the active list when hunks are split across lists, else the file's list. The next row is «Message: {message}» / «Сообщение: {message}».
+- With immediate off, the row reads «Stage: {n} {noun}.» / «В индекс: {n} {noun}.».
+- n counts the targets when immediate is on, and all hunks of the file otherwise.
+- The English noun is «change» for 1 and «changes» otherwise. The Russian noun is «изменений» when n mod 100 is 11–14, «изменение» when n mod 10 is 1, «изменения» when n mod 10 is 2–4, and «изменений» otherwise.
+- A «Not included:» / «Не войдут:» block lists only the counts above zero:
+  - unsaved hunks: «  {u} unsaved — save first» / «  {u} несохранённое — сначала сохраните» when u mod 10 is 1 and u mod 100 is not 11, otherwise «  {u} несохранённых — сначала сохраните»;
+  - when hunks are split across lists, one row for each other non-empty list: «  {c} from list "{name}"» / «  {c} из списка «{name}»»;
+  - with immediate on only, ambiguous hunks: «  {a} ambiguous» / «  {a} неоднозначных».
+- Buttons: Accept / Принять, Save and accept / Сохранить и принять (only when there are unsaved hunks) and Cancel / Отмена.</GIE-ACCEPT-ALL-MODAL></p>
+    <p><GIE-ACCEPT-ALL-CONFIRM fact="true" status="impl/done">Confirm inspects the file again and stops with «Plan changed; reselect» if anything has moved. With immediate on it calls accept_hunks_bulk_checked with immediate_override Some(true) and the expected revision. Otherwise the whole path goes through stage_selection.</GIE-ACCEPT-ALL-CONFIRM></p>
+    <p><GIE-REJECT fact="true" status="impl/done">Reject («Отклонить») turns the hunk back to the base text in the buffer as a single edit that Ctrl+Z undoes. Source uses replace. Markdown uses apply_doc_edit and keeps the trailing EOL at the end of the file. Reject works on any base, including bases that cannot be staged. Before the edit:
+- it captures a BeforeRollback snapshot (label «Review rollback», op id review-{pid}-{nanos}) under PROP-101 LOCAL-HISTORY-MUTATION-HOOKS;
+- it re-checks key, base and bytes («Buffer changed; reselect»);
+- it re-checks the history policy («History policy changed»).
+If the history capture fails, or the buffer cannot be encoded without loss, Reject stops and the buffer stays untouched.</GIE-REJECT></p>
+    <p><GIE-REJECT-PREFLIGHT fact="true" status="impl/done">preflight_reversible_revert returns WillCapture or Excluded(RevertExcludeReason). The reasons are Disabled, SecretPath, BinaryContent, ExceedsMaxSize { bytes, limit } and IgnoredPath. It checks, in order: secret path, disabled history, binary content, max_save_bytes and ignored path, all without opening the store. A file outside Git, or any file when include_gitignored is set, counts as not ignored. Otherwise git check-ignore -q decides. An exit code other than 0 or 1 refuses with «Cannot determine history policy».</GIE-REJECT-PREFLIGHT></p>
+    <p><GIE-REJECT-PARITY fact="true" status="impl/work">Reject followed by Save leaves the same file bytes, index and git diff --cached as git checkout -p on the same hunk in a clone of the repository. The vibe-wt reversible revert has this parity test: reverting one of two hunks matches checkout -p answered y then n. Today no test drives the editor's own path of buffer reject, then Save, against checkout -p.</GIE-REJECT-PARITY></p>
+    <p><GIE-REJECT-CONFIRM fact="true" status="impl/done">A single reject that will capture history runs at once. Reject all, and any reject whose history is excluded, asks first through M1 Danger:
+- title «Reject change?» / «Отклонить правку?» or «Reject all?» / «Отклонить всё?»;
+- the text «Buffer only. Undo with Ctrl+Z.» / «Только в буфере. Отмена: Ctrl+Z.»;
+- when history is excluded, also «No history snapshot: {reason}» / «Без снимка истории: {reason}», with reason as in GIE-REJECT-REASON.</GIE-REJECT-CONFIRM></p>
+    <p><GIE-REJECT-REASON fact="true" status="impl/work">The excluded-history reason in the reject confirmation is a user-facing phrase in English and Russian, one for each RevertExcludeReason: history disabled, secret path, binary content, file over the size limit (with its size and the limit), and ignored path. It is never a Rust variant name. The wording of each reason phrase is set in the copy table before the fix ships. Today the code prints the Rust Debug form of the variant, for example «SecretPath» or «ExceedsMaxSize { bytes: …, limit: … }».</GIE-REJECT-REASON></p>
+    <p><GIE-REVIEW-FAILED fact="true" status="impl/done">A review failure opens «Review failed» / «Ошибка рецензирования».</GIE-REVIEW-FAILED></p>
+    <p><GIE-REVIEW-ERRORS fact="true" status="impl/work">Every review error shows in the user's UI language only, never as a combined «English / Russian» string. This applies to the messages quoted in GIE-S225-HUNKS, GIE-S225-RECHECK, GIE-ACCEPT, GIE-ACCEPT-ALL-MODAL, GIE-UNSTAGE, GIE-MOVE-LIST, GIE-CHECKBOXES, GIE-ACCEPT-ALL-CONFIRM, GIE-REJECT and GIE-REJECT-PREFLIGHT. Where a quote there joins an English and a Russian half with « / », those halves are the two language versions. Today most review errors are one combined string, for example «Refresh changes / Обновите изменения», and some are English only, for example «No saved selection», «Plan changed; reselect» and «History policy changed». Designer decision 2026-12-24.</GIE-REVIEW-ERRORS></p>
+    <GIE-ACCEPT title="Accept one hunk" kind="req" key="GIE-ACCEPT">
+      <p><GIE-ACCEPT-RULE fact="true" status="impl/done">Accept refuses while lines are selected, in both modes, with «Clear selected lines first / Снимите выделение строк».
+- A dirty hunk opens M1: «Save and accept?» / «Сохранить и принять?», with «Saves the entire file, then checks the selection again.» / «Весь файл будет сохранён, отбор проверен заново.».
+- A saved hunk calls accept_hunk with its hunk key and the interactive-terminal flag.
+Accept and next (review.accept.next) then steps to the next change.</GIE-ACCEPT-RULE></p>
+      <GIE-ACCEPT-S1 title="Unsaved hunk" kind="scenario" key="GIE-ACCEPT-S1">
+        <list ordered="false">
+          <item>**GIVEN** an unsaved hunk</item>
+          <item>**WHEN** Accept runs</item>
+          <item>**THEN** M1 asks «Сохранить и принять?» and nothing is staged until the user confirms</item>
+        </list>
+      </GIE-ACCEPT-S1>
+      <GIE-ACCEPT-S2 title="Save then accept" kind="scenario" key="GIE-ACCEPT-S2">
+        <list ordered="false">
+          <item>**GIVEN** the user confirmed «Сохранить и принять?»</item>
+          <item>**WHEN** the file has been saved</item>
+          <item>**THEN** the hunk is matched again by span, HEAD, index and base must be unchanged, and a mismatch stops with «Saved; reselect change / Сохранено, выберите правку заново»</item>
+        </list>
+      </GIE-ACCEPT-S2>
+    </GIE-ACCEPT>
+    <GIE-NO-WIDEN title="No silent widening" kind="req" key="GIE-NO-WIDEN">
+      <p><GIE-NO-WIDEN-RULE fact="true" status="impl/done">An immediate commit never widens silently. Selected lines, and an index-only hunk without an exact HEAD-to-worktree match, are refused rather than grown into a whole hunk. Decided at Gate 1, Q7 (a).</GIE-NO-WIDEN-RULE></p>
+      <GIE-NO-WIDEN-S1 title="Index-only change" kind="scenario" key="GIE-NO-WIDEN-S1">
+        <list ordered="false">
+          <item>**GIVEN** an index-only change with no exact HEAD-to-worktree match and accept-commits-immediately = true</item>
+          <item>**WHEN** the hunk is accepted</item>
+          <item>**THEN** the call refuses and the index is unchanged</item>
+        </list>
+      </GIE-NO-WIDEN-S1>
+      <GIE-NO-WIDEN-S2 title="Stale target" kind="scenario" key="GIE-NO-WIDEN-S2">
+        <list ordered="false">
+          <item>**GIVEN** a stale hunk target, or a file modified after inspection</item>
+          <item>**WHEN** accept runs</item>
+          <item>**THEN** it refuses without touching the index</item>
+        </list>
+      </GIE-NO-WIDEN-S2>
+      <GIE-NO-WIDEN-S3 title="Index lock" kind="scenario" key="GIE-NO-WIDEN-S3">
+        <list ordered="false">
+          <item>**GIVEN** another process holds .git/index.lock</item>
+          <item>**WHEN** accept runs</item>
+          <item>**THEN** it returns GitIndexLocked and the working tree is unchanged</item>
+        </list>
+      </GIE-NO-WIDEN-S3>
+    </GIE-NO-WIDEN>
+    <GIE-ACCEPT-ALL title="Accept all in one commit" kind="req" key="GIE-ACCEPT-ALL">
+      <p><GIE-ACCEPT-ALL-RULE fact="true" status="impl/done">With accept-commits-immediately = true, Accept all makes one commit of all accepted hunks of the file, past the index.
+- M1 confirms it with the hunk count and the resolve_accept_message message.
+- Other files' index entries stay as they are, and one vwt undo reverts the commit.
+- If the hunks span several lists, M1 shows the breakdown and offers only the active list's hunks.
+- Unsaved and ambiguous hunks are left out and named separately, and the unsaved ones are offered for save through «Save and accept» / «Сохранить и принять».
+With the setting off, Accept all stages the whole file through M1 with the hunk count. Decided at Gate 1, Q3 (в).</GIE-ACCEPT-ALL-RULE></p>
+      <GIE-ACCEPT-ALL-S1 title="Three hunks, one commit" kind="scenario" key="GIE-ACCEPT-ALL-S1">
+        <list ordered="false">
+          <item>**GIVEN** a file with 3 hunks, an unrelated staged file other.txt and accept-commits-immediately = true</item>
+          <item>**WHEN** Accept all is confirmed</item>
+          <item>**THEN** git rev-list --count grows by 1, other.txt stays staged, and one vwt undo restores HEAD, the index (other.txt included) and the working tree</item>
+        </list>
+      </GIE-ACCEPT-ALL-S1>
+      <GIE-ACCEPT-ALL-S2 title="Hunks in two lists" kind="scenario" key="GIE-ACCEPT-ALL-S2">
+        <list ordered="false">
+          <item>**GIVEN** hunks of one file in two lists, in lists mode</item>
+          <item>**WHEN** Accept all is inspected and committed</item>
+          <item>**THEN** is_split_across_lists is true with the exact list breakdown and active-list hunks, and the other list's hunks stay unstaged and untouched</item>
+        </list>
+      </GIE-ACCEPT-ALL-S2>
+    </GIE-ACCEPT-ALL>
+    <GIE-STAGE-PARITY title="Parity with git partial staging" kind="req" key="GIE-STAGE-PARITY">
+      <p><GIE-STAGE-PARITY-RULE fact="true" status="impl/done">Staging or unstaging a hunk leaves the same index as git's own partial-patch tools, byte for byte in git ls-files -s and git diff --cached.</GIE-STAGE-PARITY-RULE></p>
+      <GIE-STAGE-PARITY-S1 title="Stage one hunk" kind="scenario" key="GIE-STAGE-PARITY-S1">
+        <list ordered="false">
+          <item>**GIVEN** two clones of the same repository</item>
+          <item>**WHEN** one hunk is accepted in stage mode in one clone and applied with git apply --cached in the other</item>
+          <item>**THEN** both indexes match, for each of: an unrelated staged file, split and adjacent hunks, a partially staged file, CRLF and no-trailing-LF files, an EOF deletion, a renamed file (git mv and edit) and an intent-to-add file (git add -N)</item>
+        </list>
+      </GIE-STAGE-PARITY-S1>
+      <GIE-STAGE-PARITY-S2 title="Unstage one hunk" kind="scenario" key="GIE-STAGE-PARITY-S2">
+        <list ordered="false">
+          <item>**GIVEN** a staged hunk in two clones</item>
+          <item>**WHEN** it is unstaged in one clone and removed with git reset -p in the other</item>
+          <item>**THEN** both indexes match</item>
+        </list>
+      </GIE-STAGE-PARITY-S2>
+    </GIE-STAGE-PARITY>
+  </review>
+</spec>

@@ -44,7 +44,7 @@ group = "org.vibevm.sdd"
 version = "1.0.16"
 authors = ["Oleg Chirukhin"]
 source_url = "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.sdd/vibesdd/v1.0.16"
-content_hash = "sha256:8e9412db939befc271524458d50d974c46227f8fa145f56f00eac97807915691"
+content_hash = "sha256:c5fbd09b1dc1bab4bdcaac8bfd349699e2a995e28b6594f4254928564eb5b5a6"
 files_written = []
 dependencies = ["flow:org.vibevm.world/git-practices@=1.0.16"]
 admitted_by = "root-edge"

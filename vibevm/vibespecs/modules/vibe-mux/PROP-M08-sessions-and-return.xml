@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">PROP-M08 — Sessions, multi-client model, and return</title>
+  <status stage="impl" state="work"/>
+  <VMX-SES-SEC title="Sessions, detach, return, and restore">
+    <p><VMX-SES-SEC-RULE fact="true" status="impl/work">Defines smart no-argument `vibemux` entry with project auto-naming, interactive detach and outer-terminal/SSH-loss handling, the "Welcome back" / «С возвращением» return card, the "Sessions" / «Сессии» screen with semantic zoom and slim-bar client detachment, safe close confirmation, notifications, and Wave 2 native restore after host restart. Today, smart no-argument attach/picker startup, Ctrl+B d detach with the Detached summary card and live SSH remote hint, transport-drop connection-lost banner and automatic reconnect preserving view-only mode, clean status-0 client exits on detach and kill-session (resolving M6 and M7), live exit and resize-adapted tracking into ReturnCard, aggregated bell, activity, and exit-code alerts in SessionPicker and Dock chips, and the Sessions picker with attach and view-only switching run in production, while the post-SSH-drop next-return notice, smart already-attached picker routing, project auto-naming, away duration and output-window lists, session-card miniatures/uptime, and Wave 2 reboot restore are incomplete.</VMX-SES-SEC-RULE></p>
+    <VMX-SES-001 title="Smart no-argument vibemux entry and project auto-naming" kind="req" key="VMX-SES-001">
+      <p><VMX-SES-001-RULE fact="true" status="impl/work">Running `vibemux` with no subcommand MUST decide cleanly from live server state: (a) if zero sessions exist, create a new session named after the current project (the Git repository name or current folder name, never `0`) and land directly on "Desktop 1" / «Стол 1»; (b) if exactly one session exists and no other client is attached, attach directly and display the "Welcome back" / «С возвращением» card; and (c) otherwise (multiple sessions, or one session already attached by another client), open the "Sessions" / «Сессии» screen. Script forms (`vibemux attach &lt;name&gt;`, `vibemux a`, and every tmux `attach-session` form) MUST continue working unchanged. Today, no-argument vibemux creates a session when none exists, attaches when one exists, and opens Sessions when multiple exist, while a single already-attached session still opens desktop directly instead of Sessions and fresh sessions are not yet auto-named from the Git repo or folder.</VMX-SES-001-RULE></p>
+      <VMX-SES-001-S1 title="Smart vibemux auto-names from project when empty, reattaches one detached session, or opens Sessions picker" kind="scenario" key="VMX-SES-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Inside Git repo `billing`, invoke `vibemux` with no arguments when the server has (a) 0 sessions, (b) 1 detached session `billing`, (c) 1 session `billing` already attached by another client, and (d) 2 sessions `billing` and `infra`.</item>
+          <item>**THEN** (a) creates session `billing` (not `0`) and opens Desktop 1 directly; (b) attaches to `billing` with the Welcome back card; (c) and (d) open the "Sessions" / «Сессии» screen.</item>
+        </list>
+      </VMX-SES-001-S1>
+    </VMX-SES-001>
+    <VMX-SES-002 title="Interactive detach summary and outer-terminal or SSH-loss detach handling" kind="req" key="VMX-SES-002">
+      <p><VMX-SES-002-RULE fact="true" status="impl/work">"Detach" / «Отключиться» (`Ctrl+B d`, ribbon "Sessions" / «Сессии» tab button, or `detach-client`) MUST never end any running process and MUST end the client normally per spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M08-sessions-and-return.xml#VMX-MC-005. After returning to the outer shell, `vibemux` MUST print a quiet return summary naming the session, desktop/window counts, and return command — "Detached from" / «Отключено от», "Session running:" / «Сессия работает:», "Return: " / «Вернуться: », and remote hint " · from another machine: " / « · с другой машины: » (mockup 13). Closing the outer terminal window or losing an SSH connection MUST act as a detach keeping the session alive, and the next return MUST report "Connection lost at 14:02; the session kept running" / «Связь прервалась в 14:02, сессия работала дальше» (using the actual disconnect time). When the link drops during an active session, the client MUST show a live banner "Connection lost at HH:MM · reconnecting…" / «Связь потеряна в HH:MM · переподключение…» (with the disconnect time), keep retrying the connection, and hold the view in view-only mode until the link returns. Today, Ctrl+B d detaches cleanly with exit status 0 printing the formatted Detached desktop/window count summary, live SSH remote hint when running over SSH, and tmux-style detached line while keeping all processes alive across disconnects, and a transport drop renders the live connection-lost reconnecting banner and retries reconnect holding view-only mode until the link returns, whereas the post-SSH-drop next-return notice reporting that the session kept running is not yet wired.</VMX-SES-002-RULE></p>
+      <VMX-SES-002-S1 title="Detach prints return summary and SSH disconnect keeps session alive with reconnect notice" kind="scenario" key="VMX-SES-002-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Client attached to session `billing` (3 desktops, 7 windows) presses `Ctrl+B d`; (b) SSH connection drops at 14:02 and user reconnects later; (c) the server link drops at 14:05 during an active session.</item>
+          <item>**THEN** (a) client exits 0 leaving all 7 windows running and printing the return command `vibemux`; (b) reattach reports "Connection lost at 14:02; the session kept running" / «Связь прервалась в 14:02, сессия работала дальше»; (c) while disconnected the client shows the live reconnecting banner for 14:05 ("Connection lost at 14:05 · reconnecting…" / «Связь потеряна в 14:05 · переподключение…»), keeps retrying, and stays view-only until the link returns.</item>
+        </list>
+      </VMX-SES-002-S1>
+    </VMX-SES-002>
+    <VMX-SES-003 title="Exact state restoration and Welcome back return card" kind="req" key="VMX-SES-003">
+      <p><VMX-SES-003-RULE fact="true" status="impl/work">Returning to a detached session MUST land the user on the exact desktop, active window, scroll position, and grid they left. A corner "Welcome back to" / «С возвращением в» card (mockup 12) MUST summarize: (a) how long the user was away; (b) which windows produced output while away; (c) which windows rang the bell; (d) which processes finished ("exited" / «завершился» with "code" / «код» or "signal" / «сигнал»); and (e) when returning at a different terminal size, "layout adapted to 80×24; it returns as it was on a larger screen" / «раскладка подстроена под 80×24, на большом экране вернётся как была» (built code prefix "Layout adapted to" / «Раскладка подстроена под»). Pressing `Ctrl+B ↓` (or "show these windows" / «показать эти окна») MUST open "All windows" / «Все окна» with the changed windows marked. The card MUST fade out automatically after a few seconds or dismiss immediately on any key without swallowing work. Today, ReturnCard renders on reattach with live process-exit counts and resize-adapted detection from the session history service, while away duration formatting, output-producing windows, bell listings on the card, changed-window highlighting on Ctrl+B ↓, and auto-fade timeout are not yet wired.</VMX-SES-003-RULE></p>
+      <VMX-SES-003-S1 title="Reattaching after away output, process exit, and resize restores exact state and displays Welcome back" kind="scenario" key="VMX-SES-003-S1">
+        <list ordered="false">
+          <item>**WHEN** While detached from `billing`, window `%2` prints new output, `cargo check` exits with code 101, and the user reattaches from 80×24.</item>
+          <item>**THEN** User lands on their exact prior desktop, window, scroll position, and grid; the "Welcome back to" / «С возвращением в» card lists away time, output window `%2`, `cargo check` "exited" / «завершился» with "code 101" / «код 101», and the 80×24 resize-adapted line; `Ctrl+B ↓` opens All windows with changed windows marked, and the card fades after a few seconds or on any key.</item>
+        </list>
+      </VMX-SES-003-S1>
+    </VMX-SES-003>
+    <VMX-SES-004 title="Sessions screen with semantic zoom, rich cards, client detachment, and hidden Wave 2 section" kind="req" key="VMX-SES-004">
+      <p><VMX-SES-004-RULE fact="true" status="impl/work">Pressing `Ctrl+B s` (or ascending semantic zoom: `Ctrl+B ↓` windows, `↑` desktops, `↑` again sessions, or ribbon/search/smart startup) MUST open the "Sessions" / «Сессии» screen (mockup 11) with "⌕ Find session" / «⌕ Найти сессию», section "RUNNING" / «РАБОТАЮТ» where each session card shows its name, project folder, miniature layouts of its desktops, uptime, activity since last visit, and attached client details ("you are attached" / «подключены вы», "nobody attached" / «никто не подключён», "another terminal attached" / «подключён другой терминал» with its size or SSH indicator), a "+ New session" / «+ Новая сессия» form ("Folder" / «Папка», "Name" / «Имя» prefilled "from Git" / «из Git», "Grid" / «Сетка» defaulting to "Tiled ▾" / «Плитка ▾»), and footer actions `Enter` ("attach" / «подключиться»), `V` ("view only" / «только смотреть»), `O` ("detach others" / «отключить остальных»), `N` ("new" / «новая»), `,` ("name" / «имя»), `X` ("close…" / «закрыть…»), and `Esc` ("back" / «назад»). Clicking the attached client count ("2 clients" / «2 клиента») in the slim bar MUST list attached clients and offer to detach one. In the MVP, the Wave 2 "Can be restored" / «Можно восстановить» section MUST be hidden rather than greyed out. Today, SessionPicker renders running sessions with live bell/activity summaries, attachment labels, the New session form, Enter attach, and V view-only switching in production, while desktop miniatures, uptime, client dimensions/SSH tags, O detach-others, comma rename, X close confirmation, live / filtering, semantic zoom from All desktops, and clicking 2 clients in the slim bar are not yet wired.</VMX-SES-004-RULE></p>
+      <VMX-SES-004-S1 title="Sessions screen lists rich running cards, hides Can be restored in MVP, and supports V view-only" kind="scenario" key="VMX-SES-004-S1">
+        <list ordered="false">
+          <item>**WHEN** Server has running sessions `app` (current client attached) and `infra` (0 clients); user opens "Sessions" / «Сессии» (`Ctrl+B s`).</item>
+          <item>**THEN** Shows `app` with "you are attached" / «подключены вы» and `infra` with "nobody attached" / «никто не подключён», desktop miniatures, uptime, footer actions `Enter`/`V`/`O`/`N`/`,`/`X`/`Esc`, and omits any disabled "Can be restored" / «Можно восстановить» rows in the MVP.</item>
+        </list>
+      </VMX-SES-004-S1>
+    </VMX-SES-004>
+    <VMX-SES-005 title="Safe interactive session close confirmation naming running processes" kind="req" key="VMX-SES-005">
+      <p><VMX-SES-005-RULE fact="true" status="spec/plan">Closing a session interactively (`X` / "close…" / «закрыть…» in "Sessions" / «Сессии» or "Close session" / «Закрыть сессию») MUST display a confirmation listing the active windows and running processes inside that session and default to cancel (`Esc` / `N`) so detaching and terminating are never confused.</VMX-SES-005-RULE></p>
+      <VMX-SES-005-S1 title="Pressing X on a session with active jobs asks for confirmation and cancels on Esc" kind="scenario" key="VMX-SES-005-S1">
+        <list ordered="false">
+          <item>**WHEN** Session `infra` runs `kubectl logs` and `ssh prod`; user selects `infra` in "Sessions" / «Сессии», presses X, then presses `Esc`.</item>
+          <item>**THEN** Confirmation names `kubectl logs` and `ssh prod`; pressing `Esc` leaves `infra` and both jobs running.</item>
+        </list>
+      </VMX-SES-005-S1>
+    </VMX-SES-005>
+    <VMX-SES-006 title="Restore after reboot: snapshots, Can be restored section, and Before restart scrollback" kind="req" key="VMX-SES-006">
+      <p><VMX-SES-006-RULE fact="true" status="spec/plan">`vibemux` MUST periodically write a lightweight local snapshot of every session capturing its desktops, windows, grids, names, working directories, running command per window, and recent scrollback (deferred until after the MVP). After a host reboot or crash, "Sessions" / «Сессии» MUST display those snapshots under "Can be restored" / «Можно восстановить» with each snapshot's last-saved timestamp (deferred until after the MVP). Activating "Restore" / «Восстановить» MUST rebuild the desktops, windows, and grids immediately while showing prior scrollback as dimmed history beneath a "Before restart" / «До перезагрузки» marker (deferred until after the MVP).</VMX-SES-006-RULE></p>
+      <VMX-SES-006-S1 title="Restoring a snapshot after reboot rebuilds grids and shows dimmed history under Before restart" kind="scenario" key="VMX-SES-006-S1">
+        <list ordered="false">
+          <item>**WHEN** Host reboots after session `app` held 2 desktops with grid `code-tests`; user opens "Sessions" / «Сессии» and activates "Restore" / «Восстановить» under "Can be restored" / «Можно восстановить» (deferred until after the MVP).</item>
+          <item>**THEN** Both desktops, grids, and working directories rebuild immediately with old scrollback dimmed under "Before restart" / «До перезагрузки» (deferred until after the MVP).</item>
+        </list>
+      </VMX-SES-006-S1>
+    </VMX-SES-006>
+    <VMX-SES-007 title="Restore safety: shell auto-start, click-to-run prompt, allow-list, Forget, and owner-only permissions" kind="req" key="VMX-SES-007">
+      <p><VMX-SES-007-RULE fact="true" status="spec/plan">When restoring a session after a host restart: (a) plain shells MUST start automatically in their saved working directories (deferred until after the MVP); (b) non-shell commands MUST NOT re-run automatically unless listed in a short settings allow-list (editors on a file, pagers, log tails), instead displaying "Was running:" / «Было запущено:» with the command name (e.g. `cargo watch`) and "Enter Run again" / «Enter — запустить снова» requiring explicit click or `Enter` (deferred until after the MVP); (c) "Forget" / «Забыть» MUST permanently delete a saved snapshot (deferred until after the MVP); and (d) snapshot files MUST be stored locally with owner-only permissions (`0600` / equivalent ACL) and every window MUST support opting out of scrollback snapshots for secrets (deferred until after the MVP).</VMX-SES-007-RULE></p>
+      <VMX-SES-007-S1 title="Restore auto-starts shells and allow-listed editors, holds non-shell commands, and honors opt-out and Forget" kind="scenario" key="VMX-SES-007-S1">
+        <list ordered="false">
+          <item>**WHEN** Restored session had `zsh`, an allow-listed editor (`nvim`), `cargo watch` (not allow-listed), and a secret-opted-out pane; user later invokes "Forget" / «Забыть» (deferred until after the MVP).</item>
+          <item>**THEN** `zsh` and `nvim` start automatically; the `cargo watch` pane prompts "Was running:" / «Было запущено:» naming `cargo watch` with "Enter Run again" / «Enter — запустить снова»; the opted-out pane has no saved scrollback; snapshot files have owner-only permissions; and "Forget" / «Забыть» removes the snapshot (deferred until after the MVP).</item>
+        </list>
+      </VMX-SES-007-S1>
+    </VMX-SES-007>
+    <VMX-SES-008 title="Aggregated desktop and session notifications for bell, silence, and process exits" kind="req" key="VMX-SES-008">
+      <p><VMX-SES-008-RULE fact="true" status="impl/work">The notification service MUST aggregate bell, activity, silence, and process-exit events per window up to its desktop and session so inactive desktop dots, Dock chips, overview cards, and the "Welcome back" / «С возвращением» card reflect unread alerts accurately without clearing alerts merely by opening an overview. Today, aggregated bell, activity, and pane-removal notifications run in the live host feeding the Sessions picker alongside slim-bar desktop dots and simultaneous Dock chip activity, bell, and exit-code badges without clearing on overviews, while dead panes that stay open with an exit code do not trigger session pane-exit alerts, overview cards do not yet show unread alerts, and silence alerts are not yet wired.</VMX-SES-008-RULE></p>
+      <VMX-SES-008-S1 title="Bell on an inactive desktop surfaces on the slim bar and survives overview inspection" kind="scenario" key="VMX-SES-008-S1">
+        <list ordered="false">
+          <item>**WHEN** Window `%3` on inactive desktop 2 emits `BEL` (`0x07`); user opens and closes "All desktops" / «Все столы» without activating desktop 2.</item>
+          <item>**THEN** Desktop 2's slim-bar dot displays `!` before and after closing the overview.</item>
+        </list>
+      </VMX-SES-008-S1>
+    </VMX-SES-008>
+  </VMX-SES-SEC>
+  <VMX-MC-SEC title="Multi-client model">
+    <p><VMX-MC-SEC-RULE fact="true" status="impl/work">Defines the designer-decided multi-client model (`MULTICLIENT.md`, Addendum 1): shared session state versus per-client presentation state, tmux-following current desktop, explicit "Separate screen" / «Отдельный экран», letterboxed non-owner canvas and amber size row, view-only client isolation, normal status-0 exits across detach, `detach-client -a`, and `kill-session`, and the Gate 2 automated multi-client test and side-by-side re-capture suite. Today, multi-client fixes M1-M8, synchronized floating toggle and release-time placement across clients, narrow owner-banner shortening, and the Gate 2 real-PTY integration suite with live re-captures run and pass in production, while Separate screen is unbuilt.</VMX-MC-SEC-RULE></p>
+    <VMX-MC-001 title="Shared session state versus per-client presentation state" kind="req" key="VMX-MC-001">
+      <p><VMX-MC-001-RULE fact="true" status="impl/done">When multiple terminals attach to the same session, the server MUST share identically across every client: (a) desktops, their order, and their names; (b) windows, panes, and their terminal content; (c) layouts and grids; (d) floating, minimized, and Dock state; (e) the focused window of each desktop; (f) window names; and (g) the current desktop — following tmux so creating a desktop or switching desktop on one client moves every other client of that session. Presentation state MUST remain strictly per client and NEVER appear on another client: ribbon and KeyTips, overviews, search, launcher, menus, settings pages, scroll/copy position and selection, HUD and notices, and the terminal size that client reports.</VMX-MC-001-RULE></p>
+      <VMX-MC-001-S1 title="Desktop switch and minimize share across clients while ribbon stays private to one client" kind="scenario" key="VMX-MC-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Clients A and B are attached to session `app` on desktop 1; client A opens the ribbon (`Ctrl+B`), switches to desktop 2 (`Ctrl+B →`), and minimizes window `%3` (`Ctrl+B h`).</item>
+          <item>**THEN** Client B never sees client A's ribbon overlay, follows client A onto desktop 2, and shows `%3` minimized in the Dock.</item>
+        </list>
+      </VMX-MC-001-S1>
+    </VMX-MC-001>
+    <VMX-MC-002 title="Explicit independent screen via Separate screen without silent divergence" kind="req" key="VMX-MC-002">
+      <p><VMX-MC-002-RULE fact="true" status="spec/plan">Clients attached to the same session MUST NEVER diverge silently onto different current desktops. A client that wants to view a different desktop or window independently MUST make an explicit choice via "Separate screen" / «Отдельный экран» (equivalent to tmux grouped sessions), giving that client its own current desktop while continuing to share the session's desktops and windows.</VMX-MC-002-RULE></p>
+      <VMX-MC-002-S1 title="Client choosing Separate screen switches desktops without moving the first client" kind="scenario" key="VMX-MC-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Clients A and B share session `app` on desktop 1; client B invokes "Separate screen" / «Отдельный экран» and switches to desktop 2.</item>
+          <item>**THEN** Client B views desktop 2 while client A remains on desktop 1, and both still share the live panes of desktops 1 and 2.</item>
+        </list>
+      </VMX-MC-002-S1>
+    </VMX-MC-002>
+    <VMX-MC-003 title="Letterboxed non-owner canvas, synchronous Ctrl+B r resize, and amber notice row" kind="req" key="VMX-MC-003">
+      <p><VMX-MC-003-RULE fact="true" status="impl/done">When clients of different sizes view the same desktop (under the desktop-sizing policy of spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core.xml#VMX-RSZ-009), the size-owning client's canvas MUST be the sole truth. Every non-owning client MUST display that exact owner canvas centered and letterboxed over quiet wallpaper (or cropped with `▸`/`▾` edge markers when the non-owner terminal is smaller) and MUST NEVER re-project its own layout over a PTY of another size so wide output lines are never lost. Pressing `Ctrl+B r` on an eligible non-owner MUST take ownership and flush the PTY resize synchronously so `stty size` reflects the new size immediately. The non-owner's size notice ("Size set by" / «Размер задаёт» `&lt;owner&gt; · &lt;W&gt;×&lt;H&gt; · Ctrl+B r —` "fit this terminal" / «подстроить под этот терминал», shortening to `· Ctrl+B r` when narrow) MUST sit in the amber row above the slim bar (mockup 21), while the slim bar itself keeps the session name and attached client count.</VMX-MC-003-RULE></p>
+      <VMX-MC-003-S1 title="Wider non-owner sees centered owner canvas above preserved slim bar and takes size synchronously" kind="scenario" key="VMX-MC-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Owner client A is 100×30 (label `tty1`) and non-owner client B is 140×40 viewing desktop 1 with a 95-column output line; then client B presses `Ctrl+B r` and runs `stty size`.</item>
+          <item>**THEN** Before `Ctrl+B r`, client B displays the 100×30 canvas centered and letterboxed with all 95 columns intact, the amber row above the slim bar shows "Size set by" / «Размер задаёт» `tty1 · 100×30 · Ctrl+B r —` "fit this terminal" / «подстроить под этот терминал», and the slim bar keeps `app · 2 clients` / `app · 2 клиента`; immediately after `Ctrl+B r`, `stty size` reports `40 140` synchronously.</item>
+        </list>
+      </VMX-MC-003-S1>
+    </VMX-MC-003>
+    <VMX-MC-004 title="View-only client input ignore notice and no Ctrl+B r offer" kind="req" key="VMX-MC-004">
+      <p><VMX-MC-004-RULE fact="true" status="impl/done">A view-only (`-r`) client MUST NEVER take desktop size and its non-owner amber size notice MUST NEVER offer `Ctrl+B r`. Pressing any interactive keystroke on a view-only client (other than detaching or local scroll navigation) MUST be ignored, display the short notice "View only — input is off" / «Только просмотр — ввод отключён», and NEVER disconnect the client.</VMX-MC-004-RULE></p>
+      <VMX-MC-004-S1 title="View-only client ignores typed keys with notice and stays connected" kind="scenario" key="VMX-MC-004-S1">
+        <list ordered="false">
+          <item>**WHEN** Client B attaches to `app` with `attach-session -r` while client A owns size 100×30; client B presses x.</item>
+          <item>**THEN** Client B's amber size notice omits `Ctrl+B r`; pressing x sends zero bytes to the pane, displays "View only — input is off" / «Только просмотр — ввод отключён», and keeps client B attached.</item>
+        </list>
+      </VMX-MC-004-S1>
+    </VMX-MC-004>
+    <VMX-MC-005 title="Normal status-0 client exits for detach, detach-client -a, and kill-session" kind="req" key="VMX-MC-005">
+      <p><VMX-MC-005-RULE fact="true" status="impl/done">Detaching (`Ctrl+B d` or `detach-client`), detaching all other clients (`detach-client -a -t X`, which MUST keep client `X` attached and detach every other client), and terminating the session (`kill-session`) MUST all end each affected client normally with exit status `0` and a tmux-style message — `[detached (from session &lt;name&gt;)]` / `[отключено от сессии &lt;name&gt;]` or `[session &lt;name&gt; closed]` / `[сессия &lt;name&gt; закрыта]` — NEVER failing with exit status `1` or a raw `not attached` error.</VMX-MC-005-RULE></p>
+      <VMX-MC-005-S1 title="detach-client -a keeps target client attached and kill-session exits clients with status 0" kind="scenario" key="VMX-MC-005-S1">
+        <list ordered="false">
+          <item>**WHEN** Clients A and B are attached to session `billing`; (a) run `detach-client -a -t A`; (b) reattach B and run `kill-session -t billing`.</item>
+          <item>**THEN** (a) client A remains attached while client B exits with status 0 and prints `[detached (from session billing)]` in EN or `[отключено от сессии billing]` in RU; (b) both clients exit with status 0 printing `[session billing closed]` in EN or `[сессия billing закрыта]` in RU.</item>
+        </list>
+      </VMX-MC-005-S1>
+    </VMX-MC-005>
+    <VMX-MC-006 title="Gate 2 automated multi-client real-PTY test suite and side-by-side live re-captures" kind="req" key="VMX-MC-006">
+      <p><VMX-MC-006-RULE fact="true" status="impl/done">Before Gate 2 acceptance, the repository MUST contain an automated two- and three-client integration test suite running scenarios 1–19 of the multi-client model against a real `vibemux` server and real child PTYs, with every scenario passing, accompanied by live side-by-side two-client re-captures proving defects M1, M2, M5, and M8 are resolved.</VMX-MC-006-RULE></p>
+      <VMX-MC-006-S1 title="Two- and three-client real-PTY suite passes all 19 scenarios alongside M1/M2/M5/M8 re-captures" kind="scenario" key="VMX-MC-006-S1">
+        <list ordered="false">
+          <item>**WHEN** Execute the automated multi-client real-PTY integration suite (2 and 3 attached clients of differing sizes, read-write and view-only) covering scenarios 1–19 and produce side-by-side live captures for M1, M2, M5, and M8.</item>
+          <item>**THEN** 19/19 scenarios pass with zero skipped assertions and side-by-side captures confirm inline rename, letterboxed non-owner canvas with preserved slim bar, and view-only notice.</item>
+        </list>
+      </VMX-MC-006-S1>
+    </VMX-MC-006>
+  </VMX-MC-SEC>
+</spec>

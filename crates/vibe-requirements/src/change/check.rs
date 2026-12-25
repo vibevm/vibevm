@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-ORIGIN-CAPTURE");
 
 use super::drift::origin_rows;
@@ -65,7 +66,7 @@ fn checked_operations(
         }
     }
     origin_problems(origin_rows(selected, &saved.manifest)?, problems);
-    let model = read_declared_model(selected, saved.manifest)?;
+    let model = read_declared_model(selected, saved.manifest, &saved.input_observations)?;
     let docs = read_documents(selected, &model)?;
     let fold = super::plan_fold(&model, &docs, true);
     for d in fold

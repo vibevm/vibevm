@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <preservation title="Spec preservation">
+    <p><SPEC-PRESERVATION fact="true" status="impl/done">The VibeSDD protocol, skills and authoring guide treat the project baseline alone as the record of accepted behavior, including planned requirements (spec/plan until implementation) and design facts with decision record ids. Keep external provenance outside the repository. Preserve every scenario, vector, literal, default, limit, refusal and binding across folds and transfers. Map source units to destinations or explicit reasoned removals. Replace or remove current text instead of replaying waves. Integrate the baseline before or with its code. For kernel support see PROP-087#FOLD-LANDING (`fold --plan-only` and its `landing_map`) and PROP-087#MERGE-GATE (`close`, `close --abandon` and `check --merge-gate`).</SPEC-PRESERVATION></p>
+  </preservation>
+</spec>

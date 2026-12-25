@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-e46c07daa20214e729e9c6073710c62f"
+selected_node = "."
+slug = "restore-prop-107"
+title = "Restore PROP-107 shared editor Word chrome"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

@@ -1,0 +1,685 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">PROP-108 — Workspace TUI Git in the editor: blame, review and change marks</title>
+  <scope title="1. Scope and boundaries">
+    <p><GIE-SCOPE fact="true" status="impl/done">PROP-108 covers Git inside the workspace editor (SourceEditor and MarkdownEditor) and the blame column of the Files F3 viewer and the shared diff. It covers live change marks against a chosen base, anchors and durable marks, change navigation, external-change reload and hunk review (accept, unstage, reject, move to a list). It also covers the hunk popup, inline review with three views and six bases, line blame with age tints and a detail popup, and the keys, ribbon and latency and wire-byte gates for all of these. It fills the Git blame provider seam that PROP-099 EDITOR-EMBEDDABLE-WIDGET-AND-SOURCE names on TextEditorWidget. Editor core rules stay in PROP-099. Comparison screens, limits and widths stay in PROP-105.</GIE-SCOPE></p>
+    <p><GIE-SEAMS fact="true" status="impl/done">Five seams are published for the structural-editor work:
+- S-50, the range shift core, in editor/anchors.rs.
+- S-03, L2 remap and L3 cold-start anchors, in editor/anchors_l2_l3.rs.
+- S-223, the durable MarkStore, in vibe-wt marks with an editor adapter.
+- S-34, LineMap { base }, in editor/line_map.rs.
+- S-225, the review facade, in file_edit_session/review_ops.rs.
+S-50, S-03 and S-223 shipped first, S-34 second and S-225 third. All five are on main.</GIE-SEAMS></p>
+    <p><GIE-BOOKMARKS-BOUNDARY fact="true" status="impl/done">This feature set builds no bookmarks and no comments. The structural-editor work builds bookmarks on S-03 and S-223, and comments belong to separate work. The bookmark chords stay reserved and unbound in the editor shell: Alt+M bookmark.toggle, Ctrl+F11 bookmark.named and Shift+F11 bookmark.list.</GIE-BOOKMARKS-BOUNDARY></p>
+    <p><GIE-CUT-LINE fact="true" status="impl/done">If scope must shrink, the extended F5 ancillary lists are cut first. The Changes list and the anchored back stack stay at a minimum. The five seams, inline review, the hunk popup, the changelist integration and blame are never cut. Nothing was cut, and all of them shipped.</GIE-CUT-LINE></p>
+    <p><GIE-FOLLOW-ON fact="true" status="spec/plan">A follow-on of four waves, «History and editing in the diff», adds:
+- a local-history screen for a file, a directory and a deleted file;
+- a right «History» panel and a full panel host;
+- selection history and per-line attribution from local history, so an uncommitted line can read like «14:02 сохр.»;
+- editing in the right side of the diff, Commit included (PROP-105 DIFF-BOUNDARY).
+Until then, uncommitted lines use the local labels of GIE-BLAME-LOCAL.</GIE-FOLLOW-ON></p>
+    <p><GIE-DIFF-RIGHT-EDIT fact="true" status="spec/plan">Direct editing in the right pane of the unified diff, which PROP-105 DIFF-BOUNDARY assigns here, is estimated at 2 waves and 1,400–2,000 lines. It needs these changes:
+- extract an EditableFileBuffer from FileEditSession;
+- make FillerMapProjection mutable;
+- tint backgrounds through the end of the line;
+- run two SyntaxEngine instances;
+- debounce a live re-diff;
+- disambiguate Commit raw_hunks and Ctrl+S.
+The diff already provides the DiffProjection and style-priority seams, e to open the editor at the same line, and reversible hunk and line revert.</GIE-DIFF-RIGHT-EDIT></p>
+  </scope>
+  <anchors title="2. Anchors and durable marks">
+    <p><GIE-S50-TYPES fact="true" status="impl/done">editor/anchors.rs publishes the following types:
+- Bias { Left, Right } and Unit { Bytes, Chars };
+- MoveHint { from: Range, to };
+- Edit&lt;'a&gt; { rec: &amp;'a SpliceRecord, undo_of: Option&lt;u64&gt;, moved: Option&lt;&amp;'a MoveHint&gt; }, where Edit::new(rec) sets moved = None;
+- Shifted { Live(Range&lt;usize&gt;), Deleted { at: usize, version: u64 } }.
+All three Edit fields exist now. moved stays None in this feature set and in the first two structural-editor waves. Decided at Gate 1, K-01 (a).</GIE-S50-TYPES></p>
+    <p><GIE-S50-SHIFT fact="true" status="impl/done">shift is O(1) and allocates nothing. Below, the edit replaces [a, b).
+- With a MoveHint, a range inside from moves rigidly, in either unit.
+- At a pure insertion at position a, a point or range start at a with Left bias stays, and one with Right bias moves after the insert.
+- A point anchor p stays when p &lt; a, or p == a with Left. It shifts by the length delta when p &gt; b, or p == b with Right. Any other point becomes Deleted { at: a, version }.
+- A range wholly before or after the edit shifts.
+- A partial overlap clamps to the surviving part and excludes the replacement text. The start is r.start if r.start &lt; a, else the new end. The end is the shifted r.end if r.end &gt; b, else a.
+- A range that collapses becomes Deleted.</GIE-S50-SHIFT></p>
+    <p><GIE-SPLICE-JOURNAL fact="true" status="impl/done">The document splice journal keeps at most 64 records. An insert over 64 KiB clears the journal and forces a rebuild. splice_records_since returns None on a gap. UndoEntry tracks applied_version and refreshes it on redo, and undo emits undo_of = Some(applied_version). MarkdownEditor turns the journal on when it is created, for unnamed documents too, so it feeds AnchorRegistry the same way SourceEditor does. Text storage follows PROP-099 EDITOR-TEXT-DOCUMENT-AND-ENCODING.</GIE-SPLICE-JOURNAL></p>
+    <p><GIE-S03-FINGERPRINT fact="true" status="impl/done">The editor AnchorFingerprint holds line_hint, col_hint, line_hash, before_hash, after_hash, struct_path, file_sha256, git_blob, snippet, bias, end_bias (a plain Bias), range_len and unit. Line hashes are FNV-1a 64 over the line bytes without CR or LF. The file hash is SHA-256. Resolution yields ResolvedAnchor { Exact, Shifted, Uncertain, Lost { line_hint } }.</GIE-S03-FINGERPRINT></p>
+    <p><GIE-S03-L3 fact="true" status="impl/done">resolve_l3 cold-starts an anchor and tries these steps in order:
+1. A matching file sha256 gives Exact.
+2. An old-text callback, by sha or git_blob, feeds L2.
+3. A struct_path resolver gives Shifted.
+4. The scan.
+The editor-side MarkStore trait offers put, list and remove.</GIE-S03-L3></p>
+    <p><GIE-S223-MODEL fact="true" status="impl/done">The vibe-wt marks model has no UI dependency. It defines:
+- MarkId(String), with generate;
+- DocKey { Git { place_id, rel_path }, Standalone { canonical_path } };
+- StoredMarkKind { Bookmark, ReviewNote, Problem, Custom(String) };
+- AnchorBias;
+- a fingerprint whose end_bias is Option&lt;AnchorBias&gt; and whose file_sha256 is stored as hex;
+- StoredMarkRecord { id, doc, kind, fingerprint, note, updated_epoch_ms }.</GIE-S223-MODEL></p>
+    <p><GIE-S223-LOCATION fact="true" status="impl/done">Where marks live:
+- A Git document stores marks in &lt;git_common_dir&gt;/vwt/marks/marks.json, with marks.lock beside it.
+- A document outside Git uses &lt;vwt_data_dir&gt;/marks/nogit/.
+Discovery makes no preview writes. If Git reports that the path is not a repository while a .git marker exists in any ancestor, discovery fails and never falls back to standalone. Any other Git error propagates.
+Only schema 1 loads, with unknown fields rejected. Any other schema fails with «unsupported marks schema».
+A Git rel_path must be a safe relative path with no \ or : and no .git component. A standalone key must be absolute.</GIE-S223-LOCATION></p>
+    <p><GIE-S223-WRITES fact="true" status="impl/done">A write takes the lock with a 2 s deadline and a 10 ms retry. It writes a temp file, calls sync_all, persists the file and then calls sync_all on the directory. Files open with O_NOFOLLOW at mode 0600, and directories are 0700. Symlinks and junctions are refused. Reads (list, get, list_all) create nothing. The store offers put, update_fingerprint, rename_doc and remove.</GIE-S223-WRITES></p>
+    <p><GIE-S223-SECRETS fact="true" status="impl/done">The store strips snippet from any record whose path matches is_secret_path. Secret paths are defined by PROP-101 LOCAL-HISTORY-SECRETS-AND-BINARIES. The editor adapter stores no snippet, struct_path or git_blob for any file: its put clears snippet and struct_path, and its fingerprint conversion never fills git_blob.</GIE-S223-SECRETS></p>
+    <p><GIE-S223-RESTORE fact="true" status="impl/done">The editor adapter restores stored marks through resolve_l3. When a document is renamed, it moves the document's marks with rename_doc_marks.</GIE-S223-RESTORE></p>
+    <GIE-ANCHOR-REGISTRY title="Anchor registry and undo" kind="req" key="GIE-ANCHOR-REGISTRY">
+      <p><GIE-ANCHOR-REGISTRY-RULE fact="true" status="impl/done">AnchorRegistry (alias AnchorSet) offers insert, get, retain, reset_document, remove, rebind, sync and apply_edit. apply_edit drops the MoveHint for anchors in Unit::Chars, so a byte hint never moves them. A Deleted anchor keeps a snapshot of its range. An edit whose undo_of equals the deleting version restores that exact range. A version gap marks every entry NeedsRemap. A gap is rec.version != version + 1, or edits_since returning None.</GIE-ANCHOR-REGISTRY-RULE></p>
+      <GIE-ANCHOR-REGISTRY-S1 title="Delete, undo, redo, undo" kind="scenario" key="GIE-ANCHOR-REGISTRY-S1">
+        <list ordered="false">
+          <item>**GIVEN** an anchor on a range</item>
+          <item>**WHEN** the range is deleted, the delete is undone, redone and undone again</item>
+          <item>**THEN** after each undo the anchor holds exactly the original range, and after the redo it is Deleted</item>
+        </list>
+      </GIE-ANCHOR-REGISTRY-S1>
+      <GIE-ANCHOR-REGISTRY-S2 title="Journal gap" kind="scenario" key="GIE-ANCHOR-REGISTRY-S2">
+        <list ordered="false">
+          <item>**GIVEN** anchors on a document</item>
+          <item>**WHEN** more than 64 edits, or one insert over 64 KiB, pass before the next sync</item>
+          <item>**THEN** the journal reports a gap and every anchor becomes NeedsRemap</item>
+        </list>
+      </GIE-ANCHOR-REGISTRY-S2>
+    </GIE-ANCHOR-REGISTRY>
+    <GIE-S03-L2 title="L2 remap" kind="req" key="GIE-S03-L2">
+      <p><GIE-S03-L2-RULE fact="true" status="impl/done">remap_l2 runs a diff only when three conditions hold: both texts are at most 512 KiB, both are at most 10,000 lines, and sha256(old) equals the fingerprint's file_sha256. Otherwise it falls back to a fingerprint scan. The diff is DiffDocument::compare with WhitespaceMode::None. A context pair whose line hash matches gives Shifted if the slices are equal, else Uncertain. Without such a pair, the scan runs inside the change block, then over the whole file. Scan scores:
+- a line-hash match scores 3, plus 0–2 for matching neighbours;
+- a match on both neighbours alone scores 1.
+Results:
+- Uncertain for a tie (resolved to the line nearest line_hint), a score below 3 or a length mismatch;
+- Shifted otherwise;
+- Lost { line_hint } when there is no candidate.</GIE-S03-L2-RULE></p>
+      <GIE-S03-L2-S1 title="Duplicate lines" kind="scenario" key="GIE-S03-L2-S1">
+        <list ordered="false">
+          <item>**GIVEN** a fingerprint on a line that has an identical duplicate elsewhere</item>
+          <item>**WHEN** the text changes so that both copies score the same</item>
+          <item>**THEN** the anchor resolves Uncertain at the copy nearest line_hint</item>
+        </list>
+      </GIE-S03-L2-S1>
+      <GIE-S03-L2-S2 title="Deleted line" kind="scenario" key="GIE-S03-L2-S2">
+        <list ordered="false">
+          <item>**GIVEN** a fingerprint on a line</item>
+          <item>**WHEN** that line is deleted</item>
+          <item>**THEN** the anchor resolves Lost { line_hint }</item>
+        </list>
+      </GIE-S03-L2-S2>
+      <GIE-S03-L2-S3 title="Large text" kind="scenario" key="GIE-S03-L2-S3">
+        <list ordered="false">
+          <item>**GIVEN** a text over 512 KiB</item>
+          <item>**WHEN** remap runs</item>
+          <item>**THEN** no diff runs and the fingerprint scan decides</item>
+        </list>
+      </GIE-S03-L2-S3>
+    </GIE-S03-L2>
+  </anchors>
+  <line-map title="3. Live line map and change marks">
+    <p><GIE-S34-BASE fact="true" status="impl/done">CompareBase has the variants Head { oid: Option }, Index { digest }, Branch { name, oid }, Revision { spec, oid }, LocalHistory { id, sha256, label }, Disk { sha256 } and BeforeExternal { id: Option, sha256 }. Head is the default. identity() gives each base a stable string, for example head:…, index:…, branch:&lt;len&gt;:&lt;name&gt;:&lt;oid&gt;, revision:…, disk:… and external:….</GIE-S34-BASE></p>
+    <p><GIE-S34-KEY fact="true" status="impl/done">LineMapKey is (doc_epoch, doc_version, base_id, cl_revision). A map whose base_id differs from the current base identity is Unavailable(«comparison base changed»). LineMapStatus is Ready, Binary, TooLarge { max_bytes, max_lines } or Unavailable(reason). TooLarge normally reports 512 KiB and 10,000 lines. When the hard cap applies it reports 8 MiB and no line cap. These are the limits of PROP-105 DIFF-LIMITS.</GIE-S34-KEY></p>
+    <p><GIE-S34-HUNKS fact="true" status="impl/done">Each LineMapHunk holds:
+- id, the 0-based ordinal of the hunk within the map;
+- old_lines and new_lines, 0-based half-open line ranges in the base and the buffer; a pure deletion at gap at has new_lines at..at;
+- new_bytes, the UTF-8 byte span in the buffer, shifted by S-50 between recomputes;
+- kind;
+- whitespace_only;
+- stale, false when computed and true after an edit touches the hunk, until the next publication.
+Hunk kinds:
+- Added when the old side is empty.
+- DeletedBetween when the new side is empty.
+- WhitespaceOnly when the line counts match and a WhitespaceMode::All compare shows no change.
+- Modified otherwise.
+Queries:
+- old_to_new and new_to_old, with _nearest forms;
+- hunk_at_new_line, which checks direct lines first and then the deletion anchor;
+- next_hunk_line, which does not wrap;
+- change_lines, overview_markers (MarkKind::Change) and has_stale.</GIE-S34-HUNKS></p>
+    <p><GIE-S34-EDIT fact="true" status="impl/done">Between recomputes, apply_edit shifts hunks with the S-50 core using (Left, Right) bias. It marks touched hunks stale and recomputes line numbers in O(hunks). Inline review does not draw stale hunks (GIE-R5-PAIRED), and review operations refuse them (GIE-S225-HUNKS).</GIE-S34-EDIT></p>
+    <p><GIE-S34-SERVICE fact="true" status="impl/done">LineMapService computes in the background on open, on save and after a 200 ms pause in typing. A new request invalidates the current map at once, even during the debounce. A reply for an older key is dropped.</GIE-S34-SERVICE></p>
+    <p><GIE-LIVE-MAP fact="true" status="impl/done">The editor keeps a live LineMap for dirty and clean buffers alike. Its hunks drive the Change lane in the gutter and the MarkKind::Change markers in the overview. The Change lane is allocated whenever the file has a Git base, not when the first mark appears, so the text does not move when marks come and go. Zen has no Change lane. In lists mode a checkbox lane sits beside it. LiveGitChanges keeps the Git client's full FileChanges (hunk keys, stage state and list membership) to supply stage state and lists.</GIE-LIVE-MAP></p>
+    <p><GIE-CHANGE-SIGNS fact="true" status="impl/done">Change lane signs:
+On T0:
+- unstaged: + added, ~ modified, _ deleted, . whitespace-only;
+- staged: A, M, D, W.
+On T1–T3:
+- whitespace-only shows W when staged; unstaged it shows «.» in a wide lane and «·» otherwise;
+- a deletion shows D when staged; unstaged it shows «_» in a wide lane and «▁» otherwise;
+- a hunk of an inactive list shows ┆ (unstaged) or ┊ (staged);
+- any other change shows ▌ (unstaged) or ▏ (staged).
+REVERSED marks a change only when the collapsed selection_in_change is set in lists mode. Decided at Gate 1, Q4 (a).</GIE-CHANGE-SIGNS></p>
+    <p><GIE-CHANGE-COLORS fact="true" status="impl/done">A change that belongs to a list takes that list's changelist style. Any other change uses the page style with the change-added, change-modified (whitespace-only included) or change-deleted colour as its foreground. The change column sits 2 cells plus the fold lane from the right edge of the gutter, so a line number, a sign and the text keep a gap: «7 D let», never «7Dlet».</GIE-CHANGE-COLORS></p>
+    <p><GIE-CHANGE-STATUS fact="true" status="impl/done">The status bar describes the change under the caret: «list: name (inactive)» / «список: … (неакт.)» and « · staged» / « · в индексе». The compact form is «индекс».</GIE-CHANGE-STATUS></p>
+    <GIE-S34-PARITY title="Parity with git diff" kind="req" key="GIE-S34-PARITY">
+      <p><GIE-S34-PARITY-RULE fact="true" status="impl/done">LineMap hunks equal the hunks of git diff -U0 HEAD for the same file.</GIE-S34-PARITY-RULE></p>
+      <GIE-S34-PARITY-S1 title="Added, modified, deleted" kind="scenario" key="GIE-S34-PARITY-S1">
+        <list ordered="false">
+          <item>**GIVEN** a tracked file with added, modified and deleted lines and pure deletions at the start and at the end</item>
+          <item>**WHEN** LineMap compares it with HEAD</item>
+          <item>**THEN** its hunks equal those of git diff -U0 HEAD</item>
+        </list>
+      </GIE-S34-PARITY-S1>
+      <GIE-S34-PARITY-S2 title="Final newline" kind="scenario" key="GIE-S34-PARITY-S2">
+        <list ordered="false">
+          <item>**GIVEN** a file without a trailing newline</item>
+          <item>**WHEN** a final newline is added or removed</item>
+          <item>**THEN** LineMap and git diff -U0 HEAD agree</item>
+        </list>
+      </GIE-S34-PARITY-S2>
+      <GIE-S34-PARITY-S3 title="Rename" kind="scenario" key="GIE-S34-PARITY-S3">
+        <list ordered="false">
+          <item>**GIVEN** a file renamed with git mv and then edited</item>
+          <item>**WHEN** LineMap compares it with the HEAD blob of the old path</item>
+          <item>**THEN** its hunks equal git's</item>
+        </list>
+      </GIE-S34-PARITY-S3>
+    </GIE-S34-PARITY>
+  </line-map>
+  <navigation title="4. Change navigation">
+    <p><GIE-F5-CHANGES fact="true" status="impl/done">F5 (goto.open) opens an M1 List titled «Changes» / «Изменения», max_width 64, max_height 24.
+- Each row reads «{line, right-aligned}  {sign}  {trimmed text} · {stage}».
+- The stage is «staged» / «в индексе», «partial» / «частично» or «unstaged» / «вне индекса».
+- The sign is the exact Change lane sign for the tier, so a staged whitespace-only change shows W.
+- On T0, every row other than the selected one gets one extra leading space, because the monochrome cursor takes a column on the selected row.
+- A separator of ─ (- on T0), min(columns, 32) cells long and not selectable, comes before «Outline» / «Структура» and «Go to line» / «К строке».
+With no changes, F5 falls back to Go to line (Ctrl+G).</GIE-F5-CHANGES></p>
+    <p><GIE-F5-STEP fact="true" status="impl/done">After a change is chosen in F5, Alt+PageDown and Alt+PageUp (goto.next, goto.prev) step through changes and wrap from last to first and from first to last. After Outline is chosen they step through the outline. Before any choice they step through the outline first, then changes. A jump centres the target line.</GIE-F5-STEP></p>
+    <p><GIE-NAV-ANCHORED fact="true" status="impl/done">The editor's back and forward stack (Alt+← and Alt+→) holds up to 64 entries. Each entry is a live anchor plus its fingerprint, and closing a file turns that file's entries into fingerprints. Going back or forward resolves the entry:
+- Uncertain shows «Approximate position» / «Примерная позиция».
+- Lost shows «Position lost; using saved line» / «Позиция потеряна, переход к сохранённой строке».</GIE-NAV-ANCHORED></p>
+    <p><GIE-F5-EXTENDED-LISTS fact="true" status="spec/plan">Which lists F5 adds beyond Changes, Outline and Go to line is not yet defined; it is defined before the wave that builds it. Today F5 holds those three only.</GIE-F5-EXTENDED-LISTS></p>
+  </navigation>
+  <reload title="5. External change reload">
+    <p><GIE-RELOAD-TRIGGERS fact="true" status="impl/done">External changes are detected without a file-system watcher and without a notify dependency. The check runs on four triggers:
+- focus return, with FocusGained routed from the shell;
+- before save;
+- a poll during frames, at least 2 s apart;
+- explicit notification.
+Outcomes are Unchanged, ReloadedClean, Conflict and Unavailable. A new file that is still missing on disk is Unchanged. A non-regular file is an error. A poll with an unchanged stamp and no open conflict reads nothing. Every other trigger reads and hashes the file.</GIE-RELOAD-TRIGGERS></p>
+    <p><GIE-RELOAD-READ fact="true" status="impl/done">A reload read is bounded by the editor limit: 2 MiB for Markdown and 100 MiB for source. Past the limit it fails with «File exceeds editor size limit». A file that changes during the read fails with «File changed while opening» or «File changed while reading». If the SHA is the same, only the stamp is refreshed.</GIE-RELOAD-READ></p>
+    <p><GIE-RELOAD-CLEAN fact="true" status="impl/done">A clean buffer reloads silently, but lossy decoding is refused («Lossy decoding» / «Декодирование с потерями»). On reload:
+- the new disk bytes are recorded in local history as an ExternalChange;
+- the caret line is remapped through L2 (Unit::Chars, Right bias);
+- the scroll offset is kept;
+- the previous saved text becomes the «Before external edit» base;
+- anchors are reset and Git state refreshes.
+The notice reads «Reloaded external change» / «Файл обновлён снаружи».</GIE-RELOAD-CLEAN></p>
+    <p><GIE-RELOAD-ACTIONS fact="true" status="impl/done">Reload first checks that the disk hash is still the one the modal was shown for. It records the unsaved buffer in local history through the opened hook (PROP-101 LOCAL-HISTORY-MUTATION-HOOKS) and then replaces the buffer. Compare opens a read-only diff of the disk text against the buffer.</GIE-RELOAD-ACTIONS></p>
+    <p><GIE-RELOAD-ERRORS fact="true" status="impl/done">A failed reload shows «Cannot reload file: …» / «Не удалось перечитать файл: …», once for each distinct reason.</GIE-RELOAD-ERRORS></p>
+    <p><GIE-SAVE-GUARD fact="true" status="impl/done">Save is refused in Original («Read-only»). Otherwise save runs these checks in order:
+1. The pre-save check. A clean reload stops the save with the reload notice. A conflict stops it with «File changed externally; save refused» / «Файл изменён снаружи; сохранение отменено».
+2. A stamp re-check through local history's conflict check.
+A new file is written with persist_noclobber. A successful save clears the «Before external edit» base.</GIE-SAVE-GUARD></p>
+    <GIE-RELOAD-DIRTY title="Dirty buffer conflict" kind="req" key="GIE-RELOAD-DIRTY">
+      <p><GIE-RELOAD-DIRTY-RULE fact="true" status="impl/done">When a dirty buffer meets an external change, the disk bytes are recorded in local history as an ExternalChange. An M1 Danger modal then opens (PROP-104 UI-MODAL), max_width 72, max_height 12:
+- title «File changed externally» / «Файл изменён снаружи»;
+- warning «Reload replaces unsaved changes.» / «Перечитывание заменит несохранённые изменения.»;
+- buttons «Reload» / «Перечитать» (destructive), «Keep buffer» / «Оставить буфер» and «Compare» / «Сравнить».
+Focus starts on Keep buffer, and Esc keeps the buffer. Left, Right, Tab and BackTab move focus. Enter or a click chooses. After Keep, the modal does not open again for the same disk hash.</GIE-RELOAD-DIRTY-RULE></p>
+      <GIE-RELOAD-DIRTY-S1 title="Focus return" kind="scenario" key="GIE-RELOAD-DIRTY-S1">
+        <list ordered="false">
+          <item>**GIVEN** unsaved edits and a disk file changed by another program</item>
+          <item>**WHEN** focus returns to the editor</item>
+          <item>**THEN** the modal opens with Keep buffer focused, and Esc leaves the buffer untouched</item>
+        </list>
+      </GIE-RELOAD-DIRTY-S1>
+      <GIE-RELOAD-DIRTY-S2 title="Save after keep" kind="scenario" key="GIE-RELOAD-DIRTY-S2">
+        <list ordered="false">
+          <item>**GIVEN** the user chose Keep buffer</item>
+          <item>**WHEN** the user saves</item>
+          <item>**THEN** the pre-save check opens the choices again, and the save is refused with «File changed externally; save refused» / «Файл изменён снаружи; сохранение отменено»</item>
+        </list>
+      </GIE-RELOAD-DIRTY-S2>
+    </GIE-RELOAD-DIRTY>
+  </reload>
+  <review title="6. Review operations">
+    <p><GIE-CL-SETTINGS fact="true" status="impl/done">Review follows the Git client's workflow settings in the user file under [vibe.git]:
+- commit-mode: Staging by default; a repository override in &lt;git_common_dir&gt;/vwt/settings.toml (schema 1) wins over the user file;
+- accept-commits-immediately: default false;
+- accept-message-template: default «edit: {path}»;
+- accept-run-hooks: default true.
+Lists are hidden in Staging mode. The change model is PROP-098 GIT-CLIENT-CHANGE-MODEL.</GIE-CL-SETTINGS></p>
+    <p><GIE-CL-ACCEPT fact="true" status="impl/done">«Принять» / Accept on a hunk stages that hunk, in both modes. With accept-commits-immediately = true it instead commits exactly that hunk past the index and keeps the rest of the index. The commit message is the list comment or else the accept-message-template. Hooks run according to accept-run-hooks. One vwt undo reverts the commit.</GIE-CL-ACCEPT></p>
+    <p><GIE-CL-FACADE fact="true" status="impl/done">The editor reads and changes Git state only through the client facade:
+- file_changes, stage_selection, unstage_selection, preview_stage_selection, move_to_changelist, accept_hunk and resolve_accept_message;
+- reanchor_place, for checkbox selections;
+- inspect_accept_all and accept_hunks_bulk_checked, for accepting a whole file.
+accept_hunk itself commits when immediate is on. The editor does not call commit_hunk.</GIE-CL-FACADE></p>
+    <p><GIE-S225-HUNKS fact="true" status="impl/done">review_hunks returns ReviewHunk { key, span, dirty, saved }. A missing map refuses with «Refresh changes / Обновите изменения», and a stale one with «Changes stale; refresh / Обновите изменения». Whether a hunk is dirty comes from a separate disk-to-buffer LineMap, where a zero-length range counts as overlapping at its edge. A hunk has a saved target only when exactly one Git client hunk has a disk range equal to the span and HEAD lines (on the HEAD base) or index lines (on the Index base) equal to the old lines.</GIE-S225-HUNKS></p>
+    <p><GIE-S225-INDEXABLE fact="true" status="impl/work">Accept, unstage, move and accept-all need a HEAD or Index base. On any other base the refusal names Reject («Отклонить»), the action that works on every base, and never points to Restore, which no longer exists. Today the code refuses with «Requires HEAD or Index; use Restore / Нужна база HEAD или индекс: Вернуть как было», which names the removed Restore action.</GIE-S225-INDEXABLE></p>
+    <p><GIE-S225-RECHECK fact="true" status="impl/done">Before accept, unstage, move or accept-all acts, it re-reads file_changes and requires the same revision, mode and disk SHA. Otherwise it refuses with «Git changed; refresh / Обновите изменения Git».</GIE-S225-RECHECK></p>
+    <p><GIE-UNSTAGE fact="true" status="impl/done">Unstage (review.unstage) uses preview_stage_selection to find the single index hunk whose key fields match, and unstages it. It refuses with «No exact index hunk» or «Ambiguous index hunk».</GIE-UNSTAGE></p>
+    <p><GIE-MOVE-LIST fact="true" status="impl/done">Move to changelist works only in lists mode; otherwise it refuses with «Not in changelists mode». In the popup, m opens «Move to list» / «Перенести в список». If there is no other list it shows «No other lists / Нет других списков».</GIE-MOVE-LIST></p>
+    <p><GIE-CHECKBOXES fact="true" status="impl/done">In lists mode on a HEAD or Index base, a checkbox appears only beside a saved, unambiguous hunk that belongs to a list. An unsaved hunk shows its sign without a box. Toggling, by click or command, writes the Git client's selection for the place, the same store the Git client screens use. It refuses with «No saved selection», or with «Selection changed» if the stored selection has moved.</GIE-CHECKBOXES></p>
+    <p><GIE-ACCEPT-ALL-PLAN fact="true" status="impl/done">inspect_accept_all returns BulkAcceptPlan { mode, immediate, eligible_hunks, excluded_ambiguous_count, list_breakdown, is_split_across_lists, active_list_hunks, message_proposal, file_revision }. Each list_breakdown entry is BulkListSlice { list_id, list_name, active, hunk_keys }. accept_hunks_bulk and accept_hunks_bulk_checked return Staged (with dry_run) or Committed { message, message_source, run_hooks, report }. They refuse with one of:
+- «empty bulk selection»;
+- «stale bulk snapshot»;
+- «stale, staged or ambiguous HEAD-to-worktree target»;
+- «duplicate hunk»;
+- «invalid HEAD-to-worktree ordinal».</GIE-ACCEPT-ALL-PLAN></p>
+    <p><GIE-ACCEPT-ALL-MODAL fact="true" status="impl/done">The M1 modal is titled «Accept file changes» / «Принять изменения файла».
+- With immediate on, Accept all first refuses while lines are selected («Clear selected lines first / Снимите выделение строк»). Its first row reads «One commit: {n} {noun}{list}.» / «Один коммит: {n} {noun}{list}.». {list} is « from list "{name}"» / « из списка «{name}»» in lists mode and empty in Staging mode. It names the active list when hunks are split across lists, else the file's list. The next row is «Message: {message}» / «Сообщение: {message}».
+- With immediate off, the row reads «Stage: {n} {noun}.» / «В индекс: {n} {noun}.».
+- n counts the targets when immediate is on, and all hunks of the file otherwise.
+- The English noun is «change» for 1 and «changes» otherwise. The Russian noun is «изменений» when n mod 100 is 11–14, «изменение» when n mod 10 is 1, «изменения» when n mod 10 is 2–4, and «изменений» otherwise.
+- A «Not included:» / «Не войдут:» block lists only the counts above zero:
+  - unsaved hunks: «  {u} unsaved — save first» / «  {u} несохранённое — сначала сохраните» when u mod 10 is 1 and u mod 100 is not 11, otherwise «  {u} несохранённых — сначала сохраните»;
+  - when hunks are split across lists, one row for each other non-empty list: «  {c} from list "{name}"» / «  {c} из списка «{name}»»;
+  - with immediate on only, ambiguous hunks: «  {a} ambiguous» / «  {a} неоднозначных».
+- Buttons: Accept / Принять, Save and accept / Сохранить и принять (only when there are unsaved hunks) and Cancel / Отмена.</GIE-ACCEPT-ALL-MODAL></p>
+    <p><GIE-ACCEPT-ALL-CONFIRM fact="true" status="impl/done">Confirm inspects the file again and stops with «Plan changed; reselect» if anything has moved. With immediate on it calls accept_hunks_bulk_checked with immediate_override Some(true) and the expected revision. Otherwise the whole path goes through stage_selection.</GIE-ACCEPT-ALL-CONFIRM></p>
+    <p><GIE-REJECT fact="true" status="impl/done">Reject («Отклонить») turns the hunk back to the base text in the buffer as a single edit that Ctrl+Z undoes. Source uses replace. Markdown uses apply_doc_edit and keeps the trailing EOL at the end of the file. Reject works on any base, including bases that cannot be staged. Before the edit:
+- it captures a BeforeRollback snapshot (label «Review rollback», op id review-{pid}-{nanos}) under PROP-101 LOCAL-HISTORY-MUTATION-HOOKS;
+- it re-checks key, base and bytes («Buffer changed; reselect»);
+- it re-checks the history policy («History policy changed»).
+If the history capture fails, or the buffer cannot be encoded without loss, Reject stops and the buffer stays untouched.</GIE-REJECT></p>
+    <p><GIE-REJECT-PREFLIGHT fact="true" status="impl/done">preflight_reversible_revert returns WillCapture or Excluded(RevertExcludeReason). The reasons are Disabled, SecretPath, BinaryContent, ExceedsMaxSize { bytes, limit } and IgnoredPath. It checks, in order: secret path, disabled history, binary content, max_save_bytes and ignored path, all without opening the store. A file outside Git, or any file when include_gitignored is set, counts as not ignored. Otherwise git check-ignore -q decides. An exit code other than 0 or 1 refuses with «Cannot determine history policy».</GIE-REJECT-PREFLIGHT></p>
+    <p><GIE-REJECT-PARITY fact="true" status="impl/work">Reject followed by Save leaves the same file bytes, index and git diff --cached as git checkout -p on the same hunk in a clone of the repository. The vibe-wt reversible revert has this parity test: reverting one of two hunks matches checkout -p answered y then n. Today no test drives the editor's own path of buffer reject, then Save, against checkout -p.</GIE-REJECT-PARITY></p>
+    <p><GIE-REJECT-CONFIRM fact="true" status="impl/done">A single reject that will capture history runs at once. Reject all, and any reject whose history is excluded, asks first through M1 Danger:
+- title «Reject change?» / «Отклонить правку?» or «Reject all?» / «Отклонить всё?»;
+- the text «Buffer only. Undo with Ctrl+Z.» / «Только в буфере. Отмена: Ctrl+Z.»;
+- when history is excluded, also «No history snapshot: {reason}» / «Без снимка истории: {reason}», with reason as in GIE-REJECT-REASON.</GIE-REJECT-CONFIRM></p>
+    <p><GIE-REJECT-REASON fact="true" status="impl/work">The excluded-history reason in the reject confirmation is a user-facing phrase in English and Russian, one for each RevertExcludeReason: history disabled, secret path, binary content, file over the size limit (with its size and the limit), and ignored path. It is never a Rust variant name. The wording of each reason phrase is set in the copy table before the fix ships. Today the code prints the Rust Debug form of the variant, for example «SecretPath» or «ExceedsMaxSize { bytes: …, limit: … }».</GIE-REJECT-REASON></p>
+    <p><GIE-REVIEW-FAILED fact="true" status="impl/done">A review failure opens «Review failed» / «Ошибка рецензирования».</GIE-REVIEW-FAILED></p>
+    <p><GIE-REVIEW-ERRORS fact="true" status="impl/work">Every review error shows in the user's UI language only, never as a combined «English / Russian» string. This applies to the messages quoted in GIE-S225-HUNKS, GIE-S225-RECHECK, GIE-ACCEPT, GIE-ACCEPT-ALL-MODAL, GIE-UNSTAGE, GIE-MOVE-LIST, GIE-CHECKBOXES, GIE-ACCEPT-ALL-CONFIRM, GIE-REJECT and GIE-REJECT-PREFLIGHT. Where a quote there joins an English and a Russian half with « / », those halves are the two language versions. Today most review errors are one combined string, for example «Refresh changes / Обновите изменения», and some are English only, for example «No saved selection», «Plan changed; reselect» and «History policy changed». Designer decision 2026-12-24.</GIE-REVIEW-ERRORS></p>
+    <GIE-ACCEPT title="Accept one hunk" kind="req" key="GIE-ACCEPT">
+      <p><GIE-ACCEPT-RULE fact="true" status="impl/done">Accept refuses while lines are selected, in both modes, with «Clear selected lines first / Снимите выделение строк».
+- A dirty hunk opens M1: «Save and accept?» / «Сохранить и принять?», with «Saves the entire file, then checks the selection again.» / «Весь файл будет сохранён, отбор проверен заново.».
+- A saved hunk calls accept_hunk with its hunk key and the interactive-terminal flag.
+Accept and next (review.accept.next) then steps to the next change.</GIE-ACCEPT-RULE></p>
+      <GIE-ACCEPT-S1 title="Unsaved hunk" kind="scenario" key="GIE-ACCEPT-S1">
+        <list ordered="false">
+          <item>**GIVEN** an unsaved hunk</item>
+          <item>**WHEN** Accept runs</item>
+          <item>**THEN** M1 asks «Сохранить и принять?» and nothing is staged until the user confirms</item>
+        </list>
+      </GIE-ACCEPT-S1>
+      <GIE-ACCEPT-S2 title="Save then accept" kind="scenario" key="GIE-ACCEPT-S2">
+        <list ordered="false">
+          <item>**GIVEN** the user confirmed «Сохранить и принять?»</item>
+          <item>**WHEN** the file has been saved</item>
+          <item>**THEN** the hunk is matched again by span, HEAD, index and base must be unchanged, and a mismatch stops with «Saved; reselect change / Сохранено, выберите правку заново»</item>
+        </list>
+      </GIE-ACCEPT-S2>
+    </GIE-ACCEPT>
+    <GIE-NO-WIDEN title="No silent widening" kind="req" key="GIE-NO-WIDEN">
+      <p><GIE-NO-WIDEN-RULE fact="true" status="impl/done">An immediate commit never widens silently. Selected lines, and an index-only hunk without an exact HEAD-to-worktree match, are refused rather than grown into a whole hunk. Decided at Gate 1, Q7 (a).</GIE-NO-WIDEN-RULE></p>
+      <GIE-NO-WIDEN-S1 title="Index-only change" kind="scenario" key="GIE-NO-WIDEN-S1">
+        <list ordered="false">
+          <item>**GIVEN** an index-only change with no exact HEAD-to-worktree match and accept-commits-immediately = true</item>
+          <item>**WHEN** the hunk is accepted</item>
+          <item>**THEN** the call refuses and the index is unchanged</item>
+        </list>
+      </GIE-NO-WIDEN-S1>
+      <GIE-NO-WIDEN-S2 title="Stale target" kind="scenario" key="GIE-NO-WIDEN-S2">
+        <list ordered="false">
+          <item>**GIVEN** a stale hunk target, or a file modified after inspection</item>
+          <item>**WHEN** accept runs</item>
+          <item>**THEN** it refuses without touching the index</item>
+        </list>
+      </GIE-NO-WIDEN-S2>
+      <GIE-NO-WIDEN-S3 title="Index lock" kind="scenario" key="GIE-NO-WIDEN-S3">
+        <list ordered="false">
+          <item>**GIVEN** another process holds .git/index.lock</item>
+          <item>**WHEN** accept runs</item>
+          <item>**THEN** it returns GitIndexLocked and the working tree is unchanged</item>
+        </list>
+      </GIE-NO-WIDEN-S3>
+    </GIE-NO-WIDEN>
+    <GIE-ACCEPT-ALL title="Accept all in one commit" kind="req" key="GIE-ACCEPT-ALL">
+      <p><GIE-ACCEPT-ALL-RULE fact="true" status="impl/done">With accept-commits-immediately = true, Accept all makes one commit of all accepted hunks of the file, past the index.
+- M1 confirms it with the hunk count and the resolve_accept_message message.
+- Other files' index entries stay as they are, and one vwt undo reverts the commit.
+- If the hunks span several lists, M1 shows the breakdown and offers only the active list's hunks.
+- Unsaved and ambiguous hunks are left out and named separately, and the unsaved ones are offered for save through «Save and accept» / «Сохранить и принять».
+With the setting off, Accept all stages the whole file through M1 with the hunk count. Decided at Gate 1, Q3 (в).</GIE-ACCEPT-ALL-RULE></p>
+      <GIE-ACCEPT-ALL-S1 title="Three hunks, one commit" kind="scenario" key="GIE-ACCEPT-ALL-S1">
+        <list ordered="false">
+          <item>**GIVEN** a file with 3 hunks, an unrelated staged file other.txt and accept-commits-immediately = true</item>
+          <item>**WHEN** Accept all is confirmed</item>
+          <item>**THEN** git rev-list --count grows by 1, other.txt stays staged, and one vwt undo restores HEAD, the index (other.txt included) and the working tree</item>
+        </list>
+      </GIE-ACCEPT-ALL-S1>
+      <GIE-ACCEPT-ALL-S2 title="Hunks in two lists" kind="scenario" key="GIE-ACCEPT-ALL-S2">
+        <list ordered="false">
+          <item>**GIVEN** hunks of one file in two lists, in lists mode</item>
+          <item>**WHEN** Accept all is inspected and committed</item>
+          <item>**THEN** is_split_across_lists is true with the exact list breakdown and active-list hunks, and the other list's hunks stay unstaged and untouched</item>
+        </list>
+      </GIE-ACCEPT-ALL-S2>
+    </GIE-ACCEPT-ALL>
+    <GIE-STAGE-PARITY title="Parity with git partial staging" kind="req" key="GIE-STAGE-PARITY">
+      <p><GIE-STAGE-PARITY-RULE fact="true" status="impl/done">Staging or unstaging a hunk leaves the same index as git's own partial-patch tools, byte for byte in git ls-files -s and git diff --cached.</GIE-STAGE-PARITY-RULE></p>
+      <GIE-STAGE-PARITY-S1 title="Stage one hunk" kind="scenario" key="GIE-STAGE-PARITY-S1">
+        <list ordered="false">
+          <item>**GIVEN** two clones of the same repository</item>
+          <item>**WHEN** one hunk is accepted in stage mode in one clone and applied with git apply --cached in the other</item>
+          <item>**THEN** both indexes match, for each of: an unrelated staged file, split and adjacent hunks, a partially staged file, CRLF and no-trailing-LF files, an EOF deletion, a renamed file (git mv and edit) and an intent-to-add file (git add -N)</item>
+        </list>
+      </GIE-STAGE-PARITY-S1>
+      <GIE-STAGE-PARITY-S2 title="Unstage one hunk" kind="scenario" key="GIE-STAGE-PARITY-S2">
+        <list ordered="false">
+          <item>**GIVEN** a staged hunk in two clones</item>
+          <item>**WHEN** it is unstaged in one clone and removed with git reset -p in the other</item>
+          <item>**THEN** both indexes match</item>
+        </list>
+      </GIE-STAGE-PARITY-S2>
+    </GIE-STAGE-PARITY>
+  </review>
+  <popup title="7. Hunk popup">
+    <p><GIE-MODAL-ANCHORED fact="true" status="impl/done">This extends PROP-104 UI-MODAL with ModalPlacement { Centered (the default), Anchored { anchor_x, anchor_y, prefer_below } }. Anchored clamps x into the viewport with a one-cell margin. It places the frame on the row below the anchor when prefer_below is set and the frame fits there; otherwise it places it above. y is then clamped into the viewport.</GIE-MODAL-ANCHORED></p>
+    <p><GIE-POPUP-CONTENT fact="true" status="impl/done">review.popup opens an M1 Message titled «Change» / «Изменение», anchored at (mark x + 2, row y) with prefer_below, max_width 60, max_height 20. Contents:
+- Line 1: «Line N[ · list "x"] · unstaged|staged|unsaved» / «Строка N[ · список «x»] · вне индекса|в индексе|не сохранено». The list part appears only in lists mode.
+- Then up to 2 old «-» lines and 2 new «+» lines, each cut to 50 characters.
+- Hint rows: «Space: Accept · u: Reject» or «Space: Unstage · u: Reject» / «Space: Принять · u: Отклонить» or «Space: Снять с индекса · u: Отклонить»; then «[ ]: Prev, next · d: Compare · Esc: Close» / «[ ]: Предыдущее, следующее · d: Сравнить · Esc: Закрыть»; in lists mode also «m: Move to list» / «m: Перенести в список».</GIE-POPUP-CONTENT></p>
+    <p><GIE-POPUP-KEYS fact="true" status="impl/done">Keys in the popup:
+- Space accepts, or unstages a staged hunk.
+- u rejects.
+- ] and [ go to the next and previous change, without wrapping (LineMap next_hunk_line).
+- d opens a diff with the sides «Base» / «База» and «Buffer» / «Буфер».
+- m moves the hunk to a list.
+- Esc closes.
+The other review popups show «Enter: Confirm   Esc: Cancel» / «Enter: Подтвердить   Esc: Отмена».</GIE-POPUP-KEYS></p>
+    <p><GIE-POPUP-OPEN fact="true" status="impl/done">The popup opens with Alt+Shift+R (r, R, к or К with Alt+Shift), with a click on a change mark, or from the ribbon (F9, К, Р). A click on a checkbox toggles the checkbox instead.</GIE-POPUP-OPEN></p>
+    <p><GIE-POPUP-HINT-WRAP fact="true" status="spec/plan">At max_width 60 the popup hint wraps only at « · », never inside a pair. Today it wraps inside a pair, with «Esc:» at the end of one line and «Закрыть» on the next. Deferred in the acceptance review as Р-2.</GIE-POPUP-HINT-WRAP></p>
+  </popup>
+  <inline-review title="8. Inline review, views and bases">
+    <p><GIE-R5-INSERT fact="true" status="impl/done">Inline review is drawn with decorations. DecorationKind::Insert { text, style, order } adds zero-width virtual text. At a single position the order is close 0, then deletion 1, then open 2.</GIE-R5-INSERT></p>
+    <p><GIE-R5-CHANNELS fact="true" status="impl/done">Layers map to channels as follows:
+- ReviewInsert: Background.
+- ReviewDelete: VirtualInsert, Foreground and FontStyle.
+- Selection, ActiveMatch and Match: Background and Foreground.
+- Problem, Spell and Link: Underline.
+Priority is INTERACTIVE_PRIORITY minus the layer ordinal.</GIE-R5-CHANNELS></p>
+    <p><GIE-R5-INK fact="true" status="impl/done">How changes are drawn by tier:
+- T3 and T2: inserted text on diff_added_bg; deleted text in the diff_removed_sign foreground on diff_removed_bg with CROSSED_OUT. These roles come from PROP-105 DIFF-ROLES.
+- T1: inserted text UNDERLINED, deleted text CROSSED_OUT.
+- T0: plain text, with {+ +} around inserted text and [- -] around deleted text.</GIE-R5-INK></p>
+    <p><GIE-R5-T0-SIGNATURES fact="true" status="impl/done">On T0 every overlay keeps its own signature:
+- Caret: REVERSED|UNDERLINED.
+- Selection: REVERSED.
+- ActiveMatch: UNDERLINED|BOLD.
+- Link: UNDERLINED|ITALIC.
+- Match: UNDERLINED.
+- ReviewInsert: «{+ +}».
+- ReviewDelete: «[- -]».
+- FoldPlaceholder: «...».
+- NonPrintingMark: REVERSED «$».
+The uniqueness check includes Link, so a link never looks like a match.</GIE-R5-T0-SIGNATURES></p>
+    <p><GIE-R5-PAIRED fact="true" status="impl/done">paired_changed pairs changed lines and splits them into word or token spans. The spans are recomputed on grapheme boundaries when a non-ASCII cluster would be split. Pairing stops at 16,384 bytes or 1,024 tokens. Stale hunks are not drawn.</GIE-R5-PAIRED></p>
+    <p><GIE-R5-BLOCKROW fact="true" status="impl/done">Whole deleted lines become virtual rows, VirtualRow::BlockRow { owner_line, block_id, row_index }, word-wrapped at the text width. This holds at the start and the end of the file and when every line is deleted. Scrolling counts BlockRows as rows. BlockRows take no line numbers, and a click on one puts the caret at column 0 of owner_line. Their leading indent is not struck through. Decided in the acceptance review, М-7.</GIE-R5-BLOCKROW></p>
+    <p><GIE-R5-VIRTUAL fact="true" status="impl/done">Review text that is not in the buffer is display only:
+- it never enters selection, copy or search, so a search for deleted text finds nothing;
+- a literal «{+» or «[-» in the buffer stays ordinary text that search finds, while the T0 delimiters are virtual;
+- caret motion skips virtual-only rows and BlockRows;
+- deleted ink and the deleted background apply only to virtual cells, never to real characters;
+- no review ink uses DIM.
+Final and Original install no review decorations.</GIE-R5-VIRTUAL></p>
+    <p><GIE-R5-MARKDOWN fact="true" status="impl/done">MarkdownEditor draws the same inline review through its overlay, using paired_changed. On T0 the overlay applies no modifiers. Its virtual rows never take the caret, never accept edits and never take gutter line numbers, and the sheet geometry stays the same as in Final. Live conceal and Reading map review spans through host offsets and never reveal old markup, such as an old link destination. Blank lines of a deleted paragraph draw nothing, so no «—» or «[- -]» appears for them. Markdown mode rules stay in PROP-099 EDITOR-MARKDOWN-UNIFIED-MODES. Decided in the acceptance review, М-6.</GIE-R5-MARKDOWN></p>
+    <p><GIE-VIEWS fact="true" status="impl/done">There are three views:
+- Final («Итог»): the editable buffer.
+- Review («Правки»): the buffer with inline review.
+- Original («Как было»): the base text.
+Original is an immutable editor built from the base with EditPolicy::ReadOnly. It mirrors the minimap and line numbers, and its change lane comes from the original-side map. Entering Original maps the caret through new_to_old_nearest. Leaving it maps the caret back through old_to_new_nearest, unless there is a selection.</GIE-VIEWS></p>
+    <p><GIE-ORIGINAL-KEYS fact="true" status="impl/done">In Original, Esc, Enter and F10 return to Final. The arrows, PageUp, PageDown, Home and End navigate, and other keys are ignored. Typing, paste, undo, formatting, mouse edits, Markdown mutators and Save (F2, GIE-SAVE-GUARD) are blocked. The live buffer keeps its undo stack, dirty state, anchors and selection, so after a return to Final, Ctrl+Z undoes the edit made before Original. In Original the live buffer's change marks are not drawn; the change lane comes from the base side of the map.</GIE-ORIGINAL-KEYS></p>
+    <p><GIE-ORIGINAL-BANNER fact="true" status="impl/done">Original shows a banner below the ribbon and above the ruler, in the active ribbon tab style: «Как было · {base} · только чтение. Вернуться к правке: Итог (F9 К А)» / «Original · {base} · read-only. Return to editing: Final (F9 R A)». The status bar shows no separate read-only mark. Decided in the acceptance review, П-8.</GIE-ORIGINAL-BANNER></p>
+    <p><GIE-FROZEN-COLUMNS fact="true" status="impl/done">Switching views never moves the text column or the line numbers. The line-number width in all three views is 1 + floor(log10(max(base lines, buffer lines, 1))). The review projection is rebuilt only when its revision, width, palette, tier, syntax or syntax cache changes. Left padding is 2 when the pane is 68 columns or narrower, and 4 otherwise. Decided at Gate 1, Q2 (a).</GIE-FROZEN-COLUMNS></p>
+    <p><GIE-BASES fact="true" status="impl/done">There are six comparison bases:
+- HEAD;
+- Index («Индекс»);
+- a branch («Ветка &lt;name&gt;» / «Branch &lt;name&gt;»);
+- a revision («Ревизия &lt;spec&gt;»);
+- a local-history entry (its label, or #id);
+- the saved disk text.
+After a clean reload, «Before external edit» / «До внешней правки» is also available. The default base is HEAD when the live base is HEAD, and the disk text otherwise. The default disk base is labelled «Disk» / «Сохранённое». Choosing it explicitly labels it «Saved» / «Сохранённое». Reopening a file resets the view to Final and the base to the default. Only HEAD and Index can be staged against. On the other bases only review and reject work.</GIE-BASES></p>
+    <p><GIE-SWITCH-NO-WRITES fact="true" status="impl/done">Switching the view or the base writes nothing. The file's bytes and modification time and the Git index stay unchanged. Only the in-memory map, the review projection and the ribbon's enabled state change.</GIE-SWITCH-NO-WRITES></p>
+    <p><GIE-BASE-LOADING fact="true" status="impl/done">Bases are loaded with git --no-optional-locks --no-pager, with GIT_NO_LAZY_FETCH=1 and inherited Git path variables removed. The commands are show --no-textconv --no-ext-diff &lt;oid&gt;:&lt;rel&gt; (Index uses :&lt;rel&gt;) and rev-parse --verify --end-of-options &lt;name&gt;^{commit}. stdout is capped at 100 MiB, with the error «Comparison exceeds editor size limit». The other failures are «Git comparison unavailable», «Not a text comparison», «Lossy comparison» and «Not a Git worktree».</GIE-BASE-LOADING></p>
+    <p><GIE-BASE-PICKERS fact="true" status="impl/done">Branch and Revision open RevPickerModal (PROP-105 DIFF-REVISION). History opens an M1 List «Local history» / «Запись истории», max_width 76, with at most 12 rows. When there are no entries it shows «No history» / «Нет записей истории».</GIE-BASE-PICKERS></p>
+    <p><GIE-REVIEW-SEGMENT fact="true" status="impl/done">The status segment «review» has drop rank NEVER (255). It is hidden in Final when the base is empty or HEAD. Its label is «{view} · {base}». The compact form shows the base in Final and the view otherwise. A click runs review.show.review from Final, and review.show.final from the other views.</GIE-REVIEW-SEGMENT></p>
+    <GIE-BASE-SWITCH title="Switching the base" kind="req" key="GIE-BASE-SWITCH">
+      <p><GIE-BASE-SWITCH-RULE fact="true" status="impl/done">Switching the base recomputes the change marks and inline review against the new base.</GIE-BASE-SWITCH-RULE></p>
+      <GIE-BASE-SWITCH-S1 title="HEAD then Index" kind="scenario" key="GIE-BASE-SWITCH-S1">
+        <list ordered="false">
+          <item>**GIVEN** a file with one staged hunk and one unstaged hunk, compared with HEAD</item>
+          <item>**WHEN** the base switches to Index</item>
+          <item>**THEN** both hunks showed against HEAD, and against Index the staged hunk disappears</item>
+        </list>
+      </GIE-BASE-SWITCH-S1>
+      <GIE-BASE-SWITCH-S2 title="Deleted after a branch" kind="scenario" key="GIE-BASE-SWITCH-S2">
+        <list ordered="false">
+          <item>**GIVEN** the branch base main5, with lines deleted since</item>
+          <item>**WHEN** Original shows with blame on</item>
+          <item>**THEN** those lines read «удалено после main5»</item>
+        </list>
+      </GIE-BASE-SWITCH-S2>
+    </GIE-BASE-SWITCH>
+  </inline-review>
+  <blame title="9. Line blame">
+    <p><GIE-BLAME-ENGINE fact="true" status="impl/done">vibe-wt runs git --no-optional-locks -C &lt;root&gt; blame --porcelain … -- &lt;path&gt; from an argument vector, with no shell, and drains stderr on a separate thread. Before running blame:
+- it pins the tip and base with git rev-parse --verify;
+- it pins the blob through &lt;oid&gt;:&lt;path&gt;;
+- for a reverse run, it checks the base with git merge-base --is-ancestor.
+The parser reads SHA-1 and SHA-256 ids, repeated-id blocks, boundary, previous and C-quoted filenames (kept as raw bytes in origin_path_hex). It discards line text.
+- BlameCommit holds oid, author, author_time, author_tz and summary, with no e-mail.
+- BlameLine holds line, origin_line, origin_path_hex, oid, boundary, ignored, unblamable and deleted_by_oid. Line numbers are 1-based and no text is kept.</GIE-BLAME-ENGINE></p>
+    <p><GIE-BLAME-FLAGS fact="true" status="impl/done">BlameOptions default to plain blame. ignore_whitespace (-w), detect_moves (-M) and detect_copies (-C) are all false, ignore_revs is empty and there is no line range. The target defaults to Revision("HEAD"). -w is an option. -M and -C stay off because of the measured p95 on a real 11k-line file:
+- plain: 118 ms;
+- -w: 168 ms;
+- --reverse: 59 ms;
+- -M: 943 ms;
+- -C: 1,184 ms.
+Plain blame on a scratch 10k-line file with 50 commits took 98.4 ms. Decided at Gate 1, Q5 (a).</GIE-BLAME-FLAGS></p>
+    <p><GIE-BLAME-GUARDS fact="true" status="impl/done">Blame input over 8 MiB fails with «blame input exceeds 8 MiB». Binary input fails with «binary blame input». A line range past the end fails with «line range exceeds input». The size guard applies to the input blob, not to the porcelain output.</GIE-BLAME-GUARDS></p>
+    <p><GIE-BLAME-REVERSE fact="true" status="impl/done">For --reverse BASE..TIP, git names the last revision in which the line lived, not the commit that deleted it. deleted_by_oid is set only when all three checks pass:
+- no merge lies on rev-list --ancestry-path --merges last..tip;
+- the first child from log --ancestry-path --reverse has last as its parent;
+- a -U0 diff hunk of that child covers the old line.
+Otherwise it stays None. --reverse runs only when requested from the line popup.</GIE-BLAME-REVERSE></p>
+    <p><GIE-BLAME-AGE fact="true" status="impl/done">age_bucket(t, min, max) = 1 + min(4, (max − clamp(t)) × 5 / (max − min)), from 1 (newest) to 5 (oldest). When max ≤ min, every line is 1. The editor, F3 and the diff share this function.</GIE-BLAME-AGE></p>
+    <p><GIE-BLAME-CACHE fact="true" status="impl/done">BlameCache is an LRU of 64 reports. The key is the common dir, object format, blob, path, tip, base and options, ignored revisions and line range included.</GIE-BLAME-CACHE></p>
+    <p><GIE-BLAME-SERVICE fact="true" status="impl/done">One BlameService serves the editor, F3 and the diff.
+- request returns a ticket. It deduplicates work already in flight and answers at once from the cache.
+- poll returns Pending { elapsed_ms, lines_parsed }, Ready, Failed or Cancelled.
+- cancel drops a subscriber. When the last subscriber cancels, the service kills the git child, waits for it and caches no partial output.
+A stopped worker reports «blame worker stopped». Every ticket is cancelled, even after Ready.</GIE-BLAME-SERVICE></p>
+    <p><GIE-BLAME-CLI fact="true" status="impl/done">Synopsis: vwt blame [--rev REV] [--lines N:M] [-w] [-M] [-C] [--ignore-rev OID]... [--reverse BASE..TIP] [--json] -- PATH.
+- --rev defaults to HEAD and conflicts with --reverse.
+- --lines is 1-based and inclusive; a bad value gives «expected 1-based inclusive N:M».
+- --reverse needs BASE..TIP; a bad value gives «expected BASE..TIP».
+- Because -C means detect copies here, --chdir takes the place of the usual -C.
+With --json the command prints the schema 1 BlameReport { schema, path, path_bytes_hex, rev_oid, blob_oid, reverse_base_oid, options, commits, lines }, with no line text and no e-mail. options is { ignore_whitespace, moves, copies, ignore_revs }. The human form prints «{n} lines, {c} commits at {rev_oid}». On error the command exits non-zero with InvalidInput on the field «blame» and prints nothing on stdout.</GIE-BLAME-CLI></p>
+    <p><GIE-BLAME-TOGGLE fact="true" status="impl/done">Alt+B (blame.toggle) shows blame in the editor. Blame is visible only outside Zen (PROP-104 UI-ZEN) and not in Markdown Reading or Split mode. In Original with a branch or revision base, blame runs against that base's oid. Otherwise it runs against HEAD.</GIE-BLAME-TOGGLE></p>
+    <p><GIE-BLAME-COLUMN fact="true" status="impl/done">The editor blame column sits on the canvas to the left of the sheet, with a one-cell gap. It comes in widths of 20, 10 and 1 columns. Placement shrinks the sheet and takes the first option that fits:
+1. 20 columns with text ≥ 60;
+2. 10 columns with text ≥ 60;
+3. 10 columns with text ≥ 40;
+4. 1 column with text ≥ 40.
+If none fits, the column is hidden. When the paper is 64 columns or narrower, the column is at most 1 wide. Before panels float, a 20-column request that does not fit drops to 10, then the checkbox lane is removed, then the fold lane. At 120 columns, turning blame on with Alt+B shifts the prose 4 columns right, as tested. Decided at Gate 1, Q2 (a).</GIE-BLAME-COLUMN></p>
+    <p><GIE-BLAME-CELL fact="true" status="impl/done">Cell text by width:
+- Width 1: «*» for the newest commit. On T0 an uncommitted line shows «+» and any other line a blank. On colour tiers the cell shows «▌».
+- Width 20 or more: «dd.mm.yy Surname», where the date is the author time in UTC and Surname is the last word of the author name.
+- Width 10 to 19: the date only.
+- At width 10 and up, the newest commit adds « *» at the right.
+An uncommitted cell shows its local label. Below 16 columns the default label shortens to «вы» / «you». Control characters and bidi characters are dropped, and text is cut at grapheme boundaries.</GIE-BLAME-CELL></p>
+    <p><GIE-BLAME-LOCAL fact="true" status="impl/done">A line inside an Added, Modified or WhitespaceOnly hunk never inherits the old author. Its label is:
+- «не сохранено» / «unsaved» if it differs from disk in a dirty buffer;
+- «снаружи» / «external» after an external reload;
+- «вы, не в коммите» / «you, uncommitted» otherwise.
+In Original against a branch or revision base, a base line with no counterpart in the buffer reads «удалено после &lt;name or spec&gt;» / «deleted after &lt;base&gt;». The editor, Markdown and F3 all apply these labels. While the user types, blame rows follow the text through the HEAD-to-buffer LineMap; git blame does not run again. Decided in the acceptance review, П-1.</GIE-BLAME-LOCAL></p>
+    <p><GIE-BLAME-NOTICES fact="true" status="impl/done">Notices:
+- When the column narrows to 1: «Blame: narrow window, marks only» / «Авторство: узкое окно, видны только метки».
+- When it hides: «Blame hidden: narrow window» / «Авторство скрыто: узкое окно».
+- Without a repository: «No repository» / «Нет репозитория».</GIE-BLAME-NOTICES></p>
+    <p><GIE-BLAME-CARET fact="true" status="impl/done">When the column is 10 wide or less, or hidden, the status bar shows the segment blame.caret. Its label is «{short oid} {author}» and its compact form is the short oid (or the label for a local line). It has drop rank 3 (BLAME_CARET), and a click toggles blame.</GIE-BLAME-CARET></p>
+    <p><GIE-BLAME-PROGRESS fact="true" status="impl/work">When a blame request has been pending for 150 ms, blame loading shows the M11 activity indicator (PROP-104 UI-ACTIVITY), with «Loading blame… Esc: Cancel» / «Загрузка авторства… Esc: отмена». Today the code shows that text as a 3 s info toast instead of the M11 indicator.</GIE-BLAME-PROGRESS></p>
+    <p><GIE-BLAME-CANCEL fact="true" status="impl/done">Esc cancels a pending blame request, and the loading notice clears. A failed request shows its error as a toast.</GIE-BLAME-CANCEL></p>
+    <p><GIE-BLAME-ROLES fact="true" status="impl/done">This extends PROP-104 UI-SIGNALS with blame.age.1..5 and blame.uncommitted.
+- T0: plain.
+- T1: age 1 White+BOLD, the other ages Reset, uncommitted Yellow+BOLD.
+- T2 and T3: one text colour, #ffffff / 231 on dark palettes and #080808 / 232 on light ones, over age backgrounds. The uncommitted background is #674121 / 58 on dark and #ffdfab / 223 on light.
+No role uses DIM. Decided in the acceptance review, П-2.</GIE-BLAME-ROLES></p>
+    <p><GIE-BLAME-TINTS fact="true" status="impl/done">Age 1..5 backgrounds, as hex / 256-colour index:
+- MisanthropicDark: 306abd/26 295590/25 253f68/24 212d43/239 141413/233.
+- MisanthropicLight: 77ace0/75 99bfe6/111 bad3eb/153 dbe7f0/189 faf9f5/231.
+- RosePine: 7554aa/62 5a4386/61 423367/60 2d2546/239 191724/234.
+- Mocha: 306abd/26 295590/25 253f68/24 212d43/239 1e1e2e/235.
+- Macchiato: 4865bc/62 3d5298/61 343f73/60 2b3252/239 24273a/236.
+- Frappe: 406bc8/62 3a59a1/61 37487d/60 333e60/239 303446/237.
+- Latte: 75abed/75 95bef2/111 b6d2f3/153 d7e5f4/189 eff1f5/255.
+- Midnight: 1871cd/26 1059bf/25 0a41ac/20 05269b/19 000087/18.</GIE-BLAME-TINTS></p>
+    <p><GIE-BLAME-CONTRAST fact="true" status="impl/done">Neighbouring age backgrounds differ by ΔE2000 ≥ 5.0 (minimum 5.1809 over 64 pairs). Text keeps contrast ≥ 4.5:1 (minimum 4.9037:1 over 96 cells). sheet_roles_tests checks both under PROP-104 UI-CONTRAST. These backgrounds replaced the earlier per-age foreground inks (192 checks, floor 4.61:1).</GIE-BLAME-CONTRAST></p>
+    <p><GIE-BLAME-DETAIL-ACTIONS fact="true" status="impl/done">What the actions do:
+- Copy puts the hash on the clipboard. On failure it shows «Copy failed» / «Не удалось скопировать».
+- Commit diff opens the pair &lt;oid&gt;^ and &lt;oid&gt;.
+- Blame parent blames again at &lt;oid&gt;^.
+- Ignore revision blames again with that oid ignored.
+- Open in Git Log moves the log to the commit.</GIE-BLAME-DETAIL-ACTIONS></p>
+    <p><GIE-BLAME-DELETION-CHECK fact="true" status="impl/done">For an uncommitted line in Original, the popup offers a single action, «Check deletion» / «Проверить удаление». It runs blame --reverse from the base to HEAD. The verified deleting commit goes in the summary, or «Deletion unknown» / «Удаление не установлено» if none is verified.</GIE-BLAME-DELETION-CHECK></p>
+    <p><GIE-BLAME-LATEST-STAR fact="true" status="spec/plan">The * mark does not show when the whole file comes from one commit. Today * marks every line whose author time equals the newest in the file, so a single-commit file shows * on every line. Deferred in the acceptance review as Р-4.</GIE-BLAME-LATEST-STAR></p>
+    <p><GIE-BLAME-F3 fact="true" status="impl/done">In the F3 viewer, b toggles a blame column before the line numbers. While a prompt is open, b goes to the prompt. The column is 20 wide when the width, less 7 for line numbers, is at least 64. It is 10 wide when that width is at least 12, and absent otherwise. Wrapped continuation rows show a blank blame cell. Hex mode, binary files and files with no identified source refuse with «Blame requires an identified text file» / «Для авторства нужен текстовый файл с известным источником». Uncommitted lines read «вы, не в коммите». A click on a cell opens the detail popup.</GIE-BLAME-F3></p>
+    <GIE-BLAME-PARITY title="Parity with git blame" kind="req" key="GIE-BLAME-PARITY">
+      <p><GIE-BLAME-PARITY-RULE fact="true" status="impl/done">The engine matches git blame --porcelain line for line.</GIE-BLAME-PARITY-RULE></p>
+      <GIE-BLAME-PARITY-S1 title="Whitespace commit" kind="scenario" key="GIE-BLAME-PARITY-S1">
+        <list ordered="false">
+          <item>**GIVEN** a multi-commit file with one whitespace-only commit</item>
+          <item>**WHEN** it is blamed plain and with -w</item>
+          <item>**THEN** line, origin_line, oid, author, author_time and summary equal git's in both runs</item>
+        </list>
+      </GIE-BLAME-PARITY-S1>
+      <GIE-BLAME-PARITY-S2 title="Rename" kind="scenario" key="GIE-BLAME-PARITY-S2">
+        <list ordered="false">
+          <item>**GIVEN** a file renamed with git mv, edited, and without a trailing LF</item>
+          <item>**WHEN** it is blamed</item>
+          <item>**THEN** origin_path_hex names the old path for lines from before the rename, and the last line matches git</item>
+        </list>
+      </GIE-BLAME-PARITY-S2>
+      <GIE-BLAME-PARITY-S3 title="Reverse provenance" kind="scenario" key="GIE-BLAME-PARITY-S3">
+        <list ordered="false">
+          <item>**GIVEN** --reverse BASE..TIP over real deletions, with a merge or fork</item>
+          <item>**WHEN** it is blamed</item>
+          <item>**THEN** deleted_by_oid names the child commit that deleted the line, and is None where that is ambiguous</item>
+        </list>
+      </GIE-BLAME-PARITY-S3>
+    </GIE-BLAME-PARITY>
+    <GIE-BLAME-DETAIL title="Blame detail popup" kind="req" key="GIE-BLAME-DETAIL">
+      <p><GIE-BLAME-DETAIL-RULE fact="true" status="impl/done">A click on a blame cell opens an M1 Message titled «Line {n} blame» / «Авторство строки {n}», or «Line authorship» / «Авторство строки» without a number, with max_width 66 and max_height 22. It is anchored right of the blame column, preferring below. When it would overflow, it is drawn flush left.
+It shows the author, the full hash, the date and the summary. For the newest commit it adds «* — newest commit in file» / «* — самый новый коммит в файле».
+A committed line offers these actions:
+1. «Copy commit hash» / «Копировать хеш».
+2. «Commit diff» / «Изменения коммита».
+3. «Blame parent» / «Авторство до коммита».
+4. «Ignore revision» / «Игнорировать ревизию».
+5. «Open in Git Log» / «Открыть в журнале Git».
+An uncommitted line offers no actions, except in Original (GIE-BLAME-DELETION-CHECK). The hint reads «Enter: Select · Esc: Close» / «Enter: Выбрать · Esc: Закрыть». Up and Down move the choice and Enter runs it. A digit runs that action at once. Esc closes. Decided in the acceptance review, П-4 and М-4.</GIE-BLAME-DETAIL-RULE></p>
+      <GIE-BLAME-DETAIL-S1 title="Click a cell" kind="scenario" key="GIE-BLAME-DETAIL-S1">
+        <list ordered="false">
+          <item>**GIVEN** blame on in a 120×36 editor</item>
+          <item>**WHEN** the blame cell of line 23 is clicked</item>
+          <item>**THEN** «Авторство строки 23» opens to the right of the column, with no part of its frame to the left of the column</item>
+        </list>
+      </GIE-BLAME-DETAIL-S1>
+    </GIE-BLAME-DETAIL>
+    <GIE-BLAME-DIFF title="Blame in the diff" kind="req" key="GIE-BLAME-DIFF">
+      <p><GIE-BLAME-DIFF-RULE fact="true" status="impl/done">In the shared diff, b toggles blame on the revision side. Widths follow PROP-105 DIFF-WIDTH:
+- Full side-by-side, at 116 columns or more: 20 columns, or 10 with checkboxes.
+- Compact side-by-side: blame is hidden with «Side-by-side blame needs 116+ cols — switch to Unified» / «Авторство в двух колонках доступно от 116 столбцов — переключитесь в единый вид».
+- Unified, measured after checkboxes: 20 at 72 columns or more, 10 at 24, 1 at 3, and none below that.
+Only code rows carry blame; headers, folds and gaps stay blank. Blame runs only for a side that is a Git revision, so a working-tree side, and a line that exists only in the working tree, never shows a hash.</GIE-BLAME-DIFF-RULE></p>
+      <GIE-BLAME-DIFF-S1 title="Width 116" kind="scenario" key="GIE-BLAME-DIFF-S1">
+        <list ordered="false">
+          <item>**GIVEN** a side-by-side diff with blame on</item>
+          <item>**WHEN** the inner width is 116</item>
+          <item>**THEN** a 20-column blame shows</item>
+        </list>
+      </GIE-BLAME-DIFF-S1>
+      <GIE-BLAME-DIFF-S2 title="Width 115" kind="scenario" key="GIE-BLAME-DIFF-S2">
+        <list ordered="false">
+          <item>**GIVEN** a side-by-side diff with blame on</item>
+          <item>**WHEN** the inner width is 115</item>
+          <item>**THEN** the layout is Compact, blame hides and the notice shows</item>
+        </list>
+      </GIE-BLAME-DIFF-S2>
+    </GIE-BLAME-DIFF>
+  </blame>
+  <keys title="10. Keys, actions and ribbon">
+    <p><GIE-ACTIONS-EDITOR fact="true" status="impl/done">Actions in scope vibe.editor.shell, under PROP-102 KEYMAP-ACTION-REGISTRY; all are Safe:
+- blame.toggle, «Toggle line blame» / «Авторство строк», Alt+B;
+- goto.open, «Go to...» / «Перейти…», F5;
+- goto.next, «Next in list» / «Следующее в списке», Alt+PageDown;
+- goto.prev, «Previous in list» / «Предыдущее в списке», Alt+PageUp;
+- tab.review, «Review tab» / «Вкладка «Рецензирование»», Alt+R;
+- review.popup, «Hunk actions» / «Окно пометки», Alt+Shift+R.</GIE-ACTIONS-EDITOR></p>
+    <p><GIE-ACTIONS-VIEW-BASE fact="true" status="impl/done">Unbound view and base actions:
+- review.show.final, «Show: Final» / «Показ: Итог»;
+- review.show.review, «Show: Review» / «Показ: Правки»;
+- review.show.original, «Show: Original» / «Показ: Как было»;
+- review.base.head, «Compare with: HEAD» / «Сравнить с: HEAD»;
+- review.base.index, «Compare with: Index» / «Сравнить с: Индекс»;
+- review.base.branch, «Compare with: Branch...» / «Сравнить с: Ветка...»;
+- review.base.revision, «Compare with: Revision...» / «Сравнить с: Ревизия...»;
+- review.base.history, «Compare with: History...» / «Сравнить с: Запись истории...»;
+- review.base.disk, «Compare with: Saved» / «Сравнить с: Сохранённое».</GIE-ACTIONS-VIEW-BASE></p>
+    <p><GIE-ACTIONS-REVIEW fact="true" status="impl/done">Unbound review actions:
+- review.accept, «Accept change» / «Принять изменение»;
+- review.unstage, «Unstage change» / «Снять с индекса»;
+- review.reject, «Reject» / «Отклонить»;
+- review.accept.next, «Accept &amp; next» / «Принять и далее»;
+- review.accept.all, «Accept all changes» / «Принять все изменения»;
+- review.reject.all, «Reject all changes» / «Отклонить все изменения»;
+- review.next, «Next change» / «Следующее изменение»;
+- review.prev, «Previous change» / «Предыдущее изменение»;
+- review.move-changelist, «Move to changelist...» / «В список изменений...».
+Search synonyms (PROP-102 KEYMAP-SHORTCUTS-AND-SEARCH) are «review hunk view base рецензирование пометка показ база» and «git blame annotate авторство аннотации».</GIE-ACTIONS-REVIEW></p>
+    <p><GIE-ACTIONS-VIEWER-DIFF fact="true" status="impl/done">vibe.files.viewer/blame.toggle and vibe.diff/blame.toggle are bound to b.</GIE-ACTIONS-VIEWER-DIFF></p>
+    <p><GIE-RESTORE-VOID fact="true" status="impl/void">review.restore («Вернуть как было») was removed from the catalog and the ribbon because it duplicated Reject, which works on every base. Decided in the acceptance review, П-3.</GIE-RESTORE-VOID></p>
+    <p><GIE-ALT-ENTER-VOID fact="true" status="spec/void">Alt+Enter is not used for the hunk popup because Windows Terminal takes it. The popup uses Alt+Shift+R. Decided at Gate 1, Q6.</GIE-ALT-ENTER-VOID></p>
+    <p><GIE-CTRL-ALT-Z fact="true" status="impl/done">Ctrl+Alt+Z stays a reserved, unbound chord for editor.review.reject, because AltGr produces Ctrl+Alt on Windows. Alt+B is no longer reserved; it is bound to blame.toggle. Decided at Gate 1, Q6.</GIE-CTRL-ALT-Z></p>
+    <p><GIE-PROBE-CHORDS fact="true" status="impl/done">The physical-input probe list (PROP-102 KEYMAP-SETTINGS-AND-REBINDING) grew from 53 to 55 chords: [53] «Alt+B» and [54] «Alt+Shift+R». Both were added before the keys were bound.</GIE-PROBE-CHORDS></p>
+    <p><GIE-RIBBON-REVIEW fact="true" status="impl/done">The Review ribbon tab («Рецензирование», Alt+R, KeyTip R / К) has five groups. Each command is listed as EN/RU KeyTip, then its label:
+- Navigation / Переход: P/З Prev. / Пред.; N/Т Next / След.; H/Р Hunk / Пометка; L/Д Blame / Авторство.
+- Change / Правка: A/Ф Accept / Принять; R/К Reject / Отклонить; D/В Accept &amp; next / Принять и далее; U/Г Unstage / Снять.
+- File / Файл: Y/Н Accept all / Принять всё; M To list… / В список… (second in the group, lists mode only); X/Ч Reject all / Отклонить всё.
+- View / Показ: F/А Final / Итог; V/М Review / Правки; O/Щ Original / Как было.
+- Base / База: G/П HEAD; I/Ш Index / Индекс; T/Е Branch… / Ветка…; E/У Revision… / Ревизия…; S/Ы History… / История…; K/Л Disk / Диск.
+All five groups fit at 120 columns without «»».</GIE-RIBBON-REVIEW></p>
+    <p><GIE-RIBBON-DISABLED fact="true" status="impl/work">Change and File commands are disabled with «No changes» / «Нет изменений» when there is nothing to review. On a base that cannot be staged against, all of them except Reject and Reject all are disabled with «Requires HEAD or Index» / «Нужна база HEAD или индекс», because both reject commands work on any base. Today the code exempts only Reject, so Reject all is disabled on such a base.</GIE-RIBBON-DISABLED></p>
+    <p><GIE-RIBBON-HINTS fact="true" status="impl/done">The status hint of each review and blame command gives its real description, its live binding and its ribbon path, for example «Предыдущее изменение · Alt+PgUp · путь: F9 К З», with PageUp shown as PgUp. Hint labels include «Reject change» / «Отклонить изменение» and «Accept and go to next change» / «Принять и перейти к следующему изменению». Ribbon labels read «Авторство», not «Кто», and «Принять и далее», not «Принять→». Hints follow PROP-104 UI-HINTS. Decided in the acceptance review, М-1 and М-2.</GIE-RIBBON-HINTS></p>
+    <p><GIE-TERMINAL-PROBE fact="true" status="spec/plan">Before release, Alt+B and Alt+Shift+R are pressed by hand on nine terminals:
+- Linux tmux 3.6 with xterm-256color;
+- standalone xterm;
+- GNOME Terminal;
+- Konsole;
+- WezTerm;
+- the VS Code integrated terminal;
+- Windows Terminal, with RU and EN layouts, where Alt+Shift also switches layout;
+- macOS Terminal, where Option+B may type ∫;
+- iTerm2, where Option must act as Meta.
+Only tmux is verified: it delivers 1b 62 for Alt+B, which opens the blame column, and 1b 52 for Alt+Shift+R, which opens the hunk popup. The other eight are untested. Before push the owner checks Windows Terminal, macOS Terminal and iTerm2. If a chord does not arrive, F9 → К and a mouse click still reach the commands. Deferred in the acceptance review as Р-1.</GIE-TERMINAL-PROBE></p>
+    <p><GIE-FKEY-NOTICE-CUT fact="true" status="spec/plan">A notice on the F-key row cuts only at key boundaries. Today it cuts a label mid-word («2Сохранит»). Deferred in the acceptance review as Р-5.</GIE-FKEY-NOTICE-CUT></p>
+  </keys>
+  <gates title="11. Budgets and gates">
+    <p><GIE-BUDGETS fact="true" status="impl/done">Budgets, under PROP-099 TUI-LATENCY-GATE, for a 10,000-line Rust file at T3 in a release build, with marks, blame and the Review view on:
+- a caret step or a typed character at 120×36: p95 ≤ 8 ms and ≤ 600 B;
+- a blame status change: ≤ 40 B more;
+- a view switch (Итог / Правки / Как было) or base switch (HEAD / Индекс): ≤ 8 ms, and ≤ 8,192 B at 120×36 or ≤ 4,096 B at 80×24.
+Typing shifts anchors through S-50 without waiting for diff or blame. The ignored release test w6_git_in_editor_10k_release_perf_gate runs 40 steps per case and checks the largest wire size against the budget.</GIE-BUDGETS></p>
+    <p><GIE-BUDGET-MEASURED fact="true" status="impl/done">Measured in a release build (p95 time, wire bytes):
+- caret, 120×36: 1.168 ms, 247 B;
+- typing, 120×36: 6.003 ms, p95 247 B, max 391 B;
+- blame status, 80×24: 1.010 ms, 269 B, blame delta 22 B;
+- view switch, 120×36: 5.994 ms, 4,084 B;
+- base switch, 120×36: 5.496 ms, 369 B;
+- view switch, 80×24: 6.095 ms, 2,556 B;
+- base switch, 80×24: 5.109 ms, 428 B.
+All seven pass. The only failing regression row in the same run was the older Branches modal (11,049 B against 10,240 B), which is outside this feature set.</GIE-BUDGET-MEASURED></p>
+    <p><GIE-GUARDS fact="true" status="impl/done">Every Rust file touched by this feature set is under 600 lines with #![deny(unsafe_code)] on line 1 (PROP-104 UI-GUARD); the largest is 597 lines. The architecture barriers no_raw_ui, no_raw_sheet_frame, no_raw_editor_chrome, raw_marks_are_detected and no_raw_diff_outside_component pass. So do the PROP-102 parity, route and shadow tests (KEYMAP-EXTENSIONS-AND-PARITY, KEYMAP-DEFAULT-SHADOWS) and PROP-104 UI-GATES.</GIE-GUARDS></p>
+    <p><GIE-ACCEPTANCE fact="true" status="impl/done">Acceptance runs on the candidate before it was merged:
+- crate suites: 3,969 passed, 0 failed, 23 skipped, made up of vibe-wt (803 passed, 9 skipped), vibe-actions (119) and the vibe-cli binary (3,047 passed, 14 skipped);
+- the full offline vibe-cli suite: 5,363 passed, 0 failed, 57 skipped.</GIE-ACCEPTANCE></p>
+    <p><GIE-CAPTURES fact="true" status="impl/done">Captures follow PROP-103 TUI-CAPTURE-MATRIX: 120×36, 80×24 and 64×24, at T3, T1 and T0, in RU and EN, plus a live tmux check. 28 capture triples cover:
+- the gutter and F5;
+- the reload M1;
+- the hunk popup, ribbon, checkboxes and accept all;
+- inline review, Original and non-HEAD bases;
+- blame in the editor, Markdown, F3 and the diff, and the detail popup.</GIE-CAPTURES></p>
+    <p><GIE-CAPTURE-REFRESH fact="true" status="spec/plan">Every final capture shows the code it is recorded against, and the capture index gives each file's own commit. Today nine captures predate the last fixes: 01a–01c, 02a, 02b, 03b, 03e, 04b and 04c. 03b still shows «Правка» and «u: Вернуть как было». 03b, 04b and 04c are to be retaken. Deferred in the acceptance review as Р-3.</GIE-CAPTURE-REFRESH></p>
+  </gates>
+</spec>

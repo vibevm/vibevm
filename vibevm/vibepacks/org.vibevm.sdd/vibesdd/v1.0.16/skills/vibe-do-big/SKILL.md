@@ -11,3 +11,5 @@ Follow the [high-uncertainty and wave rules](references/big-modes.md). Verify th
 - **Entry Point B — next wave `Wk` or open wave change:** verify the frozen spine, master plan and any open pins. Skip Modes 1–2. Refresh baseline and design deltas from folded waves, stage or verify the pinned `Wk` change, obtain cold Gate F review and deliver.
 
 Downshift to `/vibe-do` for one cohesive domain with no spike-required unknowns. Compose a cross-repository wave with `/vibe-do-group`. Stop at the `/vibe-fold` Owner Gate for explicit confirmation.
+
+Before merge, run `vibe change check --merge-gate` in each affected project (or `python3 scripts/hygiene_check.py --merge-gate .` from the fold skill with the project root substituted for `.`). Stop on open changes or unlanded items. Code reaches integration only with its lossless baseline fold.

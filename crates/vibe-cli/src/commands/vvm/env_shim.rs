@@ -7,15 +7,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use anyhow::{Context, Result};
 
 use super::super::store::{
-    BINARY_NAME, INDEX_BINARY_NAME, JSONSLUG_BINARY_NAME, VWT_BINARY_NAME, VersionStore,
-    open_regular_no_follow,
+    BINARY_NAME, INDEX_BINARY_NAME, JSONSLUG_BINARY_NAME, VIBEMUX_BINARY_NAME, VWT_BINARY_NAME,
+    VersionStore, open_regular_no_follow,
 };
 
 #[path = "env_shim_ownership.rs"]
 mod ownership;
 
-const SHIMS: [(&str, &str); 4] = [
+const SHIMS: [(&str, &str); 5] = [
     ("jsonslug", JSONSLUG_BINARY_NAME),
+    ("vibemux", VIBEMUX_BINARY_NAME),
     ("vibe", BINARY_NAME),
     ("vibe-index", INDEX_BINARY_NAME),
     ("vwt", VWT_BINARY_NAME),
@@ -24,8 +25,10 @@ const SHIMS: [(&str, &str); 4] = [
 static TEMP_NONCE: AtomicU64 = AtomicU64::new(1);
 
 fn posix_shim(command: &str, binary_name: &str) -> String {
-    let missing = if command == "jsonslug" {
-        "if [ ! -f \"$program\" ]; then echo 'jsonslug: active instance does not provide jsonslug' >&2; exit 1; fi".to_owned()
+    let missing = if matches!(command, "jsonslug" | "vibemux") {
+        format!(
+            "if [ ! -f \"$program\" ]; then echo '{command}: active instance does not provide {command}' >&2; exit 1; fi"
+        )
     } else {
         format!("[ ! -f \"$program\" ] && program=\"$home/{binary_name}\"")
     };
@@ -47,8 +50,10 @@ fn posix_shim(command: &str, binary_name: &str) -> String {
 }
 
 fn cmd_shim(command: &str, binary_name: &str) -> String {
-    let missing = if command == "jsonslug" {
-        "if not exist \"%VVM_EXE%\" (\r\necho jsonslug: active instance does not provide jsonslug 1>&2\r\nexit /b 1\r\n)".to_owned()
+    let missing = if matches!(command, "jsonslug" | "vibemux") {
+        format!(
+            "if not exist \"%VVM_EXE%\" (\r\necho {command}: active instance does not provide {command} 1>&2\r\nexit /b 1\r\n)"
+        )
     } else {
         format!("if not exist \"%VVM_EXE%\" set \"VVM_EXE=%VVM_HOME%\\{binary_name}\"")
     };

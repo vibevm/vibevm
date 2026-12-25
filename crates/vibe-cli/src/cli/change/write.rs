@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Argument structs for the writing verbs of `vibe change`.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-SCAFFOLD");
 
@@ -6,6 +7,9 @@ use std::path::PathBuf;
 /// Arguments of `vibe change close`.
 #[derive(Debug, clap::Args)]
 pub struct ChangeCloseArgs {
+    /// Withdraw a native change with a nonempty reason instead of certifying a fold.
+    #[arg(long, value_name = "REASON")]
+    pub abandon: Option<String>,
     #[command(flatten)]
     pub target_pair: crate::cli::TargetPairArgs,
     /// The change id.
@@ -26,7 +30,7 @@ pub struct ChangeFoldArgs {
     pub target_pair: crate::cli::TargetPairArgs,
     /// The change id.
     pub id: String,
-    /// Check every operation and print the plan; write nothing.
+    /// Print operations and the normative landing map; refuse unlanded items without writing.
     #[arg(long)]
     pub plan_only: bool,
     /// Let an operation without a pin pass the freshness gate.

@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-561ef606f270d30fc0a19901abab8582"
+selected_node = "."
+slug = "spec-preservation"
+title = "Preserve specifications across kernel changes and the VibeSDD flow"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

@@ -20,6 +20,10 @@ pub struct ApplicationLaunchersAll {
     pub protocol: String,
 
     pub revision: Count,
+
+    /// Read-only launchers discovered from caller-supplied system directories.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system: Option<Vec<SystemLauncher>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -296,3 +300,41 @@ pub enum PinTarget {
 }
 
 pub type StringList = Vec<String>;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SystemLauncher {
+    pub args: StringList,
+
+    pub categories: StringList,
+
+    #[serde(deserialize_with = "crate::behaviour::required_nullable::deserialize")]
+    pub description: Option<String>,
+
+    pub executable: String,
+
+    #[serde(deserialize_with = "crate::behaviour::required_nullable::deserialize")]
+    pub hidden_by: Option<HiddenBy>,
+
+    pub key: String,
+
+    pub keywords: StringList,
+
+    pub kind: LauncherKind,
+
+    pub name: String,
+
+    /// Discovery source: desktop_entry, mac_app, windows_shortcut or
+    /// path_command.
+    pub origin: String,
+
+    pub pinned: Vec<PinTarget>,
+
+    pub slug: String,
+
+    pub terminal: bool,
+
+    pub usage: LauncherUsage,
+
+    #[serde(deserialize_with = "crate::behaviour::required_nullable::deserialize")]
+    pub working_directory: Option<String>,
+}

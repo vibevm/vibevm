@@ -1,0 +1,211 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <navigation title="6. Navigation and edit locations">
+    <p><NAV-SCOPE fact="true" status="impl/done">This section covers how the editor remembers and revisits locations: `EditorPosition`, opening a file at a position, the session `NavigationStack` behind Back and Forward, the return points written into it, and the `EditLocationStack` behind `Alt+E`. Back/Forward entries are anchored and resolved on each jump as PROP-108 specifies (GIE-NAV-ANCHORED); this section does not restate that.</NAV-SCOPE></p>
+    <navigation-positions title="Positions and opening at a position">
+      <p><NAV-POSITION fact="true" status="impl/done">`EditorPosition { line, col, scroll_top: usize, view_mode: u8 }` is a `Clone + Copy + Default + PartialEq + Eq + Debug` value, and `NavLocation { path: PathBuf, position: EditorPosition }` names a place in a file. `SourceEditor` reports `view_mode` 0; MarkdownEditor uses 0 Live, 1 Source, 2 Reading and 3 Split and restores any other value as Live (decision recorded in WAVE-2-FOR-DESIGNER §4).</NAV-POSITION></p>
+      <p><NAV-LOCATION fact="true" status="impl/done">A file session's location is its file path with the editor's real position — line, column, scroll top and view mode — for both editors.</NAV-LOCATION></p>
+      <p><NAV-OPEN-AT fact="true" status="impl/done">`open_at(origin, path, Option&lt;EditorPosition&gt;)` opens a file at a saved position and is the single entry point for F4, Back, Forward and `Alt+E` opens. `open_editor(origin, path, Option&lt;line&gt;)` takes a 1-based line n and forwards `EditorPosition { line: n − 1, col: 0, scroll_top: n − 1, view_mode: 0 }`; an external editor receives the 1-based line instead.</NAV-OPEN-AT></p>
+      <p><NAV-OPEN-PUSH fact="true" status="impl/done">Opening a different file while a session is open is refused when that session's buffer is dirty, with the English-only notice "Save or discard changes before navigating". Otherwise the old session's location is pushed onto the navigation stack as an anchored entry before the new session replaces it, and the old session's anchors are turned into fingerprints.</NAV-OPEN-PUSH></p>
+      <NAV-RESTORE title="Restoring a position" kind="req" key="NAV-RESTORE">
+        <p><NAV-RESTORE-RULE fact="true" status="impl/done">`restore_position` clamps softly to the nearest live position. `SourceEditor` clamps the line and, independently of the caret, `scroll_top` to the last line, so a saved viewport whose top differs from the caret line — after a minimap click or wheel scrolling — comes back exactly; the widget clamps the column to the line. Opening a file restores the full position in both editors: MarkdownEditor restores line, column, scroll and view mode, and a Reading lock wins over the saved mode.</NAV-RESTORE-RULE></p>
+        <p><NAV-RESTORE-RULE-2 fact="true" status="impl/done">After an explicit restore the first render does not re-reveal the caret, so the restored viewport stays. A line-only open sets `scroll_top` to the target line, so that line is visible.</NAV-RESTORE-RULE-2></p>
+        <NAV-RESTORE-S1 title="Off-caret viewport survives" kind="scenario" key="NAV-RESTORE-S1">
+          <list ordered="false">
+            <item>**GIVEN** a document long enough to scroll and a checkpoint with caret line 0 and `scroll_top` 40</item>
+            <item>**WHEN** the checkpoint is restored and the editor renders</item>
+            <item>**THEN** the viewport top stays 40 and is not pulled back to the caret</item>
+            <item>**WHEN** the file is opened with a line only</item>
+            <item>**THEN** that line is visible</item>
+          </list>
+        </NAV-RESTORE-S1>
+      </NAV-RESTORE>
+    </navigation-positions>
+    <navigation-stack title="Back and forward stack">
+      <p><NAV-APP-STACKS fact="true" status="impl/done">The workspace holds one `NavigationStack::new(64)` and one `EditLocationStack::default()` (capacity 64), shared by all file sessions.</NAV-APP-STACKS></p>
+      <p><NAV-KEYS fact="true" status="impl/done">`Alt+Left` returns `NavigateBack`, `Alt+Right` `NavigateForward` and `Alt+E` `NavigateLastEdit`, and the session runs the jump. `SourceEditor` resolves them through the registry (`back`, `forward` and `last.edit.location` in `vibe.editor`) before the Find and Go-to bars see the key, so they work with a bar open; MarkdownEditor resolves `back`, `forward` and `last` in `vibe.markdown.editor` in every view, Reading included; its handling with the search bar open is [MD-INV-117](spec://org.vibevm.core/vibevm/common/PROP-100-workspace-tui-editor-syntax#MD-INV-117) (decision recorded in WAVE-2-FOR-DESIGNER §4).</NAV-KEYS></p>
+      <p><NAV-STACK-ANCHORED fact="true" status="impl/done">Each `NavigationStack` entry carries an anchor id and a fingerprint beside its `NavLocation`. Anchoring, turning a closed file's entries into fingerprints and resolving an entry on a jump are PROP-108's (GIE-NAV-ANCHORED).</NAV-STACK-ANCHORED></p>
+      <NAV-STACK title="NavigationStack" kind="req" key="NAV-STACK">
+        <p><NAV-STACK-RULE fact="true" status="impl/done">`NavigationStack::new(capacity)` stores `capacity.max(1)`; `Default` is 64. It keeps a back list and a forward list, and the current location is in neither (decision recorded in WAVE-2-FOR-DESIGNER §4).</NAV-STACK-RULE></p>
+        <p><NAV-STACK-RULE-2 fact="true" status="impl/done">`push(loc)` clears the forward list, so a new jump truncates the forward branch. A location equal to the newest back entry is merged: it is not added again, and an anchored copy replaces the entry. Past capacity the oldest entry is dropped.</NAV-STACK-RULE-2></p>
+        <p><NAV-STACK-RULE-3 fact="true" status="impl/done">Back takes the most recent back entry, saves the current anchored location on the forward list and resolves the target against the destination document. Forward does the reverse. An empty destination list leaves the current position unchanged.</NAV-STACK-RULE-3></p>
+        <p><NAV-STACK-RULE-4 fact="true" status="impl/done">Removing a path from navigation history removes all visits to that path from both lists without disturbing the order of the remaining visits.</NAV-STACK-RULE-4></p>
+        <NAV-STACK-S1 title="Merge, back and forward" kind="scenario" key="NAV-STACK-S1">
+          <list ordered="false">
+            <item>**GIVEN** `NavigationStack::new(16)`, a = `a.rs {line 10, col 2, scroll_top 4, view_mode 0}` and b = `b.rs {line 25, col 0, scroll_top 12, view_mode 0}`</item>
+            <item>**WHEN** `push(a)` twice</item>
+            <item>**THEN** `len() == 1`</item>
+            <item>**WHEN** `back(b)`</item>
+            <item>**THEN** it returns `Some(a)` and `can_forward()` holds</item>
+            <item>**WHEN** `forward(a)`</item>
+            <item>**THEN** it returns `Some(b)`</item>
+          </list>
+        </NAV-STACK-S1>
+      </NAV-STACK>
+    </navigation-stack>
+    <navigation-return-points title="Return points">
+      <p><NAV-RETURN-POINTS fact="true" status="impl/done">A return point is written before a `Ctrl+G` jump, once per search session, on a minimap click, on `Alt+E` and when a file closes. The editors queue a pending checkpoint; the session pushes it (designer decision, WAVE-6-FOR-DESIGNER §2).</NAV-RETURN-POINTS></p>
+      <p><NAV-RETURN-DRAIN fact="true" status="impl/done">After every editor input the session drains the editor's `take_nav_checkpoint()` — or, when that is empty, the position the go-to picker of PROP-108 jumped from — and pushes it onto the navigation stack as an anchored `NavLocation { path, position }`.</NAV-RETURN-DRAIN></p>
+      <p><NAV-RETURN-MINIMAP fact="true" status="impl/done">A left press inside the minimap queues the current position and then scrolls; the queued position keeps its own `scroll_top`.</NAV-RETURN-MINIMAP></p>
+      <p><NAV-RETURN-ALT-E fact="true" status="impl/done">A successful `Alt+E` jump pushes the location it left onto the navigation stack, so `Alt+Left` returns there.</NAV-RETURN-ALT-E></p>
+      <p><NAV-RETURN-CLOSE fact="true" status="impl/done">When a session closes — `Cancel`, or `Save` chosen in the close prompt — it pushes its location onto the navigation stack and turns its anchors into fingerprints before it goes away.</NAV-RETURN-CLOSE></p>
+      <NAV-RETURN-GOTO title="Return point before go to line" kind="req" key="NAV-RETURN-GOTO">
+        <p><NAV-RETURN-GOTO-RULE fact="true" status="impl/done">When `Enter` confirms a number in the Go-to bar, the pre-jump position becomes the pending checkpoint before the caret moves, in both `SourceEditor` and MarkdownEditor.</NAV-RETURN-GOTO-RULE></p>
+        <NAV-RETURN-GOTO-S1 title="Markdown go to line 5" kind="scenario" key="NAV-RETURN-GOTO-S1">
+          <list ordered="false">
+            <item>**GIVEN** a MarkdownEditor in Live view with the caret on line 0</item>
+            <item>**WHEN** `Ctrl+G`, `5`, `Enter`</item>
+            <item>**THEN** `take_nav_checkpoint()` is `Some` with line 0 and `position().line == 4`</item>
+          </list>
+        </NAV-RETURN-GOTO-S1>
+      </NAV-RETURN-GOTO>
+      <NAV-RETURN-SEARCH title="One return point per search session" kind="req" key="NAV-RETURN-SEARCH">
+        <p><NAV-RETURN-SEARCH-RULE fact="true" status="impl/done">A search session records one return point: the first successful explicit jump queues the position the search started from; later jumps in the same session queue nothing, live typing queues nothing, and `Esc` drops a queued point that no jump confirmed. In MarkdownEditor the search session starts when the bar opens from closed, and `Esc` ends it.</NAV-RETURN-SEARCH-RULE></p>
+        <NAV-RETURN-SEARCH-S1 title="Repeated Enter adds nothing" kind="scenario" key="NAV-RETURN-SEARCH-S1">
+          <list ordered="false">
+            <item>**GIVEN** the MarkdownEditor of NAV-RETURN-GOTO-S1 with the caret on line 4</item>
+            <item>**WHEN** `Ctrl+F`, `match` is typed, `Enter`</item>
+            <item>**THEN** the checkpoint line is 4</item>
+            <item>**WHEN** `Enter` again</item>
+            <item>**THEN** `take_nav_checkpoint()` is `None`</item>
+          </list>
+        </NAV-RETURN-SEARCH-S1>
+      </NAV-RETURN-SEARCH>
+    </navigation-return-points>
+    <navigation-jumps title="Executing a jump">
+      <p><NAV-JUMP-IN-PLACE fact="true" status="impl/done">A Back, Forward or `Alt+E` target in the open file is restored in place, without re-reading the disk, and this works on a dirty buffer.</NAV-JUMP-IN-PLACE></p>
+      <p><NAV-JUMP-CROSS-FILE fact="true" status="impl/done">A target in another file opens that file without a push of its own, since the jump records the location it left; `.md` / `.markdown` targets open in MarkdownEditor at their saved view mode.</NAV-JUMP-CROSS-FILE></p>
+      <p><NAV-JUMP-SUCCESS fact="true" status="impl/done">On success the location left goes onto the opposite list — forward for Back, back for Forward — the target is resolved (PROP-108) and restored, and only then do the stacks change. A skip notice survives on the session that ends up open, newly opened or not.</NAV-JUMP-SUCCESS></p>
+      <p><NAV-JUMP-DELETED fact="true" status="impl/done">A target counts as deleted only when its path is not found, checked without following links — a permission error is not deletion — and an entry for the open file never does. Every entry of a deleted path is removed from the stack — the edit-location stack for `Alt+E` — for good, even when the jump is then refused, and the jump moves on to the next entry. The notice "Skipped missing files: " / "Пропущены отсутствующие файлы: " followed by the file names joined with ", " is appended after "; " when a notice is already shown. When the stack runs out after skipping, the notice appears on the open session and nothing else moves.</NAV-JUMP-DELETED></p>
+      <NAV-JUMP-ATOMIC title="Jumps commit atomically" kind="req" key="NAV-JUMP-ATOMIC">
+        <p><NAV-JUMP-ATOMIC-RULE fact="true" status="impl/done">Back, Forward and `Alt+E` commit atomically: the navigation stack and the edit-location stack change only after the in-place restore or the new session's install succeeded. A refused install — a dirty buffer or an open error — changes neither: the stack keeps the unconsumed target, the opposite list gets no phantom entry and the refusal notice stays; only confirmed deletions are kept (designer decision, WAVE-6-FOR-DESIGNER §2).</NAV-JUMP-ATOMIC-RULE></p>
+        <NAV-JUMP-ATOMIC-S1 title="Refused jump from a dirty file" kind="scenario" key="NAV-JUMP-ATOMIC-S1">
+          <list ordered="false">
+            <item>**GIVEN** a dirty file C whose Back list is [A, deleted B], B the newest</item>
+            <item>**WHEN** `Alt+Left`</item>
+            <item>**THEN** B is pruned, the jump to A is refused because C is dirty, A stays on the Back list, the Forward list is unchanged and the dirty notice stays</item>
+          </list>
+        </NAV-JUMP-ATOMIC-S1>
+      </NAV-JUMP-ATOMIC>
+      <NAV-JUMP-ACROSS-FILES title="Back and forward across files" kind="req" key="NAV-JUMP-ACROSS-FILES">
+        <p><NAV-JUMP-ACROSS-FILES-RULE fact="true" status="impl/done">Back and Forward, run for `NavigateBack` and `NavigateForward`, open the target file at its saved `EditorPosition` without pushing a duplicate entry.</NAV-JUMP-ACROSS-FILES-RULE></p>
+        <NAV-JUMP-ACROSS-FILES-S1 title="Two files" kind="scenario" key="NAV-JUMP-ACROSS-FILES-S1">
+          <list ordered="false">
+            <item>**GIVEN** `demo.rs` open as in SRC-F4-S1 and `other.rs` = `"fn other() {}\n"`</item>
+            <item>**WHEN** `open_at(Files, other.rs, None)`</item>
+            <item>**THEN** the active editor path is `other.rs`</item>
+            <item>**WHEN** `navigate_editor_back()`</item>
+            <item>**THEN** it returns true and the active path is `demo.rs`</item>
+            <item>**WHEN** `navigate_editor_forward()`</item>
+            <item>**THEN** it returns true and the active path is `other.rs`</item>
+          </list>
+        </NAV-JUMP-ACROSS-FILES-S1>
+      </NAV-JUMP-ACROSS-FILES>
+    </navigation-jumps>
+    <navigation-edit-locations title="Edit locations and Alt+E">
+      <p><NAV-EDIT-DECISION fact="true" status="impl/done">Last edit locations live in an `EditLocationStack` beside the `NavigationStack`, reached with `Alt+E` — free on every screen — and an F9 menu entry (owner decision, WAVE-5-FOR-DESIGNER §5.2).</NAV-EDIT-DECISION></p>
+      <p><NAV-EDIT-RECORD fact="true" status="impl/done">In either editor, an input that advanced the document revision records the session's location in the edit-location stack.</NAV-EDIT-RECORD></p>
+      <p><NAV-EDIT-JUMP fact="true" status="impl/done">`Alt+E`, or the widget's `LastEditLocationRequested`, returns `NavigateLastEdit`, and the session steps the edit-location stack back from the current location: in place in the same file even when it is dirty, or into another file by opening it, skipping deleted files. The stored position is used as it is, without anchor resolution. The edit cursor and the navigation stack change only when the jump succeeds.</NAV-EDIT-JUMP></p>
+      <p><NAV-EDIT-MENU fact="true" status="impl/done">Both F9 menus carry `Last edit location (Alt+E)` / `Место последней правки (Alt+E)` as their eighth entry.</NAV-EDIT-MENU></p>
+      <NAV-EDIT-STACK title="EditLocationStack" kind="req" key="NAV-EDIT-STACK">
+        <p><NAV-EDIT-STACK-RULE fact="true" status="impl/done">`EditLocationStack` is a bounded list of `NavLocation` entries with a step cursor; `Default` capacity is 64, and with capacity 0 `record` does nothing. Its API is `new(capacity)`, `record`, `step_back`, `reset_cursor`, `remove_path(&amp;Path)`, `len` and `is_empty`.</NAV-EDIT-STACK-RULE></p>
+        <p><NAV-EDIT-STACK-RULE-2 fact="true" status="impl/done">`record(loc)` updates the newest entry in place (column and scroll top) when it has the same path and line, otherwise appends the location and drops the oldest at capacity; either way it resets the cursor to the newest end.</NAV-EDIT-STACK-RULE-2></p>
+        <p><NAV-EDIT-STACK-RULE-3 fact="true" status="impl/done">`step_back(current)` walks the cursor back and returns the first entry whose path and line differ from `current`. `remove_path(path)` removes every entry for the path and moves the cursor back by the number of removed entries that lay before it.</NAV-EDIT-STACK-RULE-3></p>
+        <NAV-EDIT-STACK-S1 title="Same-line merge" kind="scenario" key="NAV-EDIT-STACK-S1">
+          <list ordered="false">
+            <item>**GIVEN** `EditLocationStack::default()`</item>
+            <item>**WHEN** it records `a.rs:10:2`, `a.rs:10:5`, `a.rs:40:1` and `b.rs:3:0` (line:col, `scroll_top` 0, `view_mode` 0)</item>
+            <item>**THEN** `step_back(b.rs:3:0)` returns `a.rs` line 40, and `step_back` from that returns `a.rs` line 10, col 5 — the duplicate line was updated in place</item>
+          </list>
+        </NAV-EDIT-STACK-S1>
+      </NAV-EDIT-STACK>
+      <NAV-EDIT-ALT-E title="Alt+E walks earlier edits" kind="req" key="NAV-EDIT-ALT-E">
+        <p><NAV-EDIT-ALT-E-RULE fact="true" status="impl/done">Repeated `Alt+E` visits earlier edit lines newest first, and each visit leaves a Back entry at the line it left (designer vector, WAVE-6-FOR-DESIGNER §2).</NAV-EDIT-ALT-E-RULE></p>
+        <NAV-EDIT-ALT-E-S1 title="Two edits, then Alt+E twice and Alt+Left" kind="scenario" key="NAV-EDIT-ALT-E-S1">
+          <list ordered="false">
+            <item>**GIVEN** `one.rs` with 20 lines `token line 01 body` … `token line 20 body` opened from Files with `F4`</item>
+            <item>**WHEN** `a` is typed on line 0, then `Ctrl+G`, `1`, `0`, `Enter`, then `b` is typed on line 9, then `Ctrl+G`, `1`, `8`, `Enter`</item>
+            <item>**THEN** the caret is on line 17</item>
+            <item>**WHEN** `Alt+E`</item>
+            <item>**THEN** line 9</item>
+            <item>**WHEN** `Alt+E`</item>
+            <item>**THEN** line 0</item>
+            <item>**WHEN** `Alt+Left`</item>
+            <item>**THEN** line 9, because `Alt+E` pushed a return point</item>
+          </list>
+        </NAV-EDIT-ALT-E-S1>
+      </NAV-EDIT-ALT-E>
+    </navigation-edit-locations>
+    <navigation-keypress title="Real-keypress chain">
+      <NAV-REAL-KEYPRESS title="Back and forward through real key presses" kind="req" key="NAV-REAL-KEYPRESS">
+        <p><NAV-REAL-KEYPRESS-RULE fact="true" status="impl/done">Driven by real key presses through the workspace shell, the editor writes return points on `Ctrl+G` and on file close, jumps in place inside a dirty file without re-reading the disk, goes Back from the Markdown Reading view and restores that view, walks Forward again, and skips a deleted file's entries with a notice (designer decision, WAVE-6-FOR-DESIGNER §2, blocker B).</NAV-REAL-KEYPRESS-RULE></p>
+        <NAV-REAL-KEYPRESS-S1 title="Return point on close" kind="scenario" key="NAV-REAL-KEYPRESS-S1">
+          <list ordered="false">
+            <item>**GIVEN** `01_one.rs`, `02_two.md` and `03_three.rs` listed in the Files pane, each holding 20 lines `line 01 content` … `line 20 content` joined with `\n` and no trailing newline, with `01_one.rs` selected</item>
+            <item>**WHEN** `F4`, `Ctrl+G`, `1`, `2`, `Enter`</item>
+            <item>**THEN** `01_one.rs` is open at line 11 (0-based)</item>
+            <item>**WHEN** `Esc`</item>
+            <item>**THEN** the editor is closed and `01_one.rs` line 11 is recorded</item>
+          </list>
+        </NAV-REAL-KEYPRESS-S1>
+        <NAV-REAL-KEYPRESS-S2 title="Markdown closed in Reading view" kind="scenario" key="NAV-REAL-KEYPRESS-S2">
+          <list ordered="false">
+            <item>**GIVEN** the state after NAV-REAL-KEYPRESS-S1</item>
+            <item>**WHEN** `Down`, `F4`</item>
+            <item>**THEN** `02_two.md` is open</item>
+            <item>**WHEN** `Ctrl+G`, `1`, `5`, `Enter`</item>
+            <item>**THEN** line 14</item>
+            <item>**WHEN** `F3` (to Source), `F3` (to Reading), `Esc`</item>
+            <item>**THEN** the editor is closed and `02_two.md` line 14 is recorded in Reading view</item>
+          </list>
+        </NAV-REAL-KEYPRESS-S2>
+        <NAV-REAL-KEYPRESS-S3 title="In-place jumps in a dirty file" kind="scenario" key="NAV-REAL-KEYPRESS-S3">
+          <list ordered="false">
+            <item>**GIVEN** the state after NAV-REAL-KEYPRESS-S2</item>
+            <item>**WHEN** `Down`, `F4`</item>
+            <item>**THEN** `03_three.rs` is open</item>
+            <item>**WHEN** `Ctrl+G`, `1`, `0`, `Enter`</item>
+            <item>**THEN** line 9</item>
+            <item>**WHEN** `Shift+Z` is typed</item>
+            <item>**THEN** the buffer is dirty</item>
+            <item>**WHEN** `Alt+Left`</item>
+            <item>**THEN** still `03_three.rs`, line 0, still dirty</item>
+            <item>**WHEN** `Alt+Right`</item>
+            <item>**THEN** line 9</item>
+            <item>**WHEN** `Ctrl+Z`</item>
+            <item>**THEN** the buffer is clean</item>
+          </list>
+        </NAV-REAL-KEYPRESS-S3>
+        <NAV-REAL-KEYPRESS-S4 title="Back across files and Reading view" kind="scenario" key="NAV-REAL-KEYPRESS-S4">
+          <list ordered="false">
+            <item>**GIVEN** the state after NAV-REAL-KEYPRESS-S3</item>
+            <item>**WHEN** `Alt+Left`</item>
+            <item>**THEN** `03_three.rs` line 0</item>
+            <item>**WHEN** `Alt+Left`</item>
+            <item>**THEN** `02_two.md` line 14 with `view_mode == 2` (Reading kept)</item>
+            <item>**WHEN** `Alt+Left` from the Reading view</item>
+            <item>**THEN** `02_two.md` line 0</item>
+            <item>**WHEN** `Alt+Left`</item>
+            <item>**THEN** `01_one.rs` line 11</item>
+          </list>
+        </NAV-REAL-KEYPRESS-S4>
+        <NAV-REAL-KEYPRESS-S5 title="Forward again" kind="scenario" key="NAV-REAL-KEYPRESS-S5">
+          <list ordered="false">
+            <item>**GIVEN** the state after NAV-REAL-KEYPRESS-S4</item>
+            <item>**WHEN** `Alt+Right` twice</item>
+            <item>**THEN** `02_two.md` line 14</item>
+            <item>**WHEN** `Alt+Right` twice</item>
+            <item>**THEN** `03_three.rs` line 9</item>
+          </list>
+        </NAV-REAL-KEYPRESS-S5>
+        <NAV-REAL-KEYPRESS-S6 title="Deleted file skipped" kind="scenario" key="NAV-REAL-KEYPRESS-S6">
+          <list ordered="false">
+            <item>**GIVEN** the state after NAV-REAL-KEYPRESS-S5 and `02_two.md` deleted on disk</item>
+            <item>**WHEN** `Alt+Left` (to `03_three.rs` line 0), then `Alt+Left`</item>
+            <item>**THEN** both `02_two.md` entries are skipped, the editor lands on `01_one.rs` line 11 and the notice is non-empty (`Skipped missing files: 02_two.md`)</item>
+          </list>
+        </NAV-REAL-KEYPRESS-S6>
+      </NAV-REAL-KEYPRESS>
+    </navigation-keypress>
+  </navigation>
+</spec>

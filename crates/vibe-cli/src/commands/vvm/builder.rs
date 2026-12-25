@@ -1,5 +1,5 @@
 //! The build seam (PROP-019 §2.7): compile a source tree into the essential
-//! `vibe`, `vibe-index`, `vibe-app-proxy`, `vwt`, and (where provided) `jsonslug` binaries. A crate-internal seam so tests drive
+//! `vibe`, `vibe-index`, `vibe-app-proxy`, `vwt`, and (where provided) `jsonslug` and `vibemux` binaries. A crate-internal seam so tests drive
 //! the pipeline without a real cargo build.
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-019#build");
@@ -43,14 +43,24 @@ pub(crate) struct BuildOutput {
     pub app_proxy_binary: PathBuf,
     pub vwt_binary: PathBuf,
     pub jsonslug_binary: Option<PathBuf>,
+    pub vibemux_binary: Option<PathBuf>,
     pub toolchain: String,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Companions {
+    pub jsonslug: bool,
+    pub vibemux: bool,
 }
 
 /// Builds a vibevm source tree into all essential binaries (PROP-019 §2.7).
 pub(crate) trait Builder {
-    /// Only historical workspaces can reuse a source receipt without jsonslug.
-    fn requires_jsonslug(&self, _root: &Path) -> Result<bool> {
-        Ok(true)
+    /// Only require companions provided by this revision.
+    fn companions(&self, _root: &Path) -> Result<Companions> {
+        Ok(Companions {
+            jsonslug: true,
+            vibemux: true,
+        })
     }
 
     /// Unknown toolchains conservatively retain the ordinary build path.
@@ -84,8 +94,8 @@ impl CargoBuilder {
 
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-060#SELF-STAGES")]
 impl Builder for CargoBuilder {
-    fn requires_jsonslug(&self, root: &Path) -> Result<bool> {
-        workspace_has_jsonslug(root, self.offline)
+    fn companions(&self, root: &Path) -> Result<Companions> {
+        workspace_companions(root, self.offline)
     }
 
     fn probe_toolchain(&self, source_root: &Path) -> Option<String> {
@@ -121,8 +131,8 @@ impl CargoBuilder {
         // own `target/` — keeps the dev tree clean and, load-bearing on
         // Windows, avoids relinking a `vibe.exe` that is running (PROP-019
         // §2.7, §9.3).
-        let jsonslug = self.requires_jsonslug(source_root)?;
-        let args = cargo_build_args(profile, self.offline, jsonslug);
+        let companions = self.companions(source_root)?;
+        let args = cargo_build_args(profile, self.offline, companions);
         let mut cmd = Command::new("cargo");
         cmd.current_dir(source_root)
             .args(&args)
@@ -144,8 +154,11 @@ impl CargoBuilder {
             .context("cargo build stderr was not piped")?;
         let components = build.progress();
         let mut names = vec!["vibe", "vibe-index", "vibe-app-proxy", "vwt"];
-        if jsonslug {
+        if companions.jsonslug {
             names.push("jsonslug");
+        }
+        if companions.vibemux {
+            names.push("vibemux");
         }
         let tasks: Vec<_> = names
             .iter()
@@ -166,7 +179,7 @@ impl CargoBuilder {
                 }
                 Ok(())
             });
-            let selected = select_artifacts(BufReader::new(stdout), &mut details, jsonslug);
+            let selected = select_artifacts(BufReader::new(stdout), &mut details, companions);
             let stderr_result = stderr_reader
                 .join()
                 .map_err(|_| anyhow::anyhow!("cargo stderr reader panicked"))?;
@@ -185,15 +198,16 @@ impl CargoBuilder {
                 diagnostic_tail(&tail),
             );
         }
-        let (binary, index_binary, app_proxy_binary, vwt_binary, jsonslug_binary) = selected
-            .inspect_err(|_| {
+        let (binary, index_binary, app_proxy_binary, vwt_binary, jsonslug_binary, vibemux_binary) =
+            selected.inspect_err(|_| {
                 for task in &tasks {
                     task.fail("artifact selection failed");
                 }
             })?;
         let paths = [&binary, &index_binary, &app_proxy_binary, &vwt_binary]
             .into_iter()
-            .chain(jsonslug_binary.as_ref());
+            .chain(jsonslug_binary.as_ref())
+            .chain(vibemux_binary.as_ref());
         for (i, ((name, task), path)) in names.iter().zip(tasks.iter()).zip(paths).enumerate() {
             if !path.is_file() {
                 task.fail("artifact is missing");
@@ -212,6 +226,7 @@ impl CargoBuilder {
             app_proxy_binary,
             vwt_binary,
             jsonslug_binary,
+            vibemux_binary,
             toolchain,
         })
     }
@@ -287,9 +302,9 @@ fn diagnostic_tail(tail: &Mutex<VecDeque<String>>) -> String {
     }
 }
 
-/// Old source trees have no jsonslug workspace member. Ask Cargo rather than
+/// Older workspaces may lack either companion. Ask Cargo rather than
 /// trusting the layout of the checkout or a stale managed target directory.
-fn workspace_has_jsonslug(root: &Path, offline: bool) -> Result<bool> {
+fn workspace_companions(root: &Path, offline: bool) -> Result<Companions> {
     let mut cargo = Command::new("cargo");
     cargo
         .current_dir(root)
@@ -316,13 +331,19 @@ fn workspace_has_jsonslug(root: &Path, offline: bool) -> Result<bool> {
     }
     let metadata: Metadata =
         serde_json::from_slice(&output.stdout).context("decoding Cargo workspace metadata")?;
-    Ok(metadata
-        .packages
-        .iter()
-        .any(|p| p.name == "jsonslug" && metadata.workspace_members.contains(&p.id)))
+    let has = |name: &str| {
+        metadata
+            .packages
+            .iter()
+            .any(|p| p.name == name && metadata.workspace_members.contains(&p.id))
+    };
+    Ok(Companions {
+        jsonslug: has("jsonslug"),
+        vibemux: has("vibemux"),
+    })
 }
 
-fn cargo_build_args(profile: Profile, offline: bool, jsonslug: bool) -> Vec<&'static str> {
+fn cargo_build_args(profile: Profile, offline: bool, companions: Companions) -> Vec<&'static str> {
     let mut args = vec![
         "build",
         "--locked",
@@ -334,8 +355,11 @@ fn cargo_build_args(profile: Profile, offline: bool, jsonslug: bool) -> Vec<&'st
         "vibe-wt",
         "--message-format=json-render-diagnostics",
     ];
-    if jsonslug {
+    if companions.jsonslug {
         args.extend(["-p", "jsonslug"]);
+    }
+    if companions.vibemux {
+        args.extend(["-p", "vibemux"]);
     }
     if profile == Profile::Release {
         args.push("--release");
@@ -349,13 +373,21 @@ fn cargo_build_args(profile: Profile, offline: bool, jsonslug: bool) -> Vec<&'st
     args
 }
 
-type Artifacts = (PathBuf, PathBuf, PathBuf, PathBuf, Option<PathBuf>);
+type Artifacts = (
+    PathBuf,
+    PathBuf,
+    PathBuf,
+    PathBuf,
+    Option<PathBuf>,
+    Option<PathBuf>,
+);
 
 fn select_artifacts(
     reader: impl BufRead,
     diagnostics: &mut impl Write,
-    include_jsonslug: bool,
+    companions: Companions,
 ) -> Result<Artifacts> {
+    let mut vibemux = Vec::new();
     let mut jsonslug = Vec::new();
     let mut vibe = Vec::new();
     let mut index = Vec::new();
@@ -385,7 +417,8 @@ fn select_artifacts(
                 }
                 let name = target["name"].as_str().unwrap_or_default();
                 if !matches!(name, "vibe" | "vibe-index" | "vibe-app-proxy" | "vwt")
-                    && !(include_jsonslug && name == "jsonslug")
+                    && !(companions.vibemux && name == "vibemux")
+                    && !(companions.jsonslug && name == "jsonslug")
                 {
                     continue;
                 }
@@ -396,6 +429,7 @@ fn select_artifacts(
                     "vibe" => {
                         vibe.push(PathBuf::from(executable));
                     }
+                    "vibemux" => vibemux.push(PathBuf::from(executable)),
                     "jsonslug" => jsonslug.push(PathBuf::from(executable)),
                     "vwt" => vwt.push(PathBuf::from(executable)),
                     "vibe-index" => {
@@ -415,8 +449,13 @@ fn select_artifacts(
         exact_artifact("vibe-index", index)?,
         exact_artifact("vibe-app-proxy", proxy)?,
         exact_artifact("vwt", vwt)?,
-        include_jsonslug
+        companions
+            .jsonslug
             .then(|| exact_artifact("jsonslug", jsonslug))
+            .transpose()?,
+        companions
+            .vibemux
+            .then(|| exact_artifact("vibemux", vibemux))
             .transpose()?,
     ))
 }
@@ -438,147 +477,4 @@ pub(crate) fn short_commit(c: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn artifact(name: &str, path: &str) -> String {
-        serde_json::json!({
-            "reason": "compiler-artifact",
-            "target": {"name": name, "kind": ["bin"]},
-            "executable": path,
-        })
-        .to_string()
-    }
-
-    #[test]
-    fn cargo_json_selects_exact_cross_target_artifacts_not_native_guesses() {
-        let messages = [
-            artifact("jsonslug", "cross/custom/jsonslug"),
-            artifact("unrelated", "target/debug/stale.exe"),
-            artifact("vibe", "target/aarch64-unknown-linux-musl/release/vibe"),
-            artifact(
-                "vibe-index",
-                "target/aarch64-unknown-linux-musl/release/vibe-index",
-            ),
-            artifact("vwt", "target/aarch64-unknown-linux-musl/release/vwt"),
-            artifact(
-                "vibe-app-proxy",
-                "target/aarch64-unknown-linux-musl/release/vibe-app-proxy",
-            ),
-        ]
-        .join("\n");
-        let mut diagnostics = Vec::new();
-        let (vibe, index, proxy, vwt, jsonslug) =
-            select_artifacts(messages.as_bytes(), &mut diagnostics, true).unwrap();
-        assert_eq!(jsonslug, Some(PathBuf::from("cross/custom/jsonslug")));
-        assert_eq!(
-            vibe,
-            PathBuf::from("target/aarch64-unknown-linux-musl/release/vibe")
-        );
-        assert_eq!(
-            index,
-            PathBuf::from("target/aarch64-unknown-linux-musl/release/vibe-index")
-        );
-        assert_eq!(
-            vwt,
-            PathBuf::from("target/aarch64-unknown-linux-musl/release/vwt")
-        );
-        assert_eq!(
-            proxy,
-            PathBuf::from("target/aarch64-unknown-linux-musl/release/vibe-app-proxy")
-        );
-    }
-
-    #[test]
-    fn cargo_json_rejects_missing_and_duplicate_essential_artifacts() {
-        let only_vibe = artifact("vibe", "cross/vibe");
-        assert!(
-            select_artifacts(only_vibe.as_bytes(), &mut Vec::new(), true)
-                .unwrap_err()
-                .to_string()
-                .contains("vibe-index")
-        );
-        let duplicate = [
-            artifact("vibe", "cross/vibe-a"),
-            artifact("vibe", "cross/vibe-b"),
-            artifact("vibe-index", "cross/vibe-index"),
-            artifact("vibe-app-proxy", "cross/vibe-app-proxy"),
-            artifact("vwt", "cross/vwt"),
-        ]
-        .join("\n");
-        assert!(
-            select_artifacts(duplicate.as_bytes(), &mut Vec::new(), true)
-                .unwrap_err()
-                .to_string()
-                .contains("2 executable artifacts")
-        );
-    }
-
-    #[test]
-    fn cargo_json_preserves_rendered_compiler_diagnostics() {
-        let messages = [
-            serde_json::json!({
-                "reason": "compiler-message",
-                "message": {"rendered": "warning: visible diagnostic\n"},
-            })
-            .to_string(),
-            artifact("vibe", "cross/vibe"),
-            artifact("vibe-index", "cross/vibe-index"),
-            artifact("vibe-app-proxy", "cross/vibe-app-proxy"),
-            artifact("vwt", "cross/vwt"),
-        ]
-        .join("\n");
-        let mut diagnostics = Vec::new();
-        assert!(
-            select_artifacts(messages.as_bytes(), &mut diagnostics, false)
-                .unwrap()
-                .4
-                .is_none()
-        );
-        assert_eq!(diagnostics, b"warning: visible diagnostic\n");
-        let error = select_artifacts(messages.as_bytes(), &mut Vec::new(), true).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("no executable artifact for `jsonslug`")
-        );
-    }
-
-    #[test]
-    fn cargo_build_is_locked_for_every_profile() {
-        for profile in [Profile::Debug, Profile::Release] {
-            let args = cargo_build_args(profile, false, true);
-            assert!(args.contains(&"--locked"));
-            assert!(args.contains(&"--message-format=json-render-diagnostics"));
-        }
-    }
-
-    /// The offline posture has to reach cargo, or a source rebuild that
-    /// issued no request of vibevm's own would still fetch a crate. Online
-    /// stays exactly what it was: the flag is added, never assumed.
-    #[test]
-    fn an_offline_build_passes_the_posture_to_cargo() {
-        for profile in [Profile::Debug, Profile::Release] {
-            assert!(cargo_build_args(profile, true, true).contains(&"--offline"));
-            assert!(!cargo_build_args(profile, false, true).contains(&"--offline"));
-        }
-    }
-
-    #[test]
-    fn failure_tail_keeps_cargo_error_but_redacts_external_secrets() {
-        let tail = Mutex::new(VecDeque::new());
-        let task = Progress::default().task("cargo");
-        emit_child_line(
-            &task,
-            &tail,
-            "error[E0425]: fetch https://alice:hunter2@example.test/pkg?token=secret \
-             authorization: Bearer also-secret",
-        );
-        let rendered = diagnostic_tail(&tail);
-        assert!(rendered.contains("error[E0425]"), "{rendered}");
-        for secret in ["alice", "hunter2", "token=secret", "also-secret"] {
-            assert!(!rendered.contains(secret), "leaked {secret}: {rendered}");
-        }
-        assert!(rendered.contains("[redacted]"), "{rendered}");
-    }
-}
+mod tests;

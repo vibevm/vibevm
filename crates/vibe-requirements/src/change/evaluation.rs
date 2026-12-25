@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-087#REPLAY-CLOSED-CHANGES");
 
 use super::{
@@ -305,8 +306,12 @@ pub fn evaluate(
                 id,
             )
             .map_err(ModelError::from)?;
+            let model = super::model::read_declared_model(
+                selected,
+                saved.manifest,
+                &saved.input_observations,
+            )?;
             declaration = Some((saved.manifest_bytes, saved.input_observations));
-            let model = super::model::read_declared_model(selected, saved.manifest)?;
             let (docs, candidates, oid) = if let Some(reference) = against {
                 let tree = GitTree::freeze(&repository_root, reference)?;
                 let prefix = relative(&repository_root, &selected.workspace.root)?;
@@ -439,7 +444,7 @@ fn block_ids(blocks: &[BlockNode], ids: &mut BTreeSet<String>) {
     }
 }
 
-fn section_ids(section: &Section, ids: &mut BTreeSet<String>) {
+pub(super) fn section_ids(section: &Section, ids: &mut BTreeSet<String>) {
     if !super::model::is_tombstone(section) {
         ids.extend(section.id.iter().cloned());
         block_ids(&section.blocks, ids);

@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">PROP-M03 — Desktops, overviews, and switcher</title>
+  <status stage="impl" state="work"/>
+  <VMX-DSK-SEC title="Mac-like vocabulary and desktop lifecycle">
+    <p><VMX-DSK-SEC-RULE fact="true" status="impl/work">Defines the user-facing vocabulary mapping over tmux objects and its user-documentation translation table, desktop properties (number, name, optional accent/icon, remembered focus, activity summary), lifecycle actions (create, inline rename, reorder, move, pop out to own desktop), and safe close confirmation. Today, the one-to-one tmux object mapping, desktop creation, inline rename prompt (resolving M1), switching, reordering, moving, and break-pane run in the server and CLI, while per-desktop accent color and icon, safe close process-list confirmation dialog, user-documentation translation table, and Wave 2 window linking are not yet wired.</VMX-DSK-SEC-RULE></p>
+    <VMX-DSK-001 title="One-to-one Mac-like UI vocabulary over tmux objects and translation table" kind="req" key="VMX-DSK-001">
+      <p><VMX-DSK-001-RULE fact="true" status="impl/work">`vibemux` MUST keep tmux's object hierarchy one-to-one underneath while presenting Mac-like names in the UI: tmux `server` is "host" / «хост», tmux `session` is "Session" / «Сессия», tmux `window` is "Desktop" / «Стол», tmux `pane` is "Window" / «Окно», tmux `client` is "Client" / «Клиент», and tmux `paste buffer` is "Clipboard shelf item" / «Полка буфера». A new user with one session MUST start directly on "Desktop 1" / «Стол 1» without extra session chrome until a second session exists. The CLI and configuration language MUST keep tmux names verbatim (`new-window` creates a desktop, `split-window` creates a window), and user documentation MUST carry this translation table. Linking windows across sessions (`link-window`) and unified multi-session desktop groups follow in later waves (deferred until after the MVP). Today, the interactive UI renders Desktop, Window, Session, and Client vocabulary over the 1:1 tmux model, while user documentation carrying the tmux-to-vibemux translation table has not yet been written.</VMX-DSK-001-RULE></p>
+      <VMX-DSK-001-S1 title="CLI new-window creates Desktop 2 while split-window adds a Window on Desktop 2" kind="scenario" key="VMX-DSK-001-S1">
+        <list ordered="false">
+          <item>**WHEN** User in interactive session runs `new-window -n tests` then `split-window -h`, while multi-session `link-window` groups remain post-MVP (deferred until after the MVP).</item>
+          <item>**THEN** The UI shows desktop 2 labeled "Desktop 2" / «Стол 2» with name `tests` and 2 windows in the slim bar and overviews, while `list-windows` and `list-panes` report tmux window index 2 with 2 panes.</item>
+        </list>
+      </VMX-DSK-001-S1>
+    </VMX-DSK-001>
+    <VMX-DSK-002 title="Desktop metadata, remembered focus, and activity summary" kind="req" key="VMX-DSK-002">
+      <p><VMX-DSK-002-RULE fact="true" status="impl/work">Each desktop MUST carry a 1-based interactive number (or server `base-index`), a name, an optional accent color and icon, its own remembered focused window (`active_pane`), and an aggregated activity summary covering bell (`!`), new output activity (`●`), silence, exited process status, and broadcast input. Today, desktop index, name, remembered active_pane focus, and bell/activity badges run in production, while per-desktop accent color, custom icon, silence monitoring, and broadcast indicators are not yet wired.</VMX-DSK-002-RULE></p>
+      <VMX-DSK-002-S1 title="Switching away from a desktop and back restores its focused window" kind="scenario" key="VMX-DSK-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Desktop 1 focuses window `%2`, user switches to desktop 2 (`Ctrl+B →`), focuses `%3`, then returns to desktop 1 (`Ctrl+B ←`).</item>
+          <item>**THEN** Desktop 1 restores focus to `%2` while desktop 2 remembers `%3`.</item>
+        </list>
+      </VMX-DSK-002-S1>
+    </VMX-DSK-002>
+    <VMX-DSK-003 title="Desktop lifecycle actions, inline rename prompt, and pop-out to own desktop" kind="req" key="VMX-DSK-003">
+      <p><VMX-DSK-003-RULE fact="true" status="impl/work">The user MUST be able to create a desktop (`Ctrl+B c` or `+`), rename it via an inline rename prompt (`Ctrl+B ,`, showing "Rename window" / «Переименовать стол» with "Enter — ok · Esc — cancel" / «Enter — ОК · Esc — отмена») so typed characters edit the desktop name rather than passing through to the shell, reorder desktops (`swap-window`/`move-window`), move a window to another desktop or link a window across sessions (deferred until after the MVP), pop a window out onto its own newly created desktop to the right of the current one (`Ctrl+B !`, tmux `break-pane`), and switch left/right (`Ctrl+B ←`/`→`) or by number (`Ctrl+B 1..9`) with a 150 ms horizontal slide in T3 (instant in T0 and with "Reduce motion" / «Меньше движения»). Today, create, switch left/right/by-number, inline Ctrl+B , rename prompt (resolving M1), and CLI lifecycle commands run in production, while Ctrl+B ! prefix binding, desktop drag-reordering UI, and the 150 ms horizontal slide animation are not yet wired.</VMX-DSK-003-RULE></p>
+      <VMX-DSK-003-S1 title="Ctrl+B comma opens inline rename prompt and break-pane pops window onto a new desktop to the right" kind="scenario" key="VMX-DSK-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Desktop 1 holds windows `%1` and `%2`; (a) user presses `Ctrl+B ,`, types `logs`, and presses `Enter`; (b) user invokes "On separate desktop" / «На отдельный стол» (`break-pane`) on `%2`, while cross-session linking remains Wave 2 (deferred until after the MVP).</item>
+          <item>**THEN** (a) desktop 1 renames to `logs` and zero bytes of `logs` reach the shell in `%1`; (b) `%2` becomes the sole window on a new desktop 2 immediately to the right of desktop 1 while `%1` remains active on desktop 1.</item>
+        </list>
+      </VMX-DSK-003-S1>
+    </VMX-DSK-003>
+    <VMX-DSK-004 title="Safe desktop close confirmation naming running processes" kind="req" key="VMX-DSK-004">
+      <p><VMX-DSK-004-RULE fact="true" status="spec/plan">Closing a desktop interactively ("Close desktop…" / «Закрыть стол…», `Ctrl+B &amp;`) MUST inspect running processes inside that desktop's windows, list the programs that would be terminated, and ask for explicit confirmation before destroying the desktop; detaching, minimizing, and terminating MUST remain separate actions with separate names.</VMX-DSK-004-RULE></p>
+      <VMX-DSK-004-S1 title="Closing a desktop with cargo check running prompts and defaults to safe cancel" kind="scenario" key="VMX-DSK-004-S1">
+        <list ordered="false">
+          <item>**WHEN** Desktop 2 runs `cargo check` and `tail -f`; user triggers `Ctrl+B &amp;` and presses `Esc`.</item>
+          <item>**THEN** A confirmation prompt lists `cargo check` and `tail -f`; pressing `Esc` cancels and leaves desktop 2 and both processes running.</item>
+        </list>
+      </VMX-DSK-004-S1>
+    </VMX-DSK-004>
+  </VMX-DSK-SEC>
+  <VMX-OVR-SEC title="Overviews and recent-window switcher">
+    <p><VMX-OVR-SEC-RULE fact="true" status="impl/work">Defines "All windows" / «Все окна» (Exposé), "All desktops" / «Все столы» (Mission Control), and "Switcher" / «Переключатель» (Alt+Tab analogue), including zero-PTY-resize snapshot previews with block/braille T3 textures and numbered T0 cards, hint letters, scope switching grouped by desktop, session strip, keyboard/mouse card actions, leader-release Switcher commit, and the 50-window 100 ms latency budget. Today, All windows, All desktops, Switcher, and zero-resize thumbnail sampling run in production and meet the 50-window under 100 ms budget, while per-pane All windows cards grouped by desktop, multi-session rows in All desktops, Move and Link execution, drag-and-drop cards, block/braille T3 textures, and leader-release commit in Switcher are incomplete.</VMX-OVR-SEC-RULE></p>
+    <VMX-OVR-001 title="All windows (Exposé) card layout, excerpt, badges, and grouped all-desktops scope" kind="req" key="VMX-OVR-001">
+      <p><VMX-OVR-001-RULE fact="true" status="impl/work">Pressing `Ctrl+B ↓` MUST open "All windows" / «Все окна» spreading the current desktop's windows as cards, each showing icon, title, program/directory subtitle, live readable excerpt of recent lines, status badges (or `[Dock]` under "Minimized" / «Свёрнутые» for minimized windows), and a one-key localized hint badge (`а–щ` in RU, `a–z` home-row-first in EN, matched per spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M02-keys-and-ribbon.xml#VMX-KEY-004). Arrows move selection, `Enter` or a hint letter opens/restores the window, `/` or typing filters cards inline (with `Esc` clearing the filter first, then returning to the exact previous focus), and `Tab` switches scope between "This desktop" / «Этот стол» and "All desktops" / «Все столы» showing all windows grouped by desktop. Today, AllWindows renders cards, excerpts, hint letters, filter, and Tab scope toggle in production, while the live host feeds desktop entries rather than individual panes and does not re-query all desktops grouped by desktop on scope switch.</VMX-OVR-001-RULE></p>
+      <VMX-OVR-001-S1 title="Localized hint letter opens window immediately while Tab widens to all desktops grouped by desktop" kind="scenario" key="VMX-OVR-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Desktop 1 has four windows (`nvim`, `cargo check`, `tail -f`, `zsh`) and desktop 2 has `htop`; user opens "All windows" / «Все окна» (`Ctrl+B ↓`), (a) presses displayed hint б in RU (or s in EN); (b) reopens, presses `Tab`, then presses `/`, types `zsh`, and presses `Esc` twice.</item>
+          <item>**THEN** (a) activates `cargo check` immediately; (b) widens to all desktops grouped under desktop 1 and desktop 2 headers, filters to `zsh`, first `Esc` clears filter, second `Esc` closes overview and restores exact prior focus.</item>
+        </list>
+      </VMX-OVR-001-S1>
+    </VMX-OVR-001>
+    <VMX-OVR-002 title="All desktops (Mission Control) strip, window cards, session row, and move/link" kind="req" key="VMX-OVR-002">
+      <p><VMX-OVR-002-RULE fact="true" status="impl/work">Pressing `Ctrl+B ↑` MUST open "All desktops" / «Все столы» with: (a) a top miniature strip of every desktop's layout and live texture ending with a `+` card that creates a desktop; (b) a session selector row above the strip (labeled "sessions" / «сессии») displayed ONLY when more than one session exists; (c) the selected desktop's header (`Desktop 2 · logs — 3 windows` / `Стол 2 · logs — 3 окна` plus optional grid name) and window cards below; and (d) a search box (`/` opens "Search everywhere" / «Поиск везде»). Arrows (`←`/`→`) pick a desktop, `↓` enters its window cards, `↑` reaches the session row (or opens "Sessions" / «Сессии»), `Enter` activates, `M` ("M Move" / «M — переместить») and `L` ("L Link" / «L — связать») (deferred until after the MVP) move or link the selected window (with drag-and-drop onto a desktop miniature as the pointer equivalent), and `Esc` returns. Today, AllDesktops renders miniature thumbnails, the + card, window cards, and conditional session row and handles desktop/window/new-desktop activation in production, while the live host passes only the active session and does not yet execute Move or Link intents or pointer drag-and-drop.</VMX-OVR-002-RULE></p>
+      <VMX-OVR-002-S1 title="Session row hides for one session and appears for multiple sessions" kind="scenario" key="VMX-OVR-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Render "All desktops" / «Все столы» with (a) 1 session `app` and (b) 3 sessions `app`, `infra`, `notes`; in (b) select desktop 2 and press `↓`, M, while window linking with L stays Wave 2 (deferred until after the MVP).</item>
+          <item>**THEN** (a) hides the session chip row; (b) renders `app`, `infra`, `notes` with "sessions" / «сессии», shows desktop 2's window cards, and emits a move-window intent for the selected window.</item>
+        </list>
+      </VMX-OVR-002-S1>
+    </VMX-OVR-002>
+    <VMX-OVR-003 title="Zero-PTY-resize thumbnails, T3 block/braille textures, numbered T0 cards, and 100 ms budget" kind="req" key="VMX-OVR-003">
+      <p><VMX-OVR-003-RULE fact="true" status="impl/work">Overview cards and desktop miniatures MUST read directly from the server's immutable terminal screen model via nearest-neighbor cell sampling. Previews MUST NEVER resize a real PTY, NEVER emit focus events, and NEVER reset activity or bell flags or activity timers. T3 miniatures MUST render hybrid semantic cards with a readable excerpt, miniature layout, and scaled screen texture (using block or braille cells where the outer terminal supports them), while T0 MUST use numbered monochrome ASCII cards. Opening either overview with 50 windows MUST complete in under 100 ms. Today, zero-resize nearest-neighbor thumbnails, activity-timer preservation, and &lt; 100 ms opening at 50 windows run in production, while block/braille cell texture rendering in T3 and explicit card numbering in T0 are not yet implemented.</VMX-OVR-003-RULE></p>
+      <VMX-OVR-003-S1 title="Opening All windows and All desktops with 50 windows emits zero PTY resizes under 100 ms" kind="scenario" key="VMX-OVR-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Session holds 50 windows across 5 desktops; client opens "All windows" / «Все окна» and "All desktops" / «Все столы» in both T3 and T0.</item>
+          <item>**THEN** Both overviews render in under 100 ms, PTY resize counter increments by 0, existing bell/activity markers and activity timers stay untouched, and T0 renders numbered monochrome ASCII cards.</item>
+        </list>
+      </VMX-OVR-003-S1>
+    </VMX-OVR-003>
+    <VMX-OVR-004 title="Recent-window Switcher (Alt+Tab analogue) with second-item preselect and leader-release commit" kind="req" key="VMX-OVR-004">
+      <p><VMX-OVR-004-RULE fact="true" status="impl/work">Pressing `Ctrl+B Tab` MUST open the centered "Switcher" / «Переключатель» overlay (up to 92×17, dimming the desktop behind it) listing recent windows across desktops and sessions in MRU order with large icon tiles, title, desktop label, minimized marker (`[Dock]` and `[Restore]` / `[Восстановить]`), detail line, and footer "Tab — next · Shift+Tab — previous · Enter — open · Esc — cancel" / «Tab — дальше · Shift+Tab — назад · Enter — открыть · Esc — отмена». When more than one window exists, the second entry MUST be preselected so one action jumps back. `Tab`/`→` advances, `Shift+Tab`/`←` moves back, typing filters, `Enter` activates (restoring minimized windows), `Esc` cancels, and where the outer terminal reports key release under the enhanced keyboard protocol, releasing the leader key commits the selection immediately. Today, Switcher preselects index 1, cycles on Tab/Shift+Tab/arrows, marks minimized windows with [Dock], and supports enhanced key-release commit in its key handler, while the live host builds desktop cards without true MRU history, passes enhanced mode disabled, does not wire leader-release commit from the terminal driver, and does not yet filter Switcher by typing.</VMX-OVR-004-RULE></p>
+      <VMX-OVR-004-S1 title="Switcher preselects previous window and commits on Enter or enhanced leader release" kind="scenario" key="VMX-OVR-004-S1">
+        <list ordered="false">
+          <item>**WHEN** MRU list is `[nvim, cargo check (minimized), tail -f]`; user opens Switcher (`Ctrl+B Tab`) and (a) presses `Enter`; (b) under enhanced keyboard reporting releases the leader key.</item>
+          <item>**THEN** Index 1 (`cargo check`) is preselected with `[Dock]`; both (a) and (b) activate `cargo check` and restore it from the Dock.</item>
+        </list>
+      </VMX-OVR-004-S1>
+    </VMX-OVR-004>
+  </VMX-OVR-SEC>
+</spec>

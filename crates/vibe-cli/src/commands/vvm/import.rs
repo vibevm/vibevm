@@ -20,8 +20,8 @@ use super::bundle;
 use super::model::{InstallRecord, Kind, Origin, Profile, VersionId};
 use super::placer;
 use super::store::{
-    APP_PROXY_BINARY_NAME, BINARY_NAME, INDEX_BINARY_NAME, JSONSLUG_BINARY_NAME, VWT_BINARY_NAME,
-    VersionStore, open_regular_no_follow,
+    APP_PROXY_BINARY_NAME, BINARY_NAME, INDEX_BINARY_NAME, JSONSLUG_BINARY_NAME,
+    VIBEMUX_BINARY_NAME, VWT_BINARY_NAME, VersionStore, open_regular_no_follow,
 };
 use crate::output;
 
@@ -313,7 +313,11 @@ struct Companion {
     loss: &'static str,
 }
 
-const COMPANIONS: [Companion; 4] = [
+const COMPANIONS: [Companion; 5] = [
+    Companion {
+        name: VIBEMUX_BINARY_NAME,
+        loss: "the `vibemux` command is unavailable",
+    },
     Companion {
         name: JSONSLUG_BINARY_NAME,
         loss: "the `jsonslug` command is unavailable",

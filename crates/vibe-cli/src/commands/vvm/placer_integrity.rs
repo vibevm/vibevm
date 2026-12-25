@@ -81,6 +81,7 @@ pub(super) fn manifest_shape_valid(
                 APP_PROXY_BINARY_NAME,
                 VWT_BINARY_NAME,
                 JSONSLUG_BINARY_NAME,
+                VIBEMUX_BINARY_NAME,
             ] {
                 let rel = format!("bin/{companion}");
                 if manifest.files.iter().any(|entry| entry.rel == rel) {
@@ -99,9 +100,11 @@ pub(super) fn manifest_shape_valid(
         let vwt = format!("bin/{VWT_BINARY_NAME}");
         if manifest.files.iter().any(|entry| entry.rel == vwt) {
             files.push(vwt);
-            let jsonslug = format!("bin/{JSONSLUG_BINARY_NAME}");
-            if manifest.get(&jsonslug).is_some() {
-                files.push(jsonslug);
+            for name in [JSONSLUG_BINARY_NAME, VIBEMUX_BINARY_NAME] {
+                let rel = format!("bin/{name}");
+                if manifest.get(&rel).is_some() {
+                    files.push(rel);
+                }
             }
         }
         files

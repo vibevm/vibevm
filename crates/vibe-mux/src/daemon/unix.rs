@@ -1,9 +1,10 @@
 #![deny(unsafe_code)]
-use super::Session;
+use super::{Session, TermSize};
 use crate::term::Terminal;
 use nix::{
     fcntl::{FcntlArg, FdFlag, OFlag, fcntl},
     libc,
+    poll::{PollFd, PollFlags, PollTimeout, poll},
     pty::{Winsize, openpty},
     sys::signal::{Signal, killpg},
     unistd::{Pid, tcgetpgrp},
@@ -11,24 +12,30 @@ use nix::{
 use std::{
     fs::File,
     io::{self, Read, Write},
-    os::{fd::AsRawFd, unix::process::CommandExt},
-    process::{Child, Command, ExitStatus},
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+    os::{
+        fd::{AsFd, AsRawFd},
+        unix::process::CommandExt,
     },
+    process::{Child, Command, ExitStatus},
+    sync::{Arc, Mutex},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
-fn size(cols: u16, rows: u16) -> io::Result<Winsize> {
+fn winsize(size: TermSize) -> io::Result<Winsize> {
+    let TermSize {
+        cols,
+        rows,
+        xpixel,
+        ypixel,
+    } = size;
     if !(2..=4096).contains(&cols) || !(1..=4096).contains(&rows) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     Ok(Winsize {
         ws_row: rows,
         ws_col: cols,
-        ws_xpixel: 0,
-        ws_ypixel: 0,
+        ws_xpixel: xpixel,
+        ws_ypixel: ypixel,
     })
 }
 #[specmark::spec(
@@ -72,12 +79,12 @@ impl ChildHandle {
     }
 }
 pub struct Pty {
-    last_size: (u16, u16),
+    last_size: TermSize,
     master: File,
     sink: Option<super::record::Sink>,
     child: ChildHandle,
     pub terminal: Arc<Mutex<Terminal>>,
-    done: Arc<AtomicBool>,
+    wake: Option<io::PipeWriter>,
     reader: Option<JoinHandle<io::Result<()>>>,
 }
 impl Pty {
@@ -102,7 +109,7 @@ impl Pty {
         config: crate::term::TerminalConfig,
     ) -> io::Result<Self> {
         let output = sink.clone();
-        let pair = openpty(Some(&size(cols, rows)?), None)?;
+        let pair = openpty(Some(&winsize(TermSize::cells(cols, rows))?), None)?;
         for fd in [&pair.master, &pair.slave] {
             fcntl(fd, FcntlArg::F_SETFD(FdFlag::FD_CLOEXEC))?;
         }
@@ -112,6 +119,7 @@ impl Pty {
         cmd.stdin(pair.slave.try_clone()?)
             .stdout(pair.slave.try_clone()?)
             .stderr(pair.slave);
+        let (shutdown, wake) = io::pipe()?;
         session(&mut cmd);
         let mut child = cmd.spawn()?;
         drop(cmd);
@@ -122,46 +130,74 @@ impl Pty {
             config,
         )));
         let grid = terminal.clone();
-        let done = Arc::new(AtomicBool::new(false));
-        let closing = done.clone();
         let reader = thread::Builder::new().spawn(move || {
             let mut buf = [0; 8192];
-            let mut drain = None;
+            let mut deadline: Option<Instant> = None;
             let mut idle = Instant::now();
             let mut pending = Vec::new();
             loop {
-                if closing.load(Ordering::Acquire)
-                    && (drain.get_or_insert_with(Instant::now).elapsed()
-                        >= Duration::from_millis(500)
-                        || idle.elapsed() >= Duration::from_millis(50))
-                {
-                    break;
+                let mut events = PollFlags::POLLIN;
+                if !pending.is_empty() {
+                    events |= PollFlags::POLLOUT;
                 }
-                let mut progress = false;
-                match stream.read(&mut buf) {
+                let mut fds = [
+                    PollFd::new(stream.as_fd(), events),
+                    PollFd::new(shutdown.as_fd(), PollFlags::POLLIN),
+                ];
+                // Closing the writer wakes an idle reader. Exclude the hung-up
+                // pipe while draining final bytes, even if a descendant holds the slave.
+                let (count, timeout) = if let Some(end) = deadline {
+                    let remaining = end
+                        .min(idle + Duration::from_millis(50))
+                        .saturating_duration_since(Instant::now());
+                    if remaining.is_zero() {
+                        break;
+                    }
+                    (1, PollTimeout::from(remaining.as_millis() as u16 + 1))
+                } else {
+                    (2, PollTimeout::NONE)
+                };
+                match poll(&mut fds[..count], timeout) {
                     Ok(0) => break,
-                    Ok(n) => {
-                        idle = Instant::now();
-                        progress = true;
-                        let mut t = grid.lock().map_err(|_| io::ErrorKind::Other)?;
-                        pending.extend(t.feed_host(&buf[..n]));
-                        if let Some(log) = &output {
-                            log.submit(super::history::Frame::Output(buf[..n].to_vec()))
+                    Err(nix::errno::Errno::EINTR) => continue,
+                    Err(e) => return Err(e.into()),
+                    Ok(_) => (),
+                }
+                if fds[1].any() == Some(true) {
+                    idle = Instant::now();
+                    deadline = Some(idle + Duration::from_millis(500));
+                }
+                let ready = fds[0].revents().unwrap_or(PollFlags::POLLERR);
+                if ready.intersects(
+                    PollFlags::POLLIN
+                        | PollFlags::POLLHUP
+                        | PollFlags::POLLERR
+                        | PollFlags::POLLNVAL,
+                ) {
+                    match stream.read(&mut buf) {
+                        Ok(0) => break,
+                        Ok(n) => {
+                            idle = Instant::now();
+                            let mut t = grid.lock().map_err(|_| io::ErrorKind::Other)?;
+                            pending.extend(t.feed_host(&buf[..n]));
+                            if let Some(log) = &output {
+                                log.submit(super::history::Frame::Output(buf[..n].to_vec()))
+                            }
+                            if pending.len() > 1048576 {
+                                return Err(io::ErrorKind::OutOfMemory.into());
+                            }
                         }
-                        if pending.len() > 1048576 {
-                            return Err(io::ErrorKind::OutOfMemory.into());
+                        Err(e) if e.raw_os_error() == Some(libc::EIO) => break,
+                        Err(e)
+                            if matches!(
+                                e.kind(),
+                                io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                            ) =>
+                        {
+                            ()
                         }
+                        Err(e) => return Err(e),
                     }
-                    Err(e) if e.raw_os_error() == Some(libc::EIO) => break,
-                    Err(e)
-                        if matches!(
-                            e.kind(),
-                            io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
-                        ) =>
-                    {
-                        ()
-                    }
-                    Err(e) => return Err(e),
                 }
                 if !pending.is_empty() {
                     match stream.write(&pending) {
@@ -172,9 +208,6 @@ impl Pty {
                         Err(e) => return Err(e),
                     }
                 }
-                if !progress {
-                    thread::sleep(Duration::from_micros(250))
-                }
             }
             Ok(())
         });
@@ -182,10 +215,10 @@ impl Pty {
             Ok(reader) => Ok(Self {
                 master,
                 sink,
-                last_size: (cols, rows),
+                last_size: TermSize::cells(cols, rows),
                 child: ChildHandle::Direct(child),
                 terminal,
-                done,
+                wake: Some(wake),
                 reader: Some(reader),
             }),
             Err(e) => {
@@ -201,9 +234,16 @@ impl Pty {
             ChildHandle::Adopted { pid, .. } => *pid,
         }
     }
+    pub(crate) fn exit_code(&mut self) -> io::Result<Option<i32>> {
+        use std::os::unix::process::ExitStatusExt;
+        Ok(self.child.direct()?.try_wait()?.map(|s| {
+            s.code()
+                .unwrap_or_else(|| 128 + s.signal().unwrap_or_default())
+        }))
+    }
     pub fn wait(&mut self) -> io::Result<ExitStatus> {
         let status = self.child.direct()?.wait()?;
-        self.done.store(true, Ordering::Release);
+        drop(self.wake.take());
         if let Some(reader) = self.reader.take() {
             reader.join().map_err(|_| io::ErrorKind::Other)??
         }
@@ -216,9 +256,18 @@ impl Pty {
         }
         #[cfg(target_os = "linux")]
         {
-            super::observe::Table::capture()?.work(self.pid())
+            if group as u32 == self.pid()
+                && let Some(name) = super::observe::Table::capture()?.work(self.pid())?
+            {
+                return Ok(Some(name));
+            }
+            super::observe::process_name(group).map(Some)
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "macos")]
+        {
+            super::observe::process_name(group).map(Some)
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
             Ok((group as u32 != self.pid()).then(|| format!("PID {group}")))
         }
@@ -255,14 +304,20 @@ impl Session for Pty {
         self.master.write(data)
     }
     fn resize(&mut self, cols: u16, rows: u16) -> io::Result<()> {
-        if self.last_size == (cols, rows) {
+        self.resize_size(TermSize::cells(cols, rows))
+    }
+    fn resize_size(&mut self, size: TermSize) -> io::Result<()> {
+        if self.last_size == size {
             return Ok(());
         }
         let mut grid = self.terminal.lock().map_err(|_| io::ErrorKind::Other)?;
-        resize(&self.master, size(cols, rows)?)?;
-        self.last_size = (cols, rows);
-        grid.resize(cols.into(), rows.into(), false);
-        if let Some(log) = &self.sink {
+        resize(&self.master, winsize(size)?)?;
+        let previous = std::mem::replace(&mut self.last_size, size);
+        grid.resize_size(size, false);
+        let (cols, rows) = (size.cols, size.rows);
+        if (cols, rows) != (previous.cols, previous.rows)
+            && let Some(log) = &self.sink
+        {
             log.submit(super::history::Frame::Resize(cols, rows))
         }
         Ok(())

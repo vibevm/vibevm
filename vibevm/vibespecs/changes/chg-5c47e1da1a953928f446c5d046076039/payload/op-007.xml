@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <themes title="6. Independent syntax and interface colors">
+    <p><SYNTAX-THEMES-AND-SETTINGS fact="true" status="impl/done">Sections 6 and 7 specify the ten syntax themes, kept independent of the UI palette ([SYNTAX-THEME-CATALOGUE](#SYNTAX-THEME-CATALOGUE), [SYNTAX-SETTING-KEY](#SYNTAX-SETTING-KEY)), their contrast correction and tier projection ([SYNTAX-CONTRAST-FLOORS](#SYNTAX-CONTRAST-FLOORS), [SYNTAX-T2-PROJECTION](#SYNTAX-T2-PROJECTION), [SYNTAX-T1-T0](#SYNTAX-T1-T0)), and the Settings page with its live preview and one-shot Match actions ([SYNTAX-SETTINGS-PAGE-LAYOUT](#SYNTAX-SETTINGS-PAGE-LAYOUT), [SYNTAX-SETTINGS-PREVIEW](#SYNTAX-SETTINGS-PREVIEW), [SYNTAX-MATCH-ACTIONS](#SYNTAX-MATCH-ACTIONS)).</SYNTAX-THEMES-AND-SETTINGS></p>
+    <p><SYNTAX-THEME-CATALOGUE fact="true" status="impl/done">The ten syntax themes, in display and storage order, are: `flat-vibrant` "Flat Vibrant" / «Яркая» (the default); `super-vibrant` "Super Vibrant" / «Сверхъяркая»; and eight calm themes named after the UI palettes, which keep the palette name in both languages: `misanthropic-dark` "Misanthropic Dark", `misanthropic-light` "Misanthropic Light", `rose-pine` "Rosé Pine", `catppuccin-mocha` "Catppuccin Mocha", `catppuccin-macchiato` "Catppuccin Macchiato", `catppuccin-frappe` "Catppuccin Frappé", `catppuccin-latte` "Catppuccin Latte", `midnight` "Midnight". One id list drives the options, parsing and labels.</SYNTAX-THEME-CATALOGUE></p>
+    <p><SYNTAX-THEME-MODEL fact="true" status="impl/done">The model is `SyntaxTheme::{FlatVibrant, SuperVibrant, Calm(PaletteName)}`. A calm id must match exactly; the palette parser's habit of mapping an unknown name to Misanthropic Dark is not used here. A missing, unknown or non-string value resolves to Flat Vibrant, and the stored value is not rewritten.</SYNTAX-THEME-MODEL></p>
+    <p><SYNTAX-THEME-WRITE-VALIDATION fact="true" status="impl/work">An explicit write of `vibe.tree.syntax-theme` must name one of the ten ids. The settings page can only offer those ten options. A write through the generic settings command is checked only for the string type, so an unknown id can still be stored; it then resolves to Flat Vibrant.</SYNTAX-THEME-WRITE-VALIDATION></p>
+    <p><SYNTAX-SHADE-TABLE fact="true" status="impl/done">One central table in the theme module holds the approved vibrant shades. The table below is normative. Values are sRGB before contrast correction. Variable always uses the active UI palette's Text colour. Tag shares Keyword's shades, Heading shares Function's, and Constant shares Number's.</SYNTAX-SHADE-TABLE></p>
+    <table>
+      <tr>
+        <td>Token</td>
+        <td>Flat dark</td>
+        <td>Super dark</td>
+        <td>Flat light</td>
+        <td>Super light</td>
+      </tr>
+      <tr>
+        <td>Keyword, Tag</td>
+        <td>`f59ac5`</td>
+        <td>`ff66c3`</td>
+        <td>`9b336c`</td>
+        <td>`ba027a`</td>
+      </tr>
+      <tr>
+        <td>Type</td>
+        <td>`73cff1`</td>
+        <td>`2ee2ff`</td>
+        <td>`066d8e`</td>
+        <td>`066d8e`</td>
+      </tr>
+      <tr>
+        <td>Function, Heading</td>
+        <td>`e0c572`</td>
+        <td>`fbdf12`</td>
+        <td>`7a6001`</td>
+        <td>`7d6201`</td>
+      </tr>
+      <tr>
+        <td>Method</td>
+        <td>`c7ce89`</td>
+        <td>`d8f05f`</td>
+        <td>`656818`</td>
+        <td>`676c05`</td>
+      </tr>
+      <tr>
+        <td>Variable</td>
+        <td>UI Text</td>
+        <td>UI Text</td>
+        <td>UI Text</td>
+        <td>UI Text</td>
+      </tr>
+      <tr>
+        <td>String</td>
+        <td>`96d089`</td>
+        <td>`79f343`</td>
+        <td>`327122`</td>
+        <td>`227403`</td>
+      </tr>
+      <tr>
+        <td>Number, Constant</td>
+        <td>`c5aaf7`</td>
+        <td>`b58ffe`</td>
+        <td>`6f47a7`</td>
+        <td>`7313d5`</td>
+      </tr>
+      <tr>
+        <td>Comment</td>
+        <td>`8e8d9e`</td>
+        <td>`948dab`</td>
+        <td>`6b6a7a`</td>
+        <td>`6e6686`</td>
+      </tr>
+      <tr>
+        <td>Operator</td>
+        <td>`e2bbcc`</td>
+        <td>`f8a7d3`</td>
+        <td>`6b4a59`</td>
+        <td>`8d4369`</td>
+      </tr>
+      <tr>
+        <td>Punctuation</td>
+        <td>`b0aea7`</td>
+        <td>`c1bdb3`</td>
+        <td>`605d57`</td>
+        <td>`57554f`</td>
+      </tr>
+      <tr>
+        <td>Attribute</td>
+        <td>`f5a574`</td>
+        <td>`fea24e`</td>
+        <td>`9b4e01`</td>
+        <td>`a75001`</td>
+      </tr>
+      <tr>
+        <td>Link</td>
+        <td>`8fb9f7`</td>
+        <td>`66afff`</td>
+        <td>`215db3`</td>
+        <td>`0650da`</td>
+      </tr>
+      <tr>
+        <td>Escape</td>
+        <td>`77dac2`</td>
+        <td>`3bf5c4`</td>
+        <td>`04715a`</td>
+        <td>`047258`</td>
+      </tr>
+    </table>
+    <p><SYNTAX-VIBRANT-POLARITY fact="true" status="impl/done">A vibrant theme uses its light columns when the active UI palette is light and its dark columns otherwise. Only Misanthropic Light and Catppuccin Latte are light.</SYNTAX-VIBRANT-POLARITY></p>
+    <p><SYNTAX-CALM-SOURCE fact="true" status="impl/done">A calm theme takes its colours from its own source palette, not from the active UI palette. Keyword, Heading and Escape use the source palette's Rose role; Type uses Gold; Function, Method and Link use Foam; Variable uses Text; Constant and Number use VibeOrange; String uses the third rainbow colour (lime); Comment uses Muted; Operator and Punctuation use Subtext; Attribute and Tag use Love.</SYNTAX-CALM-SOURCE></p>
+    <p><SYNTAX-CONTRAST-CLAMP fact="true" status="impl/done">Contrast is the ratio `(Ymax + 0.05) / (Ymin + 0.05)` of sRGB linear luminances. A colour that already meets its floor is used unchanged. Otherwise the colour is converted to OKLCH, its hue and chroma are held, and its lightness is stepped by 0.01 (up on dark palettes, down on light ones) until the rounded sRGB result meets the floor or lightness reaches 0 or 1. Each trial is brought into gamut by lowering chroma in steps of 0.002, and channels round half to even.</SYNTAX-CONTRAST-CLAMP></p>
+    <p><SYNTAX-STYLE-PRECOMPUTE fact="true" status="impl/done">Styles are resolved once for each combination of palette, syntax theme and tier, when the theme is built, into a `[Style; 16]` array. Rendering only indexes that array by token. The settings page builds each option's swatch theme while it renders.</SYNTAX-STYLE-PRECOMPUTE></p>
+    <p><SYNTAX-T2-PAGE-CANVAS fact="true" status="impl/done">On the page canvas at T2 with the Midnight palette, the page is brighter than Surface0. A token whose projected colour misses its floor against the page background there falls back to the cached contrast-safe projection that the diff views use.</SYNTAX-T2-PAGE-CANVAS></p>
+    <p><SYNTAX-MODIFIERS fact="true" status="impl/done">On every tier, Keyword and Heading are bold, Comment is italic and Link is underlined. At T0, String is also underlined, so strings stay distinct without colour.</SYNTAX-MODIFIERS></p>
+    <SYNTAX-CONTRAST-FLOORS title="Contrast floors" kind="req" key="SYNTAX-CONTRAST-FLOORS">
+      <p><SYNTAX-CONTRAST-FLOORS-RULE fact="true" status="impl/done">Every token colour must reach a minimum contrast against the active UI palette's Surface0 (not Base, and not the Surface1 cursor line). The floor is 3.0 for every token when the calm theme matches the active UI palette, 3.6 for Comment otherwise, and 4.5 for every other token. Across 8 palettes × 10 themes × 16 tokens there are 0 failures out of 1,280 checks at T3.</SYNTAX-CONTRAST-FLOORS-RULE></p>
+      <SYNTAX-CONTRAST-FLOORS-S1 title="Approved shades and all 1,280 checks" kind="scenario" key="SYNTAX-CONTRAST-FLOORS-S1">
+        <list ordered="false">
+          <item>**GIVEN** the Misanthropic Dark palette at T3 with the default syntax theme</item>
+          <item>**THEN** the syntax theme is Flat Vibrant and the foregrounds are Keyword `#f59ac5`, Type `#73cff1`, Function `#e0c572`, String `#96d089`, Number `#c5aaf7`, Attribute `#f5a574`</item>
+          <item>**GIVEN** all 8 UI palettes × all 10 syntax themes × all 16 tokens at T3 (1,280 checks)</item>
+          <item>**WHEN** each token foreground is compared with the palette's Surface0 background</item>
+          <item>**THEN** every foreground is an RGB colour and its contrast ratio (tolerance 1e-6) is at least 3.0 when the theme is the calm theme of that same palette, otherwise at least 3.6 for Comment and at least 4.5 for every other token</item>
+        </list>
+      </SYNTAX-CONTRAST-FLOORS-S1>
+    </SYNTAX-CONTRAST-FLOORS>
+    <SYNTAX-T2-PROJECTION title="256-colour projection" kind="req" key="SYNTAX-T2-PROJECTION">
+      <p><SYNTAX-T2-PROJECTION-RULE fact="true" status="impl/done">At T2, syntax colours use their own projection; the UI quantizer is unchanged. Surface0 is first quantized to an xterm index. Tokens are then placed in priority order: Keyword, Type, Function, String, Number, Attribute, Escape, Link, Method, Operator, Punctuation, Variable, Constant, Tag, Heading, Comment. A token whose input colour equals an earlier token's reuses that index. Any other token takes an unused index from 16 to 255 that meets its floor against the quantized Surface0. Candidates in the grayscale ramp (232 and above), and candidates with OKLCH chroma below 0.045, are a fallback for a chromatic token (chroma 0.04 or more). Among the rest, the candidate that best keeps hue, chroma and lightness wins. Near-neutral tokens use a plain colour-distance score, and remaining ties go to the lower index. The result is 0 of 80 combinations with a collision between unequal colours, and 0 of 1,280 floor misses.</SYNTAX-T2-PROJECTION-RULE></p>
+      <SYNTAX-T2-PROJECTION-S1 title="No collisions and no contrast misses" kind="scenario" key="SYNTAX-T2-PROJECTION-S1">
+        <list ordered="false">
+          <item>**GIVEN** every one of the 8 palettes × 10 syntax themes, built once at T3 and once at T2</item>
+          <item>**WHEN** each of the 16 tokens is projected to T2</item>
+          <item>**THEN** T2 Surface0 is an xterm indexed colour and every token foreground is an xterm indexed colour</item>
+          <item>**THEN** each token's indexed colour reaches the same floor against the indexed Surface0 colour (3.0 for the matching calm theme, 3.6 for Comment, 4.5 otherwise, tolerance 1e-6)</item>
+          <item>**THEN** any two tokens whose T3 colours differ never share the same T2 index</item>
+        </list>
+      </SYNTAX-T2-PROJECTION-S1>
+      <SYNTAX-T2-PROJECTION-S2 title="Vibrant hue is preserved" kind="scenario" key="SYNTAX-T2-PROJECTION-S2">
+        <list ordered="false">
+          <item>**GIVEN** all 8 palettes × Flat Vibrant and Super Vibrant, each built at T3 and T2, and the 12 chromatic tokens Keyword, Type, Function, String, Number, Attribute, Escape, Link, Method, Constant, Tag, Heading</item>
+          <item>**WHEN** each token's T3 colour is compared with its T2 index</item>
+          <item>**THEN** the index is below 232 and its OKLCH chroma is at least 0.045</item>
+          <item>**THEN** its contrast against the T2 Surface0 colour is at least 4.5 (tolerance 1e-6)</item>
+          <item>**THEN** for each token whose T3 colour no earlier token in the theme used, the OKLCH hue drift is at most the larger of 30° and (best feasible drift + 12°), where best feasible is the smallest drift among unused indices 16 to 231 that also reach contrast 4.5 and chroma 0.045</item>
+        </list>
+      </SYNTAX-T2-PROJECTION-S2>
+      <SYNTAX-T2-PROJECTION-S3 title="Light vibrant regressions stay fixed" kind="scenario" key="SYNTAX-T2-PROJECTION-S3">
+        <list ordered="false">
+          <item>**GIVEN** Misanthropic Light at T2 with Flat Vibrant, and with Super Vibrant</item>
+          <item>**WHEN** the syntax styles are built</item>
+          <item>**THEN** with Flat Vibrant, Keyword is not xterm 95, Method is not xterm 239, and Attribute is not xterm 88</item>
+          <item>**THEN** with Super Vibrant, Method is not xterm 238 and Attribute is not xterm 58</item>
+        </list>
+      </SYNTAX-T2-PROJECTION-S3>
+    </SYNTAX-T2-PROJECTION>
+    <SYNTAX-T1-T0 title="16-colour and monochrome tiers" kind="req" key="SYNTAX-T1-T0">
+      <p><SYNTAX-T1-T0-RULE fact="true" status="impl/done">At T1, both vibrant themes use one 16-colour table (dark / light): Keyword and Tag LightMagenta / Magenta; Type LightCyan / Cyan; Function and Heading LightYellow / Yellow; String LightGreen / Green; Number and Constant Magenta / Blue; Method Yellow / Green; Variable White / Black; Comment DarkGray / DarkGray; Operator and Punctuation Gray / Black; Attribute LightRed / Red; Escape Cyan / Cyan; Link LightBlue / Blue. Keyword, Type, Function, String and Number get five distinct indices in each polarity. Calm themes at T1 reuse the UI's 16-colour role mapping of their token roles. At T0 every token uses the terminal default colour.</SYNTAX-T1-T0-RULE></p>
+      <SYNTAX-T1-T0-S1 title="Five distinct slots and T0 modifiers" kind="scenario" key="SYNTAX-T1-T0-S1">
+        <list ordered="false">
+          <item>**GIVEN** Misanthropic Dark and Misanthropic Light, each with Flat Vibrant and Super Vibrant, at T1</item>
+          <item>**WHEN** the syntax styles are built</item>
+          <item>**THEN** the foregrounds of Keyword, Type, Function, String and Number are pairwise distinct</item>
+          <item>**GIVEN** Misanthropic Dark with Flat Vibrant at T0</item>
+          <item>**WHEN** the syntax styles are built</item>
+          <item>**THEN** Keyword uses the terminal default foreground and is bold, Comment is italic, Link is underlined, and String is underlined</item>
+        </list>
+      </SYNTAX-T1-T0-S1>
+    </SYNTAX-T1-T0>
+  </themes>
+</spec>

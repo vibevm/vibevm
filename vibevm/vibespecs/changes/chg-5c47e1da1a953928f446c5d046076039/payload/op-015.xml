@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <notices title="14. Third-party notices">
+    <p><SYNTAX-NOTICES-FILE fact="true" status="impl/done">`crates/vibe-cli/THIRD-PARTY-SYNTAX-NOTICES.txt` holds the full licence text and copyright notices of the runtime and every grammar. Each section is headed `&lt;crate&gt; &lt;version&gt; (MIT)`. The runtime section adds the Unicode/ICU licence of the bundled Unicode sources, the notices of `umachine.h`, `utf8.h` and `utf16.h`, and the public-domain notice of `endian.h`. Then come `tree-sitter-language 0.1.8` and the 19 grammar crates. The Containerfile grammar adds its second MIT notice (Camden Cheek, 2021).</SYNTAX-NOTICES-FILE></p>
+    <p><SYNTAX-NOTICES-CLI fact="true" status="impl/done">`vibe --notices`, given as the only argument, prints the embedded notices to standard output and exits with success. It runs before any ordinary start-up step (only the hidden native helper mode is checked earlier). Because the command reads the text, link-time optimisation cannot strip the notices from a release binary.</SYNTAX-NOTICES-CLI></p>
+    <p><SYNTAX-LICENSE-POLICY fact="true" status="impl/done">Nine grammar crates ship no licence file in their archives, although their metadata says MIT: TypeScript (and TSX), Java, Kotlin, C++, TOML, JSON, XML, HTML and diff. Their MIT licence is accepted only because the packaged parser sources, scanners and queries match the pinned upstream revision byte for byte; all 103 compared files matched. A mismatch would have kept that grammar out and been reported. The notices file carries the MIT text for all nine.</SYNTAX-LICENSE-POLICY></p>
+    <p><SYNTAX-WASM-NOTICE fact="true" status="impl/done">The runtime's WebAssembly standard-library sources carry a musl notice. The native build links no WebAssembly assets, so that notice is not shipped; it must be added if those assets are ever redistributed.</SYNTAX-WASM-NOTICE></p>
+    <p><SYNTAX-KOTLIN-QUERY-LICENSE fact="true" status="impl/done">The Kotlin highlight query is original work under MIT, written against the node types of `tree-sitter-kotlin-ng 1.1.0` without copying any third-party query. Its header names the grammar version it targets.</SYNTAX-KOTLIN-QUERY-LICENSE></p>
+    <p><SYNTAX-GLOBAL-NOTICES fact="true" status="spec/plan">Only the root licence and the syntax notices ship with the binary today. A workspace-wide notice collector for all other dependencies, checked by self-check, is a P2 backlog item.</SYNTAX-GLOBAL-NOTICES></p>
+    <SYNTAX-NOTICES-COVERAGE title="Notices cover every crate" kind="req" key="SYNTAX-NOTICES-COVERAGE">
+      <p><SYNTAX-NOTICES-COVERAGE-RULE fact="true" status="impl/done">The notices file is embedded in the binary with `include_str!` and returned by `LanguageRegistry::third_party_notices()`. It names the runtime and every bundled grammar crate with its exact version: 21 crate notices in all.</SYNTAX-NOTICES-COVERAGE-RULE></p>
+      <SYNTAX-NOTICES-COVERAGE-S1 title="Embedded notice list" kind="scenario" key="SYNTAX-NOTICES-COVERAGE-S1">
+        <list ordered="false">
+          <item>**GIVEN** the built-in core language registry</item>
+          <item>**WHEN** its third-party notices text is read</item>
+          <item>**THEN** it contains each of `tree-sitter 0.27.0`, `tree-sitter-language 0.1.8`, `tree-sitter-rust 0.24.2`, `tree-sitter-typescript 0.23.2`, `tree-sitter-javascript 0.25.0`, `tree-sitter-python 0.25.0`, `tree-sitter-go 0.25.0`, `tree-sitter-java 0.23.5`, `tree-sitter-kotlin-ng 1.1.0`, `tree-sitter-c 0.24.2`, `tree-sitter-cpp 0.23.4`, `tree-sitter-bash 0.25.1`, `tree-sitter-toml-ng 0.7.0`, `tree-sitter-yaml 0.7.2`, `tree-sitter-json 0.24.8`, `tree-sitter-xml 0.7.0`, `tree-sitter-html 0.23.2`, `tree-sitter-css 0.25.0`, `tree-sitter-sequel 0.3.13`, `tree-sitter-containerfile 0.9.2`, `tree-sitter-diff 0.1.0`</item>
+        </list>
+      </SYNTAX-NOTICES-COVERAGE-S1>
+    </SYNTAX-NOTICES-COVERAGE>
+  </notices>
+</spec>

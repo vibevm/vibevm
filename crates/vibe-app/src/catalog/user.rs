@@ -26,8 +26,8 @@ const HEADER: &str = "\
 #
 # vibe writes this file; edit it through `vibe app collection`, `vibe app pin`,
 # `vibe app unpin` and `vibe app launcher` rather than by hand, because those
-# commands refuse a key that names no launcher of this home and keep the
-# revision counter beside it current.
+# commands check installed keys and keep the revision counter current.
+# Pins and visibility also accept `system:<origin>:<slug>` keys.
 #
 # `[[collection]]` is a named, ordered list of launcher keys
 # (`<group>/<name>@<version>#<launcher id>`). `seeded = true` marks a

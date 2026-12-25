@@ -1,7 +1,9 @@
 //! Resolve members only inside the selected execution or instance.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-019#provenance");
 
-use super::super::store::{INDEX_BINARY_NAME, JSONSLUG_BINARY_NAME, VWT_BINARY_NAME};
+use super::super::store::{
+    INDEX_BINARY_NAME, JSONSLUG_BINARY_NAME, VIBEMUX_BINARY_NAME, VWT_BINARY_NAME,
+};
 use super::{InstallRecord, RunningIdentity, VersionStore, VvmError, resolve_source_path};
 use anyhow::Result;
 use std::path::{Path, PathBuf};
@@ -17,6 +19,7 @@ pub(super) fn which_resolution(
     if let Some(RunningIdentity::Source(source)) = running {
         let path = match component {
             "vibe" => source.executable.clone(),
+            "vibemux" => source.executable.with_file_name(VIBEMUX_BINARY_NAME),
             "jsonslug" => source.executable.with_file_name(JSONSLUG_BINARY_NAME),
             "vwt" => source.executable.with_file_name(VWT_BINARY_NAME),
             "vibe-index" => source.executable.with_file_name(INDEX_BINARY_NAME),
@@ -34,6 +37,14 @@ pub(super) fn which_resolution(
         "vibe" => {
             let record = record.ok_or(VvmError::NoActiveVersion)?;
             store.binary_path(&record.version_id(), record.instance)
+        }
+        "vibemux" => {
+            let record = record.ok_or(VvmError::NoActiveVersion)?;
+            store.component_binary_path(
+                &record.version_id(),
+                record.instance,
+                &DistributionComponentName::Vibemux,
+            )
         }
         "jsonslug" => {
             let record = record.ok_or(VvmError::NoActiveVersion)?;

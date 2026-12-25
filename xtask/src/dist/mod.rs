@@ -13,6 +13,8 @@ pub(crate) mod changelog;
 mod px_tool;
 mod release;
 mod snapshot;
+#[cfg(test)]
+mod tests;
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum DistCommand {

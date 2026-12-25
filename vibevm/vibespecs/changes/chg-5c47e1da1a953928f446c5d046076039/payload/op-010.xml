@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <fences title="9. Markdown fences and editing invariants">
+    <p><SYNTAX-MARKDOWN-FENCES-AND-CAVEATS fact="true" status="impl/done">Sections 9 to 11 specify fence highlighting in all four Markdown modes ([SYNTAX-FENCE-RULES](#SYNTAX-FENCE-RULES), [SYNTAX-FENCE-ISOLATION](#SYNTAX-FENCE-ISOLATION), [SYNTAX-FENCE-BASE-STYLE](#SYNTAX-FENCE-BASE-STYLE), [SYNTAX-FENCE-MODES](#SYNTAX-FENCE-MODES)), the eight corrections to the Markdown editor ([MD-CAVEATS-SCOPE](#MD-CAVEATS-SCOPE)) and the 186-row capability ledger ([MD-INV-LEDGER-RULE](#MD-INV-LEDGER-RULE)).</SYNTAX-MARKDOWN-FENCES-AND-CAVEATS></p>
+    <p><SYNTAX-FENCE-RULES fact="true" status="impl/done">One transition function decides fences for rendering, image discovery and syntax injection. A fence line has at most three leading spaces and a run of at least three equal backticks or tildes. A backtick opener may not have a backtick in its info string. A fence closes only on the same marker, with a run at least as long as the opener and nothing but blanks after it.</SYNTAX-FENCE-RULES></p>
+    <p><SYNTAX-FENCE-ALIASES fact="true" status="impl/done">The language of a fence is the first whitespace-separated word after the marker run, lower-cased in ASCII and looked up in this table: `rust` `rs` → Rust; `ts` `typescript` → TypeScript; `tsx` → TSX; `js` `javascript` → JavaScript; `go` `golang` → Go; `py` `python` → Python; `java` → Java; `kt` `kotlin` → Kotlin; `c` → C; `cpp` `c++` `cc` `cxx` → C++; `sh` `bash` `shell` `zsh` → Bash; `toml` → TOML; `yaml` `yml` → YAML; `json` → JSON; `xml` `svg` → XML; `html` → HTML; `css` → CSS; `sql` → SQL; `dockerfile` `docker` `containerfile` → Containerfile; `diff` `patch` → Diff. Words after the first (attributes) are ignored. There is no default language and no guess from file names.</SYNTAX-FENCE-ALIASES></p>
+    <p><SYNTAX-FENCE-ELIGIBILITY fact="true" status="impl/done">A fence is highlighted only when it is closed, has at least one body line and its info word is in the alias table. An unknown word, an empty info string, an unclosed fence, an empty body and a Markdown fence (which would be recursive) all stay plain code. No fence is highlighted in a document larger than 10 MiB.</SYNTAX-FENCE-ELIGIBILITY></p>
+    <p><SYNTAX-FENCE-ISOLATION fact="true" status="impl/done">Each eligible body is parsed alone, as a verbatim copy of the lines between the opener and the closer: both edges are excluded, and indentation and the exact line endings are kept. The Markdown document itself is never parsed by tree-sitter. Each Markdown editor owns one syntax session for its fences and handles one body at a time, starting with the body nearest the cursor. Results are stored per body as line-relative token runs, never as colours.</SYNTAX-FENCE-ISOLATION></p>
+    <SYNTAX-FENCE-INVALIDATION title="Fence results follow edits" kind="req" key="SYNTAX-FENCE-INVALIDATION">
+      <p><SYNTAX-FENCE-INVALIDATION-RULE fact="true" status="impl/done">After an edit, a fence that lies wholly outside the edited lines keeps its tokens and shifts with the text. A fence is reused only when both of its edges still pair after rebasing; marker state alone never proves that the info or the body is unchanged. A fence that the edit touches, including a change to the opener's info word only, is parsed again. Undo and redo discard obsolete work.</SYNTAX-FENCE-INVALIDATION-RULE></p>
+      <SYNTAX-FENCE-INVALIDATION-S1 title="Info edit reparses the body" kind="scenario" key="SYNTAX-FENCE-INVALIDATION-S1">
+        <list ordered="false">
+          <item>**GIVEN** a Markdown editor with text `` ```rust\nfunction run() { const x = "ok"; }\n```\n ``, fence syntax converged</item>
+          <item>**WHEN** the user presses End, Backspace 4 times and types `js`, so the opener becomes `` ```js ``, and fence syntax converges</item>
+          <item>**THEN** the fence parse count has increased</item>
+          <item>**WHEN** it renders at 80×12 under Misanthropic Dark T3</item>
+          <item>**THEN** `function` has the Keyword foreground (highlighted as JavaScript)</item>
+        </list>
+      </SYNTAX-FENCE-INVALIDATION-S1>
+      <SYNTAX-FENCE-INVALIDATION-S2 title="Shift reuse and undo replay" kind="scenario" key="SYNTAX-FENCE-INVALIDATION-S2">
+        <list ordered="false">
+          <item>**GIVEN** a Markdown editor with text `host\n```rs\npub fn f() {}\n```\n`, fence syntax converged</item>
+          <item>**WHEN** `intro\n` is inserted at the start</item>
+          <item>**THEN** no fence work is pending, the parse count is unchanged, line 2 has no runs and line 3 has runs</item>
+          <item>**WHEN** the body line is replaced by `// changed`, the edit is undone and syntax converges, and then the edit is redone and syntax converges</item>
+          <item>**THEN** the first token of line 3 differs between the undone and the redone state</item>
+        </list>
+      </SYNTAX-FENCE-INVALIDATION-S2>
+      <SYNTAX-FENCE-INVALIDATION-S3 title="Verbatim body and skipped fences" kind="scenario" key="SYNTAX-FENCE-INVALIDATION-S3">
+        <list ordered="false">
+          <item>**GIVEN** the text `host\r\n   ~~~~RS attrs\r\n  // 🦀\r\n~~~\r\n~~~~~\r\n```rust\n```\n```markdown\nfn nope() {}\n```\n```\nfn plain() {}\n```\n```js\nfunction unclosed() {}\n`</item>
+          <item>**WHEN** the fence bodies are extracted for highlighting</item>
+          <item>**THEN** exactly one fence body is highlighted, it covers lines 2..4, and its text is `  // 🦀\r\n~~~\r\n` (the shorter `~~~` stays inside the four-tilde fence)</item>
+        </list>
+      </SYNTAX-FENCE-INVALIDATION-S3>
+    </SYNTAX-FENCE-INVALIDATION>
+    <SYNTAX-FENCE-BASE-STYLE title="Fence base style" kind="req" key="SYNTAX-FENCE-BASE-STYLE">
+      <p><SYNTAX-FENCE-BASE-STYLE-RULE fact="true" status="impl/done">Inside a highlighted fence, text with no token uses the UI Text foreground on the code background, and tokens use the syntax theme. An unlabelled or unknown fence keeps the code style for its whole body. Fence frames and labels always keep the code style.</SYNTAX-FENCE-BASE-STYLE-RULE></p>
+      <SYNTAX-FENCE-BASE-STYLE-S1 title="Known and plain fences" kind="scenario" key="SYNTAX-FENCE-BASE-STYLE-S1">
+        <list ordered="false">
+          <item>**GIVEN** a Markdown editor on `Doc.md` with text `` # Title\n\n```rust\nif plain_ident &gt;= 4 { }\n```\n\n```bash\nworker status_arg --queue\n```\n\n```\nunlabelled_body\n```\n ``, fence syntax converged, Misanthropic Dark T3, where the code background is the theme's code background or Surface1 if none</item>
+          <item>**THEN** the Text foreground differs from the code foreground</item>
+          <item>**WHEN** it renders in Live mode at 100×24</item>
+          <item>**THEN** `plain_ident` (rust fence) and `status_arg` (bash fence) use the Text foreground on the code background</item>
+          <item>**THEN** `unlabelled_body` and the first fence frame border `│` use the code foreground on the code background</item>
+          <item>**WHEN** the user presses Ctrl+E once (Source mode) and it re-renders</item>
+          <item>**THEN** the mode is Source, `plain_ident` uses the Text foreground on the code background, and `unlabelled_body` uses the code foreground</item>
+        </list>
+      </SYNTAX-FENCE-BASE-STYLE-S1>
+    </SYNTAX-FENCE-BASE-STYLE>
+    <SYNTAX-FENCE-MODES title="Fences in every Markdown mode" kind="req" key="SYNTAX-FENCE-MODES">
+      <p><SYNTAX-FENCE-MODES-RULE fact="true" status="impl/done">Fence bodies are highlighted in Source, Live, Split and Reading from the same per-body result. In Source the opener and closer stay literal code. In Live and Reading the edges are frames carrying the opener's label, and a focused edge in Live shows its raw text. Split shows Source on the left and Reading on the right when the inner width is at least 44 columns, both coloured from the one result; below 44 columns it draws one pane. On the page canvas, fence tokens use the page syntax style with no background of their own. Markdown markup, frames, labels, links and headings stay on the UI palette. A syntax-theme switch recolours fences without a parse.</SYNTAX-FENCE-MODES-RULE></p>
+      <SYNTAX-FENCE-MODES-S1 title="Rust fence in all modes" kind="scenario" key="SYNTAX-FENCE-MODES-S1">
+        <list ordered="false">
+          <item>**GIVEN** a Markdown editor on `Doc.md` with text `` # Heading\n\n```rust\npub fn demo() -&gt; &amp;'static str { "hello" }\n```\n\n```unknownlang\npub fn plain_code() {}\n```\n ``, fence syntax converged</item>
+          <item>**THEN** the fence parse count is above 0</item>
+          <item>**WHEN** it renders in Live mode at 120×24 under Misanthropic Dark T3</item>
+          <item>**THEN** the first `pub` has the Keyword foreground, `"hello"` the String foreground, and `plain_code` the code foreground</item>
+          <item>**WHEN** the user presses Ctrl+E (Source mode) and it re-renders **THEN** the mode is Source and `pub` has the Keyword foreground</item>
+          <item>**WHEN** the user presses Ctrl+E again (Reading mode) and it re-renders **THEN** the preview mode is Reading and `pub` has the Keyword foreground</item>
+          <item>**WHEN** the user presses F4 (Split mode) and it re-renders **THEN** the mode is Split and `pub` has the Keyword foreground in both the left half (columns 0..60) and the right half (columns 60..120)</item>
+          <item>**WHEN** it renders under Misanthropic Dark with the Super Vibrant theme at T3 **THEN** the fence parse count is unchanged and `pub` has the Super Vibrant Keyword foreground</item>
+        </list>
+      </SYNTAX-FENCE-MODES-S1>
+    </SYNTAX-FENCE-MODES>
+    <SYNTAX-FENCE-POLL title="Workspace polls fence results" kind="req" key="SYNTAX-FENCE-POLL">
+      <p><SYNTAX-FENCE-POLL-RULE fact="true" status="impl/done">The workspace polls fence results of every open Markdown editor, including the original-text editor of a review, through the same wake pump as source editors. Each Markdown poll also runs the image revalidation check with a 2 s interval.</SYNTAX-FENCE-POLL-RULE></p>
+      <SYNTAX-FENCE-POLL-S1 title="Workspace polls a Rust fence to completion" kind="scenario" key="SYNTAX-FENCE-POLL-S1">
+        <list ordered="false">
+          <item>**GIVEN** a temporary folder with `demo.md` holding `` ```rust\nfn main() {}\n```\n ``, opened from Files in the workspace editor</item>
+          <item>**THEN** the workspace reports pending syntax work</item>
+          <item>**WHEN** the workspace polls syntax every 5 ms until nothing is pending (5 s limit)</item>
+          <item>**THEN** nothing is pending and at least one poll requested a redraw</item>
+        </list>
+      </SYNTAX-FENCE-POLL-S1>
+    </SYNTAX-FENCE-POLL>
+  </fences>
+</spec>

@@ -17,85 +17,15 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#action-catalogue");
 
-use ratatui_crossterm::crossterm::event::{
-    Event, KeyCode as CtKeyCode, KeyEvent, KeyEventKind, KeyModifiers as CtKeyModifiers,
-};
-use vibe_actions::keymap::{Key, KeyCode, KeyModifiers};
+use ratatui_crossterm::crossterm::event::Event;
+use vibe_actions::keymap::Key;
 
-/// Convert a crossterm [`Event`] into a `vibe_actions` [`Key`], or `None` if the
-/// event is not a key press the keymap should see.
-///
-/// `pub(crate)` so the `vibe prefs` TUI (PROP-041 §8 `#commands-are-actions`)
-/// can drive the same keymap resolver over the same crossterm events without
-/// duplicating the bridge.
+/// Unwrap terminal events for the shared press-only command bridge.
 pub(crate) fn event_to_key(event: &Event) -> Option<Key> {
-    let Event::Key(k) = event else {
+    let Event::Key(key) = event else {
         return None;
     };
-    if k.kind != KeyEventKind::Press {
-        return None;
-    }
-    key_event_to_key(k)
-}
-
-/// The inner conversion — assumes the event is already a Press.
-fn key_event_to_key(k: &KeyEvent) -> Option<Key> {
-    let mut mods = KeyModifiers::NONE;
-    if k.modifiers.contains(CtKeyModifiers::SHIFT) {
-        mods = mods.with_shift();
-    }
-    if k.modifiers.contains(CtKeyModifiers::CONTROL) {
-        mods = mods.with_ctrl();
-    }
-    if k.modifiers.contains(CtKeyModifiers::ALT) {
-        mods = mods.with_alt();
-    }
-    Some(Key::new(map_code(k.code)?).with_mods(mods))
-}
-
-// Only translate command keys; editors receive the original event.
-fn command_char(ch: char) -> char {
-    const RU: &str = "йцукенгшщзфывапролдячсмитьхъжэбю";
-    const EN: &[u8] = b"qwertyuiopasdfghjklzxcvbnm[];',.";
-    if ch.is_ascii() {
-        return ch;
-    }
-    let lower = ch.to_lowercase().next().unwrap_or(ch);
-    let Some(i) = RU.chars().position(|c| c == lower) else {
-        return ch;
-    };
-    let latin = char::from(EN[i]);
-    if ch.is_uppercase() {
-        latin.to_ascii_uppercase()
-    } else {
-        latin
-    }
-}
-
-/// Map a crossterm [`KeyCode`] to the `vibe_actions` equivalent. Returns `None`
-/// for codes the keymap does not model (e.g. media keys).
-fn map_code(code: CtKeyCode) -> Option<KeyCode> {
-    Some(match code {
-        CtKeyCode::Char(' ') => KeyCode::Space,
-        CtKeyCode::Char(ch) => KeyCode::Char(command_char(ch)),
-        CtKeyCode::Enter => KeyCode::Enter,
-        CtKeyCode::Tab => KeyCode::Tab,
-        CtKeyCode::BackTab => KeyCode::BackTab,
-        CtKeyCode::Esc => KeyCode::Esc,
-        CtKeyCode::Backspace => KeyCode::Backspace,
-        CtKeyCode::Delete => KeyCode::Delete,
-        CtKeyCode::Insert => KeyCode::Insert,
-        CtKeyCode::Home => KeyCode::Home,
-        CtKeyCode::End => KeyCode::End,
-        CtKeyCode::PageUp => KeyCode::PageUp,
-        CtKeyCode::PageDown => KeyCode::PageDown,
-        CtKeyCode::Up => KeyCode::Up,
-        CtKeyCode::Down => KeyCode::Down,
-        CtKeyCode::Left => KeyCode::Left,
-        CtKeyCode::Right => KeyCode::Right,
-        CtKeyCode::F(n) => KeyCode::F(n),
-        _ => return None,
-    })
+    vibe_tui_kit::keymap_bridge::event_to_key(key)
 }
 
 #[cfg(test)]
@@ -118,6 +48,29 @@ mod tests {
     }
 
     use super::*;
+    use ratatui_crossterm::crossterm::event::{
+        KeyCode as CtKeyCode, KeyEvent, KeyEventKind, KeyModifiers as CtKeyModifiers,
+    };
+    use vibe_actions::keymap::{KeyCode, KeyModifiers};
+
+    #[test]
+    fn delegates_shifted_ru_punctuation_to_vibe_tui_kit() {
+        for (ru, shifted) in [
+            ('Б', '<'),
+            ('Ю', '>'),
+            ('Ж', ':'),
+            ('Э', '"'),
+            ('Х', '{'),
+            ('Ъ', '}'),
+        ] {
+            let event = press(CtKeyCode::Char(ru), CtKeyModifiers::SHIFT);
+            assert_eq!(
+                event_to_key(&event),
+                Some(Key::char(shifted).with_mods(KeyModifiers::SHIFT)),
+                "Shift+{ru}"
+            );
+        }
+    }
 
     fn press(code: CtKeyCode, mods: CtKeyModifiers) -> Event {
         Event::Key(KeyEvent::new(code, mods))

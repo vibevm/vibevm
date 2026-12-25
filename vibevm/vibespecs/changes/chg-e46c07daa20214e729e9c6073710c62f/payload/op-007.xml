@@ -1,0 +1,228 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <geometry title="6. Frameless sheet and horizontal geometry">
+    <p><EW-SHEET fact="true" status="impl/done">The editor sheet («лист») is centred on a neutral canvas («холст»). Only the Page and Canvas fills tell them apart on T3 and T2; no box-drawing frame outlines the sheet, and on T1 and T0 neither fill is painted. The sheet's bounds come from the requested text width plus four edge margins, or from signed centre offsets. In Source and code modes the canonical left-to-right gutter (Sign, LineNumber, Checkbox, Change, Fold, declared through `left_lanes()`) replaces the left margin. The text x stays put across F3 and Zen whenever the padding and the left canvas can absorb the gutter. Live/Reading margin cells follow the left padding (4, 2, 1 or 0 cells). A shortage of width follows the 9-step ladder, and PanelHost docks a side panel only when the window is at least 110 columns wide and at least 68 columns remain beside the docked panels. Split («Рядом») at 80 columns uses margins 2 and a canvas of 1, which gives 31 text columns on the left (with line numbers) and 33 on the right.</EW-SHEET></p>
+    <sheet-plan title="6.1 Sheet plan">
+      <p><EW-GEOM-FILLS fact="true" status="impl/done">The horizontal layout is `[canvas][blame][gap 1][page: left edge | text | right padding | right slot][canvas]`. The left edge is the page padding for prose, or the line-number gutter for code. Both editors first fill their whole body with `theme.canvas()`, then the sheet with `theme.page()`; a border may mark a window or pane edge, never the sheet. On T1 and T0 both fills are empty, and the Markdown page additionally resets every cell background to the terminal default. The tests `sheet_matrix_preserves_document_and_has_no_frames` (Markdown at 120×36, 80×24 and 64×24 × T3/T2/T1/T0 × Live/Source/Reading/Split: none of `╔ ═ ╗ ║ ╚ ╝ ┌ ─ ┐ │ └ ┘ ╦ ╩`, every T1/T0 cell background reset, ASCII row 0 on T0, document text such as «Слово — мир ·» never transliterated) and `code_sheet_lies_on_canvas_with_gutter_in_place_of_left_air` (Source editor, the same three sizes and four tiers: none of `╔ ║ ┌ │ ╭`) pin the rule. The `no_raw_sheet_frame` guard is section 1 and the fill roles are section 2.</EW-GEOM-FILLS></p>
+      <p><EW-GEOM-CENTRE fact="true" status="impl/done">`editor_chrome::sheet::plan(area, SheetSpec)` sizes the sheet from `text_width` (0 fills the window), `sheet_left_offset` / `sheet_right_offset` (signed `i16` cells from the window centre), `fit_to_window`, `code`, `pad_left` / `pad_right` / `pad_top` / `pad_bottom`, `gutter`, `right_slot` and `blame`. The requested sheet is `max(text_width, 20)` plus gutter, right slot and both paddings (prose paddings are capped at 16). An offset of 0 derives that side symmetrically: left at `−requested / 2`, right at `requested / 2` rounded up. A non-zero offset is used as given and places the sheet origin at `window / 2 + left`. An asymmetric sheet that fits is drawn with no reserved canvas.</EW-GEOM-CENTRE></p>
+      <p><EW-GEOM-SHRINK fact="true" status="impl/done">A single pane degrades in five phases. While the window is wider than the requested sheet, the sheet keeps its size and the rest is canvas. Then the canvas shrinks to 2 columns per side while the text narrows, down to `min(requested text, 60)` columns. Then the canvas goes to 0. Then the margins step down 4 → 2 → 1, each step only while the text would otherwise be narrower than that limit; the margins stay at 1 while the text narrows from that limit to its floor of 20 columns (`MIN_TEXT`), and drop to 0 only when the text would otherwise be narrower than 20. Paddings keep their size while the text keeps 60 columns (`KEEP_PADDING_TEXT`). A 22-column window gives margins 1 and text 20. The plan also reports the effective paddings (`pad_left`, `pad_right`).</EW-GEOM-SHRINK></p>
+      <p><EW-GEOM-FIT fact="true" status="impl/done">Fit to window (`fit_to_window`; the action `vibe.editor.shell/toggle.fit` «По ширине окна» / «Fit to window» on Alt+U, also offered by the Width menu's «По ширине окна» / «Fit to window» item, section 11) drops the canvas and keeps the margins: the page fills the area and, with the default paddings 4/4, the text is the window width minus 8 from 68 columns up (80 → 72, 120 → 112). This fixes the prototype, where Alt+U did nothing at 80 columns. A fitted sheet keeps its margins while at least 20 text columns remain and only then steps them down; the text keeps at least `min(window, 20)` columns.</EW-GEOM-FIT></p>
+      <p><EW-GEOM-AIR fact="true" status="impl/done">The sheet's top and bottom air come from `pad_top` / `pad_bottom` (the height plan's margin rows, section 5) and are capped so at least one text row remains. The air rows belong to the page and carry the Page fill. The blame column spans the full body height on the canvas.</EW-GEOM-AIR></p>
+      <EW-GEOM-WIDTHS title="Single-pane prose widths" kind="req" key="EW-GEOM-WIDTHS">
+        <p><EW-GEOM-WIDTHS-RULE fact="true" status="impl/done">A prose sheet with text width 78 and paddings 4/4/1/1 is 86 columns wide with 17 columns of canvas per side at 120, has canvas 2 + 2, sheet 76 and text 68 at 80, has no canvas, sheet 64, margins 2 + 2 and text 60 at 64, and keeps margin 1 and the 20-column text floor at 22 (`prose_sheet_centres_and_shrinks_like_the_brief`).</EW-GEOM-WIDTHS-RULE></p>
+        <EW-GEOM-WIDTHS-S1 title="120 columns" kind="scenario" key="EW-GEOM-WIDTHS-S1">
+          <list ordered="false">
+            <item>**GIVEN** text width 78, paddings 4/4/1/1, an area of 120×30</item>
+            <item>**WHEN** the sheet is planned</item>
+            <item>**THEN** the page is at x 17 with width 86, the text at x 21 with width 78, and the text rows are y 1, height 28 (both air rows reserved)</item>
+          </list>
+        </EW-GEOM-WIDTHS-S1>
+        <EW-GEOM-WIDTHS-S2 title="80 columns" kind="scenario" key="EW-GEOM-WIDTHS-S2">
+          <list ordered="false">
+            <item>**GIVEN** the same spec in an area of 80×24</item>
+            <item>**WHEN** the sheet is planned</item>
+            <item>**THEN** the page is at x 2 with width 76, the text is 68 wide, and the text rows are y 1, height 22</item>
+          </list>
+        </EW-GEOM-WIDTHS-S2>
+        <EW-GEOM-WIDTHS-S3 title="64 columns" kind="scenario" key="EW-GEOM-WIDTHS-S3">
+          <list ordered="false">
+            <item>**GIVEN** the same spec in an area of 64×24</item>
+            <item>**WHEN** the sheet is planned</item>
+            <item>**THEN** the page is at x 0 with width 64, the left padding is 2 and the text is 60 wide</item>
+          </list>
+        </EW-GEOM-WIDTHS-S3>
+        <EW-GEOM-WIDTHS-S4 title="22 columns" kind="scenario" key="EW-GEOM-WIDTHS-S4">
+          <list ordered="false">
+            <item>**GIVEN** the same spec in an area of 22×10</item>
+            <item>**WHEN** the sheet is planned</item>
+            <item>**THEN** the left padding is 1 and the text is 20 wide</item>
+          </list>
+        </EW-GEOM-WIDTHS-S4>
+      </EW-GEOM-WIDTHS>
+      <EW-GEOM-FIT-WIDTH title="Fit to window" kind="req" key="EW-GEOM-FIT-WIDTH">
+        <p><EW-GEOM-FIT-WIDTH-RULE fact="true" status="impl/done">With fit to window the page equals the area at every width 0..=120, the text is at least `min(width, 20)`, and from 68 columns the text is the width minus 8 (`fit_and_offsets`).</EW-GEOM-FIT-WIDTH-RULE></p>
+        <EW-GEOM-FIT-WIDTH-S1 title="Alt+U in a Markdown session" kind="scenario" key="EW-GEOM-FIT-WIDTH-S1">
+          <list ordered="false">
+            <item>**GIVEN** a Markdown file session showing «hello» at 80×24 or 120×24 on T3</item>
+            <item>**WHEN** Alt+U is pressed</item>
+            <item>**THEN** the text viewport is 72 or 112 columns and the first letter sits at x 4, row 3 (`fit_and_zen_preserve_padding_and_source_origin`)</item>
+          </list>
+        </EW-GEOM-FIT-WIDTH-S1>
+      </EW-GEOM-FIT-WIDTH>
+      <EW-GEOM-OFFSETS title="Signed centre offsets" kind="req" key="EW-GEOM-OFFSETS">
+        <p><EW-GEOM-OFFSETS-RULE fact="true" status="impl/done">Signed offsets place each sheet edge relative to the window centre, and the margins stay inside the sheet.</EW-GEOM-OFFSETS-RULE></p>
+        <EW-GEOM-OFFSETS-S1 title="Offsets −35 and +45 at 120" kind="scenario" key="EW-GEOM-OFFSETS-S1">
+          <list ordered="false">
+            <item>**GIVEN** text width 78, paddings 4/4, `sheet_left_offset` −35 and `sheet_right_offset` +45, an area of 120×24</item>
+            <item>**WHEN** the sheet is planned</item>
+            <item>**THEN** the page is at x 25 with width 80 and the text is 72 wide (`fit_and_offsets`)</item>
+          </list>
+        </EW-GEOM-OFFSETS-S1>
+      </EW-GEOM-OFFSETS>
+    </sheet-plan>
+    <code-sheet title="6.2 Code sheet, gutter and minimap">
+      <p><EW-GEOM-CODE fact="true" status="impl/done">In code mode (`code`, or any non-zero `gutter`) the gutter replaces the left padding: the left padding is 0, the gutter starts at the page's left edge, the text starts right after the gutter, the right padding is capped at 2, and the right slot (minimap or overview ruler) sits inside the page at its right edge. `SheetPlan::pane()` is the gutter plus the text rows that a text core draws into; `SheetPlan::paper()` is the page minus the right slot.</EW-GEOM-CODE></p>
+      <p><EW-GEOM-GUTTER fact="true" status="impl/done">The shell alone computes the gutter width from the editor's `LaneSet`, in the canonical left-to-right order Sign (1), LineNumber (`max(3, digits)` plus 1 space), Checkbox (`[x] `, 4), Change (1), Fold (1), plus 1 trailing space before the text when any lane is enabled (`sheet::gutter_width`). `LaneSet::numbered(lines)` sets the line-number digits to `max(3, digits of the line count)`, so a numbered gutter is at least 5 columns. Both editors declare their lanes through `left_lanes()`: line numbers in Markdown Source and Split and in the Source editor while line numbers are shown outside Zen; the Change and Checkbox lanes only while a change provider is live (PROP-108). The XML stub lanes (Sign, LineNumber for 400 lines, Fold) plus Checkbox and Change measure 12 columns. Lane types are section 20.</EW-GEOM-GUTTER></p>
+      <p><EW-GEOM-GUTTER-SRC fact="true" status="impl/done">The Source editor's text core draws its own numbers with a page-mode gutter of digits + 2. The editor keeps the difference from the shell's gutter on the outside of its pane, so one blank cell separates the numbers from the text and the text and the hit-test origin agree. At every tested width the code text starts 5 columns after the left canvas, the line number `1` sits at canvas + 3, and the air row above the first line is page-filled.</EW-GEOM-GUTTER-SRC></p>
+      <p><EW-GEOM-STATIONARY fact="true" status="impl/done">The text x and width stay identical across F3 (Live ↔ Source) and Zen whenever the left padding plus the left canvas can absorb the gutter. `plan_with_panels` first plans the prose sheet, then grows the gutter leftward into the padding and then into the left canvas, moving the page edge and any blame column with it, and only re-plans as a code sheet (moving the text) when the gutter does not fit. With fit to window there is no canvas, so the 5-column Source gutter moves the text one column right of the 4-column padding. (П-11, BRIEF-EDITOR-WORD-ADDENDUM)</EW-GEOM-STATIONARY></p>
+      <p><EW-GEOM-CODE-PAD fact="true" status="impl/done">When the line-number gutter is hidden (Zen F12, or line numbers turned off), the code sheet keeps a left page padding of 4 columns, or 2 when the body is at most 68 columns wide, so code never touches the sheet's left edge; the right padding is 2. The shell applies the same paddings to every non-prose editor. (Item 25, CAPTURE-REVIEW)</EW-GEOM-CODE-PAD></p>
+      <p><EW-GEOM-CODE-CANVAS fact="true" status="impl/done">The Source editor's page body paints the paper (`plan.paper()`) with `theme.page()` and every other body cell, including the reserved right slot, with `theme.canvas()`. The code sheet is therefore the line-number gutter, the code text and a right padding of 2; the slot stays reserved for layout and hit testing but lies on canvas.</EW-GEOM-CODE-CANVAS></p>
+      <p><EW-GEOM-MINIMAP fact="true" status="impl/done">The minimap sits on the canvas to the right of the paper, never inside the Page sheet and never as a grey frame glued to the sheet edge (mockup 15). In page mode the text core overrides the background of every right-margin cell with the canvas background after drawing the minimap or overview (the viewport band is `EW-GEOM-MINIMAP-BAND`), and blanks `│` / `|` frame characters in a one-column overview; the cell to the minimap's left is paper. The Braille or half-block minimap is used from 110 columns on T1–T3; below 110 columns, or on T0, the minimap degrades to the one-column overview ruler (`effective_minimap_style`). Overview marks are section 20. (Item 24 and §5.1, CAPTURE-REVIEW)</EW-GEOM-MINIMAP></p>
+      <p><EW-GEOM-MINIMAP-BAND fact="true" status="impl/work">In file sessions the minimap keeps its viewport band — the rows on screen, painted in `Surface1` — visible on the canvas, as it is outside page mode. Today page mode resets every right-margin background to the canvas after the minimap is drawn, so the band does not show in file sessions. (decision 2026-12-24)</EW-GEOM-MINIMAP-BAND></p>
+      <p><EW-GEOM-OVERVIEW fact="true" status="impl/done">A one-column right slot (the overview ruler) is moved to the window edge (`TextEditorWidget::place_overview`): its cells move to the last column of the pane, the vacated cell is reset to canvas, a thumb cell (`█` or `#`) becomes the thin scrollbar glyph in `theme.page_mark()` (section 7), and `†` becomes `"` under wide ambiguous width. When a right panel is docked, the right slot collapses to `collapsed_width(true)` = 1 column.</EW-GEOM-OVERVIEW></p>
+      <EW-GEOM-CODE-UNIT title="Code sheet at 120 columns" kind="req" key="EW-GEOM-CODE-UNIT">
+        <p><EW-GEOM-CODE-UNIT-RULE fact="true" status="impl/done">A code sheet consists of the gutter, the text, the capped right padding and the right slot, with no padding between gutter and text (`gutter_replaces_left_padding_for_code`).</EW-GEOM-CODE-UNIT-RULE></p>
+        <EW-GEOM-CODE-UNIT-S1 title="Text 100, gutter 5, slot 2" kind="scenario" key="EW-GEOM-CODE-UNIT-S1">
+          <list ordered="false">
+            <item>**GIVEN** text width 100, right padding 2, top padding 1, gutter 5, right slot 2, an area at y 1 of 120×30</item>
+            <item>**WHEN** the sheet is planned</item>
+            <item>**THEN** the page is 109 wide, the gutter starts at the page's x, the text starts at the gutter's right edge, the slot ends at the page's right edge, and the pane is `Rect(page.x, 2, 105, 29)`</item>
+          </list>
+        </EW-GEOM-CODE-UNIT-S1>
+      </EW-GEOM-CODE-UNIT>
+      <EW-GEOM-SRC-CANVAS title="Source editor canvas per width" kind="req" key="EW-GEOM-SRC-CANVAS">
+        <p><EW-GEOM-SRC-CANVAS-RULE fact="true" status="impl/done">With the default code width 100, the Source editor keeps the 100 text columns while it can, narrows the text toward 60, and only then removes the canvas (`code_sheet_lies_on_canvas_with_gutter_in_place_of_left_air`).</EW-GEOM-SRC-CANVAS-RULE></p>
+        <EW-GEOM-SRC-CANVAS-S1 title="120, 80 and 64 columns" kind="scenario" key="EW-GEOM-SRC-CANVAS-S1">
+          <list ordered="false">
+            <item>**GIVEN** a Rust file in a Source editor file session on T3, T2, T1 or T0</item>
+            <item>**WHEN** it is drawn at 120×36, 80×24 and 64×24</item>
+            <item>**THEN** the left canvas is 6, 1 and 0 columns, the code starts at canvas + 5 on row 2 below an air row, on T3/T2 the edge columns are canvas-filled and the air row is page-filled, and on T1/T0 every body cell background is reset</item>
+          </list>
+        </EW-GEOM-SRC-CANVAS-S1>
+      </EW-GEOM-SRC-CANVAS>
+      <EW-GEOM-ZEN-PAD title="Code padding without line numbers" kind="req" key="EW-GEOM-ZEN-PAD">
+        <p><EW-GEOM-ZEN-PAD-RULE fact="true" status="impl/done">In Zen the code text sits inside the sheet with a left padding of 4 above 68 columns and 2 at 68 columns and below (`rust_zen_120x36_pads_inside_sheet_and_hides_trailing_warnings`).</EW-GEOM-ZEN-PAD-RULE></p>
+        <EW-GEOM-ZEN-PAD-S1 title="Rust in Zen" kind="scenario" key="EW-GEOM-ZEN-PAD-S1">
+          <list ordered="false">
+            <item>**GIVEN** a Source editor showing `//! Rust` in Zen</item>
+            <item>**WHEN** it is drawn 36 rows high at 120, 68 and 64 columns</item>
+            <item>**THEN** the text starts 4, 2 and 2 columns right of the first page-filled cell, on row 1, below a page-filled air row 0</item>
+          </list>
+        </EW-GEOM-ZEN-PAD-S1>
+      </EW-GEOM-ZEN-PAD>
+      <EW-GEOM-MINIMAP-PLACE title="Minimap and overview placement" kind="req" key="EW-GEOM-MINIMAP-PLACE">
+        <p><EW-GEOM-MINIMAP-PLACE-RULE fact="true" status="impl/done">A wide minimap borders the paper on the canvas side, and a narrow overview sits at the window edge; neither draws a `│` or a non-canvas background (`minimap_sits_on_canvas_including_overview_at_narrow_widths`).</EW-GEOM-MINIMAP-PLACE-RULE></p>
+        <EW-GEOM-MINIMAP-PLACE-S1 title="Braille minimap at three widths" kind="scenario" key="EW-GEOM-MINIMAP-PLACE-S1">
+          <list ordered="false">
+            <item>**GIVEN** a long Rust file with the Braille minimap visible, 36 rows high, T3</item>
+            <item>**WHEN** it is drawn at 120, 80 and 64 columns</item>
+            <item>**THEN** at 120 the minimap is wider than one column and the cell to its left is page-filled; at 80 and 64 it is a one-column overview ending at the window's right edge; on every row 1..34 each minimap cell has the canvas background and none is `│`</item>
+          </list>
+        </EW-GEOM-MINIMAP-PLACE-S1>
+      </EW-GEOM-MINIMAP-PLACE>
+      <EW-GEOM-F3 title="Stationary text across F3 and Zen" kind="req" key="EW-GEOM-F3">
+        <p><EW-GEOM-F3-RULE fact="true" status="impl/done">Switching modes or entering Zen keeps the document origin and the padding; the text moves only by the part of the gutter the padding and canvas cannot absorb.</EW-GEOM-F3-RULE></p>
+        <EW-GEOM-F3-S1 title="Fit to window, then F3, then Zen" kind="scenario" key="EW-GEOM-F3-S1">
+          <list ordered="false">
+            <item>**GIVEN** a Markdown session showing «hello» at 80 or 120 columns, 24 rows, fitted to the window, with the first letter at x 4, row 3</item>
+            <item>**WHEN** F3 switches to Source, then the session enters Zen in Live</item>
+            <item>**THEN** in Source the first letter is at x 5 and column 0 is blank; in Zen it is back at x 4 on row 1, row 0 is blank and the viewport has 22 rows (`fit_and_zen_preserve_padding_and_source_origin`)</item>
+          </list>
+        </EW-GEOM-F3-S1>
+      </EW-GEOM-F3>
+    </code-sheet>
+    <width-ladder title="6.3 Width ladder, blame and panels">
+      <p><EW-GEOM-BLAME fact="true" status="impl/done">The blame column lives on the canvas left of the sheet, with a gap of 1, at one of three widths (`BLAME_TIERS`): 20 («дд.мм.гг Фамилия *»), 10 («дд.мм.гг *») and 1 (tone only). `sheet::plan` tries in order: blame 20 keeping text ≥ 60, blame 10 keeping text ≥ 60, blame 10 keeping text ≥ 40, blame 1 keeping text ≥ 40. A narrower sheet with a readable date beats a full sheet with a tint. The sheet first shifts right into the canvas, with the right canvas yielding to 0, and narrows only after that. When no tier fits, the column is hidden and `blame_hidden_reason` is set for the M5 notice. In `plan_with_panels`, paper of 64 columns or less caps the blame at the 1-column tone. A prose sheet with an odd paper width of 110 or more under blame 20 gives up one cell of left padding to stay aligned with the ruler. Blame content is PROP-108. (MODE1 §22.3)</EW-GEOM-BLAME></p>
+      <p><EW-GEOM-LADDER fact="true" status="impl/done">`sheet::plan_with_panels(area, spec, lanes, &amp;PanelHost)` applies the 9-step width ladder. The paper is the window width minus the preferred widths of the requested side panels. The need of a configuration is 60 text columns + its left edge (the gutter width, or the left padding for prose) + right padding + right slot + blame + 1 gap column. The steps: (1) the canvas shrinks to 2 per side, then 0; (2) blame 20 → 10 when the paper is below the need at 20; (3) the Checkbox lane drops and the selected change is drawn inverted in the Change lane (`selection_in_change`); (4) the Fold lane drops; (5) the right panel, then the left panel, becomes an M1 overlay (`PanelHost::resolve`); (6) blame 10 → 1 (tone only) → hidden with the M5 reason; (7) margins 4 → 2 → 1; (8) the right-margin comment glyph moves to the overview ruler when the right padding falls below 2 (`comment_overview`); (9) Sign and Change share one cell (`merged`, priority Error &gt; Bookmark &gt; Change &gt; Warning): for prose when the left padding is 1, for a numbered gutter when the text is under 60 columns and the right padding is at most 1, in which case the gutter drops its separate Change column. Steps 2–4 are judged against the paper with the requested panels; the lower blame tiers are judged against the area actually left. Lanes are reserved from the document's capabilities, never from the marks on a line. (П-42, BRIEF-EDITOR-WORD-ADDENDUM; EDITOR-SYNERGY-MAP §3.1)</EW-GEOM-LADDER></p>
+      <p><EW-GEOM-LADDER-FOLD fact="true" status="spec/plan">When the width ladder drops the Fold lane (step 4), folding keeps working without the lane: the inline fold placeholder stays in the text and the fold keys still fold and unfold. No shipped editor declares a Fold lane yet, so the clause has no live surface. (EDITOR-SYNERGY-MAP §3.1)</EW-GEOM-LADDER-FOLD></p>
+      <p><EW-GEOM-DOCK fact="true" status="impl/done">`PanelHost` keeps one active panel per side (Left, Right, Bottom) and a pinned flag for the bottom. Preferred sizes are Left 24 columns, Right 32 columns and Bottom 8 rows (`PanelProvider::new`). `PanelHost::resolve(width, bottom_rows)` docks the right panel only when the window is at least 110 columns and at least 68 columns remain after both side panels, and docks the left panel only when the window is at least 110 columns and at least 68 columns remain after it. A requested panel that does not dock is reported by `overlay(side, docks)` and opens as an M1 overlay. At 120 columns two panels (24 + 32) would leave 64 &lt; 68, so they never dock together there; both dock from 124. The bottom dock is `min(8, plan.bottom_panel)` (section 5). Zen docks nothing. `Docks::next_focus` cycles Editor → Ribbon → Ruler → docked Left → docked Right → docked Bottom (F6 / Shift+F6 reverse) and skips overlays. `sheet::with_nav(area, nav, spec)` applies the same 110/68 rule to a navigation pane. No shipped editor contributes a panel at this base; the stub in `sheet_tests.rs` exercises the host.</EW-GEOM-DOCK></p>
+      <p><EW-GEOM-ASYM fact="true" status="impl/done">With asymmetric offsets, the left dock and the blame column measure the left canvas from the sheet's actual left edge, not from a centred one.</EW-GEOM-ASYM></p>
+      <p><EW-GEOM-PROPERTY fact="true" status="impl/done">The property test `every_width_and_document` sweeps every width 60..=200 at height 36 for Markdown Live lanes, Markdown Source lanes, Source-code lanes and a real XML/JSON stub contribution (Sign + LineNumber + Fold lanes; Left 24, Right 32 and pinned Bottom 8 panels; an outline tree; 4 markup levels; a focus region; blame annotations), with blame 0 and 20 and panels open or closed. It asserts: the left dock is 24 exactly when panels are open and the width is ≥ 110; the right dock is 32 exactly when they are open and the width is ≥ 124; the text is ≥ 40 columns and ends before the right dock; the page and blame start right of the left dock; the blame's right edge + 1 is the page x; a numbered gutter is ≥ 5 columns and ends at the text x; the Fold lane never drops before the Checkbox lane; the Source text equals the Live text whenever the padding and canvas absorb the gutter (F3/Zen); and adding a Sign lane leaves the Live text rect unchanged (the first bookmark does not shift the text). (П-54, BRIEF-EDITOR-WORD-ADDENDUM)</EW-GEOM-PROPERTY></p>
+      <EW-GEOM-BLAME-ROWS title="Blame tiers with and without a navigation pane" kind="req" key="EW-GEOM-BLAME-ROWS">
+        <p><EW-GEOM-BLAME-ROWS-RULE fact="true" status="impl/done">For text width 78, paddings 4/4 and blame 20 requested, `with_nav` gives the blame width, sheet width and text width per window width and navigation pane width (`all_blame_tiers_and_docks`); at 120 columns the blame slot is `Rect(0, 0, 20, 30)` and the sheet keeps x 21, width 86 (`blame_slot_lives_on_the_canvas_left_of_the_sheet`).</EW-GEOM-BLAME-ROWS-RULE></p>
+        <EW-GEOM-BLAME-ROWS-S1 title="160 columns" kind="scenario" key="EW-GEOM-BLAME-ROWS-S1">
+          <list ordered="false">
+            <item>**GIVEN** a window of 160 columns, with a 24-column navigation pane or without one</item>
+            <item>**WHEN** the sheet is planned</item>
+            <item>**THEN** blame 20, sheet 86, text 78 in both cases</item>
+          </list>
+        </EW-GEOM-BLAME-ROWS-S1>
+        <EW-GEOM-BLAME-ROWS-S2 title="120 columns" kind="scenario" key="EW-GEOM-BLAME-ROWS-S2">
+          <list ordered="false">
+            <item>**GIVEN** a window of 120 columns</item>
+            <item>**WHEN** the sheet is planned with a docked 24-column navigation pane, then without one</item>
+            <item>**THEN** blame 20, sheet 75, text 67 with the pane; blame 20, sheet 86, text 78 without it</item>
+          </list>
+        </EW-GEOM-BLAME-ROWS-S2>
+        <EW-GEOM-BLAME-ROWS-S3 title="100, 80 and 50 columns" kind="scenario" key="EW-GEOM-BLAME-ROWS-S3">
+          <list ordered="false">
+            <item>**GIVEN** a window of 100, 80 or 50 columns (at 80 a 24-column pane does not dock)</item>
+            <item>**WHEN** the sheet is planned</item>
+            <item>**THEN** 100 gives blame 20, sheet 79, text 71; 80 gives blame 10, sheet 69, text 61; 50 gives blame 1, sheet 48, text 46</item>
+          </list>
+        </EW-GEOM-BLAME-ROWS-S3>
+      </EW-GEOM-BLAME-ROWS>
+      <EW-GEOM-LANE-LADDER title="Lane ladder order" kind="req" key="EW-GEOM-LANE-LADDER">
+        <p><EW-GEOM-LANE-LADDER-RULE fact="true" status="impl/done">The ladder releases the Checkbox lane (moving the selection into the Change lane) before the Fold lane, and both before the blame drops below 10 (`ladder_releases_selection_before_fold`).</EW-GEOM-LANE-LADDER-RULE></p>
+        <EW-GEOM-LANE-LADDER-S1 title="Narrowing from 90 to 45" kind="scenario" key="EW-GEOM-LANE-LADDER-S1">
+          <list ordered="false">
+            <item>**GIVEN** the XML stub lanes plus Change and Checkbox, prose text 78, blame 20, height 36, no panels</item>
+            <item>**WHEN** the window is 90, 85, 80, 54 and 45 columns</item>
+            <item>**THEN** 90 gives blame 10 with Checkbox and Fold kept; 85 moves the selection into the Change lane and keeps Fold; 80 drops Fold; 54 gives blame 1; 45 hides the blame and sets `blame_hidden_reason`</item>
+          </list>
+        </EW-GEOM-LANE-LADDER-S1>
+      </EW-GEOM-LANE-LADDER>
+      <EW-GEOM-DOCKING title="Docking thresholds" kind="req" key="EW-GEOM-DOCKING">
+        <p><EW-GEOM-DOCKING-RULE fact="true" status="impl/done">Two side panels never dock together at 120 columns and both dock at 124; focus cycling skips an overlay (`focus_skips_overlays`).</EW-GEOM-DOCKING-RULE></p>
+        <EW-GEOM-DOCKING-S1 title="120 and 124 columns" kind="scenario" key="EW-GEOM-DOCKING-S1">
+          <list ordered="false">
+            <item>**GIVEN** a left, a right and a pinned bottom panel are open</item>
+            <item>**WHEN** the host resolves 120 columns, then 124 columns, with 8 bottom rows</item>
+            <item>**THEN** at 120 the right panel is an overlay, focus moves from Ruler to the left panel and backwards from Editor to the bottom panel; at 124 focus moves from the left panel to the right panel</item>
+          </list>
+        </EW-GEOM-DOCKING-S1>
+      </EW-GEOM-DOCKING>
+      <EW-GEOM-ASYM-EDGE title="Asymmetric sheet with dock and blame" kind="req" key="EW-GEOM-ASYM-EDGE">
+        <p><EW-GEOM-ASYM-EDGE-RULE fact="true" status="impl/done">Dock and blame share the actual left edge of an asymmetric sheet (`asymmetric_dock_and_blame_share_the_actual_left_edge`).</EW-GEOM-ASYM-EDGE-RULE></p>
+        <EW-GEOM-ASYM-EDGE-S1 title="Offsets −60 and +26 with a tree dock" kind="scenario" key="EW-GEOM-ASYM-EDGE-S1">
+          <list ordered="false">
+            <item>**GIVEN** an area at x 8, 150×30, the left `tree` panel open, offsets −60 / +26, blame 20, text 78</item>
+            <item>**WHEN** the sheet is planned with panels</item>
+            <item>**THEN** the blame column starts at x 32, the page at x 53, and the text keeps 78 columns</item>
+          </list>
+        </EW-GEOM-ASYM-EDGE-S1>
+      </EW-GEOM-ASYM-EDGE>
+    </width-ladder>
+    <margin-cells title="6.4 Margin cells">
+      <p><EW-GEOM-CELLS fact="true" status="impl/done">Live and Reading pages draw marks in their margins through `MarginCells::new(&amp;SheetPlan)`, placed by the effective left padding: with padding ≥ 4 cell 1 holds Sign, cell 3 Change and cell 4 the `↪` wrap continuation; with padding 2 cell 1 holds Sign and cell 2 Change and `↪`; with padding 1 one merged cell shows the highest-priority mark (Error &gt; Bookmark &gt; Change &gt; Warning &gt; Info &gt; Spell); with padding 0 (Compact) there are no margin cells and marks go to the status bar and the overview ruler. The last left padding cell holds the `‹` horizontal-scroll indicator, which takes that cell over Change, Warning, Info and Spell marks but never over Error or Bookmark. On the right, cell 1 after the text holds `›` when the right padding is at least 1, and cell 2 holds the comment glyph `†` (`"` on T0 or under wide ambiguous width) when the right padding is at least 2 and the document has a margin-comment lane. Mark glyphs per kind are section 20; the arrows are section 9. (R2, EDITOR-SYNERGY-MAP)</EW-GEOM-CELLS></p>
+      <p><EW-GEOM-RESERVE fact="true" status="impl/done">Margin and gutter cells are reserved whenever a provider is enabled for the document, not when the first mark appears, so adding the first bookmark never shifts the text x (pinned by `every_width_and_document`).</EW-GEOM-RESERVE></p>
+      <EW-GEOM-CELLS-POS title="Margin cell positions" kind="req" key="EW-GEOM-CELLS-POS">
+        <p><EW-GEOM-CELLS-POS-RULE fact="true" status="impl/done">Margin cells sit at fixed offsets from the page and text edges and yield to the scroll indicator by priority (`margin_cells_and_priority`).</EW-GEOM-CELLS-POS-RULE></p>
+        <EW-GEOM-CELLS-POS-S1 title="Prose 78 at 120" kind="scenario" key="EW-GEOM-CELLS-POS-S1">
+          <list ordered="false">
+            <item>**GIVEN** a prose sheet of text 78 with paddings 4/4 at 120×28 and a margin-comment lane</item>
+            <item>**WHEN** the margin cells are computed</item>
+            <item>**THEN** Sign is x 17, Change x 19, wrap x 20, and a scrolled line with a comment in ASCII mode draws `›` at x 99 and `"` at x 100</item>
+          </list>
+        </EW-GEOM-CELLS-POS-S1>
+        <EW-GEOM-CELLS-POS-S2 title="Narrow paddings" kind="scenario" key="EW-GEOM-CELLS-POS-S2">
+          <list ordered="false">
+            <item>**GIVEN** a horizontally scrolled line carrying a Warning sign and a Change mark</item>
+            <item>**WHEN** the left padding is 0, 1 and 2</item>
+            <item>**THEN** 0, 1 and 2 cells are drawn and the last is `‹`; a continuation line draws `↪`; at padding 1 a keyed bookmark `b` beats a Change mark and is drawn inverted at x 17</item>
+          </list>
+        </EW-GEOM-CELLS-POS-S2>
+      </EW-GEOM-CELLS-POS>
+    </margin-cells>
+    <split title="6.5 Split view">
+      <p><EW-GEOM-SPLIT fact="true" status="impl/done">`sheet::split(area, wide_gap, source, preview)` lays out Split («Рядом») as two fitted sheets. The Markdown page passes `wide_gap` from 120 columns, which gives a 4-column gap between the pages; below that the gap is 2. At 80 columns or less without a wide gap the layout is compact: 1 canvas column on each outer edge, margins 2 (source right padding 2, preview paddings 2/2) and the 2-column gap, so 80 columns give 31 source text columns with line numbers and 33 preview text columns («В «Рядом» на 80 колонках поля 2 и холст 1: текст 31 слева с колонкой номеров и 33 справа»). Split 120 keeps at least 41 text columns on each side. Both sheets fit their halves; the source sheet is a code sheet with the numbered gutter (`LaneSet::numbered(line count)`); the preview never shows blame and reserves a 1-column right slot so the single size lock sits beyond the paper edge (section 12). There is no doubled 6-column canvas gap. Only the preview pane draws the scrollbar thumb. (designer decision Б-8, BRIEF-EDITOR-WORD-ADDENDUM)</EW-GEOM-SPLIT></p>
+      <EW-GEOM-SPLIT-WIDTHS title="Split widths" kind="req" key="EW-GEOM-SPLIT-WIDTHS">
+        <p><EW-GEOM-SPLIT-WIDTHS-RULE fact="true" status="impl/done">Split widths are pinned by `compact_split` and, with blame 20 requested on the source side and a 2-column gap, by `all_blame_tiers_and_docks`. Under blame, Split 120 keeps a 41-column source text (≥ 40) with a 5-column gutter and a right padding of 2. (MODE1 §22.3)</EW-GEOM-SPLIT-WIDTHS-RULE></p>
+        <EW-GEOM-SPLIT-WIDTHS-S1 title="Compact and wide Split" kind="scenario" key="EW-GEOM-SPLIT-WIDTHS-S1">
+          <list ordered="false">
+            <item>**GIVEN** a source spec with gutter 5 and a prose preview of text 78</item>
+            <item>**WHEN** Split is planned at 80 columns (no wide gap), then at 120 columns (wide gap)</item>
+            <item>**THEN** at 80 the texts are 31 and 33 columns; at 120 both are at least 41 columns</item>
+          </list>
+        </EW-GEOM-SPLIT-WIDTHS-S1>
+        <EW-GEOM-SPLIT-WIDTHS-S2 title="Split with blame" kind="scenario" key="EW-GEOM-SPLIT-WIDTHS-S2">
+          <list ordered="false">
+            <item>**GIVEN** blame 20 requested, gutter 5, no wide gap, 24 rows</item>
+            <item>**WHEN** Split is planned at 160, 120 and 80 columns</item>
+            <item>**THEN** 160 gives blame 10 with source text 61; 120 gives blame 10 with source text 41; 80 hides the blame with `blame_hidden_reason` and source text 31; the gap between the pages is 2 columns each time</item>
+          </list>
+        </EW-GEOM-SPLIT-WIDTHS-S2>
+      </EW-GEOM-SPLIT-WIDTHS>
+    </split>
+  </geometry>
+</spec>

@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">PROP-M07 — Dual-surface settings and option inspector</title>
+  <status stage="impl" state="work"/>
+  <VMX-SET-SEC title="Dual-surface settings and option inspector">
+    <p><VMX-SET-SEC-RULE fact="true" status="impl/work">Defines the two-surface Settings system of `vibemux` backed by one single-declaration registry with a `quick` flag: immediate quick toggles in the "Settings" / «Настройки» ribbon tab, the full 12-category Settings page in the `vibevm` Settings design (reachable via ribbon, Search, `vibemux settings`, and tmux command line), layered `vibe-settings` persistence (`L0`/`L1`/`L2`/`L3`), live key-receipt verification, bottom option explanation line, and the complete tmux option inspector. Today, the vibe-settings vibemux schema (6 keys), the Settings ribbon quick-toggle tab, the Settings page with live F12 key-receipt check, and disk load/save to the user settings file run in production, while vibemux settings CLI entry, interactive category switching across all 12 categories, bottom prose explanations, and the full tmux option inspector are not yet wired.</VMX-SET-SEC-RULE></p>
+    <VMX-SET-001 title="Dual settings surface over one single-declaration registry with quick flag" kind="req" key="VMX-SET-001">
+      <p><VMX-SET-001-RULE fact="true" status="impl/work">Every setting MUST be declared once with its scope and a `quick` flag over the shared layered `vibe-settings` store (spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-040-settings.xml#schema), so the ribbon shows the quick ones, the full Settings page shows all of them, and Search everywhere indexes all of them. (a) The "Settings" / «Настройки» ribbon tab MUST show quick toggles grouped into "Window" / «Окно», "View" / «Вид», and "Work" / «Работа»: "Mouse" / «Мышь», "Slim bar" / «Тонкая строка», "Reduce motion" / «Меньше движения», "Broadcast" / «Ввод во все окна», segmented selectors "Theme" / «Тема» ("Dark" / «Тёмная», "Light" / «Светлая», "System" / «Как в системе») and "Ribbon" / «Лента» ("Hide" / «Скрывать», "Tabs" / «Вкладки», "Expanded" / «Раскрыта»), "Desktop grid" / «Сетка стола», "Key: " / «Вход: », and "⚙ All settings…" / «⚙ Все настройки…» (footer "Changes appear immediately · Esc — hide ribbon" / «Изменения видны сразу · Esc — скрыть ленту»). (b) The full Settings page MUST open from "⚙ All settings…" / «⚙ Все настройки…», from Search everywhere, from `vibemux settings`, and from the tmux command line. Changes from any surface MUST preview live on the real desktop and write to the same user layer (`L1`). Today, the Settings ribbon quick-toggle tab, the full Settings page, spec-aligned quick-setting labels in Search everywhere, live preview, and persistent disk writes for leader, ribbon, dock, and reduced motion run in production, while the vibemux settings CLI subcommand, single-declaration quick-flag registry, and persistence for theme, mouse, slim bar, and broadcast toggles are not yet wired.</VMX-SET-001-RULE></p>
+      <VMX-SET-001-S1 title="Toggling Reduce motion in the Settings ribbon previews immediately and vibemux settings opens the full page" kind="scenario" key="VMX-SET-001-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) User opens the "Settings" / «Настройки» ribbon tab and activates "Reduce motion" / «Меньше движения»; (b) user runs `vibemux settings`.</item>
+          <item>**THEN** (a) `reduce_motion` flips to `true` immediately, switching T3 animations to `0 ms` on the live desktop; (b) opens the full Settings page showing "Reduce motion" / «Меньше движения» as "On" / «Вкл.».</item>
+        </list>
+      </VMX-SET-001-S1>
+    </VMX-SET-001>
+    <VMX-SET-002 title="Full Settings page layout, 12 categories, bottom explanation line, and config origin with line number" kind="req" key="VMX-SET-002">
+      <p><VMX-SET-002-RULE fact="true" status="impl/work">Opening "⚙ All settings…" / «⚙ Все настройки…» MUST display a 2-pane Settings page in the `vibevm` Settings design: top breadcrumb (`Settings ▸ Keys ▸ Leader` / `Настройки ▸ Клавиши ▸ Вход`) with "Enter — edit · Esc — back" / «Enter — изменить · Esc — назад», a "⌕ Filter settings" / «⌕ Фильтр настроек» box, a left sidebar (collapsed on narrow displays `&lt; 84` cols) listing 12 categories — "Appearance" / «Внешний вид», "Keys" / «Клавиши», "Grids" / «Сетки», "Windows and desktops" / «Окна и столы», "Clipboard and copy" / «Буфер и копирование», "Mouse" / «Мышь», "Terminal" / «Терминал», "Clients and sizes" / «Клиенты и размеры», "Hooks" / «Хуки», "Config file" / «Файл настроек», "Plugins" / «Плагины», and "All tmux options" / «Все параметры tmux» — a right content pane, a bottom explanation line describing the selected row in plain words together with its tmux option name and exact origin (default, config file and line number, or set at runtime), and a footer (`↑↓` "select" / «выбор», `Enter` "edit" / «изменить», `Tab` "categories" / «к разделам», `/` "filter" / «фильтр», `Del` "reset" / «сбросить», `Esc` "back" / «назад»). Today, the Settings page renders the breadcrumb, filter box, 12-category sidebar, bottom tmux origin strip, and footer and supports keyboard row selection and editing in production, while interactive sidebar category switching, Del reset, live / filtering, and config file line-number reporting are not yet wired.</VMX-SET-002-RULE></p>
+      <VMX-SET-002-S1 title="Settings page renders 12 categories on 120×36 with bottom tmux option explanation and collapses sidebar below 84 columns" kind="scenario" key="VMX-SET-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Render the full Settings page at (a) 120×36 and (b) 72×22 with Leader key selected.</item>
+          <item>**THEN** (a) displays the 30-column left category sidebar with all 12 categories, right content pane, and bottom explanation line citing `tmux: prefix` and its origin; (b) hides the sidebar so the content pane uses all 72 columns.</item>
+        </list>
+      </VMX-SET-002-S1>
+    </VMX-SET-002>
+    <VMX-SET-003 title="Canonical vibe-settings vibemux schema keys, scopes, and defaults" kind="req" key="VMX-SET-003">
+      <p><VMX-SET-003-RULE fact="true" status="impl/done">`vibe-settings` MUST register the canonical `vibemux.*` settings schema with typed validation and defaults: `vibemux.leader` (`Enum`, user scope, default `ctrl-b`, values `ctrl-b` or `f12`), `vibemux.ribbon_mode` (`Enum`, user scope, default `auto-hide`, values `auto-hide`, `tabs-only`, `expanded`), `vibemux.dock_visibility` (`Enum`, user scope, default `always`, values `always`, `auto-hide`, `off`), `vibemux.reduced_motion` (`Bool`, user scope, default `false`), `vibemux.trusted_repos` (`Array`, machine-only `L1` scope, default `[]`), and `vibemux.grids` (`Table`, user scope, restricted for `L2` `start_cmd`, default `{}`). Invalid enum values MUST be rejected on resolution rather than silently ignored.</VMX-SET-003-RULE></p>
+      <VMX-SET-003-S1 title="Schema supplies canonical defaults and rejects invalid enum values" kind="scenario" key="VMX-SET-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Resolve layered `vibemux` preferences with (a) empty layers and (b) `L1` containing `vibemux.leader = 'bad'`.</item>
+          <item>**THEN** (a) returns `leader = ctrl-b`, `ribbon_mode = auto-hide`, `dock_visibility = always`, `reduced_motion = false`, empty `trusted_repos`, and empty `grids`; (b) returns a schema validation error.</item>
+        </list>
+      </VMX-SET-003-S1>
+    </VMX-SET-003>
+    <VMX-SET-004 title="Appearance category controls (theme, ribbon, Dock, motion, slim bar)" kind="req" key="VMX-SET-004">
+      <p><VMX-SET-004-RULE fact="true" status="impl/work">The "Appearance" / «Внешний вид» category MUST expose controls for "Theme" / «Тема» ("Dark" / «Тёмная», "Light" / «Светлая», "System" / «Как в системе»), "Ribbon" / «Лента» ("Hide" / «Скрывать», "Tabs" / «Вкладки», "Expanded" / «Раскрыта»), `Dock` ("Always" / «Всегда», "Hide" / «Скрывать», "Off" / «Выкл.»), "Reduce motion" / «Меньше движения» ("On" / «Вкл.», "Off" / «Выкл.»), "Mouse" / «Мышь», "Slim bar" / «Тонкая строка», and "Broadcast" / «Ввод во все окна». Today, Appearance controls can be toggled via the Settings ribbon, stepped through on the Settings page, and searched under spec-aligned labels with localized value previews in Search everywhere, while interactive sidebar switching to the Appearance category is not yet wired.</VMX-SET-004-RULE></p>
+      <VMX-SET-004-S1 title="Appearance category displays Dock and Reduce motion with localized values" kind="scenario" key="VMX-SET-004-S1">
+        <list ordered="false">
+          <item>**WHEN** Open the Settings page on the "Appearance" / «Внешний вид» category with Dock set to always and reduce motion off in EN and RU.</item>
+          <item>**THEN** Displays `Dock` with "Always" / «Всегда» and "Reduce motion" / «Меньше движения» with "Off" / «Выкл.».</item>
+        </list>
+      </VMX-SET-004-S1>
+    </VMX-SET-004>
+    <VMX-SET-005 title="Keys category, leader selection, live key-receipt test, and Konsole warning" kind="req" key="VMX-SET-005">
+      <p><VMX-SET-005-RULE fact="true" status="impl/work">The "Keys" / «Клавиши» category ("Leader" / «Вход») MUST display: "Leader key" / «Клавиша входа» (`Ctrl+B` or `F12`), "Backup key" / «Запасной вход» ("F12 · disabled" / «F12 · выключен» or `Ctrl+B`), "Repeat window" / «Окно для повтора» ("0.5 s" / «0,5 с»), "Show ribbon on leader" / «Показывать ленту по нажатию входа» ("yes" / «да»), "Direct keys" / «Прямые клавиши» ("disabled" / «выключены») (deferred until after the MVP), "Key set" / «Набор клавиш» ("vibemux (based on tmux)" / «vibemux (на основе tmux)»), and the live "Key check" / «Проверка клавиши» inspector running the key-collision audit with OS status ("macOS, Windows, Linux: not reserved by the OS" / «macOS, Windows, Linux: ОС это сочетание не занимает»), live press confirmation ("Press F12 to test" / «Нажмите F12 для проверки» flipping to "Terminal delivers the key (tested by pressing)" / «Терминал доставляет его (проверено нажатием)» upon receipt), shell/nested tmux hints, and the Konsole `Shift+Arrows` advisory. Today, the Keys category, live F12 receipt check, automatic Konsole detection for the Shift+Arrows advisory, and runtime leader switching between Ctrl+B and F12 run in production, while post-MVP Direct keys are not yet wired.</VMX-SET-005-RULE></p>
+      <VMX-SET-005-S1 title="Pressing F12 inside Keys inspector marks terminal key delivery verified" kind="scenario" key="VMX-SET-005-S1">
+        <list ordered="false">
+          <item>**WHEN** User opens Settings → Keys while `F12` has not yet been tested and presses `F12`, with Direct keys remaining post-MVP (deferred until after the MVP).</item>
+          <item>**THEN** Key receipt succeeds and the Key check card flips from "Press F12 to test" / «Нажмите F12 для проверки» to "Terminal delivers the key (tested by pressing)" / «Терминал доставляет его (проверено нажатием)».</item>
+        </list>
+      </VMX-SET-005-S1>
+    </VMX-SET-005>
+    <VMX-SET-006 title="Grids category shortcut to Grid Editor and trusted repositories" kind="req" key="VMX-SET-006">
+      <p><VMX-SET-006-RULE fact="true" status="impl/work">The "Grids" / «Сетки» category MUST link directly to "Desktop grids" / «Сетки столов» → "Grid Editor" / «Редактор сеток» (and Grids gallery), allow choosing the default grid for new desktops, and display and manage `vibemux.trusted_repos` (`L1` machine-only trust list for `L2` grid `start_cmd`). Today, activating the Grids setting opens the Grids view in production, while interactive sidebar switching to the Grids category, default-grid selection, and trusted_repos editing are not yet wired.</VMX-SET-006-RULE></p>
+      <VMX-SET-006-S1 title="Activating Grids inside Settings opens the Grid Editor" kind="scenario" key="VMX-SET-006-S1">
+        <list ordered="false">
+          <item>**WHEN** User opens Settings → "Grids" / «Сетки» and activates "Desktop grids" / «Сетки столов».</item>
+          <item>**THEN** Settings transitions directly into "Grid Editor" / «Редактор сеток».</item>
+        </list>
+      </VMX-SET-006-S1>
+    </VMX-SET-006>
+    <VMX-SET-007 title="Windows and desktops, Mouse, Terminal, and Clients and sizes categories" kind="req" key="VMX-SET-007">
+      <p><VMX-SET-007-RULE fact="true" status="spec/plan">Settings MUST group desktop/window defaults under "Windows and desktops" / «Окна и столы» (`base-index`, `pane-border-status`, default desktop mode, close confirmation), pointer options under "Mouse" / «Мышь» (`mouse`, focus-follows-mouse, plain text selection modifier), terminal passthrough and scrollback options under "Terminal" / «Терминал» (`allow-passthrough`, `history-limit`) plus the child-PATH `tmux` shim toggle (deferred until after the MVP), and sizing options under "Clients and sizes" / «Клиенты и размеры» (`window-size`, 2-second hand-over, resize HUD).</VMX-SET-007-RULE></p>
+      <VMX-SET-007-S1 title="Clients and sizes category exposes window-size mode with immediate effect" kind="scenario" key="VMX-SET-007-S1">
+        <list ordered="false">
+          <item>**WHEN** User opens Settings → "Clients and sizes" / «Клиенты и размеры» and switches `window-size` from `latest` to `manual`, while the Terminal child-PATH shim toggle stays Wave 2 (deferred until after the MVP).</item>
+          <item>**THEN** Active desktop pins its size (`window-size manual`) and shows the lock mark in the slim bar.</item>
+        </list>
+      </VMX-SET-007-S1>
+    </VMX-SET-007>
+    <VMX-SET-008 title="Clipboard and copy, Hooks, Config file, and Plugins categories" kind="req" key="VMX-SET-008">
+      <p><VMX-SET-008-RULE fact="true" status="spec/plan">Settings MUST expose "Clipboard and copy" / «Буфер и копирование» for OSC 52 clipboard policy plus Wave 2 copy-mode style (deferred until after the MVP), "Hooks" / «Хуки» for tmux hooks viewing and editing (deferred until after the MVP), "Config file" / «Файл настроек» showing the active `~/.config/vibemux/vibemux.conf` source origin plus Wave 3 `~/.tmux.conf` import (deferred until after the MVP), and "Plugins" / «Плагины» for plugin management (deferred until after the MVP), hiding unbuilt Wave 2–4 controls inside MVP screens rather than showing disabled controls.</VMX-SET-008-RULE></p>
+      <VMX-SET-008-S1 title="Config file category reports active config origin for ~/.config/vibemux/vibemux.conf" kind="scenario" key="VMX-SET-008-S1">
+        <list ordered="false">
+          <item>**WHEN** User opens Settings → "Config file" / «Файл настроек» when `~/.config/vibemux/vibemux.conf` does not override `prefix`, while `~/.tmux.conf` import is Wave 3 (deferred until after the MVP).</item>
+          <item>**THEN** Displays the active source origin showing "default" / «по умолчанию», `~/.config/vibemux/vibemux.conf`, and "does not set it" / «не задаёт».</item>
+        </list>
+      </VMX-SET-008-S1>
+    </VMX-SET-008>
+    <VMX-SET-009 title="All tmux options inspector with scope, origin, default, and reset" kind="req" key="VMX-SET-009">
+      <p><VMX-SET-009-RULE fact="true" status="spec/plan">"All tmux options" / «Все параметры tmux» MUST list every server (`-s`), session, window (`-w`), and pane (`-p`) tmux option plus `vibemux.*` settings with its exact tmux name, current value, default value, active source origin (default, config file and line number, or runtime `set-option`), interactive edit (`Enter`), and reset to default (`Del`), with instant `/` filtering.</VMX-SET-009-RULE></p>
+      <VMX-SET-009-S1 title="Filtering All tmux options for allow-passthrough shows pane/window scope and resets to off" kind="scenario" key="VMX-SET-009-S1">
+        <list ordered="false">
+          <item>**WHEN** User opens "All tmux options" / «Все параметры tmux», presses `/`, types `allow-passthrough`, edits it to `on`, then presses `Del`.</item>
+          <item>**THEN** Shows `allow-passthrough` at pane scope (inheriting from window scope) with current value `on`, and pressing `Del` resets it back to default `off`.</item>
+        </list>
+      </VMX-SET-009-S1>
+    </VMX-SET-009>
+    <VMX-SET-010 title="Settings persistence preserving unrelated user config keys" kind="req" key="VMX-SET-010">
+      <p><VMX-SET-010-RULE fact="true" status="impl/done">Saving changes from `vibemux` Settings MUST write only the `vibemux` table back to the user settings file (`L1`) while preserving all unrelated `vibevm` settings tables and keys untouched.</VMX-SET-010-RULE></p>
+      <VMX-SET-010-S1 title="Saving vibemux.leader preserves unrelated vibevm settings tables" kind="scenario" key="VMX-SET-010-S1">
+        <list ordered="false">
+          <item>**WHEN** User `L1` file contains `[editor]\ntab_width = 4` alongside `[vibemux]`; user saves `vibemux.leader = 'f12'`.</item>
+          <item>**THEN** Written TOML contains `vibemux.leader = "f12"` and retains `[editor]\ntab_width = 4` byte-intact.</item>
+        </list>
+      </VMX-SET-010-S1>
+    </VMX-SET-010>
+  </VMX-SET-SEC>
+</spec>

@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <keys title="10. Keys, actions and ribbon">
+    <p><GIE-ACTIONS-EDITOR fact="true" status="impl/done">Actions in scope vibe.editor.shell, under PROP-102 KEYMAP-ACTION-REGISTRY; all are Safe:
+- blame.toggle, «Toggle line blame» / «Авторство строк», Alt+B;
+- goto.open, «Go to...» / «Перейти…», F5;
+- goto.next, «Next in list» / «Следующее в списке», Alt+PageDown;
+- goto.prev, «Previous in list» / «Предыдущее в списке», Alt+PageUp;
+- tab.review, «Review tab» / «Вкладка «Рецензирование»», Alt+R;
+- review.popup, «Hunk actions» / «Окно пометки», Alt+Shift+R.</GIE-ACTIONS-EDITOR></p>
+    <p><GIE-ACTIONS-VIEW-BASE fact="true" status="impl/done">Unbound view and base actions:
+- review.show.final, «Show: Final» / «Показ: Итог»;
+- review.show.review, «Show: Review» / «Показ: Правки»;
+- review.show.original, «Show: Original» / «Показ: Как было»;
+- review.base.head, «Compare with: HEAD» / «Сравнить с: HEAD»;
+- review.base.index, «Compare with: Index» / «Сравнить с: Индекс»;
+- review.base.branch, «Compare with: Branch...» / «Сравнить с: Ветка...»;
+- review.base.revision, «Compare with: Revision...» / «Сравнить с: Ревизия...»;
+- review.base.history, «Compare with: History...» / «Сравнить с: Запись истории...»;
+- review.base.disk, «Compare with: Saved» / «Сравнить с: Сохранённое».</GIE-ACTIONS-VIEW-BASE></p>
+    <p><GIE-ACTIONS-REVIEW fact="true" status="impl/done">Unbound review actions:
+- review.accept, «Accept change» / «Принять изменение»;
+- review.unstage, «Unstage change» / «Снять с индекса»;
+- review.reject, «Reject» / «Отклонить»;
+- review.accept.next, «Accept &amp; next» / «Принять и далее»;
+- review.accept.all, «Accept all changes» / «Принять все изменения»;
+- review.reject.all, «Reject all changes» / «Отклонить все изменения»;
+- review.next, «Next change» / «Следующее изменение»;
+- review.prev, «Previous change» / «Предыдущее изменение»;
+- review.move-changelist, «Move to changelist...» / «В список изменений...».
+Search synonyms (PROP-102 KEYMAP-SHORTCUTS-AND-SEARCH) are «review hunk view base рецензирование пометка показ база» and «git blame annotate авторство аннотации».</GIE-ACTIONS-REVIEW></p>
+    <p><GIE-ACTIONS-VIEWER-DIFF fact="true" status="impl/done">vibe.files.viewer/blame.toggle and vibe.diff/blame.toggle are bound to b.</GIE-ACTIONS-VIEWER-DIFF></p>
+    <p><GIE-RESTORE-VOID fact="true" status="impl/void">review.restore («Вернуть как было») was removed from the catalog and the ribbon because it duplicated Reject, which works on every base. Decided in the acceptance review, П-3.</GIE-RESTORE-VOID></p>
+    <p><GIE-ALT-ENTER-VOID fact="true" status="spec/void">Alt+Enter is not used for the hunk popup because Windows Terminal takes it. The popup uses Alt+Shift+R. Decided at Gate 1, Q6.</GIE-ALT-ENTER-VOID></p>
+    <p><GIE-CTRL-ALT-Z fact="true" status="impl/done">Ctrl+Alt+Z stays a reserved, unbound chord for editor.review.reject, because AltGr produces Ctrl+Alt on Windows. Alt+B is no longer reserved; it is bound to blame.toggle. Decided at Gate 1, Q6.</GIE-CTRL-ALT-Z></p>
+    <p><GIE-PROBE-CHORDS fact="true" status="impl/done">The physical-input probe list (PROP-102 KEYMAP-SETTINGS-AND-REBINDING) grew from 53 to 55 chords: [53] «Alt+B» and [54] «Alt+Shift+R». Both were added before the keys were bound.</GIE-PROBE-CHORDS></p>
+    <p><GIE-RIBBON-REVIEW fact="true" status="impl/done">The Review ribbon tab («Рецензирование», Alt+R, KeyTip R / К) has five groups. Each command is listed as EN/RU KeyTip, then its label:
+- Navigation / Переход: P/З Prev. / Пред.; N/Т Next / След.; H/Р Hunk / Пометка; L/Д Blame / Авторство.
+- Change / Правка: A/Ф Accept / Принять; R/К Reject / Отклонить; D/В Accept &amp; next / Принять и далее; U/Г Unstage / Снять.
+- File / Файл: Y/Н Accept all / Принять всё; M To list… / В список… (second in the group, lists mode only); X/Ч Reject all / Отклонить всё.
+- View / Показ: F/А Final / Итог; V/М Review / Правки; O/Щ Original / Как было.
+- Base / База: G/П HEAD; I/Ш Index / Индекс; T/Е Branch… / Ветка…; E/У Revision… / Ревизия…; S/Ы History… / История…; K/Л Disk / Диск.
+All five groups fit at 120 columns without «»».</GIE-RIBBON-REVIEW></p>
+    <p><GIE-RIBBON-DISABLED fact="true" status="impl/work">Change and File commands are disabled with «No changes» / «Нет изменений» when there is nothing to review. On a base that cannot be staged against, all of them except Reject and Reject all are disabled with «Requires HEAD or Index» / «Нужна база HEAD или индекс», because both reject commands work on any base. Today the code exempts only Reject, so Reject all is disabled on such a base.</GIE-RIBBON-DISABLED></p>
+    <p><GIE-RIBBON-HINTS fact="true" status="impl/done">The status hint of each review and blame command gives its real description, its live binding and its ribbon path, for example «Предыдущее изменение · Alt+PgUp · путь: F9 К З», with PageUp shown as PgUp. Hint labels include «Reject change» / «Отклонить изменение» and «Accept and go to next change» / «Принять и перейти к следующему изменению». Ribbon labels read «Авторство», not «Кто», and «Принять и далее», not «Принять→». Hints follow PROP-104 UI-HINTS. Decided in the acceptance review, М-1 and М-2.</GIE-RIBBON-HINTS></p>
+    <p><GIE-TERMINAL-PROBE fact="true" status="spec/plan">Before release, Alt+B and Alt+Shift+R are pressed by hand on nine terminals:
+- Linux tmux 3.6 with xterm-256color;
+- standalone xterm;
+- GNOME Terminal;
+- Konsole;
+- WezTerm;
+- the VS Code integrated terminal;
+- Windows Terminal, with RU and EN layouts, where Alt+Shift also switches layout;
+- macOS Terminal, where Option+B may type ∫;
+- iTerm2, where Option must act as Meta.
+Only tmux is verified: it delivers 1b 62 for Alt+B, which opens the blame column, and 1b 52 for Alt+Shift+R, which opens the hunk popup. The other eight are untested. Before push the owner checks Windows Terminal, macOS Terminal and iTerm2. If a chord does not arrive, F9 → К and a mouse click still reach the commands. Deferred in the acceptance review as Р-1.</GIE-TERMINAL-PROBE></p>
+    <p><GIE-FKEY-NOTICE-CUT fact="true" status="spec/plan">A notice on the F-key row cuts only at key boundaries. Today it cuts a label mid-word («2Сохранит»). Deferred in the acceptance review as Р-5.</GIE-FKEY-NOTICE-CUT></p>
+  </keys>
+</spec>

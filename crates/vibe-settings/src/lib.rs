@@ -36,5 +36,6 @@ pub mod loader;
 pub mod persist;
 pub mod resolver;
 pub mod schema;
+pub mod vibemux;
 
 pub mod portable;

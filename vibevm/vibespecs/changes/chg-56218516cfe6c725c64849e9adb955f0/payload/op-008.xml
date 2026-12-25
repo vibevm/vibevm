@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <popup title="7. Hunk popup">
+    <p><GIE-MODAL-ANCHORED fact="true" status="impl/done">This extends PROP-104 UI-MODAL with ModalPlacement { Centered (the default), Anchored { anchor_x, anchor_y, prefer_below } }. Anchored clamps x into the viewport with a one-cell margin. It places the frame on the row below the anchor when prefer_below is set and the frame fits there; otherwise it places it above. y is then clamped into the viewport.</GIE-MODAL-ANCHORED></p>
+    <p><GIE-POPUP-CONTENT fact="true" status="impl/done">review.popup opens an M1 Message titled «Change» / «Изменение», anchored at (mark x + 2, row y) with prefer_below, max_width 60, max_height 20. Contents:
+- Line 1: «Line N[ · list "x"] · unstaged|staged|unsaved» / «Строка N[ · список «x»] · вне индекса|в индексе|не сохранено». The list part appears only in lists mode.
+- Then up to 2 old «-» lines and 2 new «+» lines, each cut to 50 characters.
+- Hint rows: «Space: Accept · u: Reject» or «Space: Unstage · u: Reject» / «Space: Принять · u: Отклонить» or «Space: Снять с индекса · u: Отклонить»; then «[ ]: Prev, next · d: Compare · Esc: Close» / «[ ]: Предыдущее, следующее · d: Сравнить · Esc: Закрыть»; in lists mode also «m: Move to list» / «m: Перенести в список».</GIE-POPUP-CONTENT></p>
+    <p><GIE-POPUP-KEYS fact="true" status="impl/done">Keys in the popup:
+- Space accepts, or unstages a staged hunk.
+- u rejects.
+- ] and [ go to the next and previous change, without wrapping (LineMap next_hunk_line).
+- d opens a diff with the sides «Base» / «База» and «Buffer» / «Буфер».
+- m moves the hunk to a list.
+- Esc closes.
+The other review popups show «Enter: Confirm   Esc: Cancel» / «Enter: Подтвердить   Esc: Отмена».</GIE-POPUP-KEYS></p>
+    <p><GIE-POPUP-OPEN fact="true" status="impl/done">The popup opens with Alt+Shift+R (r, R, к or К with Alt+Shift), with a click on a change mark, or from the ribbon (F9, К, Р). A click on a checkbox toggles the checkbox instead.</GIE-POPUP-OPEN></p>
+    <p><GIE-POPUP-HINT-WRAP fact="true" status="spec/plan">At max_width 60 the popup hint wraps only at « · », never inside a pair. Today it wraps inside a pair, with «Esc:» at the end of one line and «Закрыть» on the next. Deferred in the acceptance review as Р-2.</GIE-POPUP-HINT-WRAP></p>
+  </popup>
+</spec>

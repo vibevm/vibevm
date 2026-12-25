@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <settings title="7. Syntax theme setting and Settings page">
+    <p><SYNTAX-SETTING-KEY fact="true" status="impl/done">The key is `vibe.tree.syntax-theme`, a string of user scope, with the default `flat-vibrant` and the description "syntax highlighting theme". It is stored next to `vibe.tree.palette` and is written to the same layer as the palette: the local project layer when a project is open, the user layer otherwise. There is no separate editor-preference field and no direct writer. Palette and syntax theme are stored and changed independently.</SYNTAX-SETTING-KEY></p>
+    <p><SYNTAX-SETTING-ELISION fact="true" status="impl/done">Saving follows the settings rule that a value equal to the schema default is dropped from the written layer file. Saving Flat Vibrant therefore removes the key from that layer. If a lower layer holds another theme, that theme takes effect, and after the reload the page shows the re-resolved value.</SYNTAX-SETTING-ELISION></p>
+    <p><SYNTAX-SETTING-EXPLICIT-FLAT fact="true" status="spec/plan">An explicit choice of Flat Vibrant over a lower layer that holds another theme is to stay written in its layer, distinct from clearing the key. Default elision does not make this distinction yet.</SYNTAX-SETTING-EXPLICIT-FLAT></p>
+    <p><SYNTAX-SETTING-COUNTS fact="true" status="impl/done">The change added exactly one settings key and one page. At design time the counts were: schema keys 28 → 29, resolved keys 26 → 27, Settings pages 20 → 21, leaf pages 16 → 17 and Appearance pages 6 → 7, while the four page groups and the 8 palette options stayed unchanged; the new key has 10 options. Later work has grown the tree settings schema, which holds 57 entries at the base revision of this spec.</SYNTAX-SETTING-COUNTS></p>
+    <p><SYNTAX-SETTINGS-PAGE fact="true" status="impl/done">The page `vibe.prefs.appearance.syntax-highlighting` is named "Syntax highlighting" / «Подсветка синтаксиса» and described as "Choose a syntax theme for the source editor.". Its form note reads "Source editor syntax theme." / «Тема подсветки исходного кода.». It sits under Appearance with weight 15, after Palette (weight 10) and before Rendering tier (weight 20), and it holds the single key `vibe.tree.syntax-theme`.</SYNTAX-SETTINGS-PAGE></p>
+    <p><SYNTAX-SETTINGS-STRIP-CACHE fact="true" status="spec/plan">The ten swatch strips are to be cached when the UI palette or tier changes and reused for the selected row. Today the page builds a theme for each option on every render.</SYNTAX-SETTINGS-STRIP-CACHE></p>
+    <SYNTAX-SETTINGS-PAGE-LAYOUT title="Page layout and keys" kind="req" key="SYNTAX-SETTINGS-PAGE-LAYOUT">
+      <p><SYNTAX-SETTINGS-PAGE-LAYOUT-RULE fact="true" status="impl/done">The page shows the ten themes as radio buttons with the ○ / ● flag glyphs, each labelled by the theme's localised name. Each option has a strip of six `██` swatches for Keyword, Type, Function, String, Number and Attribute, drawn on Surface0 for the current UI palette and tier. Swatches are hidden on tiers with ASCII frames (T0). Up and Down step through the radios and stop at the first and last option, Left and Right cycle through them, Enter and Space advance to the next option as on any selection field, and a mouse click selects an option; each step updates the draft theme and the preview at once, before saving, and marks the page as changed. The page reserves 7 pinned rows on the syntax page (6 preview rows and the Match action) and 1 on the palette page, always leaving a row for the selected radio. At 120×36 all ten options are visible together with the preview and the Match row.</SYNTAX-SETTINGS-PAGE-LAYOUT-RULE></p>
+      <SYNTAX-SETTINGS-PAGE-LAYOUT-S1 title="Registration, radios, preview and Down key" kind="scenario" key="SYNTAX-SETTINGS-PAGE-LAYOUT-S1">
+        <list ordered="false">
+          <item>**GIVEN** the built-in settings registry tree</item>
+          <item>**THEN** under the Appearance group the page `vibe.prefs.appearance.syntax-highlighting` comes after `vibe.prefs.appearance.palette` and before `vibe.prefs.appearance.tier`</item>
+          <item>**GIVEN** a settings app built from the tree schema with empty layers (defaults)</item>
+          <item>**WHEN** the page is opened focused on `vibe.tree.syntax-theme`</item>
+          <item>**THEN** the draft syntax theme is Flat Vibrant</item>
+          <item>**WHEN** the form renders at 80×32</item>
+          <item>**THEN** the screen contains `Flat Vibrant`, `Super Vibrant`, `Match with UI`, `fn ` and `#[` (the preview needs no parser), and a clickable region exists for settings action 3</item>
+          <item>**WHEN** the form is focused and the user presses Down</item>
+          <item>**THEN** the draft syntax theme is Super Vibrant and the app reports unsaved changes</item>
+        </list>
+      </SYNTAX-SETTINGS-PAGE-LAYOUT-S1>
+      <SYNTAX-SETTINGS-PAGE-LAYOUT-S2 title="Radio and action hits stay distinct" kind="scenario" key="SYNTAX-SETTINGS-PAGE-LAYOUT-S2">
+        <list ordered="false">
+          <item>**GIVEN** the syntax page focused on `vibe.tree.syntax-theme` with option 9 selected by mouse</item>
+          <item>**WHEN** the form renders, in Russian, at 80×24 on T0 and at 120×36 on T3</item>
+          <item>**THEN** the selected radio row maps to field 0 option 9, the bottom pinned row maps to settings action 3, and the six preview rows above it map to nothing</item>
+          <item>**WHEN** the action is triggered</item>
+          <item>**THEN** the syntax theme becomes the calm Misanthropic Dark theme and the action is no longer available</item>
+        </list>
+      </SYNTAX-SETTINGS-PAGE-LAYOUT-S2>
+    </SYNTAX-SETTINGS-PAGE-LAYOUT>
+    <SYNTAX-SETTINGS-PREVIEW title="Six-line Rust preview" kind="req" key="SYNTAX-SETTINGS-PREVIEW">
+      <p><SYNTAX-SETTINGS-PREVIEW-RULE fact="true" status="impl/done">The syntax page shows a fixed, pre-tokenised six-line Rust sample on Surface0 in the draft theme: `// Track visits`, `#[derive(Debug)] struct Count(u32);`, `pub fn show(n: u32) {`, `    const MAX: u32 = 42;`, `    println!("{n}/{MAX}");`, `}`. Its tokens equal those of a live tree-sitter parse for every non-blank character. In `#[derive(Debug)]`, `#` and `derive` are Attribute, `[`, `(` and `)]` are Punctuation, and `Debug` is Type; `println!` is Function.</SYNTAX-SETTINGS-PREVIEW-RULE></p>
+      <SYNTAX-SETTINGS-PREVIEW-S1 title="Preview matches the parser" kind="scenario" key="SYNTAX-SETTINGS-PREVIEW-S1">
+        <list ordered="false">
+          <item>**GIVEN** the preview sample, which has exactly 6 lines</item>
+          <item>**WHEN** its text (each line ending in a newline) is parsed live as `preview.rs`, full document, visible lines 0..6</item>
+          <item>**THEN** the parse count is above 0, and for every non-blank character the preview's token equals the live token at the same row and column</item>
+          <item>**THEN** on line 1, column 0 is Attribute, 1 Punctuation, 2 Attribute, 8 Punctuation, 9 Type, 14 Punctuation, 15 Punctuation</item>
+          <item>**WHEN** the preview is rendered pinned into a 60×7 area under Misanthropic Dark T3, English UI</item>
+          <item>**THEN** cell (1,1) shows `[` in the Punctuation foreground, cell (2,1) shows `d` in the Attribute foreground, and cell (9,1) shows `D` in the Type foreground</item>
+        </list>
+      </SYNTAX-SETTINGS-PREVIEW-S1>
+    </SYNTAX-SETTINGS-PREVIEW>
+    <SYNTAX-MATCH-ACTIONS title="One-shot Match actions" kind="req" key="SYNTAX-MATCH-ACTIONS">
+      <p><SYNTAX-MATCH-ACTIONS-RULE fact="true" status="impl/done">The syntax page ends with `[m] Match with UI` / `[m] Как тема интерфейса` (action `settings.appearance.match_syntax_to_ui`, description "Use the current UI palette for syntax highlighting once." / «Однократно применить палитру интерфейса к подсветке синтаксиса.»). It sets only the draft syntax theme to the calm theme of the active UI palette. The palette page ends with `[m] Match with syntax highlighting` / `[m] Как подсветка синтаксиса` (action `settings.appearance.match_ui_to_syntax`, description "Set the UI palette from the current syntax theme once." / «Однократно подобрать палитру интерфейса по теме подсветки.»). It sets only the draft palette: to the calm theme's source palette, or, for either vibrant theme, to Misanthropic Light when the draft palette is light and to Misanthropic Dark otherwise. The target is computed from the effective draft each time, and no link is stored, so later changes stay independent. An action whose target equals the draft is disabled: drawn dim, with no click target and no change. Both actions are triggered by `m` or `M` when focus is not in a text field and provenance is closed, or by clicking the label (`HitTarget::SettingsAction(3)`). Both go through the normal preview, apply, reset and discard flow and the chosen write layer.</SYNTAX-MATCH-ACTIONS-RULE></p>
+      <SYNTAX-MATCH-ACTIONS-S1 title="One-shot, disabled when matched, never coupled" kind="scenario" key="SYNTAX-MATCH-ACTIONS-S1">
+        <list ordered="false">
+          <item>**GIVEN** default settings (UI palette Misanthropic Dark, syntax theme Flat Vibrant), the syntax page opened focused on `vibe.tree.syntax-theme`, and the form focused</item>
+          <item>**WHEN** the user presses `m`</item>
+          <item>**THEN** the syntax theme becomes the calm Misanthropic Dark theme and the app reports unsaved changes</item>
+          <item>**WHEN** the form renders at 80×32</item>
+          <item>**THEN** no clickable region exists for settings action 3 (Match with UI is disabled because syntax already matches the UI)</item>
+          <item>**GIVEN** a fresh settings app with the page `vibe.prefs.appearance.palette` opened focused on `vibe.tree.palette`, form focused</item>
+          <item>**WHEN** the user presses Down</item>
+          <item>**THEN** the palette is no longer Misanthropic Dark, and the form rendered at 80×32 shows `Match with syntax highlighting`</item>
+          <item>**WHEN** the user presses `m`</item>
+          <item>**THEN** the palette becomes Misanthropic Dark (the match for Flat Vibrant) and the syntax theme stays Flat Vibrant</item>
+          <item>**WHEN** the same form renders at 80×24 with Misanthropic Dark, Flat Vibrant at T0</item>
+          <item>**THEN** it renders without panicking and still shows `Match with syntax highlighting`</item>
+        </list>
+      </SYNTAX-MATCH-ACTIONS-S1>
+      <SYNTAX-MATCH-ACTIONS-S2 title="Match targets" kind="scenario" key="SYNTAX-MATCH-ACTIONS-S2">
+        <list ordered="false">
+          <item>**WHEN** the UI palette is Latte and the syntax theme is Super Vibrant **THEN** Match with syntax highlighting targets Misanthropic Light</item>
+          <item>**WHEN** the UI palette is Midnight and the syntax theme is Flat Vibrant **THEN** it targets Misanthropic Dark</item>
+          <item>**WHEN** the UI palette is Latte and the syntax theme is calm Midnight **THEN** it targets Midnight; **WHEN** the UI palette is Midnight and the theme is calm Latte **THEN** it targets Latte</item>
+          <item>**WHEN** the palette already equals the target **THEN** the action is disabled</item>
+        </list>
+      </SYNTAX-MATCH-ACTIONS-S2>
+    </SYNTAX-MATCH-ACTIONS>
+  </settings>
+</spec>

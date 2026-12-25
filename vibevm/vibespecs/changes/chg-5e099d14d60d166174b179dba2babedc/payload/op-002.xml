@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <RESIZE title="Projection and terminal size (§3.14)">
+    <p>Project lossless ArrangementIntention into a pure FrameProjection. Choose Wide, Regular, Compact or Tiny from outer dimensions before subtracting ExclusiveZones. Remember arrangements by SizeClass and reconcile by PaneId. Fold panes below 20×4 into stacks; use a strip in Tiny. Returning to the original size restores the arrangement independently of the resize path. Desktop size ownership hands over after 2 s; Ctrl+B r takes it immediately. Respect manual locks, fixed windows and ignore-size or view-only clients. Resize PTYs after 100 ms quiet or 250 ms maximum, synchronously for CLI changes and never for overview previews. Width-reflow history even on ConPTY (pull = true), leaving live rows to ConPTY. Preserve OSC 133 column marks, images, saved cursor and VS16 margin wrapping. Carry xpixel and ypixel in TermSize and answer CSI 14/16/18 t with window pixels, cell pixels and character dimensions respectively.</p>
+  </RESIZE>
+</spec>

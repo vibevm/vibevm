@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <markdown-page title="10. Markdown page rendering">
+    <p><EW-SPACING fact="true" status="impl/done">In Live and Reading the Markdown page collapses every run of blank source lines between blocks to exactly N rows (N = 0..=2, default 1, 0 in Compact view); at N = 0 a paragraph that follows another paragraph gets a 2-cell visual first-line indent without changing the text. Heading rhythm is Even or ByLevel (ByLevel adds one row before H1 and H2 when the viewport is at least 24 rows high); H1–H4 are bold and no heading is underlined. YAML front matter folds into a Properties summary that is excluded from the prose word count and the outline. In Reading a wide table scrolls horizontally on its own. Code blocks get a full-width fill on T2/T3, a rounded frame on T1 and an ASCII frame on T0. Live never makes an invisible edit when the caret is on a collapsed blank row or at a block boundary it cannot merge (one remaining edge: `EW-MD-LIVE-BACKSPACE-BOUNDARY`). Scrolling keeps the band `min(N, rows / 4, (rows - 1) / 2)`, a click never scrolls, and PageUp / PageDown keep 2 rows of overlap (section 7).</EW-SPACING></p>
+    <p><EW-MD-ENTRY fact="true" status="impl/done">File sessions switch the Markdown editor into page mode: with a store layout they call `set_page_with_layout(prefs, path, layout)`, which loads the document store and persists to it; otherwise `set_page(prefs, doc_path, store)`, which reads a private snapshot of the store (reading the shared store would touch its LRU order). `update_page_prefs(prefs)` re-applies global page preferences while keeping the document's own soft-wrap, marks level, margins and sheet offsets, and records the configured marks level for the Alt+8 cycle. `is_page_mode()` reports the mode and `page_contribution()` returns the editor as its `EditorShellContribution`. An editor that never receives `set_page` (embedded uses outside file sessions) keeps the framed body renderer unchanged. In page mode Split draws Source on the left and Reading on the right.</EW-MD-ENTRY></p>
+    <p><EW-MD-BLOCKS fact="true" status="impl/done">The page projector classifies each line: front matter → Properties; inside a fence → Code; empty or whitespace-only → Blank; inside a detected table → Table; `#`…`#` followed by a space → Heading; leading `&gt;` → Quote of its depth; `- `, `+ `, `* `, `N. ` or `N) ` → list Item; three or more of one of `-`, `*`, `_` → Rule; anything else → Text. A Text line joins the preceding Text or Item line, and a Quote line joins the preceding quote line of the same depth; other neighbours are separate blocks.</EW-MD-BLOCKS></p>
+    <p><EW-MD-BLANK-RUNS fact="true" status="impl/done">In Live and Reading a run of k ≥ 1 blank lines becomes exactly `N + extra` rows, where `extra` is the heading-rhythm row (`EW-MD-HEADING-RHYTHM`): the first row stands for the run and is editable (its source is the caret line when the caret is inside the run, otherwise the first blank line), and the remaining rows are virtual. When that count is 0 the run still keeps one row while the caret is on it in Live, when the run is all that the layout window holds, or when the run's representative line — the caret line inside the run, otherwise its first line — holds whitespace (so its trailing-space marks stay visible); a run whose first line is empty and whose later line holds spaces therefore disappears. Source mode shows every raw line 1:1 with no collapse and no virtual rows.</EW-MD-BLANK-RUNS></p>
+    <p><EW-MD-VIRTUAL-GAP fact="true" status="impl/done">Between two separate blocks with no blank line between them (for example `# a` / `b`) the page inserts `N + extra` virtual spacing rows. The caret never lands on a virtual row: Up / Down / PageUp / PageDown skip it, selection never paints it, copy never includes it (`# a` + `b` copies as `# a\nb`), and a click on it places the caret on the block below without scrolling. No virtual row is inserted between list items of one list at any N (tight lists), between lines of one fence, between table rows, or before the Properties summary.</EW-MD-VIRTUAL-GAP></p>
+    <p><EW-MD-SPACING-VALUE fact="true" status="impl/done">N is the page preference `paragraph_spacing`, 0..=2 with default 1 (key and range in section 4); Compact view forces N = 0 (`PagePrefs::spacing()`). (Б-1, BRIEF-EDITOR-WORD-ADDENDUM)</EW-MD-SPACING-VALUE></p>
+    <p><EW-MD-FIRST-LINE-INDENT fact="true" status="impl/done">At N = 0 in Live and Reading a Text paragraph whose previous block, across a blank run, was also a Text paragraph starts 2 cells in. The indent is display-only: it never changes the buffer, copy or caret column math. The first paragraph after a heading, list, quote, code block, table or front matter is not indented, and Source mode never indents (`first_line_indent_and_heading_rhythm`). (designer decision Б-1, BRIEF-EDITOR-WORD-ADDENDUM)</EW-MD-FIRST-LINE-INDENT></p>
+    <p><EW-MD-HEADING-RHYTHM fact="true" status="impl/done">Heading rhythm Even (default) separates headings like any block. ByLevel (key in section 4) adds one extra row before an `# ` or `## ` heading when the viewport is at least 24 rows high and Compact view is off; H3–H6 and the rows after any heading keep N. The threshold is measured on the editor viewport height, not on the text rows. (designer decision Б-2, BRIEF-EDITOR-WORD-ADDENDUM)</EW-MD-HEADING-RHYTHM></p>
+    <p><EW-MD-HEADINGS fact="true" status="impl/done">Heading text on the sheet uses `Theme::heading_style(theme, level)`, the same helper the Styles gallery uses (section 2, section 11): H1 and H2 bold in the one Accent colour, H3 bold in the editor text colour (never dimmer than body text), H4 bold in Subtext, H5–H6 Subtext without bold; on T0 there is no colour, H1–H4 are bold (SGR 1, H4 included) and H5–H6 plain. No heading is ever underlined, so H1 never reads as a link. `heading_ink_and_fence_tag` pins bold, no underline and the H3 text colour. (§5.5 and Item 13, CAPTURE-REVIEW; W6-05 / В-3, ACCEPTANCE-REVIEW; В-3 on T0, REACCEPTANCE-f8814e2e7)</EW-MD-HEADINGS></p>
+    <p><EW-MD-LIVE-TYPING fact="true" status="impl/done">In Live page mode, with no selection and the caret on a blank line inside a blank run that has blocks on both sides, typing non-whitespace text starts a new block in one edit: a newline is prepended when the caret is on the first blank line of the run and appended when it is on the last, so at least one blank line stays above and below the new block and Markdown never glues it to a neighbour. One undo removes the whole insertion. (§8, BRIEF-EDITOR-WORD; CAPTURE-REVIEW)</EW-MD-LIVE-TYPING></p>
+    <p><EW-MD-LIVE-JOIN fact="true" status="impl/done">In Live page mode Backspace or Delete with the caret on a collapsed blank row between two plain paragraphs (Text, not front matter, not indented by a tab or four spaces, not a heading, not in a table) removes the whole blank run and joins the paragraphs in one edit: the run becomes one space, or nothing when either side already has whitespace at the join, and the caret sits at the join. One undo restores the text and clears the dirty flag (Word-like; never one hidden blank line out of three with no visible change).</EW-MD-LIVE-JOIN></p>
+    <p><EW-MD-LIVE-STRUCTURAL fact="true" status="impl/done">When either neighbour of the collapsed blank row is not a plain paragraph (heading, list item, quote, fenced code, table, front matter), Backspace moves the caret to the end of the previous block and Delete to the start of the next block; the document, its revision and its dirty flag stay unchanged.</EW-MD-LIVE-STRUCTURAL></p>
+    <p><EW-MD-LIVE-BACKSPACE-BOUNDARY fact="true" status="impl/work">Backspace at column 0 of a non-empty Live line (not inside a fence body; an opening fence line counts) looks past an adjacent blank run to the last line of the previous block. Where the two blocks cannot merge — they are not both plain paragraphs — the file is not touched: the caret moves to the end of that line with no edit, and `is_dirty()` stays false, the revision is unchanged, the status position equals the rendered caret, and the rendered caret cell is REVERSED | UNDERLINED. When both are plain paragraphs, Backspace at column 0 of the later paragraph, or Delete at the end of the earlier one, removes the whole blank run between them and joins the paragraphs in one visible edit, exactly like a caret on the collapsed gap row (`EW-MD-LIVE-JOIN`); no Live edit is ever invisible. Today Backspace and Delete there remove a single newline, which is invisible when the blank run is two or more lines long because the run still renders as one row. (Н-2, REACCEPTANCE-f8814e2e7; Д-15, ACCEPTANCE-REVIEW; decision 2026-12-24)</EW-MD-LIVE-BACKSPACE-BOUNDARY></p>
+    <p><EW-MD-LIVE-B4 fact="true" status="spec/void">The proposal that Backspace and Delete on any row of a collapsed blank run delete the whole run in one undo step and join the neighbouring blocks, whatever those blocks are, is void. It was rejected: where two blocks cannot merge, Live does not touch the file (`EW-MD-LIVE-STRUCTURAL`). Whole-run removal applies only between two plain paragraphs (`EW-MD-LIVE-JOIN`, `EW-MD-LIVE-BACKSPACE-BOUNDARY`), which also replaces the earlier rule that such a key edits only the first blank line of the run. (Б-4, BRIEF-EDITOR-WORD-ADDENDUM; Д-15, ACCEPTANCE-REVIEW; decision 2026-12-24)</EW-MD-LIVE-B4></p>
+    <p><EW-MD-LIVE-TRANSIENT fact="true" status="impl/done">At N = 0 or in Compact view, Enter in Live at the end of a line, with no selection, no list or quote continuation and outside a fence, opens a transient empty row. If the caret leaves that row (Up, Down, a click or a menu action) before anything is typed there, the Enter is undone: the file regains its previous text and is not dirty, and the caret lands on the row it moved to. Typing on the row makes it permanent.</EW-MD-LIVE-TRANSIENT></p>
+    <p><EW-MD-SOURCE-RAW fact="true" status="impl/done">In Source mode blank lines are raw lines: Backspace or Delete on a blank line of a run removes exactly one newline, and the extra blank lines of a run stay editable one by one. This supersedes the earlier fork that let N = 1 typing and Backspace act on the first blank line of a run. (MODE1-PASS1-AUDIT §22.6 fork 6)</EW-MD-SOURCE-RAW></p>
+    <p><EW-MD-READING-REFLOW fact="true" status="impl/done">Reading joins the source lines of one paragraph, one list item or one same-depth quote into a single logical row, separated by one space, unless the previous line ends with an exact hard break; the joined row then wraps at the text width and never clips horizontally (`reading_reflows_with_hanging_quotes_and_hard_breaks`).</EW-MD-READING-REFLOW></p>
+    <p><EW-MD-HANGING fact="true" status="impl/done">Wrapped continuation rows keep a hanging indent: a list item continues under its text at `indent + marker width` cells (marker at least 2 cells), capped at half the text width. A quote of depth d shows `▎ ` d times (`&gt; ` on T0, depth capped at a quarter of the width) in the Subtext-on-page ink on its first row and repeats the prefix on every wrapped row, so `&gt; &gt; first` reads `▎ ▎ first second` and its continuation starts `▎ ▎ `. In Live the raw `&gt;` markers return while the caret sits inside the quote prefix.</EW-MD-HANGING></p>
+    <p><EW-MD-INK fact="true" status="impl/done">Prose text on the page uses the editor text foreground where the token style is plain text; fenced code lines use `page_syntax_style(token)` per syntax run, which keeps Midnight T2 syntax readable on the code fill (contrast gates in section 2); front-matter lines that are shown raw use the marker ink.</EW-MD-INK></p>
+    <p><EW-MD-GLYPHS fact="true" status="impl/done">Task items render `✓ ` (done) and `☐ ` (open), `[x] ` and `[ ] ` on T0; links render as underlined text in the reference-badge style with no `↗` icon on any tier; `__text__` renders underlined. The rejected Emoji=Yes glyphs `☑` and `↗` no longer appear on the page. (BRIEF-EDITOR-WORD)</EW-MD-GLYPHS></p>
+    <p><EW-MD-TABLE-GRID fact="true" status="impl/done">In Live, Reading, Zen and the right pane of Split a detected GFM table renders as an aligned grid: a virtual top border `┌──┬──┐`, rows `│ cell │` with every cell padded to its column width and left-aligned, the delimiter row drawn as `├──┼──┤`, and a virtual bottom border `└──┴──┘`; on T0 the grid is ASCII `+`, `-`, `|`. Borders use the marker ink. The header row is bold on every tier. Column widths are measured over the rows in the current layout window. In Live the one table row under the caret shows as raw Markdown (`| x | c |`), like the `#` of a heading; Reading and the Split preview show every row as grid (`sheet_grid_modes`). (Item 1, CAPTURE-REVIEW)</EW-MD-TABLE-GRID></p>
+    <p><EW-MD-TABLE-SCROLL fact="true" status="impl/done">In Reading a table wider than the text column scrolls on its own: the scrolled table is the wide grid closest to the middle of the viewport; ←/→ without modifiers step its offset to the previous / next column joint (`┬ ┴ ┼ +`), clamped to 0 and to the widest row minus the text width (before the first draw → adds 4 cells); only that table's rows shift and show `‹` / `›`. The offset resets to 0 when no wide table is in view any more (scrolling away), when another table becomes the current one, and whenever the mode changes. A wide table always opens at offset 0 with its first column whole and no left `‹`, and the status bar column follows the first visible table column. In Live a wide table row follows the caret horizontally. When the document has no table, ←/→ in Reading move the horizontal offset of code rows by 4 cells. (designer decision Б-6, BRIEF-EDITOR-WORD-ADDENDUM; Н-7, REACCEPTANCE-f8814e2e7)</EW-MD-TABLE-SCROLL></p>
+    <p><EW-MD-CODE-FENCE-ROWS fact="true" status="impl/done">In Reading, and in Live for every fence line except the one under the caret, an opening or closing fence line becomes an empty code row: the top and bottom edge of the block. The opening row carries the declared language tag, the first word after the fence marker. A fence line that holds a bidi or C0 control is never converted, so the control stays visible. Moving up from the first code line in Live reaches the opening fence and shows it raw (`` ```rust ``).</EW-MD-CODE-FENCE-ROWS></p>
+    <p><EW-MD-CODE-FILL fact="true" status="impl/done">On T2 and T3 every code row, the fence rows included, is filled with the code role across the full text width, with 1 cell of inner padding on each side. Top and bottom padding are the two fence rows, so the block has the same height on every tier and at 120 and Split 80. In Source mode fenced lines keep the fill but get no padding, frame or tag. (designer decision Б-3, BRIEF-EDITOR-WORD-ADDENDUM; W6-06, ACCEPTANCE-REVIEW)</EW-MD-CODE-FILL></p>
+    <p><EW-MD-CODE-FRAME fact="true" status="impl/done">On T1 and T0 a code block outside Source mode is framed instead of filled, when the text column is wider than 2 cells: T1 `╭─…─╮` / `│` / `╰─…─╯`, T0 `+-…-+` / `|` / `+-…-+`, in the muted (`Theme::dim()`) ink. Code is inset 2 cells on each side (`code_inset`: 2 on T0/T1, 1 on T2/T3, capped at `(width - 1) / 2`), leaving one blank column inside the frame, so code reads `│ fn` / `| fn`, never `│fn`. (designer decision Б-3, BRIEF-EDITOR-WORD-ADDENDUM; W6-07, ACCEPTANCE-REVIEW)</EW-MD-CODE-FRAME></p>
+    <p><EW-MD-CODE-TAG fact="true" status="impl/done">The language tag sits right-aligned on the opening fence row in the marker ink, ending one pad before the right edge (`width - pad - tag width`): on T2/T3 it ends one cell before the edge of the fill, on T1/T0 it sits inside the top border (`─rust─╮`, `-rs-+`). It never takes a separate row, even when the first code line is long, and it is dropped only when it does not fit (`tag width + 2 × pad &gt; width`). (§5.5, CAPTURE-REVIEW)</EW-MD-CODE-TAG></p>
+    <p><EW-MD-CODE-RULES fact="true" status="impl/done">Inside a fence the page applies code rules (section 20): no hard-break detection, no prose spacing or virtual rows between fence lines, no end marks, and wrapped rows that continue under the line's own indentation (capped at width − 4) instead of a hanging list or quote prefix. (R9, П-54 #23)</EW-MD-CODE-RULES></p>
+    <p><EW-MD-FRONT-MATTER fact="true" status="impl/done">YAML front matter exists only when line 0 is exactly `---` and a later line is exactly `---` or `...`; its keys are the top-level `key:` names made of alphanumerics, `-` and `_` (indented keys are not top-level). Reading always folds it, and Live folds it while the caret is below its last line, into one summary row `▸ Свойства: title, tags` / `▸ Properties: title, tags` (`&gt;` instead of `▸` on T0; `▸ Свойства` / `▸ Properties` when there are no keys), truncated to the width and drawn in the muted foreground without the DIM attribute. When the caret enters the lines in Live they show raw and stay editable. (designer decision Б-7, BRIEF-EDITOR-WORD-ADDENDUM)</EW-MD-FRONT-MATTER></p>
+    <p><EW-MD-FRONT-MATTER-INK fact="true" status="impl/done">Raw front-matter lines (Source mode, and Live while expanded) use the marker ink `page_mark()` only, never `Modifier::DIM` / SGR 2; they never carry a hard break. (W6-30, ACCEPTANCE-REVIEW)</EW-MD-FRONT-MATTER-INK></p>
+    <p><EW-MD-FRONT-MATTER-GAP fact="true" status="impl/done">The folded summary is a block like any other: the normal N spacing rows follow it before the next block (with N = 1 `Body` sits two rows below `▸`, `properties_use_marker_without_dim_and_leave_a_paragraph_gap`). (В-4, ACCEPTANCE-REVIEW)</EW-MD-FRONT-MATTER-GAP></p>
+    <p><EW-MD-FRONT-MATTER-COUNT fact="true" status="impl/done">Front-matter lines are excluded from the prose word count and therefore from reading time (`ceil(words / 200)` minutes), and `front_matter_end_line()` lets the outline skip them, so they never count in «Заголовок N из M» (`properties_fold_but_remain_editable`: `---` / `title: hello` / `tags: test` / `---` / `body words` counts 2 words). (designer decision Б-7, BRIEF-EDITOR-WORD-ADDENDUM)</EW-MD-FRONT-MATTER-COUNT></p>
+    <p><EW-MD-ZEN-DIM fact="true" status="impl/work">In Zen, with focus dimming on, the Markdown page dims every row outside the focus region by setting the foreground of its text cells to the Subtext colour. The focus region is the injected code block under the caret, otherwise the run of non-blank lines around the caret line. Blank cells, cells in the bidi warning foreground and cells already in the marker ink are left alone, and backgrounds are never touched: the code fill stays whole and the language tag and table borders never brighten (`zen_dimming_preserves_code_fill_and_never_brightens_table_borders`). Like the Source editor, the Markdown page dims only when `vibe.editor.zen-focus-dim` is on (default false; section 19). Today the Markdown page dims whenever Zen is on and ignores the setting. (W6-04, ACCEPTANCE-REVIEW; decision 2026-12-24)</EW-MD-ZEN-DIM></p>
+    <EW-MD-LIVE-EDIT title="Live editing around collapsed blank rows" kind="req" key="EW-MD-LIVE-EDIT">
+      <p><EW-MD-LIVE-EDIT-RULE fact="true" status="impl/done">Live editing produces exactly these documents and caret positions (`live_gap_typing_preserves_both_boundaries`, `live_gap_join_is_one_edit_and_source_is_raw`, `live_gap_at_structural_block_only_moves`, `live_compact_enter_cleanup_preserves_typed_content`, `backspace_before_heading_moves_rendered_caret_without_edit`).</EW-MD-LIVE-EDIT-RULE></p>
+      <EW-MD-LIVE-EDIT-S1 title="Typing on a collapsed blank row" kind="scenario" key="EW-MD-LIVE-EDIT-S1">
+        <list ordered="false">
+          <item>**GIVEN** `one` + 2 newlines + `two` (or `one` + 4 newlines + `two`), Live, N = 1, caret on line 1</item>
+          <item>**WHEN** the user types `ю` then `x`</item>
+          <item>**THEN** the text starts with `one\n\nюx\n\n` and ends with `\n\ntwo`; two undos restore the original</item>
+        </list>
+      </EW-MD-LIVE-EDIT-S1>
+      <EW-MD-LIVE-EDIT-S2 title="Joining two paragraphs" kind="scenario" key="EW-MD-LIVE-EDIT-S2">
+        <list ordered="false">
+          <item>**GIVEN** `one\n\n\n\ntwo`, Live, caret on line 1</item>
+          <item>**WHEN** Backspace or Delete is pressed</item>
+          <item>**THEN** the text is `one two`; undo restores it and the document is not dirty</item>
+          <item>**WHEN** the same key is pressed in Source mode on line 1</item>
+          <item>**THEN** the text is `one\n\n\ntwo`</item>
+        </list>
+      </EW-MD-LIVE-EDIT-S2>
+      <EW-MD-LIVE-EDIT-S3 title="Structural neighbours only move the caret" kind="scenario" key="EW-MD-LIVE-EDIT-S3">
+        <list ordered="false">
+          <item>**GIVEN** a block — `# Title`, `- item`, `&gt; quoted`, a fenced block `` ``` `` / `code` / `` ``` ``, or the table `| a | b |` / `|---|---|` / `| 1 | 2 |` — followed by two blank lines and `next`, Live, caret on the first blank line</item>
+          <item>**WHEN** Backspace is pressed</item>
+          <item>**THEN** the text and revision are unchanged and the caret is at the end of the block's last line</item>
+          <item>**WHEN** Delete is pressed</item>
+          <item>**THEN** the text and revision are unchanged and the caret is at column 0 of `next`</item>
+        </list>
+      </EW-MD-LIVE-EDIT-S3>
+      <EW-MD-LIVE-EDIT-S4 title="Backspace before a heading" kind="scenario" key="EW-MD-LIVE-EDIT-S4">
+        <list ordered="false">
+          <item>**GIVEN** `prev\n\n# Heading` or `prev\n# Heading`, Live, caret at column 0 of the heading</item>
+          <item>**WHEN** Backspace is pressed</item>
+          <item>**THEN** the text, revision and clean state are unchanged, the position is line 0, column 4, and at 120×36 T3 the cell 4 columns right of `prev` is REVERSED | UNDERLINED</item>
+        </list>
+      </EW-MD-LIVE-EDIT-S4>
+      <EW-MD-LIVE-EDIT-S5 title="Transient Enter at N = 0" kind="scenario" key="EW-MD-LIVE-EDIT-S5">
+        <list ordered="false">
+          <item>**GIVEN** `one\ntwo`, Live, N = 0 (or Compact view), caret at the end of `one`</item>
+          <item>**WHEN** Enter is pressed</item>
+          <item>**THEN** the text is `one\n\ntwo`</item>
+          <item>**WHEN** Up (or Down) follows</item>
+          <item>**THEN** the text is `one\ntwo`, the document is not dirty and the caret is on line 0 (line 1 after Down)</item>
+          <item>**WHEN** Enter, `x` and Up follow instead</item>
+          <item>**THEN** the text keeps `x`</item>
+        </list>
+      </EW-MD-LIVE-EDIT-S5>
+    </EW-MD-LIVE-EDIT>
+    <EW-MD-SPACING-CASES title="Blank-run collapse and rhythm" kind="req" key="EW-MD-SPACING-CASES">
+      <p><EW-MD-SPACING-CASES-RULE fact="true" status="impl/done">Spacing rows follow these counts (`spacing_replaces_blank_runs_and_virtual_gaps_are_not_source`, `first_line_indent_and_heading_rhythm`, `spacing_rows_stay_empty_with_all_marks`).</EW-MD-SPACING-CASES-RULE></p>
+      <EW-MD-SPACING-CASES-S1 title="Collapse at N = 1, N = 0 and Compact" kind="scenario" key="EW-MD-SPACING-CASES-S1">
+        <list ordered="false">
+          <item>**GIVEN** Live or Reading at width 40</item>
+          <item>**WHEN** the text is `a\n\nb`, `a\n\n\n\nb`, `# a\nb` or `- a\n- b`</item>
+          <item>**THEN** at N = 1 without Compact the first three give 3 rows with row 1 mapped to source line 1 (virtual only for `# a\nb`) and the list gives 2 rows; at N = 0, or N = 1 in Compact, every case gives 2 rows</item>
+          <item>**THEN** in Live, Down from line 0 lands on line 1 when a spacing row exists, otherwise on the last line</item>
+        </list>
+      </EW-MD-SPACING-CASES-S1>
+      <EW-MD-SPACING-CASES-S2 title="First-line indent and heading rhythm" kind="scenario" key="EW-MD-SPACING-CASES-S2">
+        <list ordered="false">
+          <item>**GIVEN** `one\n\ntwo\n# title\nthree\n\nfour`</item>
+          <item>**WHEN** N = 0 in Live or Reading</item>
+          <item>**THEN** the row insets are 0, 2, 0, 0, 2</item>
+          <item>**WHEN** N = 2</item>
+          <item>**THEN** the virtual rows before `# title` number 2 at height 23 with ByLevel, 2 at height 24 with Even and 3 at height 24 with ByLevel, and the rows after it always number 2</item>
+          <item>**GIVEN** `first\n\n\n# second\nthird` at All, N = 1, Zen, on T3 and T0</item>
+          <item>**THEN** row 1 ends with `¶` (`$` on T0), rows 2 and 4 are empty and row 5 holds `third`</item>
+        </list>
+      </EW-MD-SPACING-CASES-S2>
+    </EW-MD-SPACING-CASES>
+    <EW-MD-FRONT-MATTER-SUMMARY title="Properties summary" kind="req" key="EW-MD-FRONT-MATTER-SUMMARY">
+      <p><EW-MD-FRONT-MATTER-SUMMARY-RULE fact="true" status="impl/done">Detection and the summary string follow these vectors (`only_closed_leading_properties_with_top_level_keys`, `properties_fold_but_remain_editable`).</EW-MD-FRONT-MATTER-SUMMARY-RULE></p>
+      <EW-MD-FRONT-MATTER-SUMMARY-S1 title="Summary strings" kind="scenario" key="EW-MD-FRONT-MATTER-SUMMARY-S1">
+        <list ordered="false">
+          <item>**WHEN** the text is `\n---\ntitle: x\n---` (not on line 0) or `---\ntitle: x` (unclosed)</item>
+          <item>**THEN** there is no front matter</item>
+          <item>**WHEN** the text is `---\ntitle: x\ntags:\n  nested: y\n...\ntext` in Russian</item>
+          <item>**THEN** the front matter ends at line 4 and the T0 summary is `&gt; Свойства: title, tags`</item>
+          <item>**GIVEN** `---\ntitle: hello\ntags: test\n---\nbody words` in English</item>
+          <item>**WHEN** shown in Reading on T3</item>
+          <item>**THEN** the screen holds `▸ Properties: title, tags`; in Live with the caret on line 0 it shows `title: hello`; with the caret on line 4 on T0 it shows `&gt; Properties: title, tags`; Source line 1 uses the marker ink</item>
+        </list>
+      </EW-MD-FRONT-MATTER-SUMMARY-S1>
+    </EW-MD-FRONT-MATTER-SUMMARY>
+    <EW-MD-CODE-TIERS title="Code block per tier" kind="req" key="EW-MD-CODE-TIERS">
+      <p><EW-MD-CODE-TIERS-RULE fact="true" status="impl/done">Code blocks render per tier as below (`fences_have_fill_or_low_tier_edges`, `code_frame_edges_and_wrap`, `code_insets_and_height_are_stable_across_tiers_and_split`, `heading_ink_and_fence_tag`, `zen_dimming_preserves_code_fill_and_never_brightens_table_borders`).</EW-MD-CODE-TIERS-RULE></p>
+      <EW-MD-CODE-TIERS-S1 title="Reading `rs` block at 80×24" kind="scenario" key="EW-MD-CODE-TIERS-S1">
+        <list ordered="false">
+          <item>**GIVEN** `` ```rs `` / `let value = 42;` / `` ``` `` in Reading at 80×24</item>
+          <item>**THEN** on T3 and T2 the screen has no `╭ ╮ ╰ ╯` and the cell at (50, 3) has the code background</item>
+          <item>**THEN** on T1 the screen contains `╭`; on T0 row 3 contains `+` and `rs`</item>
+          <item>**GIVEN** `` ```rs `` / `    - item` / `` ``` ``</item>
+          <item>**THEN** T1 shows `╭ ╮ ╰ ╯ │`, T0 shows `+ - |`, and on T3 the cell 5 left of `- item` has the code background while the cell 6 left has the page background</item>
+        </list>
+      </EW-MD-CODE-TIERS-S1>
+      <EW-MD-CODE-TIERS-S2 title="Insets, tag and height" kind="scenario" key="EW-MD-CODE-TIERS-S2">
+        <list ordered="false">
+          <item>**GIVEN** `Focus`, a blank line, `` ```rust `` / `fn main() {}` / `` ``` ``, a blank line and the table `| H | Two |` in Zen at 120×24, on T0, T1, T2 and T3</item>
+          <item>**THEN** `rust` is on the row directly above `fn main`, the cell left of `fn` is blank, on T1 / T0 the cell two left of `fn` is `│` / `|`, and the table's `│ H` / `| H` row is 4 rows below `fn main`</item>
+          <item>**THEN** in Split at 80 the right pane shows `fn main` on the row right after `rust`</item>
+          <item>**THEN** on T3 the code background covers the rows above, at and below `fn main` from one cell left of the code across the whole text width, and `rust` starts at `x + width - 6` on the row above</item>
+          <item>**GIVEN** `` ```rust `` and a 70-character line in Reading at 80</item>
+          <item>**THEN** row 3 ends with `rust` and row 4 holds the code</item>
+        </list>
+      </EW-MD-CODE-TIERS-S2>
+    </EW-MD-CODE-TIERS>
+    <EW-MD-TABLE-CASES title="Table grid and scroll" kind="req" key="EW-MD-TABLE-CASES">
+      <p><EW-MD-TABLE-CASES-RULE fact="true" status="impl/done">Tables render and scroll as below (`sheet_grid_modes`, `reading_table_status_tracks_first_visible_column`, `reading_scrolls_the_visible_grid_only`, `wide_grid_scroll_and_fence_navigation`).</EW-MD-TABLE-CASES-RULE></p>
+      <EW-MD-TABLE-CASES-S1 title="Grid per tier" kind="scenario" key="EW-MD-TABLE-CASES-S1">
+        <list ordered="false">
+          <item>**GIVEN** `| H | Two |` / `| --- | --- |` / `| long | b |` / `| x | c |` at 160×24, caret on line 3, in Live, Live Zen, Reading and the Split preview</item>
+          <item>**THEN** T3 shows `┌──────┬─────┐`, `│ H    │ Two │`, `├──────┼─────┤`, `│ long │ b   │`, `│ x    │ c   │`, `└──────┴─────┘`</item>
+          <item>**THEN** T0 shows `+------+-----+`, `| H    | Two |`, `+------+-----+`, `| long | b   |`, `| x    | c   |`, `+------+-----+`</item>
+          <item>**THEN** in Live the caret row reads `| x | c |`, and `H` is bold on both tiers</item>
+        </list>
+      </EW-MD-TABLE-CASES-S1>
+      <EW-MD-TABLE-CASES-S2 title="Wide table in Reading" kind="scenario" key="EW-MD-TABLE-CASES-S2">
+        <list ordered="false">
+          <item>**GIVEN** `| First | Second | Last |` / `| --- | --- | --- |` / `| 111 | 222 | ` + 90 × `x` + ` |` in Reading at 80×24</item>
+          <item>**THEN** the screen shows `│ First` and no `‹`, and the position column is 0</item>
+          <item>**WHEN** → is pressed</item>
+          <item>**THEN** the screen shows `‹` and `│ Second` and no `First`, and the position column is 1; after switching to Live and back to Reading the table opens at column 0 again</item>
+          <item>**GIVEN** a 120-cell table row followed by 40 headings</item>
+          <item>**THEN** the first frame shows `›`; after 50 presses of → it shows `‹` and `END`; scrolling the view down and back restores the first frame exactly</item>
+        </list>
+      </EW-MD-TABLE-CASES-S2>
+    </EW-MD-TABLE-CASES>
+  </markdown-page>
+</spec>

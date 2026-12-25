@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <detection title="2. Language detection and choice">
+    <p><SYNTAX-DETECT-ORDER fact="true" status="impl/done">Automatic detection uses the real file path, not the shortened title. It tries, in order: the exact base name (case-sensitive), then the dot suffixes starting at the first dot with the longest suffix first, then a shebang on the first line. Detection is repeated when the path or the first line changes. An unknown or ambiguous result gives `Plain text`.</SYNTAX-DETECT-ORDER></p>
+    <p><SYNTAX-SHEBANG fact="true" status="impl/done">The shebang check reads the first line, cut to at most 512 bytes. It takes the base name of the interpreter, or, for `env`, skips options (including `-S`) and `NAME=value` assignments and takes the next word. A versioned `python3.N` counts as `python3`. Detection never runs a program and never searches `PATH`.</SYNTAX-SHEBANG></p>
+    <p><SYNTAX-CHOICE-MODEL fact="true" status="impl/done">The language choice of a session is `Auto` (the default), `Plain`, or `Use(id)`. A choice made with F9 belongs to the current editor session only. It is reset when the document closes and is never written to settings. Choosing again, or reopening, clears an earlier fatal failure.</SYNTAX-CHOICE-MODEL></p>
+    <p><SYNTAX-LARGE-FILE fact="true" status="impl/done">A document opened as plain-only, or whose raw size is above 10 × 1,048,576 bytes, is shown as `Plain · large file` (`Plain | large file` on T0). It gets no worker, no tree, no query and no coloured minimap, and F9 cannot override this. A file of exactly 10 MiB is still eligible. The same ceiling applies when the decoded text grows past 10 MiB during editing. The open-time block stays until the document is reopened; a document that was eligible at open is highlighted again once its decoded text shrinks back under the ceiling. The text is never re-encoded for this check.</SYNTAX-LARGE-FILE></p>
+    <p><SYNTAX-STATUS-LABEL fact="true" status="impl/done">The status bar shows the display name of the active language, `Plain text` when there is none, and `Plain · large file` (`Plain | large file` on T0) for a large document. A known language paints its first plain frame at once; the session never waits for the worker before drawing.</SYNTAX-STATUS-LABEL></p>
+    <SYNTAX-DETECT-PRECEDENCE title="Detection precedence" kind="req" key="SYNTAX-DETECT-PRECEDENCE">
+      <p><SYNTAX-DETECT-PRECEDENCE-RULE fact="true" status="impl/done">Exact names beat suffixes and suffixes beat shebangs. Upper-case `.H` and `.C` select C++, while lower-case `.h` selects C. C++ for a `.h` file is chosen only through F9.</SYNTAX-DETECT-PRECEDENCE-RULE></p>
+      <SYNTAX-DETECT-PRECEDENCE-S1 title="Precedence examples" kind="scenario" key="SYNTAX-DETECT-PRECEDENCE-S1">
+        <list ordered="false">
+          <item>**GIVEN** the built-in core registry</item>
+          <item>**WHEN** `Dockerfile.py` is detected **THEN** it is `containerfile`</item>
+          <item>**WHEN** `containerfile.prod` is detected **THEN** it is `containerfile`</item>
+          <item>**WHEN** `.profile` with first line `#!/bin/python` is detected **THEN** it is `bash`</item>
+          <item>**WHEN** `a.H` is detected **THEN** it is `cpp`; **WHEN** `a.h` is detected **THEN** it is `c`</item>
+          <item>**WHEN** `x.dtd` is detected **THEN** it is `dtd`</item>
+          <item>**WHEN** `run` with first line `#!/usr/bin/env -S python3.12 -B` is detected **THEN** it is `python`</item>
+          <item>**WHEN** `#!/bin/dash` is the first line **THEN** it is `bash`; **WHEN** `#!/usr/bin/env kotlinc` is the first line **THEN** it is `kotlin`</item>
+        </list>
+      </SYNTAX-DETECT-PRECEDENCE-S1>
+      <SYNTAX-DETECT-PRECEDENCE-S2 title="Core detection and scoped registration" kind="scenario" key="SYNTAX-DETECT-PRECEDENCE-S2">
+        <list ordered="false">
+          <item>**GIVEN** the built-in core language registry</item>
+          <item>**THEN** the embedded third-party syntax notices contain `tree-sitter-typescript`, and the registry's notices text contains `Max Brunsfeld`</item>
+          <item>**WHEN** languages are detected with empty content for `main.rs` inside a `src` folder, `app.ts`, `view.tsx`, `main.go` and `notes.unknownext`</item>
+          <item>**THEN** they resolve to `builtin.rust`, `builtin.typescript`, `builtin.tsx`, `builtin.go` and no language respectively</item>
+          <item>**WHEN** a file named `run` (no extension) with content `#!/usr/bin/env node\nconsole.log(1)\n` is detected</item>
+          <item>**THEN** it resolves to `builtin.javascript` through the shebang</item>
+          <item>**WHEN** a scoped language is registered with id `ext.demo`, display name `Demo`, alias `demo`, suffix `demo`, no exact names and no shebangs</item>
+          <item>**THEN** the registry generation increases and `sample.demo` is detected as `ext.demo`</item>
+          <item>**WHEN** the registration handle is removed</item>
+          <item>**THEN** removal reports success and `sample.demo` is detected as no language</item>
+        </list>
+      </SYNTAX-DETECT-PRECEDENCE-S2>
+    </SYNTAX-DETECT-PRECEDENCE>
+    <SYNTAX-F9-LANGUAGE title="F9 language picker" kind="req" key="SYNTAX-F9-LANGUAGE">
+      <p><SYNTAX-F9-LANGUAGE-RULE fact="true" status="impl/done">The F9 menu of the source editor offers the action `editor.syntax.language`, named "Language" / «Язык», with the description "Choose syntax highlighting language for the current editor session" / «Выбрать язык подсветки синтаксиса для текущего сеанса редактора». The id, names and descriptions are declared as action metadata; the menu shows only the name, and no action catalogue registers the id yet. The picker is titled " Language " / « Язык ». It lists "Automatic" / «Автоматически», then "Plain text" / «Обычный текст», then every registered language by display name. Up and Down wrap around, Enter applies the choice, and F9 or Esc closes the picker. For a plain-only document the choice is ignored.</SYNTAX-F9-LANGUAGE-RULE></p>
+      <SYNTAX-F9-LANGUAGE-S1 title="Override, large file and action metadata" kind="scenario" key="SYNTAX-F9-LANGUAGE-S1">
+        <list ordered="false">
+          <item>**GIVEN** the source editor's syntax action catalogue</item>
+          <item>**THEN** it contains the action `editor.syntax.language` with a non-empty English name and a non-empty English description</item>
+          <item>**GIVEN** a source editor on `scratch.unknown` with text `fn custom() -&gt; i32 { 1 }\n`</item>
+          <item>**THEN** the syntax status label is `Plain text`</item>
+          <item>**WHEN** the language is set to `builtin.rust` (the F9 → Language choice) and syntax converges</item>
+          <item>**THEN** the label is `Rust`</item>
+          <item>**GIVEN** a source editor on `huge.rs` with text `fn huge() {}\n` opened as a large (plain-only, over 10 MiB) file</item>
+          <item>**THEN** the label is `Plain · large file`, and `Plain | large file` on T0</item>
+          <item>**WHEN** the language is set to `builtin.rust`</item>
+          <item>**THEN** the parse count stays 0</item>
+        </list>
+      </SYNTAX-F9-LANGUAGE-S1>
+    </SYNTAX-F9-LANGUAGE>
+  </detection>
+</spec>

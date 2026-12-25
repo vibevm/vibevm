@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">PROP-M02 — Keys, ribbon, slim bar, and visual language</title>
+  <status stage="impl" state="work"/>
+  <VMX-KEY-SEC title="Cross-platform key map, leader, and collision checking">
+    <p><VMX-KEY-SEC-RULE fact="true" status="impl/work">Defines the single logical key map shared across Linux, macOS, and Windows: leader selection (`Ctrl+B` or `F12` with first-run tour check), literal double-leader passthrough, repeat window, tmux prefix-binding clash resolutions, Russian/English physical command-key pairing versus localized on-screen hint letters, the terminal collision auditor, opt-in direct keys, input latency budgets, and the Wave 1 minimal per-client scroll view. Today, Ctrl+B and F12 exclusive leader switching, double-leader literal passthrough, 500 ms arrow repeat window, Ctrl+B a, prefix-over-KeyTip priority, prefix key table and live move-table arrow and Shift+arrow dispatch, Shift+Arrow decoding, Wave 1 Ctrl+B [, mouse-wheel, and CLI copy-mode scroll view, Russian physical-key mapping, and the collision auditor with live Konsole detection run in production, while Ctrl+B !, Ctrl+B 0, move-table desktop (1-9) and grid-slot (a-z) dispatch, the first-run tour, and opt-in direct keys are not yet wired.</VMX-KEY-SEC-RULE></p>
+    <VMX-KEY-001 title="Single cross-platform key map without OS-reserved default chords" kind="req" key="VMX-KEY-001">
+      <p><VMX-KEY-001-RULE fact="true" status="impl/done">`vibemux` MUST provide one logical key map across Linux, macOS, and Windows that works over plain terminal input without global OS shortcuts outside the focused terminal. Default bindings MUST NOT use `Super`/`Win`/`Cmd`/`Meta`, `Ctrl+Arrows`, `Ctrl+Alt+Arrows`, `Ctrl+Space`, macOS `F3`/`F11`, or `Option`/`Alt` chords.</VMX-KEY-001-RULE></p>
+      <VMX-KEY-001-S1 title="Default catalogue passes collision audit on Linux, macOS, and Windows" kind="scenario" key="VMX-KEY-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Audit the default `Ctrl+B` key catalogue against a Linux/Windows terminal profile (non-macOS, non-Konsole) and a macOS terminal profile (macOS, non-Konsole), and separately check `Ctrl+Left`, `Ctrl+Space`, `Alt+x` (macOS), and `F11` (macOS).</item>
+          <item>**THEN** Default catalogue reports 0 errors on all platforms; `Ctrl+Left`, `Ctrl+Space`, macOS `Alt+x`, and macOS `F11` are rejected as reserved.</item>
+        </list>
+      </VMX-KEY-001-S1>
+    </VMX-KEY-001>
+    <VMX-KEY-002 title="Exclusive leader key (Ctrl+B or F12), first-run key check, and literal passthrough" kind="req" key="VMX-KEY-002">
+      <p><VMX-KEY-002-RULE fact="true" status="impl/work">The default leader key MUST be `Ctrl+B` and the alternate leader MUST be `F12`, selectable in Settings and in the first-run tour after a live key-receipt test confirming the terminal delivers `F12`. Both leaders MUST NEVER be active at the same time; the inactive leader passes through to the focused window. Pressing the active leader once enters the `Prefix` table and reveals the auto-hide ribbon; pressing the active leader twice in a row MUST transmit a literal `Ctrl+B` (`0x02`) or literal `F12` (`\x1b[24~`) to the focused window. Today, Ctrl+B and F12 exclusive leader switching from settings, F12 byte decoding, double-leader literal passthrough, and collision auditing run in production, while the first-run key-check tour is not yet implemented.</VMX-KEY-002-RULE></p>
+      <VMX-KEY-002-S1 title="Double leader forwards literal byte while inactive leader passes through" kind="scenario" key="VMX-KEY-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Key router configured with `Ctrl+B` as active leader receives (a) `Ctrl+B` then `Ctrl+B`; (b) `F12`.</item>
+          <item>**THEN** (a) transmits literal `0x02` to the pane and returns to the root table; (b) forwards `F12` directly to the pane without opening the prefix table.</item>
+        </list>
+      </VMX-KEY-002-S1>
+    </VMX-KEY-002>
+    <VMX-KEY-003 title="Core navigation bindings, repeat window, and tmux clash resolutions" kind="req" key="VMX-KEY-003">
+      <p><VMX-KEY-003-RULE fact="true" status="impl/work">The prefix key map MUST bind: `Ctrl+B ←` and `Ctrl+B →` to desktop left/right (repeatable within `repeat-time`, default 500 ms, without re-pressing the leader), `Ctrl+B 1..9` (and `Ctrl+B 0` when `base-index` is 0) to desktop by number, `Ctrl+B ↑` to "All desktops" / «Все столы», `Ctrl+B ↓` to "All windows" / «Все окна», `Ctrl+B Tab` to "Switcher" / «Переключатель», `Ctrl+B Space` to "Search everywhere" / «Поиск везде», and `Ctrl+B a` to "Launch" / «Запуск». Where these clash with tmux defaults, the conflicts MUST resolve as follows: (a) pane directional focus moves from prefix arrows to `Ctrl+B Shift+←/→/↑/↓` (with `Ctrl+B o`, `Ctrl+B ;`, and mouse click retained), while tmux viewport pan moves to the ribbon; (b) layout cycling moves from `Ctrl+B Space` to the "Layout" / «Раскладка» ribbon tab and grid keys; (c) `Ctrl+B g` keeps tmux's `move` table while `Ctrl+B G` opens grid/slot placement; (d) `Ctrl+B h` minimizes and `Ctrl+B H` restores the last minimized window; (e) `Ctrl+B &gt;` opens the macOS-style green window menu instead of tmux's plain `display-menu` (which stays reachable on the CLI); (f) `Ctrl+B F` and `Ctrl+B @` toggle floating; (g) `Ctrl+B !` pops a window to its own desktop (`break-pane`); and (h) `Ctrl+B [` (scroll view / `copy-mode`), `Ctrl+B f` (`find-window`), `Ctrl+B m` (mark), `Ctrl+B r` (`refresh-client`), `Ctrl+B d` (detach), `Ctrl+B s` (sessions), plus standard tmux keys double-quote (`split-window -v`), `Ctrl+B %`, `Ctrl+B c`, `Ctrl+B x`, `Ctrl+B z`, `Ctrl+B ,`, `Ctrl+B &amp;`, `Ctrl+B :`, `Ctrl+B ?`, `Ctrl+B q`, `Ctrl+B {`, and `Ctrl+B }` keep their tmux meanings. Today, arrows, 1-9, Tab, Space, a, [, o, ;, g, G, h, H, &gt;, @, F, r, d, s, double-quote, %, c, x, z, comma, &amp;, :, ?, q, {, and } are bound with a 500 ms arrow repeat window, Shift+Arrow decoding, and live move-table arrow and Shift+arrow dispatch running in production, while Ctrl+B !, Ctrl+B 0, and live dispatch for directional focus, move-table desktop (1-9) and grid-slot (a-z) targets, and command prompt are not yet wired.</VMX-KEY-003-RULE></p>
+      <VMX-KEY-003-S1 title="Arrow repeat within 500 ms advances desktops without re-pressing leader" kind="scenario" key="VMX-KEY-003-S1">
+        <list ordered="false">
+          <item>**WHEN** User presses `Ctrl+B` then `→` at t=0 ms, `→` at t=200 ms, and `→` at t=800 ms (600 ms after the second arrow).</item>
+          <item>**THEN** t=0 ms and t=200 ms switch to the next desktop; t=800 ms falls outside the 500 ms repeat window and forwards the right-arrow bytes to the focused pane.</item>
+        </list>
+      </VMX-KEY-003-S1>
+    </VMX-KEY-003>
+    <VMX-KEY-004 title="Physical-position command-key pairing versus localized visual hint letters" kind="req" key="VMX-KEY-004">
+      <p><VMX-KEY-004-RULE fact="true" status="impl/work">For command shortcuts (leader `Ctrl+B` / `Ctrl+И`, prefix bindings, move table, and shifted punctuation `" : &lt; &gt; { }`), Russian and English keyboard layouts MUST pair strictly by physical "QWERTY" / «ЙЦУКЕН» key position through the shared keymap bridge so shortcuts work regardless of active keyboard layout. Ribbon tab KeyTips display the letter for the active interface language from the authoritative mnemonic table (`D`/`W`/`L`/`C`/`S`/`V`/`T` in EN, `С`/`О`/`Л`/`К`/`Е`/`В`/`Н` in RU, where `Л` sits on the physical `K` key); no KeyTip badge may collide with a prefix binding, either by its letter or by its physical key, in either interface language. Input matches by the character of the active keyboard layout, and when the active keyboard layout's language differs from the interface language, the key at the same physical position MUST be accepted through the keymap bridge. By contrast, on-screen localized visual hint badges (such as card hints in "All windows" / «Все окна» and slot letters in the move-to-slot picker, where the displayed letters are localized alphabet indices like `а, б, в` in RU and `a, b, c` in EN) MUST match the displayed localized letter directly (and accept the corresponding English letter when typed in EN layout), while raw text input forwarded to panes or search inputs MUST keep the user's original typed characters untouched. Today, the keymap bridge, prefix-over-KeyTip priority in the key router, and ribbon tab KeyTips pair Russian and English keys by physical position and active layout with zero prefix collisions across both languages, while modal key handlers in All desktops, Grids gallery, Grid Editor, and Sessions still match ASCII characters directly without physical-key pairing.</VMX-KEY-004-RULE></p>
+      <VMX-KEY-004-S1 title="Russian physical keys trigger Ctrl+B, shifted colon, and prefix commands" kind="scenario" key="VMX-KEY-004-S1">
+        <list ordered="false">
+          <item>**WHEN** With Russian layout active, user presses `Ctrl+и` then Russian letter в (physical key d) and separately `Ctrl+и` then `Shift+ж` (physical key :).</item>
+          <item>**THEN** `Ctrl+и` activates the `Ctrl+B` prefix, physical d detaches, and `Shift+ж` invokes the command prompt.</item>
+        </list>
+      </VMX-KEY-004-S1>
+    </VMX-KEY-004>
+    <VMX-KEY-005 title="Collision checker and Konsole Shift+Arrows advisory" kind="req" key="VMX-KEY-005">
+      <p><VMX-KEY-005-RULE fact="true" status="impl/done">The key catalogue MUST be audited by `audit_catalogue` against platform collision rules. On Konsole, where the terminal emulator intercepts `Shift+Arrows` by default, `audit_catalogue` MUST emit a single non-blocking advisory naming the active leader fallback (`Konsole may intercept Shift+Arrows. Use Ctrl+B o / Ctrl+B ; / click.` or `F12` equivalent; Settings displays "Konsole may intercept Shift+Arrows" / «Konsole перехватывает Shift+стрелки»), guaranteeing `Ctrl+B o`, `Ctrl+B ;`, mouse click, and the green window menu as reliable fallbacks.</VMX-KEY-005-RULE></p>
+      <VMX-KEY-005-S1 title="Konsole terminal produces Shift+Arrows advisory with zero hard errors" kind="scenario" key="VMX-KEY-005-S1">
+        <list ordered="false">
+          <item>**WHEN** Audit the `Ctrl+B` catalogue against a Linux Konsole terminal profile (non-macOS, Konsole enabled).</item>
+          <item>**THEN** Hard errors are empty and the advisory warning equals `Konsole may intercept Shift+Arrows. Use Ctrl+B o / Ctrl+B ; / click.`.</item>
+        </list>
+      </VMX-KEY-005-S1>
+    </VMX-KEY-005>
+    <VMX-KEY-006 title="Opt-in Direct keys profile under enhanced keyboard protocol" kind="req" key="VMX-KEY-006">
+      <p><VMX-KEY-006-RULE fact="true" status="spec/plan">`vibemux` MUST ship with no leaderless chords enabled by default. An opt-in "Direct keys" / «Прямые клавиши» profile MAY enable leaderless navigation chords ONLY when the outer terminal negotiates the enhanced keyboard protocol and ONLY for chords verified safe across Linux, macOS, and Windows (deferred until after the MVP).</VMX-KEY-006-RULE></p>
+      <VMX-KEY-006-S1 title="Direct keys stays off by default and requires enhanced keyboard protocol" kind="scenario" key="VMX-KEY-006-S1">
+        <list ordered="false">
+          <item>**WHEN** Fresh `vibemux` session starts on a plain terminal without enhanced keyboard protocol; user opens Settings → Keys (deferred until after the MVP).</item>
+          <item>**THEN** "Direct keys" / «Прямые клавиши» reads "disabled" / «выключены» and zero leaderless shortcuts intercept pane input (deferred until after the MVP).</item>
+        </list>
+      </VMX-KEY-006-S1>
+    </VMX-KEY-006>
+    <VMX-KEY-007 title="Cross-platform key matrix and 8 ms p95 input latency budget" kind="req" key="VMX-KEY-007">
+      <p><VMX-KEY-007-RULE fact="true" status="impl/work">Every default binding MUST be verified to reach `vibemux` on Linux (GNOME Terminal, Konsole per fallback, kitty), macOS (Terminal.app, iTerm2, Ghostty), and Windows (Windows Terminal, conhost), including Russian layout. Keystroke-to-screen frame latency with 20 open windows MUST remain under 8 ms p95. Today, router and compositor latency stay under 8 ms p95 on 20 windows, while the acceptance benchmark does not include ANSI frame encoding and the 8-terminal 3-OS hardware key matrix has not yet been fully verified.</VMX-KEY-007-RULE></p>
+      <VMX-KEY-007-S1 title="Keystroke-to-frame p95 stays under 8 ms with 20 windows" kind="scenario" key="VMX-KEY-007-S1">
+        <list ordered="false">
+          <item>**WHEN** Release build routes keystrokes through input routing, composition, and ANSI frame encoding across a 20-window desktop on Linux, macOS, and Windows.</item>
+          <item>**THEN** 95th-percentile keystroke-to-encoded-frame latency is strictly below 8 ms.</item>
+        </list>
+      </VMX-KEY-007-S1>
+    </VMX-KEY-007>
+    <VMX-KEY-008 title="Wave 1 minimal per-client scroll view" kind="req" key="VMX-KEY-008">
+      <p><VMX-KEY-008-RULE fact="true" status="impl/done">In Wave 1, `vibemux` MUST provide a minimal scroll view entered by `Ctrl+B [` (or the tmux `copy-mode` command) and by mouse wheel scrolling up. Inside scroll view, `PgUp`, `PgDn`, and vertical arrow keys (plus `k`/`j`/`g`/`G`/`Home`/`End`) MUST scroll the pane's scrollback history, and `q` or `Esc` MUST exit back to live output. The scroll position MUST be per client so scrolling on one client never moves another client's view, and incoming PTY output MUST NEVER jump or move a scrolled-back viewport. Full copy mode (selection and paste buffers) remains Wave 2 (deferred until after the MVP), and until it lands, the ribbon command MUST name only what exists ("Scroll [" / «Прокрутка [»).</VMX-KEY-008-RULE></p>
+      <VMX-KEY-008-S1 title="Client scrolls back independently with Ctrl+B [ while new output leaves viewport still" kind="scenario" key="VMX-KEY-008-S1">
+        <list ordered="false">
+          <item>**WHEN** Pane `%1` has 200 lines of scrollback; client A presses `Ctrl+B [` and presses `PgUp` twice while client B stays live and the process prints 10 new lines, then client A presses q (deferred until after the MVP) for full selection and paste buffers.</item>
+          <item>**THEN** Client A views older scrollback rows and stays pinned on the same rows as the 10 new lines arrive while client B follows live output; pressing q returns client A to the live bottom.</item>
+        </list>
+      </VMX-KEY-008-S1>
+    </VMX-KEY-008>
+  </VMX-KEY-SEC>
+  <VMX-RIB-SEC title="Ribbon, slim bar, visual language, and pointer interaction">
+    <p><VMX-RIB-SEC-RULE fact="true" status="impl/work">Defines the auto-hide and pinned ribbon with KeyTips, tooltip shortcuts, and shared command registry, the responsive slim bar, T3/T0 visual language and 150 ms ease-out animations, direct mouse manipulation with plain text selection, and tmux-compatible status lines. Today, the overlay and pinned ribbon with exclusive top-zone reservation, Pin ribbon toggle, KeyTips, and localized full-shortcut tooltips on hover in both overlay and pinned expanded modes, responsive slim bar with desktop dots, badges, floating mode chip, and amber non-owner banner above the bar (resolving M8), T3/T0 themes and glyphs, pointer hit-testing for controls and drags, and resize HUD animation run in production, while top-edge dwell reveal, non-Desktops ribbon tab commands, right-click context menus, and custom tmux status lines are not yet wired.</VMX-RIB-SEC-RULE></p>
+    <VMX-RIB-001 title="Ribbon modes and zero-resize overlay invariant" kind="req" key="VMX-RIB-001">
+      <p><VMX-RIB-001-RULE fact="true" status="impl/done">The ribbon MUST support three user-selectable modes: "Hide" / «Скрывать» (`auto-hide`, default), "Tabs" / «Вкладки» (`tabs-only`, 1 row), and "Expanded" / «Раскрыта» (`expanded`, 3 rows). Temporary reveal in `auto-hide` mode MUST render on the `Overlay` layer with `exclusive_zone = 0` and MUST NEVER shrink or resize any PTY. User-pinned `tabs-only` and `expanded` modes MUST render on the `Top` layer reserving 1 or 3 top rows in `ExclusiveZones` respectively (collapsing to 1 row with KeyTips in `Compact` and `Tiny`).</VMX-RIB-001-RULE></p>
+      <VMX-RIB-001-S1 title="Auto-hide ribbon overlays without PTY resize while pinned Expanded reserves 3 rows" kind="scenario" key="VMX-RIB-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Render ribbon on a 120×36 desktop with (a) auto-hide mode and prefix active; (b) pinned expanded mode and prefix inactive.</item>
+          <item>**THEN** (a) returns a 7-row `Overlay` surface with `exclusive_zone.top = 0` and `opacity_dim = true`, emitting 0 PTY resizes; (b) returns a 3-row `Top` surface with `exclusive_zone.top = 3`.</item>
+        </list>
+      </VMX-RIB-001-S1>
+    </VMX-RIB-001>
+    <VMX-RIB-002 title="Ribbon reveal triggers and Peek-versus-Active separation" kind="req" key="VMX-RIB-002">
+      <p><VMX-RIB-002-RULE fact="true" status="impl/work">The ribbon MUST reveal on pressing the leader key (`Ctrl+B` or `F12`), clicking the menu trigger in the slim bar, or optionally dwelling the pointer on the top screen edge for 250–400 ms. Top-edge dwell MUST enter a passive Peek state separate from Active command mode so continuing to type in a terminal editor NEVER triggers ribbon KeyTips until the user explicitly activates the ribbon. Pressing `Esc` hides the ribbon. Today, pressing the active leader key (Ctrl+B or F12) reveals the active ribbon overlay and Esc dismisses it in production, while slim-bar click reveal and optional 250-400 ms top-edge dwell Peek state are not yet wired.</VMX-RIB-002-RULE></p>
+      <VMX-RIB-002-S1 title="Top-edge dwell peeks without stealing editor keystrokes" kind="scenario" key="VMX-RIB-002-S1">
+        <list ordered="false">
+          <item>**WHEN** User rests the mouse pointer on row 0 for 300 ms while typing `abc` in `nvim`, then clicks a ribbon tab.</item>
+          <item>**THEN** During Peek, `abc` goes directly to `nvim` and no KeyTips fire; only an explicit click or leader press enters Active ribbon mode.</item>
+        </list>
+      </VMX-RIB-002-S1>
+    </VMX-RIB-002>
+    <VMX-RIB-003 title="Seven ribbon tabs, KeyTips, tooltip full shortcuts, and bidirectional reachability" kind="req" key="VMX-RIB-003">
+      <p><VMX-RIB-003-RULE fact="true" status="impl/work">Every user action MUST be reachable from both the keyboard and the ribbon through the single shared command registry used by keys, context menus, search, and the command line, with no ribbon-only behavior. The ribbon MUST expose seven tabs following the authoritative mnemonic KeyTip table — "Desktops" / «Столы» (`D` / `С`), "Windows" / «Окна» (`W` / `О`), "Layout" / «Раскладка» (`L` / `Л`, sitting on the physical `K` key), "Copy" / «Копирование» (`C` / `К`, exposing "Scroll [" / «Прокрутка [» until full copy mode lands), "Sessions" / «Сессии» (`S` / `Е`), "View" / «Вид» (`V` / `В`), and "Settings" / «Настройки» (`T` / `Н`) — plus the "⌕ Search everywhere" / «⌕ Поиск везде» (`Space`) entry point and "Pin ribbon  ◇" / «Закрепить ленту  ◇» control, and a bottom hint line "Letter — command · Tab — next tab · Esc — hide ribbon" / «Буква — команда · Tab — следующая вкладка · Esc — скрыть ленту». While active, every tab and command MUST show the KeyTip letter badge for the active interface language, and each command's tooltip line MUST display its full keyboard shortcut. No KeyTip badge may collide with a prefix binding, either by its letter or by its physical key, in either interface language; tab KeyTip input MUST match by the character of the active keyboard layout and, when the layout language differs from the interface language, accept the key at the same physical position through the keymap bridge, with prefix bindings taking precedence over tab letters. Today, all seven tabs with authoritative EN/RU mnemonic KeyTips (preserving badge contrast under modal dimming), zero prefix collisions across both languages, prefix-over-KeyTip priority, layout and physical-position matching, localized full-shortcut tooltips on pointer hover in both overlay and pinned expanded modes (with distinct desktop and window shortcuts and Quick settings opening quick settings), pointer click dispatch, Pin ribbon toggling and persistence, Windows tab Launch entry, pinned command badge preservation, Scroll [ on the Copy tab, search trigger, and Desktops tab four-group layout run in production, while the non-Desktops tabs expose minimal entries and tooltips respond to pointer hover rather than keyboard focus.</VMX-RIB-003-RULE></p>
+      <VMX-RIB-003-S1 title="Ribbon Desktops tab lists four command groups with KeyTips and dispatches shared actions" kind="scenario" key="VMX-RIB-003-S1">
+        <list ordered="false">
+          <item>**WHEN** User presses `Ctrl+B` on a 120×36 desktop, then presses tab KeyTip `S` in EN (or `Е` in RU, physical `t` when EN layout is active under RU interface) for Sessions and command KeyTip `s` (physical `s` / Cyrillic `ы`).</item>
+          <item>**THEN** The ribbon overlays rows 0..7 showing the seven tabs with interface-language KeyTips (`D/W/L/C/S/V/T` in EN, `С/О/Л/К/Е/В/Н` in RU, where `Л` sits on the physical `K` key), Desktops groups ("Create" / «Создание», "Navigate" / «Переход», "Overview" / «Обзор», "Arrange" / «Порядок»), "⌕ Search everywhere" / «⌕ Поиск везде», and "Pin ribbon  ◇" / «Закрепить ленту  ◇»; the KeyTip sequence opens "Sessions" / «Сессии».</item>
+        </list>
+      </VMX-RIB-003-S1>
+    </VMX-RIB-003>
+    <VMX-RIB-004 title="Responsive slim bar with desktop dots, badges, mode chip, and session metadata" kind="req" key="VMX-RIB-004">
+      <p><VMX-RIB-004-RULE fact="true" status="impl/work">The default single-row slim bar MUST reserve `top = 1` and show: left menu trigger ≡ with "Ctrl+B — menu" / «Ctrl+B — меню» (shortening to `≡ Ctrl+B` in Tiny), optional desktop lock mark (`🔒` or `[!]`), optional desktop mode chip ("◫ Tiled desktop" / «◫ Плиточный стол» or "◱ Floating desktop" / «◱ Плавающий стол» in Wide), desktop switcher indicators (`◉` active, `○` inactive) with 1-based numbers, names, activity dot ●, bell !, plus + button, and right-aligned session name, attached client count (such as "2 clients" / «2 клиента» when more than one client is attached), and clock. When another client owns the desktop size, the slim bar MUST keep the session name and attached client count intact while the amber size-owner banner sits above the bar per spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M08-sessions-and-return.xml#VMX-MC-003. Today, the responsive slim bar, desktop dots, badges, session name, attached client count, floating mode chip when a window floats, and amber non-owner banner above the bar run in production (resolving M8), while the live host still passes no desktop mode for Tiled desktop chips on Wide displays.</VMX-RIB-004-RULE></p>
+      <VMX-RIB-004-S1 title="Slim bar renders desktop dots, activity, bell, client count, and shrinks responsively" kind="scenario" key="VMX-RIB-004-S1">
+        <list ordered="false">
+          <item>**WHEN** Session `app` has 4 desktops (desktop 1 active, desktop 2 has activity, desktop 4 has bell) and 2 attached clients at (a) 120×36 and (b) 44×20.</item>
+          <item>**THEN** (a) row 0 shows `≡ Ctrl+B — menu` / `≡ Ctrl+B — меню`, `◉ 1`, `○ 2` with activity dot ●, `○ 4` with bell !, plus + trigger, and `app · 2 clients` / `app · 2 клиента`; (b) collapses to `≡ Ctrl+B`, dot-only indicators, and the clock.</item>
+        </list>
+      </VMX-RIB-004-S1>
+    </VMX-RIB-004>
+    <VMX-RIB-005 title="T3 and T0 visual tiers, semantic themes, wallpaper, and 150 ms ease-out animations" kind="req" key="VMX-RIB-005">
+      <p><VMX-RIB-005-RULE fact="true" status="impl/work">Every `vibemux` surface MUST work in both T3 (rounded frames `╭─╮`, traffic-light window dots, active accent, 25% inactive text dimming, drop shadows, quiet diagonal-dot wallpaper `·` with faint desktop name, and vibevm semantic light/dark themes) and T0 (plain ASCII/monochrome with blank desktop background and zero 24-bit RGB escapes, using glyphs `x`, `_`, `+` for window controls and heavy vs light borders for focus so color is never the sole carrier of meaning). All T3 UI animations (desktop slide, minimize-to-Dock scale, grid reflow, ribbon-to-search grow) MUST last 150 ms with cubic ease-out (`1 - (1 - t)^3`) and MUST be instant (`0 ms`) in T0 and whenever "Reduce motion" / «Меньше движения» is enabled. Today, T3 Rose Pine palette, T0 monochrome rendering with blank background and zero RGB escapes, T3 diagonal-dot wallpaper, and ease-out motion timing on the resize HUD respecting T0 and Reduce motion run in production, while light/auto theme palettes, faint wallpaper desktop-name drawing, and desktop/dock/grid animations are not yet wired.</VMX-RIB-005-RULE></p>
+      <VMX-RIB-005-S1 title="Animation timing is 150 ms ease-out in T3 and 0 ms in T0 or Reduce motion" kind="scenario" key="VMX-RIB-005-S1">
+        <list ordered="false">
+          <item>**WHEN** Evaluate cubic ease-out animation timing for (a) T3 with reduce motion off; (b) T3 with reduce motion on; (c) T0 with reduce motion off.</item>
+          <item>**THEN** (a) lasts 150 ms with progress 0.875 at 75 ms and 1.0 at 150 ms; (b) and (c) both last 0 ms with progress 1.0 at 0 ms, and T0 draws a blank desktop background with zero RGB escapes.</item>
+        </list>
+      </VMX-RIB-005-S1>
+    </VMX-RIB-005>
+    <VMX-RIB-006 title="Visual tools for broadcast input, exit-status badges, and clipboard shelf" kind="req" key="VMX-RIB-006">
+      <p><VMX-RIB-006-RULE fact="true" status="impl/work">`vibemux` MUST provide visual chrome for multiplexer state that tmux hides: (a) a broadcast banner highlighting every recipient window while input goes to all windows; (b) exit-status badges on dead windows (such as `✕ 1` or "code 101" / «код 101») with one-action "Restart" / «Перезапустить» and "Dismiss" / «Убрать» controls; (c) a visible insertion-target highlight while dragging a window; and (d) a "Clipboard shelf" / «Полка» displaying paste buffers with previews (deferred until after the MVP). Today, exited command windows render an exit-code footer bar with hidden cursor, Enter close, and R rerun and the clipboard shelf collects paste buffer names and sizes in memory while nothing in the MVP opens its overlay, whereas title-bar exit badges, body preview and paste, broadcast banners, and drag insertion-target highlights are not yet wired.</VMX-RIB-006-RULE></p>
+      <VMX-RIB-006-S1 title="Dead window displays exit code badge with restart and dismiss options" kind="scenario" key="VMX-RIB-006-S1">
+        <list ordered="false">
+          <item>**WHEN** Process `bench` in desktop 2 exits with status 101 under `remain-on-exit`, while clipboard shelf previews remain post-MVP (deferred until after the MVP).</item>
+          <item>**THEN** The window card and title bar display badge "code 101" / «код 101» and offer "Restart" / «Перезапустить» (`respawn-pane`) and "Dismiss" / «Убрать» (`kill-pane`).</item>
+        </list>
+      </VMX-RIB-006-S1>
+    </VMX-RIB-006>
+    <VMX-RIB-007 title="Direct mouse manipulation, context menus, and plain text selection" kind="req" key="VMX-RIB-007">
+      <p><VMX-RIB-007-RULE fact="true" status="impl/work">Every visual control MUST respond to pointer interaction: clicking desktop dots, Dock chips, window title bars, traffic-light buttons, cards, ribbon controls, and menus; dragging shared tiled borders to resize or floating title bars to move and snap; dragging a window title bar to split another window or drop onto a desktop; and right-clicking any object to open its context menu. Plain text selection MUST continue working, and when an inner application enables mouse tracking, the user MUST still have a visible modifier-assisted way to select text. Today, mouse wheel scrolling and left-button clicks and drags on slim bar controls, ribbon entries, Dock chips, window traffic-light buttons, tiled borders, and floating title bars run in production, while right-click context menus, dragging a title bar to split or drop onto a desktop, and modifier-assisted plain text selection are not yet wired.</VMX-RIB-007-RULE></p>
+      <VMX-RIB-007-S1 title="Pointer hit-testing prioritizes overlays, Dock, and topmost window buttons before pane bytes" kind="scenario" key="VMX-RIB-007-S1">
+        <list ordered="false">
+          <item>**WHEN** Click hits (a) a Dock chip on a bottom layer; (b) the amber button of the topmost overlapping floating window; (c) the interior of an active pane with mouse tracking enabled (carrying SGR sequence `ESC [&lt;0;10;5M`).</item>
+          <item>**THEN** (a) restores the Dock item; (b) minimizes the floating window; (c) focuses the pane and forwards the mouse sequence.</item>
+        </list>
+      </VMX-RIB-007-S1>
+    </VMX-RIB-007>
+    <VMX-RIB-008 title="tmux-compatible status line, multiple status lines, click ranges, and native widgets" kind="req" key="VMX-RIB-008">
+      <p><VMX-RIB-008-RULE fact="true" status="impl/work">The default `vibemux` slim bar MUST implement its desktop dots, badges, session name, client count, and clock as native Rust widgets rather than external shell scripts. Extending the slim bar for tmux status parity, `vibemux` MUST support `status` (`off`, `on`, or `2..5` rows), `status-position` (`top` or `bottom`), `status-left`, `status-right`, `status-format[]`, tmux styles, and clickable format ranges (`#[range=left]`, `#[range=right]`, `#[range=session|X]`, `#[range=window|X]`, `#[range=pane|X]`, `#[range=user|X]`, `#[range=control|N]`, terminated by `#[norange]`) per the tmux manual at revision `0731f0dc` (deferred until after the MVP). Today, the default slim bar renders desktop dots, badges, session name, client count, and clock as native Rust widgets in production, while tmux status-format, status 2..5, status-position, status-left/right, and clickable format ranges are deferred until after the MVP.</VMX-RIB-008-RULE></p>
+      <VMX-RIB-008-S1 title="Custom status-format, status-position, and click ranges render alongside native slim bar" kind="scenario" key="VMX-RIB-008-S1">
+        <list ordered="false">
+          <item>**WHEN** User configures `set-option -g status 2`, `set-option -g status-position bottom`, and a clickable `#[range=user|tag]tag#[norange]` segment in `status-format[1]` (deferred until after the MVP).</item>
+          <item>**THEN** Two status rows render at the bottom without breaking the native Rust slim-bar widgets, and clicking the range dispatches its bound action (deferred until after the MVP).</item>
+        </list>
+      </VMX-RIB-008-S1>
+    </VMX-RIB-008>
+  </VMX-RIB-SEC>
+</spec>

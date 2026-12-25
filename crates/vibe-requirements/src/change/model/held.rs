@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Native delta writers keep one change directory from lock acquisition through recheck.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-086#CHANGE-OP-CAS");
 
@@ -180,7 +181,7 @@ impl HeldChange {
             .flatten()
             .ok_or(SavedChangeError::Unavailable("change manifest"))?;
         let manifest = read::parse_declaration(&bytes, &self.context, &self.logical)?;
-        read::read_inputs_with(&manifest, |name| {
+        let inputs = read::read_inputs_with(&manifest, |name| {
             read(name).map_err(|_| SavedChangeError::Unavailable("held role input"))
         })?;
         let delta = self
@@ -188,7 +189,7 @@ impl HeldChange {
             .read_source_observation_in(&self.directory, DELTA_FILE)
             .map_err(|_| ModelError::Unavailable(DELTA_FILE.into()))?;
         let identity = delta.as_ref().map(|d| d.identity());
-        let model = parse_model(manifest, delta.map(|d| d.into_bytes()), |path| {
+        let model = parse_model(manifest, &inputs, delta.map(|d| d.into_bytes()), |path| {
             read(path).ok().flatten()
         })?;
         Ok(HeldChangeRead {

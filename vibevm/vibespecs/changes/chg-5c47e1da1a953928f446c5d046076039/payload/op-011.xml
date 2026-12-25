@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <caveats title="10. Markdown corrections («Сомнительное»)">
+    <p><MD-CAVEATS-SCOPE fact="true" status="impl/done">Eight disputed items of the Markdown inventory were corrected together under one acceptance check. They keep the inventory's caveat numbers 2, 3, 10, 11, 12, 17, 19 and 20, which are not the numbers of the capability rows in section 11. Items 17, 2 and 3 share one visual-row model; items 10, 11 and 20 are small host fixes; item 12 is safe image refresh; item 19 is diagnostics parity. Every correction kept all 186 capability rows working.</MD-CAVEATS-SCOPE></p>
+    <MD-CAVEAT-17 title="17. Prose wraps by words" kind="req" key="MD-CAVEAT-17">
+      <p><MD-CAVEAT-17-RULE fact="true" status="impl/done">Original caveat: «Перенос идёт по знакам, а не по словам» (prose wrapped by characters, not by words). Markdown prose soft-wraps at word boundaries. A word longer than the row falls back to wrapping by cells. Code stays literal.</MD-CAVEAT-17-RULE></p>
+      <MD-CAVEAT-17-S1 title="Words stay whole" kind="scenario" key="MD-CAVEAT-17-S1">
+        <list ordered="false">
+          <item>**GIVEN** a Markdown editor titled `Draft` (English UI) with text `alpha beta gamma delta epsilon`</item>
+          <item>**WHEN** it renders into a 22×10 area under Misanthropic Dark T3</item>
+          <item>**THEN** the words span at least 2 screen rows, and each of `alpha`, `beta`, `gamma`, `delta`, `epsilon` appears whole on a single row</item>
+        </list>
+      </MD-CAVEAT-17-S1>
+    </MD-CAVEAT-17>
+    <MD-CAVEAT-02 title="2. Up and Down follow visual rows" kind="req" key="MD-CAVEAT-02">
+      <p><MD-CAVEAT-02-RULE fact="true" status="impl/done">Original caveat: «↑ / ↓ считают перенос по сырому тексту» (Up and Down counted wrapping on the raw text). Up and Down move by the rows that Live actually shows after hiding markup and drawing frames, and they hold the projected column. There is no phantom row from raw-text wrapping.</MD-CAVEAT-02-RULE></p>
+      <MD-CAVEAT-02-S1 title="Hidden markup and wrapped paragraphs" kind="scenario" key="MD-CAVEAT-02-S1">
+        <list ordered="false">
+          <item>**GIVEN** a Markdown editor with text `**alpha** **beta** **gamma** **delta** **epsilon**\nsecond line` (50 raw characters but 34 visible columns in Live while the cursor is at column 0), rendered into a 44×12 area under Misanthropic Dark T3</item>
+          <item>**THEN** the cursor is at row 0, column 0</item>
+          <item>**WHEN** the user presses Down **THEN** the cursor moves to row 1</item>
+          <item>**WHEN** the user presses Up **THEN** the cursor is back on row 0</item>
+          <item>**GIVEN** a Markdown editor with text `one two three four five six seven eight nine ten eleven twelve\nafter`, rendered into a 32×12 area</item>
+          <item>**WHEN** the user presses Home, then Down</item>
+          <item>**THEN** the cursor stays on row 0 (the second visual row of the wrapped paragraph) with a column above 0 and below the paragraph length</item>
+        </list>
+      </MD-CAVEAT-02-S1>
+    </MD-CAVEAT-02>
+    <MD-CAVEAT-03 title="3. Paging counts visual rows" kind="req" key="MD-CAVEAT-03">
+      <p><MD-CAVEAT-03-RULE fact="true" status="impl/done">Original caveat: «PgUp / PgDn шагают исходными строками» (paging stepped by source lines while scrolling went by screen rows). PageUp and PageDown move by the inner visual height, inside a paragraph taller than the screen too, and keep the selection anchor.</MD-CAVEAT-03-RULE></p>
+      <MD-CAVEAT-03-S1 title="Paging inside a tall paragraph" kind="scenario" key="MD-CAVEAT-03-S1">
+        <list ordered="false">
+          <item>**GIVEN** a Markdown editor whose first line is `word ` repeated 80 times followed by `\ntail line`, rendered into a 26×8 area under Misanthropic Dark T3, cursor at row 0, column 0</item>
+          <item>**WHEN** the user presses PageDown **THEN** the cursor stays on row 0 with a column above 0</item>
+          <item>**WHEN** the user presses PageUp **THEN** the cursor is on row 0 with a column smaller than after PageDown</item>
+        </list>
+      </MD-CAVEAT-03-S1>
+    </MD-CAVEAT-03>
+    <MD-CAVEAT-10 title="10. List continuation" kind="req" key="MD-CAVEAT-10">
+      <p><MD-CAVEAT-10-RULE fact="true" status="impl/done">Original caveat: «Продолжение списков не совпадает с отрисовкой» (list continuation did not match rendering). Enter at the end of a list item continues the markers `- [ ] `, `- [x] `, `- [X] `, `**&gt; `, `&gt;! `, `- `, `* `, `+ `, `&gt; ` and `N. ` (with N + 1), keeping the leading spaces. A checked task box continues as unchecked `- [ ] `.</MD-CAVEAT-10-RULE></p>
+      <MD-CAVEAT-10-S1 title="Plus, expandable quote and checked box" kind="scenario" key="MD-CAVEAT-10-S1">
+        <list ordered="false">
+          <item>**GIVEN** a Markdown editor titled `Draft` with text `  + alpha`</item>
+          <item>**WHEN** the user presses End, then Enter **THEN** the text is `  + alpha\n  + `</item>
+          <item>**WHEN** the same keys are pressed on `  **&gt; hidden` **THEN** the text is `  **&gt; hidden\n  **&gt; `</item>
+          <item>**WHEN** the same keys are pressed on `  - [x] done` **THEN** the text is `  - [x] done\n  - [ ] `</item>
+          <item>**WHEN** the same keys are pressed on `- [X] DONE` **THEN** the text is `- [X] DONE\n- [ ] `</item>
+        </list>
+      </MD-CAVEAT-10-S1>
+    </MD-CAVEAT-10>
+    <MD-CAVEAT-11 title="11. Heading and quote cycles keep indentation" kind="req" key="MD-CAVEAT-11">
+      <p><MD-CAVEAT-11-RULE fact="true" status="impl/done">Original caveat: «Циклы заголовка и цитаты видят маркер только в первой колонке» (the cycles saw a marker only in the first column). Both cycles look for the marker after leading spaces and keep those spaces. The heading cycle goes `# ` → `## ` → `### ` → no marker → `# `. The quote cycle goes no marker → `&gt; ` → `&gt;! ` → no marker, and an expandable quote `**&gt; ` goes to no marker.</MD-CAVEAT-11-RULE></p>
+      <MD-CAVEAT-11-S1 title="Indented heading and expandable quote" kind="scenario" key="MD-CAVEAT-11-S1">
+        <list ordered="false">
+          <item>**GIVEN** a Markdown editor with text `  # Title` and the cursor moved with End</item>
+          <item>**WHEN** the heading cycle runs three times **THEN** the text becomes `  ## Title`, then `  ### Title`, then `  Title`</item>
+          <item>**GIVEN** a Markdown editor with text `  **&gt; secret` and the cursor moved with End</item>
+          <item>**WHEN** the quote cycle runs three times **THEN** the text becomes `  secret`, then `  &gt; secret`, then `  &gt;! secret`</item>
+        </list>
+      </MD-CAVEAT-11-S1>
+    </MD-CAVEAT-11>
+    <MD-CAVEAT-12 title="12. Same-path image refresh" kind="req" key="MD-CAVEAT-12">
+      <p><MD-CAVEAT-12-RULE fact="true" status="impl/done">Original caveat: «Картинка не обновляется, если файл изменился на диске» (an image did not refresh when its file changed on disk). Image previews are revalidated outside painting, scrolling and key handling, at most once per interval (2 s in the workspace). Files are read only through `vibe_safefs` with the existing safe relative-path rules, so a symlink swap or a special file is refused. Each read file gets a SHA-256 fingerprint and is decoded again only when the fingerprint changes. The cache keeps at most 32 paths, reads at most 8 MiB per file and keeps previews of at most 128 × 48 pixels. A path is at most 2,048 bytes, a scanned line at most 64 KiB, and a line yields at most 32 images. A failure is cached too, with the static message "Invalid or oversized image" for a file that does not decode. Revalidation reports a change only when the preview or failure actually changes; it never edits the document.</MD-CAVEAT-12-RULE></p>
+      <MD-CAVEAT-12-S1 title="Change, delete, recreate and rate limit" kind="scenario" key="MD-CAVEAT-12-S1">
+        <list ordered="false">
+          <item>**GIVEN** a folder with `pic.png` holding a 69-byte 1×1 red PNG, and an image cache refreshed for that folder with the line `![a](pic.png)`</item>
+          <item>**THEN** `pic.png` has a red preview</item>
+          <item>**WHEN** revalidation runs with nothing changed **THEN** it reports no change</item>
+          <item>**WHEN** `pic.png` is overwritten with a different 69-byte 1×1 green PNG and revalidation runs **THEN** it reports a change, the preview pixels differ from the red ones, and an immediate second revalidation reports no change</item>
+          <item>**WHEN** `pic.png` is deleted and revalidation runs **THEN** it reports a change and the preview is gone; another revalidation reports no change</item>
+          <item>**WHEN** the red PNG is written again and revalidation runs **THEN** it reports a change and the preview pixels equal the original red pixels</item>
+          <item>**WHEN** at time `now` the green PNG is written and a due-check runs with a 2 s interval **THEN** it detects the change</item>
+          <item>**WHEN** the red PNG is written and a due-check runs at `now` + 200 ms **THEN** it is skipped</item>
+          <item>**WHEN** a due-check runs at `now` + 3 s **THEN** it detects the change</item>
+        </list>
+      </MD-CAVEAT-12-S1>
+      <MD-CAVEAT-12-S2 title="Symlink swap is refused" kind="scenario" key="MD-CAVEAT-12-S2">
+        <list ordered="false">
+          <item>**GIVEN** (Unix only) a document folder with `pic.png` holding the red PNG, a separate folder with `outside.png` holding the green PNG, and a cache showing the preview of `![a](pic.png)`</item>
+          <item>**WHEN** `pic.png` is replaced by a symlink to `outside.png` and revalidation runs</item>
+          <item>**THEN** it reports a change and `pic.png` has no preview, because the safe filesystem layer refuses the symlink target</item>
+        </list>
+      </MD-CAVEAT-12-S2>
+    </MD-CAVEAT-12>
+    <MD-CAVEAT-19 title="19. Telegram fence parity" kind="req" key="MD-CAVEAT-19">
+      <p><MD-CAVEAT-19-RULE fact="true" status="impl/done">Original caveat: «Проверка Telegram пропускает только блоки `` ``` ``» (the Telegram check skipped only backtick blocks, while the editor also treats `~~~` as code). Telegram diagnostics and the Telegram converter use the same fence rules as the editor: backtick and tilde markers, at most three spaces of indent (four spaces is not a fence), a closer of the same marker at least as long, CRLF line endings, and an unclosed fence that runs to the end of the document and suppresses diagnostics inside it. Content inside a fence is not diagnosed. Line numbers stay one-based.</MD-CAVEAT-19-RULE></p>
+      <MD-CAVEAT-19-S1 title="Tilde and long fences" kind="scenario" key="MD-CAVEAT-19-S1">
+        <list ordered="false">
+          <item>**GIVEN** the Markdown `` ~~~rust\n# Not a heading\n![img](pic.png)\n&lt;b&gt;raw&lt;/b&gt;\n~~~\n  ````python\n--- \n```\n  ````   \n# Real heading\n ``</item>
+          <item>**WHEN** Telegram diagnostics run **THEN** exactly 1 issue is reported, on line 10, of kind heading-flattened</item>
+          <item>**WHEN** the Markdown is converted to Telegram **THEN** the preformatted entities carry the languages `rust` then `python`, and the converted text still contains ` ``` ` (the shorter backticks stay literal inside the four-backtick fence)</item>
+        </list>
+      </MD-CAVEAT-19-S1>
+      <MD-CAVEAT-19-S2 title="Indent, CRLF and unclosed fences" kind="scenario" key="MD-CAVEAT-19-S2">
+        <list ordered="false">
+          <item>**WHEN** diagnostics run on `~~~sh\r\n# inside\r\n~~~\r\n# outside\r\n` **THEN** exactly 1 issue is reported, on line 4</item>
+          <item>**WHEN** they run on `    ~~~\n# real\n    ~~~\n` (four-space-indented `~~~` is not a fence) **THEN** exactly 1 issue is reported, on line 2</item>
+          <item>**WHEN** they run on `~~~rust\n# inside unclosed\n` **THEN** no issues are reported</item>
+        </list>
+      </MD-CAVEAT-19-S2>
+    </MD-CAVEAT-19>
+    <MD-CAVEAT-20 title="20. Table widths reset" kind="req" key="MD-CAVEAT-20">
+      <p><MD-CAVEAT-20-RULE fact="true" status="impl/done">Original caveat: «Ширины колонок таблицы не сбрасываются» (column widths did not reset when only an image or a rule stood between two tables). Any row that is not a table row ends the table, so the next table computes its own column widths. This includes image rows and horizontal rules.</MD-CAVEAT-20-RULE></p>
+      <MD-CAVEAT-20-S1 title="Rule between two tables" kind="scenario" key="MD-CAVEAT-20-S1">
+        <list ordered="false">
+          <item>**GIVEN** a Markdown editor with `| a | b |\n| - | - |\n| 1 | 2 |\n`, switched to Reading mode with Ctrl+E twice, rendered at 80×18 under Misanthropic Dark T3</item>
+          <item>**GIVEN** a second editor with `| very_wide_column_header_one | second |\n| --- | --- |\n| long_content_value_here | x |\n---\n| a | b |\n| - | - |\n| 1 | 2 |\n`, switched to Reading mode the same way and rendered the same way</item>
+          <item>**THEN** both editors report Reading mode</item>
+          <item>**WHEN** the first screen row containing ` a ` is taken from each render</item>
+          <item>**THEN** the two rows are identical</item>
+        </list>
+      </MD-CAVEAT-20-S1>
+    </MD-CAVEAT-20>
+  </caveats>
+</spec>

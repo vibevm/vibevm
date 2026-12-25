@@ -27,7 +27,8 @@ mod output;
 use output::{run_visible, write_output};
 
 mod components;
-use components::{COMPONENTS, select_binaries};
+use components::COMPONENTS;
+pub(super) use components::select_binaries;
 
 #[derive(Debug, Clone)]
 pub(crate) struct BuildOptions {
@@ -303,6 +304,8 @@ fn build_binaries(
         "vibe-wt",
         "-p",
         "jsonslug",
+        "-p",
+        "vibemux",
         "--bins",
     ]);
     let output = command

@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <commit title="9. Commit message and conflict editors">
+    <p><CMT-WIDGET-CONSUMER fact="true" status="impl/done">The Commit screen's multi-line message editor is `CommitMessageBuf`, a wrapper around the shared `TextEditorWidget`, and it is the widget's second production consumer after `SourceEditor`. It gives the message multi-line input, undo and redo, selection and clipboard, with no gutter, no right margin or minimap and no status bar. The ConflictResolver chunk editor reuses the same buffer (owner decision, CONTRACT).</CMT-WIDGET-CONSUMER></p>
+    <p><CMT-SINGLE-LINE-FIELDS fact="true" status="impl/done">Single-line modal fields stay lightweight single-line inputs and are not built on the widget: the Files prompts (new file, new directory, rename, copy or move destination, chmod, link and the command line) and fields such as Commit's changelist, shelf-title and filter inputs and the Branches name fields (owner decision, CONTRACT).</CMT-SINGLE-LINE-FIELDS></p>
+    <p><CMT-MESSAGE-BUDGET fact="true" status="impl/done">Typing one character into the focused Commit message stays within the latency gate's Commit Message budget (8 ms p95, 450 B per frame); the buffer keeps surface fill off so unchanged cells add no bytes.</CMT-MESSAGE-BUDGET></p>
+    <commit-message-buf title="Commit message buffer">
+      <p><CMT-MESSAGE-BUF-TYPE fact="true" status="impl/done">The message buffer starts empty, with no file path and an undo depth of 100 entries. It draws with the widget chrome off (no gutter, no right margin, no status bar) and without surface fill, and paints no caret until a focused draw.</CMT-MESSAGE-BUF-TYPE></p>
+      <p><CMT-SUBJECT-COUNTER fact="true" status="impl/done">The message panel title counts the subject: `Commit message {n}/72` / `Сообщение коммита {n}/72` with `n` the display width of the message's first line, followed by ` ~` when `n &gt; 50` and ` !` when `n &gt; 72`.</CMT-SUBJECT-COUNTER></p>
+      <p><CMT-SET-LINES-RULE fact="true" status="impl/done">Loading lines into the message buffer replaces the whole text with the lines joined by LF and keeps the 100-entry undo limit: the cursor is at (0, 0), the scroll top is 0, the undo history is empty and the caret is not painted until the next focused draw.</CMT-SET-LINES-RULE></p>
+      <CMT-ATOMIC-INSERT title="Paste and prefill as one undo step" kind="req" key="CMT-ATOMIC-INSERT">
+        <p><CMT-ATOMIC-INSERT-RULE fact="true" status="impl/done">An insert into the message keeps `\n`, drops every other control character and does nothing when nothing is left. It replaces the primary selection with the cleaned text as one undo step, leaves the caret after the inserted text and keeps the current scroll top. Terminal paste events into the focused message and the amend prefill, which is inserted only while the message is blank, are such inserts; `EditorCommand::Paste` (Ctrl+V) stays the widget's own clipboard paste. Successive edits stay separate undo steps, and Ctrl+Z and Ctrl+Y both work.</CMT-ATOMIC-INSERT-RULE></p>
+        <CMT-ATOMIC-INSERT-S1 title="Enter and a paste undo separately" kind="scenario" key="CMT-ATOMIC-INSERT-S1">
+          <list ordered="false">
+            <item>**GIVEN** the Commit screen at 60×24</item>
+            <item>**WHEN** Ctrl+K focuses the message, `ж` is typed, Enter is pressed and the terminal pastes `"body\nlast"`</item>
+            <item>**THEN** the text is `"ж\nbody\nlast"`</item>
+            <item>**WHEN** Ctrl+Z is pressed</item>
+            <item>**THEN** the text is `"ж\n"`</item>
+            <item>**WHEN** Ctrl+Z is pressed again</item>
+            <item>**THEN** the text is `"ж"`</item>
+          </list>
+        </CMT-ATOMIC-INSERT-S1>
+      </CMT-ATOMIC-INSERT>
+      <CMT-MESSAGE-KEYS title="Message keys" kind="req" key="CMT-MESSAGE-KEYS">
+        <p><CMT-MESSAGE-KEYS-RULE fact="true" status="impl/done">Message keys resolve through the default editor keymap (`Keymap::default_editor()`), with Ctrl+Shift+`Z` and Ctrl+Shift+`K` matched whether the terminal reports the letter in upper or lower case. Save, Close, Find, Replace, GotoLine and ToggleMinimap are ignored so those shortcuts stay with the Commit screen; LastEditLocation (Alt+E) resolves but does nothing; every other command (editing, movement, selection, clipboard, undo, redo) runs on the buffer. So a character typed without Ctrl or Alt inserts itself, Enter inserts a newline, Ctrl+Z undoes, Ctrl+Y and Ctrl+Shift+Z redo, Ctrl+Left and Ctrl+Right jump by word and Shift with an arrow selects.</CMT-MESSAGE-KEYS-RULE></p>
+        <CMT-MESSAGE-KEYS-S1 title="Word jump, selection, redo and atomic paste undo" kind="scenario" key="CMT-MESSAGE-KEYS-S1">
+          <list ordered="false">
+            <item>**GIVEN** `CommitMessageBuf::default()` after `insert("alpha beta")`</item>
+            <item>**THEN** the text is `"alpha beta"`</item>
+            <item>**WHEN** Ctrl+Left, Shift+Right four times and Shift+`'X'` are pressed</item>
+            <item>**THEN** the text is `"alpha X"`</item>
+            <item>**WHEN** Ctrl+`'z'` is pressed</item>
+            <item>**THEN** the text is `"alpha beta"`</item>
+            <item>**WHEN** Ctrl+`'y'` is pressed</item>
+            <item>**THEN** the text is `"alpha X"`</item>
+            <item>**WHEN** `insert("\nbody\nlast")` runs</item>
+            <item>**THEN** `line_count() == 3` and the text is `"alpha X\nbody\nlast"`</item>
+            <item>**WHEN** Ctrl+`'z'` is pressed</item>
+            <item>**THEN** the text is `"alpha X"` and `line_count() == 1`</item>
+          </list>
+        </CMT-MESSAGE-KEYS-S1>
+      </CMT-MESSAGE-KEYS>
+      <CMT-MESSAGE-DRAW title="Drawing the message" kind="req" key="CMT-MESSAGE-DRAW">
+        <p><CMT-MESSAGE-DRAW-RULE fact="true" status="impl/done">The message keeps the cursor line visible, scrolling only as far as needed, and paints the caret only when focused. The Commit screen draws the message inside its counter-titled panel, focused when the Commit focus is Message and no overlay is open. For a left-column height `h` the message box is 6 rows (at most `h - 8`) when `h &lt; 20`, otherwise the message's line count (at least 1) + 2 clamped to `7..=max(7, h / 3)` and at most `h - 8`.</CMT-MESSAGE-DRAW-RULE></p>
+        <CMT-MESSAGE-DRAW-S1 title="Scroll and caret only when focused" kind="scenario" key="CMT-MESSAGE-DRAW-S1">
+          <list ordered="false">
+            <item>**GIVEN** `set_lines(["l1", "l2", "l3", "l4", "l5"])`</item>
+            <item>**WHEN** Down is pressed four times</item>
+            <item>**THEN** `cursor_row_col().0 == 4`</item>
+            <item>**WHEN** the buffer is drawn with `Theme(MisanthropicDark, T3)` into `Rect(0, 0, 20, 2)`, once focused and once unfocused</item>
+            <item>**THEN** the focused text contains `"l5"` (the viewport scrolled) and the focused buffer differs from the unfocused one (the caret is painted only when focused)</item>
+          </list>
+        </CMT-MESSAGE-DRAW-S1>
+      </CMT-MESSAGE-DRAW>
+    </commit-message-buf>
+    <commit-conflict-resolver title="Conflict resolver chunk editor">
+      <p><CMT-CONFLICT-CHUNK-EDITOR fact="true" status="impl/done">In the ConflictResolver, `e` on a chunk opens a `CommitMessageBuf` loaded with the chunk's result lines, resets horizontal scroll and moves to the result pane; while it is open every key except the finishing ones goes to the buffer. The resolver draws the edited lines with its own line painter, not the widget, marking the caret with `|`. The footer hint reads `Edit result · Esc: finish · Enter: new line` / `Правка результата · Esc: готово · Enter: новая строка`.</CMT-CONFLICT-CHUNK-EDITOR></p>
+      <p><CMT-CONFLICT-FINISH fact="true" status="impl/done">Esc or Ctrl+E finishes a chunk edit: the chunk's result becomes the edited lines and the chunk counts as resolved (edited) only when no line contains a conflict marker (`&lt;&lt;&lt;&lt;&lt;&lt;&lt;`, `|||||||`, `=======`, `&gt;&gt;&gt;&gt;&gt;&gt;&gt;`); otherwise it stays unresolved with the notice `Remove conflict markers first` / `Сначала удалите маркеры конфликта`. Ctrl+S during the edit does not save; it shows `Finish editing with Esc first` / `Сначала завершите правку клавишей Esc`.</CMT-CONFLICT-FINISH></p>
+    </commit-conflict-resolver>
+    <commit-screen-buttons title="Commit buttons and layout">
+      <p><CMT-BUTTON-STYLES fact="true" status="impl/done">Each Commit button is styled `dim` when the commit is disabled, `row_selection` when the focus is on Buttons and that button is selected, and `text` otherwise; the whole button block is `dim` when disabled and `text` otherwise.</CMT-BUTTON-STYLES></p>
+      <p><CMT-BUTTON-AREA fact="true" status="impl/done">The button area is as tall as the button block, at most `h - 8` and at least 3 rows, below a changes panel of at least 6 rows and the message box. A left pane that fits both buttons on one row (a 45-column pane at 120×36, a 60-column single column at 60×24) therefore uses 4 lines (Amend, blank, buttons, reason) and a pane too narrow for one row (38 columns at 100×24 with `Ctrl+Enter`) uses 5 (Amend, blank, Commit, Commit and Push, reason), so the reason row is not clipped.</CMT-BUTTON-AREA></p>
+      <p><CMT-LAYOUT-GEOMETRY fact="true" status="impl/done">The Commit screen uses a single column when its width is at most 64 columns (and while the diff is zoomed with Diff focus); otherwise the left pane is `width · 38 / 100` clamped to `32..=50`, or `32..=60` when the keyboard check has confirmed that the terminal delivers `Ctrl+Shift+K` (the push hint is shown): 100 columns give 38, 120 give 45 and 180 with the hint give 60.</CMT-LAYOUT-GEOMETRY></p>
+      <CMT-BUTTON-LABELS title="Button labels" kind="req" key="CMT-BUTTON-LABELS">
+        <p><CMT-BUTTON-LABELS-RULE fact="true" status="impl/done">The left column shows the Amend checkbox `[ ] Amend (Alt+M)` or `[x] Amend (Alt+M)` (RU `[ ] Дополнить последний (Alt+M)`) and two buttons: `[ Commit (&lt;key&gt;) ]`, or `[ Amend (&lt;key&gt;) ]` while amend is on (RU `[ Коммит (&lt;key&gt;) ]` / `[ Дополнить (&lt;key&gt;) ]`), and `[ Commit and Push ]` (RU `[ Коммит и отправка ]`, matching the message hint). On T0 disabled buttons render as text without brackets: `(Commit: unavailable)` / `(Коммит: недоступно)` (or the Amend action) and `(Commit and Push)` / `(Коммит и отправка)`. The submit, amend and push keys come from the keymap registry (`shortcut("commit" | "amend" | "push", default)`, PROP-102) with the defaults `Alt+M` for amend and `Ctrl+Shift+K` for push.</CMT-BUTTON-LABELS-RULE></p>
+        <CMT-BUTTON-LABELS-S1 title="Russian labels match the hint" kind="scenario" key="CMT-BUTTON-LABELS-S1">
+          <list ordered="false">
+            <item>**GIVEN** message focus, RU, the submit key `Ctrl+S`, at 80×24 and at 120×36</item>
+            <item>**WHEN** the Commit screen is drawn</item>
+            <item>**THEN** the frame contains `[ Коммит (Ctrl+S) ]`, `[ Коммит и отправка ]` and `Ctrl+Shift+K: коммит и отправка`, and does not contain `[ Коммит и Push ]`</item>
+          </list>
+        </CMT-BUTTON-LABELS-S1>
+      </CMT-BUTTON-LABELS>
+      <CMT-BUTTON-ROWS title="Button rows" kind="req" key="CMT-BUTTON-ROWS">
+        <p><CMT-BUTTON-ROWS-RULE fact="true" status="impl/done">The button block holds: row 0, the left-aligned Amend checkbox; row 1, a blank line; then the buttons; then the reason. When the keyboard check has confirmed that the terminal delivers `Ctrl+Shift+K`, ` (Ctrl+Shift+K)` is appended to the second button only if `first_w + 2 + second_w + hint ≤ width`. The gap is 4 spaces when `first_w + 4 + second_w ≤ width`, else 2. When `first_w + gap + second_w ≤ width` both buttons share one row prefixed with `(width - total_w) / 2` spaces (saturating), centring it in the left column; otherwise each button gets its own row centred with `(width - w) / 2` leading spaces. The reason row is always below the buttons: with Diff focus only the disabled reason, otherwise an explicit notice before the disabled reason (for example `Mark files to commit` / `Отметьте файлы для коммита`), fitted to the width, cleaned and passed through the tier display transform; while staging is active, the commit is disabled and no notice is set, the reason word-wraps over several rows.</CMT-BUTTON-ROWS-RULE></p>
+        <CMT-BUTTON-ROWS-S1 title="Blank row after Amend and a centred button row" kind="scenario" key="CMT-BUTTON-ROWS-S1">
+          <list ordered="false">
+            <item>**GIVEN** a default `CommitScreenState` and the default theme</item>
+            <item>**WHEN** `button_lines(state, 50, theme, En, "Ctrl+S", Some("Mark files to commit"))` runs</item>
+            <item>**THEN** it returns 4 lines: row 0 starts with `[ ] Amend`; row 1 is blank; row 2 contains `[ Commit (Ctrl+S) ]` and `[ Commit and Push ]` with (50 − 42) / 2 = 4 leading spaces (19 + 4 + 19 = 42); row 3 contains the reason</item>
+          </list>
+        </CMT-BUTTON-ROWS-S1>
+        <CMT-BUTTON-ROWS-S2 title="Narrow single column" kind="scenario" key="CMT-BUTTON-ROWS-S2">
+          <list ordered="false">
+            <item>**GIVEN** a seeded Commit state, an area of 60×24 and the submit key `Ctrl+Enter`</item>
+            <item>**WHEN** the screen is drawn</item>
+            <item>**THEN** it contains `[ ] Amend`, `[ Commit (Ctrl+Enter) ]` and `[ Commit and Push ]`, and Commit's row is at least two rows below Amend's (the 60-column single column fits 23 + 4 + 19 = 46 cells on one row)</item>
+          </list>
+        </CMT-BUTTON-ROWS-S2>
+        <CMT-BUTTON-ROWS-S3 title="38-column pane wraps the buttons" kind="scenario" key="CMT-BUTTON-ROWS-S3">
+          <list ordered="false">
+            <item>**GIVEN** a seeded Commit state with the notice `Check notice`, an area of 100×24, the submit key `Ctrl+Enter` and a left pane of 100 · 38 / 100 = 38 columns</item>
+            <item>**WHEN** the screen is drawn</item>
+            <item>**THEN** the row after Amend is blank; Amend + 2 holds `[ Commit (Ctrl+Enter) ]` after 7 spaces (⌊(38 − 23) / 2⌋); Amend + 3 holds `[ Commit and Push ]` after 9 spaces (⌊(38 − 19) / 2⌋); Amend + 4 holds `Check notice` (23 + 2 + 19 = 44 &gt; 38, so the buttons wrap)</item>
+          </list>
+        </CMT-BUTTON-ROWS-S3>
+        <CMT-BUTTON-ROWS-S4 title="Wide panes keep one row" kind="scenario" key="CMT-BUTTON-ROWS-S4">
+          <list ordered="false">
+            <item>**GIVEN** a 120-column Commit screen (a 45-column pane) and a 180-column screen with the push hint (a 60-column pane)</item>
+            <item>**WHEN** the button rows are built with `Ctrl+Enter`</item>
+            <item>**THEN** at 45 columns 23 + 2 + 19 = 44 fits one row with the 2-space gap, and at 60 columns 23 + 2 + 19 + 15 = 59 fits one row with the hint</item>
+          </list>
+        </CMT-BUTTON-ROWS-S4>
+      </CMT-BUTTON-ROWS>
+    </commit-screen-buttons>
+  </commit>
+</spec>

@@ -1,5 +1,5 @@
 #![deny(unsafe_code)]
-use super::Session;
+use super::{Session, TermSize};
 use crate::term::Terminal;
 use std::{
     collections::BTreeMap,
@@ -103,7 +103,7 @@ fn encode_env_block(vars: &BTreeMap<String, String>) -> io::Result<Vec<u16>> {
 pub struct Pty {
     pid: u32,
     exit_code: Option<u32>,
-    last_size: (u16, u16),
+    last_size: TermSize,
     process: OwnedHandle,
     job: Option<OwnedHandle>,
     console: Option<Console>,
@@ -240,6 +240,7 @@ impl Pty {
             check(InitializeProcThreadAttributeList(attrs, 1, 0, &mut bytes))?;
             let mut startup = STARTUPINFOEXW::default();
             startup.StartupInfo.cb = size_of_val(&startup) as u32;
+            startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
             startup.lpAttributeList = attrs;
             let mut pi = PROCESS_INFORMATION::default();
             let result = check(UpdateProcThreadAttribute(
@@ -279,7 +280,7 @@ impl Pty {
             Ok(Self {
                 pid: pi.dwProcessId,
                 exit_code: None,
-                last_size: (cols, rows),
+                last_size: TermSize::cells(cols, rows),
                 process,
                 job: Some(job),
                 console: Some(console),
@@ -291,6 +292,12 @@ impl Pty {
     }
     pub fn pid(&self) -> u32 {
         self.pid
+    }
+    pub fn foreground(&self) -> io::Result<Option<String>> {
+        if self.status(0)?.is_some() {
+            return Ok(None);
+        }
+        super::observe::process_name(self.pid).map(Some)
     }
     pub fn try_wait(&mut self) -> io::Result<Option<u32>> {
         if let Some(code) = self.exit_code {
@@ -352,6 +359,9 @@ impl Drop for Pty {
     }
 }
 impl Session for Pty {
+    fn foreground(&self) -> io::Result<Option<String>> {
+        self.foreground()
+    }
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         self.input.write(data)
     }
@@ -361,25 +371,31 @@ impl Session for Pty {
     fn screen(&self) -> Arc<Mutex<Terminal>> {
         self.terminal.clone()
     }
+    fn resize(&mut self, c: u16, r: u16) -> io::Result<()> {
+        self.resize_size(TermSize::cells(c, r))
+    }
     #[specmark::spec(
         deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
         reason = "unsafe-gate: resize the exclusively borrowed pseudoconsole"
     )]
     #[allow(unsafe_code)]
-    fn resize(&mut self, c: u16, r: u16) -> io::Result<()> {
-        if self.last_size == (c, r) {
+    fn resize_size(&mut self, size: TermSize) -> io::Result<()> {
+        if self.last_size == size {
             return Ok(());
         }
         let console = self.console.as_ref().ok_or(io::ErrorKind::BrokenPipe)?;
-        let hr = unsafe { ResizePseudoConsole(console.0, dims(c, r)?) };
-        if hr < 0 {
-            return Err(io::Error::from_raw_os_error(hr));
+        let (c, r) = (size.cols, size.rows);
+        if (c, r) != (self.last_size.cols, self.last_size.rows) {
+            let hr = unsafe { ResizePseudoConsole(console.0, dims(c, r)?) };
+            if hr < 0 {
+                return Err(io::Error::from_raw_os_error(hr));
+            }
         }
         self.terminal
             .lock()
             .map_err(|_| io::ErrorKind::Other)?
-            .resize(c.into(), r.into(), true);
-        self.last_size = (c, r);
+            .resize_size(size, true);
+        self.last_size = size;
         Ok(())
     }
 }
