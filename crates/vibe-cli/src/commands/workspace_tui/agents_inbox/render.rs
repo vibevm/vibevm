@@ -92,6 +92,57 @@ fn clip_ellipsis(text: &str, max: usize, ascii: bool) -> String {
     out
 }
 
+fn wrap_preview(text: &str, max_width: usize, max_lines: usize, ascii: bool) -> Vec<String> {
+    use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+    if max_width == 0 || max_lines == 0 {
+        return Vec::new();
+    }
+    let mut wrapped = Vec::new();
+    for raw in text.lines() {
+        if raw.trim().is_empty() {
+            wrapped.push(String::new());
+            continue;
+        }
+        let mut line = String::new();
+        let mut used = 0;
+        for word in raw.split_whitespace() {
+            let ww = UnicodeWidthStr::width(word);
+            if used > 0 && used + 1 + ww <= max_width {
+                line.push(' ');
+                line.push_str(word);
+                used += 1 + ww;
+                continue;
+            }
+            if used > 0 {
+                wrapped.push(std::mem::take(&mut line));
+                used = 0;
+            }
+            if ww <= max_width {
+                line.push_str(word);
+                used = ww;
+                continue;
+            }
+            for ch in word.chars() {
+                let cw = UnicodeWidthChar::width(ch).unwrap_or(0);
+                if used > 0 && used + cw > max_width {
+                    wrapped.push(std::mem::take(&mut line));
+                    used = 0;
+                }
+                line.push(ch);
+                used += cw;
+            }
+        }
+        if !line.is_empty() {
+            wrapped.push(line);
+        }
+    }
+    if wrapped.len() > max_lines {
+        let rest = wrapped.split_off(max_lines - 1).join(" ");
+        wrapped.push(clip_ellipsis(&rest, max_width, ascii));
+    }
+    wrapped
+}
+
 /// Preview lines are supplied by the owning viewport for this event only.
 pub(crate) fn draw(
     area: Rect,
@@ -218,14 +269,20 @@ pub(crate) fn draw(
         put(px, y, 1, if ascii { "|" } else { "│" }, iris)
     }
     let card = inbox.rows.get(inbox.cursor).and_then(|r| r.suggestion(l));
+    let preview_width = usize::from(pw.saturating_sub(2));
+    let preview_lines = usize::from(height.saturating_sub(py + 2));
     if let Some(card) = &card {
         put(px + 2, py, pw, card.title, iris);
-        for (n, line) in format_agent_detail(card.summary, l)
-            .lines()
-            .take(usize::from(height.saturating_sub(py + 2)))
+        let safe = super::super::agents_bridge::display_text(
+            &format_agent_detail(card.summary, l),
+            ascii,
+            l,
+        );
+        for (n, line) in wrap_preview(&safe, preview_width, preview_lines, ascii)
+            .into_iter()
             .enumerate()
         {
-            put(px + 2, py + 1 + n as u16, pw, line, theme.text());
+            put(px + 2, py + 1 + n as u16, pw, &line, theme.text());
         }
         put(
             px + 2,
@@ -252,12 +309,13 @@ pub(crate) fn draw(
                     .map(|p| p.1)
             })
             .unwrap_or_else(|| detail(r));
-        for (n, s) in format_agent_detail(text, l)
-            .lines()
-            .take(usize::from(height.saturating_sub(py + 2)))
+        let safe =
+            super::super::agents_bridge::display_text(&format_agent_detail(text, l), ascii, l);
+        for (n, s) in wrap_preview(&safe, preview_width, preview_lines, ascii)
+            .into_iter()
             .enumerate()
         {
-            put(px + 2, py + 1 + n as u16, pw, s, theme.text())
+            put(px + 2, py + 1 + n as u16, pw, &s, theme.text())
         }
         if r.asking() {
             put(
