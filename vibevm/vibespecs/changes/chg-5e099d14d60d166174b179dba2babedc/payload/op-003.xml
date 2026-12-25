@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <GRIDS title="Free grids and floating windows (§3.9, §3.12)">
+    <p>Round-trip free rectangles on 1–12 columns by 1–8 rows with vmx1: preserving gaps and overlap order. Show wallpaper in gaps. Export tmux layouts only for recursively cuttable exact covers. Gate repository grid start_cmd on L2 trust. Ctrl+B G moves to a slot; lowercase g retains the move table. Ctrl+B h minimizes to a Dock pill on a floating desktop or a one-row bottom zone on a tiled desktop. Ctrl+B H restores the last minimized window at its saved anchor; only settings control Dock visibility. Ctrl+B F or Ctrl+B @ toggles floating even over tiles. Preview edge snaps during drag and resize the PTY only on release through the calm scheduler.</p>
+  </GRIDS>
+</spec>

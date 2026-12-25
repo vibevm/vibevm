@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <SYSTEM-CATALOG title="Optional system launchers extending PROP-059#launch-points (D9)">
+    <p>LauncherSource::System is a read-only supplement to the home catalog, not an installation or a second inventory. The host injects paths and probes for XDG .desktop entries, macOS .app bundles, Windows .lnk and App Paths, and PATH executables. vibe-app reads no ambient environment. A curated Known-TUI table identifies terminal applications without overriding package declarations. Pin, hide and usage records for system:* keys belong to the user layer, never to host entries. With include_system false by default, skip discovery and omit the optional system array from vibe-app-launchers-all/2 (JTD optionalProperties, skip_serializing_if). Opted-in clients may request that array. vibemux caches results by revision and refreshes in the background. Launch opens in under 100 ms even on a cold scan, displays stale results immediately when available and updates in place.</p>
+  </SYSTEM-CATALOG>
+</spec>
