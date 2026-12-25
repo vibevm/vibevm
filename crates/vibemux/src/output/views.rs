@@ -15,6 +15,8 @@ use vibe_mux::{
     wm::{self, FrameProjection},
 };
 use vibe_tui_kit::{UiLang, widgets::RibbonMode};
+#[cfg(test)]
+mod s1_acceptance_frames;
 mod surface;
 pub(crate) use surface::panes;
 mod config;

@@ -253,7 +253,7 @@ fn localized_badges_and_physical_fallback() {
     use vibe_tui_kit::UiLang::*;
     use vibemux::shell::desktop::ribbon::key_tips;
     let t = Instant::now();
-    for (lang, badges, fallback) in [(En, "DWLCSVT", "ВЦДСЫМЕ"), (Ru, "СОКЕВН", "CJRTDY")]
+    for (lang, badges, fallback) in [(En, "DWLCSVT", "ВЦДСЫМЕ"), (Ru, "СОЛКЕВН", "CJKRTDY")]
     {
         let mut r = InputRouter::default().with_tips(key_tips(lang));
         for (tab, alt) in badges.chars().zip(fallback.chars()) {
@@ -280,6 +280,40 @@ fn localized_badges_and_physical_fallback() {
         prefix(&mut r, t);
         key(&mut r, plain(K::Char('g')), t);
         assert_eq!(r.table(), KeyTable::Move);
+    }
+}
+
+#[test]
+fn no_tab_badge_collides_with_prefix_binding() {
+    use std::collections::BTreeSet;
+    use vibe_tui_kit::{UiLang::*, keymap_bridge::event_to_key_with_repeat};
+    use vibemux::shell::desktop::ribbon::key_tips;
+
+    let t = Instant::now();
+    for (lang, opposite) in [(En, 'А'..='Я'), (Ru, 'A'..='Z')] {
+        let tips = key_tips(lang);
+        let tabs: BTreeSet<_> = tips.iter().map(|tip| tip.tab).collect();
+        assert_eq!(tabs.len(), 7);
+        let mut r = InputRouter::default().with_tips(tips);
+        for tab in tabs {
+            let physical = |ch| event_to_key_with_repeat(&KeyEvent::new(K::Char(ch), M::SHIFT));
+            let key_id = physical(tab).expect("mapped tab badge");
+            let alt = opposite
+                .clone()
+                .find(|&ch| physical(ch).as_ref() == Some(&key_id))
+                .expect("opposite layout key");
+            for ch in [tab, alt] {
+                for mods in [M::NONE, M::SHIFT] {
+                    prefix(&mut r, t);
+                    assert_eq!(
+                        shell(key(&mut r, KeyEvent::new(K::Char(ch), mods), t)),
+                        RibbonTab(tab),
+                        "{lang:?} {ch} {mods:?}"
+                    );
+                    key(&mut r, plain(K::Esc), t);
+                }
+            }
+        }
     }
 }
 

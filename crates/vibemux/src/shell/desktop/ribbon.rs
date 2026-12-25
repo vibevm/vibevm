@@ -72,7 +72,7 @@ const TABS: &[(Entry, &[Entry])] = &[
         ],
     ),
     (
-        Entry("Layout", "Раскладка", "Р", "L", ""),
+        Entry("Layout", "Раскладка", "Л", "L", ""),
         &[Entry("Grids", "Сетки", "▥", "g", "grid-picker")],
     ),
     (

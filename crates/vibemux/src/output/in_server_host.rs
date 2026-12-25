@@ -178,7 +178,7 @@ impl ClientHost for Host {
 
 /// One actor turn. Hold the terminal effects locally until tick succeeds.
 #[allow(clippy::too_many_arguments)]
-fn dispatch(
+pub(super) fn dispatch(
     shell: &mut ShellHost,
     model: &Arc<ModelSnapshot>,
     d: Display,
