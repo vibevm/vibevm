@@ -1,4 +1,5 @@
 #![deny(unsafe_code)]
+use super::ShellMark;
 use std::{collections::VecDeque, sync::Arc};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
@@ -29,18 +30,24 @@ pub struct Cell {
     pub link: Option<Arc<str>>,
 }
 impl Cell {
-    fn width(&self) -> usize {
+    pub(super) fn width(&self) -> usize {
         self.text.width().clamp(1, 2)
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RowMark {
+    pub col: usize,
+    pub mark: ShellMark,
+}
 #[derive(Clone, Debug, Default)]
 pub struct Row {
+    pub marks: Vec<RowMark>,
     pub cells: Vec<Cell>,
     pub wrapped: bool,
     pub(super) image: Option<(u64, u16)>,
 }
 impl Row {
-    fn clear(&mut self, mut a: usize, mut b: usize) {
+    pub(super) fn clear(&mut self, mut a: usize, mut b: usize) {
         if self.cells.get(a).is_some_and(|c| c.continuation) {
             a = a.saturating_sub(1)
         }
@@ -90,7 +97,9 @@ pub struct Grid {
     pub(super) saved: (usize, usize, Style),
     pub(super) top: usize,
     pub(super) bottom: usize,
-    limit: usize,
+    pub(super) limit: usize,
+    // Distance above the viewport when reflow pushes a saved cursor into history.
+    pub(super) saved_back: usize,
     pub(super) keyboard: Vec<u16>,
     pub(super) style: Style,
 }
@@ -106,6 +115,7 @@ impl Grid {
             top: 0,
             bottom: height - 1,
             limit,
+            saved_back: 0,
             keyboard: vec![0],
             style: Style::default(),
         }
@@ -158,6 +168,7 @@ impl Grid {
             .join("\n")
     }
     pub(super) fn save(&mut self) {
+        self.saved_back = 0;
         self.saved = (self.x, self.y, self.style)
     }
     pub(super) fn restore(&mut self) {
@@ -202,9 +213,16 @@ impl Grid {
             let mut combined = p.clone();
             combined.text.push(c);
             if combined.text.graphemes(true).count() == 1 {
-                if combined.text.len() <= 128 && prev + combined.width() <= self.cols {
-                    self.x = row.place(prev, combined)
+                if combined.text.len() > 128 {
+                    return;
                 }
+                if prev + combined.width() > self.cols {
+                    row.clear(prev, self.cols);
+                    row.wrapped = true;
+                    self.newline();
+                    prev = 0;
+                }
+                self.x = self.rows[self.y].place(prev, combined);
                 return;
             }
         }
@@ -241,77 +259,5 @@ impl Grid {
             3 if screen => self.history.clear(),
             _ => (),
         }
-    }
-    pub(super) fn resize(&mut self, cols: usize, height: usize, pull: bool) {
-        let mut all = std::mem::take(&mut self.history);
-        let cursor = all.len() + self.y;
-        let old_history = all.len();
-        all.extend(std::mem::take(&mut self.rows));
-        if pull && cols != self.cols {
-            let mut packed = VecDeque::new();
-            let mut line = Row::default();
-            let mut pos = None;
-            for (i, mut row) in all.into_iter().enumerate() {
-                if i == cursor && row.cells.len() < self.x {
-                    row.cells.resize(self.x, Cell::default())
-                }
-                for (j, cell) in row.cells.into_iter().enumerate() {
-                    if cell.continuation {
-                        continue;
-                    }
-                    let mut x = line.cells.len();
-                    if x + cell.width() > cols {
-                        line.wrapped = true;
-                        packed.push_back(std::mem::take(&mut line));
-                        x = 0
-                    }
-                    if i == cursor && j == self.x {
-                        pos = Some((packed.len(), x))
-                    }
-                    line.place(x, cell);
-                }
-                if i == cursor && pos.is_none() {
-                    pos = Some((packed.len(), line.cells.len()))
-                }
-                if !row.wrapped {
-                    packed.push_back(std::mem::take(&mut line))
-                }
-            }
-            if !line.cells.is_empty() {
-                packed.push_back(line)
-            }
-            let (y, x) = pos.unwrap_or_default();
-            self.x = x;
-            self.y = y;
-            all = packed;
-        } else {
-            if cols != self.cols {
-                for row in &mut all {
-                    // Rows are sparse; clear also removes a split wide glyph.
-                    row.clear(cols, row.cells.len());
-                    row.wrapped = false;
-                }
-                self.x = self.x.min(cols.saturating_sub(1));
-            }
-            self.y = cursor
-        }
-        while all.len() > height
-            && all.len() > self.y + 1
-            && all.back().is_some_and(|r| r.cells.is_empty())
-        {
-            all.pop_back();
-        }
-        let mut split = all.len().saturating_sub(height);
-        if !pull {
-            split = split.max(old_history)
-        }
-        self.rows = all.split_off(split).into();
-        self.rows.resize(height, Row::default());
-        self.y = self.y.saturating_sub(split).min(height - 1);
-        all.drain(..all.len().saturating_sub(self.limit));
-        self.history = all;
-        self.cols = cols;
-        self.top = 0;
-        self.bottom = height - 1;
     }
 }
