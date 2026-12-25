@@ -13,6 +13,7 @@ pub(crate) struct Pointer {
     pub dock_focus: Option<WindowId>,
     pub submenu: Option<usize>,
     pub(super) move_undo: Vec<super::surface::MoveUndo>,
+    pub(super) initial: Option<FrameProjection>,
     pub moving: Option<(PaneId, R)>,
     last_title: Option<(WindowId, Instant)>,
     pub dock_revealed: bool,

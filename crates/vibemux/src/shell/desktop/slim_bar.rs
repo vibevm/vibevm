@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Desktop strip and an optional size-owner banner.
 use crate::{
     compositor::{CompositorLayer, LayerSurface},
@@ -244,17 +245,24 @@ pub(crate) fn live(
         let begin = x;
         let selected = i == current;
         let mut mark = "";
+        let mut failed = 0;
         for p in model.panes.values().filter(|p| p.window == link.window) {
+            if p.exit_code.is_some_and(|c| c != 0) {
+                failed += 1;
+            }
             if p.bell {
                 mark = "!";
-                break;
-            }
-            if p.activity {
+            } else if p.activity && mark.is_empty() {
                 mark = "●";
             }
         }
+        let failure = format!("× {failed}");
+        if failed > 0 {
+            mark = &failure;
+        }
         let slot = (end - x - 1) / ((first + shown - i) as u16);
         let gap = if slot >= 13 { 3 } else { 1 };
+        let mark_w = width(mark).min(slot.saturating_sub(gap + if tiny { 1 } else { 3 }));
         paint(
             x,
             1,
@@ -276,7 +284,7 @@ pub(crate) fn live(
                 );
             }
             x += 1;
-            let n = width(&name).min(slot - 2 - gap - 2 * width(mark));
+            let n = width(&name).min(slot.saturating_sub(2 + gap + mark_w + u16::from(mark_w > 0)));
             paint(
                 x,
                 n,
@@ -285,19 +293,19 @@ pub(crate) fn live(
             );
             x += n;
         }
-        if !mark.is_empty() {
+        if mark_w > 0 {
             x += u16::from(!tiny);
             paint(
                 x,
-                1,
+                mark_w,
                 mark,
-                if mark == "!" {
+                if mark == "!" || failed > 0 {
                     bold(color(RED))
                 } else {
                     color(AMBER)
                 },
             );
-            x += 1;
+            x += mark_w;
         }
         x += gap;
         hits.push((

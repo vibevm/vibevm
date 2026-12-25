@@ -314,28 +314,10 @@ pub fn blit_grid_at(
     let inner_w = buf.area.width.saturating_sub(2 * margin) as usize;
     let inner_h = buf.area.height.saturating_sub(2 * margin) as usize;
     let start = (grid.y + 1).saturating_sub(inner_h);
-    let ink = |c: Ink| match c {
-        Ink::Default => Color::Reset,
-        Ink::Indexed(i) => Color::Indexed(i),
-        Ink::Rgb(r, g, b) => Color::Rgb(r, g, b),
-    };
     for (y, row) in grid.rows.iter().skip(start).take(inner_h).enumerate() {
         for (x, c) in row.cells.iter().take(inner_w).enumerate() {
             let cell = &mut buf[(x as u16 + margin, y as u16 + margin)];
-            let s = c.style;
-            cell.set_symbol(&c.text).set_fg(ink(s.fg)).set_bg(ink(s.bg));
-            for (yes, flag) in [
-                (s.bold, Modifier::BOLD),
-                (s.dim, Modifier::DIM),
-                (s.italic, Modifier::ITALIC),
-                (s.underline, Modifier::UNDERLINED),
-                (s.reverse, Modifier::REVERSED),
-                (s.strike, Modifier::CROSSED_OUT),
-            ] {
-                if yes {
-                    cell.modifier.insert(flag);
-                }
-            }
+            paint_cell(cell, c);
         }
     }
     if active && scroll_offset == 0 && grid.x < inner_w && grid.y.saturating_sub(start) < inner_h {
@@ -421,4 +403,28 @@ fn remote_canvas_preserves_geometry_and_marks_clipped_axes() {
     assert_eq!(small[(0, 0)].symbol(), "A");
     assert_eq!(small[(5, 1)].symbol(), "▸");
     assert_eq!(small[(3, 2)].symbol(), "▾");
+}
+fn paint_cell(cell: &mut Cell, c: &vibe_mux::term::Cell) {
+    let ink = |c: Ink| match c {
+        Ink::Default => Color::Reset,
+        Ink::Indexed(i) => Color::Indexed(i),
+        Ink::Rgb(r, g, b) => Color::Rgb(r, g, b),
+    };
+    let s = c.style;
+    cell.set_symbol(&c.text).set_fg(ink(s.fg));
+    if s.bg != Ink::Default {
+        cell.set_bg(ink(s.bg));
+    }
+    for (yes, flag) in [
+        (s.bold, Modifier::BOLD),
+        (s.dim, Modifier::DIM),
+        (s.italic, Modifier::ITALIC),
+        (s.underline, Modifier::UNDERLINED),
+        (s.reverse, Modifier::REVERSED),
+        (s.strike, Modifier::CROSSED_OUT),
+    ] {
+        if yes {
+            cell.modifier.insert(flag);
+        }
+    }
 }

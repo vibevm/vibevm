@@ -336,10 +336,10 @@ fn gallery(installed: bool) {
             .search
             .surface(d.width, d.height, d.tier, d.lang)
             .rect;
-        assert!(live.rows[usize::from(a.y + 13)].contains(footer));
-        for row in [28, 13] {
+        assert!(live.rows[usize::from(a.y + 28)].contains(footer));
+        for row in [13, 28] {
             live.tick(format!("\x1b[<0;{};{}M", a.x + 42, a.y + row).as_bytes());
-            assert_eq!(live.views.catalog.as_ref().unwrap().show_all, row == 13);
+            assert_eq!(live.views.catalog.as_ref().unwrap().show_all, row == 28);
         }
     }
 }

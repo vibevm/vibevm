@@ -1,6 +1,5 @@
 #![deny(unsafe_code)]
-use super::{Hit, Paint, UiLang};
-use vibe_tui_kit::theme::palette::{CARD, DIM, FAINT};
+use super::{Hit, UiLang};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Section {
@@ -22,28 +21,31 @@ pub(super) fn add_tile(hits: &mut Vec<Hit>, l: UiLang) {
         local: false,
     });
 }
-pub(super) fn empty_message(p: &mut Paint) {
-    let l = p.l;
-    let y = 7;
-    p.text(
-        3,
-        y,
-        l.tr("FAVORITES & RECENT", "ИЗБРАННОЕ И НЕДАВНИЕ"),
-        FAINT,
-        CARD,
-        true,
-    );
-    p.text(
-        3,
-        y + 1,
-        l.tr(
-            "Nothing pinned or recent yet — launch an app or press Tab to pin",
-            "Пока пусто — запустите программу или закрепите через Tab",
-        ),
-        DIM,
-        CARD,
-        false,
-    );
+pub(super) use super::first_run::draw as first_run;
+pub(super) fn populate(
+    hits: &mut Vec<Hit>,
+    l: UiLang,
+    gallery: bool,
+    installed: Vec<Hit>,
+    system: Vec<Hit>,
+) {
+    if gallery && hits.is_empty() {
+        hits.push(Hit {
+            group: l.tr("Start with", "Начните с"),
+            label: l.tr("New terminal window", "Новое окно терминала").into(),
+            preview: String::new(),
+            intent: Intent::Command(crate::input::ShellAction::SplitVertical),
+            pinned: false,
+            kind: "shell",
+            badge: String::new(),
+            local: false,
+        });
+        hits.extend(system);
+        hits.extend(installed);
+    } else {
+        hits.extend(installed);
+        hits.extend(system);
+    }
 }
 pub(super) fn sections(l: UiLang, hits: &[Hit]) -> (u16, Vec<(Section, &'static str, u16)>) {
     use Section::*;
@@ -73,10 +75,22 @@ pub(super) fn sections(l: UiLang, hits: &[Hit]) -> (u16, Vec<(Section, &'static 
             y += height;
         }
     }
-    (y.min(28), rows)
+    (
+        if hits.first().is_some_and(|r| r.kind == "shell") {
+            if hits.len() == 1 { 29 } else { 28 }
+        } else {
+            y.min(28)
+        },
+        rows,
+    )
 }
 
-fn plural(n: usize, one: &'static str, few: &'static str, many: &'static str) -> &'static str {
+pub(super) fn plural(
+    n: usize,
+    one: &'static str,
+    few: &'static str,
+    many: &'static str,
+) -> &'static str {
     match (n % 100, n % 10) {
         (11..=14, _) => many,
         (_, 1) => one,

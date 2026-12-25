@@ -55,7 +55,7 @@ fn tiled_move() {
         tree.swap(1, 2);
         l.tick(b"");
         assert!(l.views.pointer.moving.unwrap().1.x >= 59);
-        assert!(l.rows[35].contains("Shift+стрелки"));
+        assert!(l.rows[35].contains("Shift+←→↑↓"));
         assert!(!l.rows.join("").contains("◱ плавает"));
         if menu {
             save(&l, "02a-tiled-move-during");
@@ -72,7 +72,7 @@ fn tiled_move() {
                 .is_none()
         );
         assert!(!l.state.panes[&PaneId(1)].floating);
-        assert!(!l.rows[35].contains("Shift+стрелки"));
+        assert!(!l.rows[35].contains("Shift+←→↑↓"));
         if menu {
             save(&l, "02b-tiled-move-after-enter");
         }
@@ -174,7 +174,7 @@ fn search_over_ribbon_and_launch_footer() {
         let mut s = Search::default();
         s.set(Scope::Launch, "", &[], lang);
         let launch = s.compose(b.clone(), T3, lang);
-        assert!(text(&launch).contains(lang.tr("«+» on the top bar", "«+» в верхней строке")));
+        assert!(text(&launch).contains(lang.tr("open terminal", "открыть терминал")));
         let mut items = vec![];
         search::options(
             &mut items,
@@ -406,7 +406,7 @@ fn c7_tiled_swap_and_resize() {
         apply_width(&mut l, &resize);
         let after = l.views.pointer.moving.unwrap().1;
         assert!(after.width > before.width && after.width > 60);
-        assert!(l.rows[35].contains("Shift+стрелки"));
+        assert!(l.rows[35].contains("Shift+←→↑↓"));
         let wider = tiled_geometry(&l).panes;
         assert_eq!(wider[1].0, 1);
         assert_eq!(wider[1].1.width, 63);

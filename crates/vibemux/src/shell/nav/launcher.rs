@@ -10,6 +10,7 @@ use vibe_tui_kit::{
     theme::{mix_color, palette::*},
 };
 
+mod first_run;
 mod gallery;
 pub use super::launch_action::LaunchAction;
 use gallery::Section::*;
@@ -31,6 +32,7 @@ pub struct Launcher {
     pub providers: HashMap<String, String>,
     pub usage: HashMap<String, String>,
     pub desktop: usize,
+    pub(crate) folder: String,
     pub recent_labels: HashMap<String, String>,
     pub updates: HashMap<String, String>,
     pub recent_commands: HashMap<String, String>,
@@ -222,8 +224,7 @@ impl Launcher {
         }
         recent.sort_by(|a, b| b.0.cmp(a.0));
         hits.extend(recent.into_iter().map(|(_, hit)| hit));
-        hits.extend(installed);
-        hits.extend(system);
+        gallery::populate(hits, l, gallery, installed, system);
     }
 
     pub(super) fn filter(&self, l: UiLang) -> &'static str {
@@ -241,7 +242,7 @@ impl Launcher {
         let l = p.l;
         let (footer, sections) = gallery::sections(l, hits);
         if !matches!(sections.first(), Some((Favorites | Recent, _, _))) {
-            gallery::empty_message(p);
+            return gallery::first_run(self, p, hits, selected);
         }
         for (kind, group, y) in sections {
             let rows: Vec<_> = hits

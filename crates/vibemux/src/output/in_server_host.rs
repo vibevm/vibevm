@@ -18,7 +18,6 @@ use vibe_mux::{
     server::{ClientHost, ClientHostFactory, Effects, Surfaces},
 };
 use vibe_tui_kit::{UiLang, UiTier};
-
 #[derive(Default)]
 pub(crate) struct Pending {
     pub bytes: Vec<u8>,
@@ -176,7 +175,6 @@ impl ClientHost for Host {
         (frame.commands, frame.zones)
     }
 }
-
 /// One actor turn. Hold the terminal effects locally until tick succeeds.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn dispatch(
@@ -205,7 +203,6 @@ pub(super) fn dispatch(
             floating::{FloatingAnchor, SnapZone as Z},
         },
     };
-
     shell.tick(model, d, |state, m, f| {
         let client = &m.clients[&id];
         let sid = client.session;
@@ -240,7 +237,6 @@ pub(super) fn dispatch(
             &mut key,
             out,
         );
-
         let mut motion = views.pointer.take_motion(&mut key);
         let mut move_arrow = false;
         if views.pointer.moving.is_some() {
@@ -258,10 +254,12 @@ pub(super) fn dispatch(
                 out.script = script;
             }
         }
-        if key.is_some_and(|k| {
-            k.code == views.draft().leader.key().code
-                && k.modifiers == views.draft().leader.key().modifiers
-        }) {
+        if !views.testing_leader()
+            && key.is_some_and(|k| {
+                k.code == views.draft().leader.key().code
+                    && k.modifiers == views.draft().leader.key().modifiers
+            })
+        {
             views.close();
             state.green_menu = None;
         }
@@ -411,6 +409,13 @@ pub(super) fn dispatch(
             ..d
         };
         let mut zones = f.zones;
+        if !remote
+            && !m.panes[&pane].floating
+            && !matches!(motion.0, Some(K::Enter | K::Esc))
+            && (views.pointer.moving.is_some() || start_move || move_arrow)
+        {
+            zones.bottom = zones.bottom.max(1);
+        }
         if remote {
             zones.top = 1;
         }
@@ -549,9 +554,7 @@ pub(super) fn dispatch(
             compositor,
             views.draft().reduce_motion,
         );
-        if let Some((_, r)) = views.pointer.moving {
-            crate::shell::desktop::chrome::moving(&mut scene, d, r);
-        }
+        views.gesture(&mut scene, d, m, &projection);
         views.paint(d, m, id, surfaces, &mut scene, key, out, &projection);
         if std::mem::take(&mut views.open_green_menu) {
             state.green_menu = Some(wid);
@@ -585,7 +588,6 @@ pub(super) fn dispatch(
         }];
     })
 }
-
 #[cfg(test)]
 #[path = "c4_frames_b.rs"]
 mod c4_frames_b;

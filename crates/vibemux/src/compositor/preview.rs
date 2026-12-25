@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use ratatui_core::{
     buffer::{Buffer, Cell},
     layout::Rect,
@@ -27,7 +28,7 @@ impl PreviewSource for Grid {
         let mut cell = Cell::default();
         // Grid rows omit trailing blank cells.
         if let Some(source) = self.rows[y].cells.get(x) {
-            cell.set_symbol(&source.text);
+            super::paint_cell(&mut cell, source);
         }
         cell
     }
@@ -47,4 +48,21 @@ pub fn thumbnail_surface(source: &impl PreviewSource, width: u16, height: u16) -
         }
     }
     result
+}
+
+#[test]
+fn sgr_is_shared_between_grid_and_preview() {
+    use ratatui_core::style::{Color, Modifier};
+    use vibe_tui_kit::theme::palette::PANEL;
+    let mut t = vibe_mux::term::Terminal::new(4, 2, 0);
+    t.feed(b"\x1b[1;3;38;5;202;48;2;1;2;3mA\x1b[49mB");
+    let mut b = Buffer::empty(Rect::new(0, 0, 4, 2));
+    b[(1, 0)].bg = PANEL;
+    super::blit_grid_at(t.grid(), 0, false, &mut b, 0);
+    let a = t.grid().sample(0, 0);
+    assert_eq!(a, b[(0, 0)]);
+    assert_eq!(a.fg, Color::Indexed(202));
+    assert_eq!(a.bg, Color::Rgb(1, 2, 3));
+    assert!(a.modifier.contains(Modifier::BOLD | Modifier::ITALIC));
+    assert_eq!(b[(1, 0)].bg, PANEL);
 }

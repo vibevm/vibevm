@@ -2,7 +2,7 @@
 use super::*;
 use crate::{
     compositor::{Compositor, LayerSurface, WindowSurface, blit_grid_at},
-    shell::desktop::{chrome, floating},
+    shell::desktop::{chrome, floating, tile_resize},
 };
 use vibe_mux::{
     server::Surfaces,
@@ -206,13 +206,21 @@ fn paint_panes(
                 } else {
                     chrome::Chrome {
                         active,
-                        icon: "□",
+                        icon: chrome::program(title),
                         title,
                         path: &pane.cwd.to_string_lossy(),
                         floating,
                         fixed: pane.fixed_size.is_some(),
                     }
-                    .render(d.tier, d.lang, area, &mut b);
+                    .render_with_badge(
+                        d.tier,
+                        d.lang,
+                        area,
+                        &mut b,
+                        pane.exit_code
+                            .filter(|c| *c != 0)
+                            .map(|_| ("× 1", vibe_tui_kit::theme::palette::RED)),
+                    );
                 }
                 1
             } else {
@@ -379,6 +387,7 @@ impl Views {
 }
 
 pub(super) enum MoveUndo {
+    Layout(String),
     Swap(PaneId),
     Resize(char, u32),
 }
@@ -432,6 +441,9 @@ impl super::pointer::Pointer {
         out: &mut Pending,
     ) {
         let area = self.area;
+        if start {
+            self.initial = None;
+        }
         let Some(tile) = p.tiles.iter_mut().find(|t| t.ids().contains(&pane.0)) else {
             self.moving = None;
             return;
@@ -454,6 +466,7 @@ impl super::pointer::Pointer {
                     .drain(..)
                     .rev()
                     .map(|op| match op {
+                        MoveUndo::Layout(script) => script,
                         MoveUndo::Swap(other) => format!("swap-pane -s {pane} -t {other}"),
                         MoveUndo::Resize(axis, old) => {
                             format!("resize-pane -t {pane} -{axis} {old}")
@@ -471,14 +484,24 @@ impl super::pointer::Pointer {
                 self.move_undo.clear();
             } else {
                 self.moving = Some((pane, current));
-                if resize {
+                if key == Some(K::Char('=')) {
+                    if let wm::DesktopIntention::Tiled(tree) = desktop
+                        && let Some((cmd, undo)) = tile_resize::equalize(tree)
+                    {
+                        self.initial.get_or_insert_with(|| p.clone());
+                        self.move_undo.push(MoveUndo::Layout(undo));
+                        out.script = Some(cmd);
+                    }
+                } else if resize {
                     if let Some((axis, old, new)) =
                         key.and_then(|k| tiled_resize(desktop, area, pane, k))
                     {
+                        self.initial.get_or_insert_with(|| p.clone());
                         self.move_undo.push(MoveUndo::Resize(axis, old));
                         out.script = Some(format!("resize-pane -t {pane} -{axis} {new}"));
                     }
                 } else if let Some(other) = key.and_then(|k| Self::neighbour(p, current, k)) {
+                    self.initial = None;
                     self.move_undo.push(MoveUndo::Swap(other));
                     out.script = Some(format!(
                         "swap-pane -s {pane} -t {other} ; select-pane -t {pane}"
@@ -515,5 +538,30 @@ impl super::pointer::Pointer {
             rect: r,
             floating: true,
         };
+    }
+}
+
+impl Views {
+    pub(crate) fn gesture(
+        &self,
+        b: &mut Buffer,
+        d: Display,
+        m: &ModelSnapshot,
+        p: &FrameProjection,
+    ) {
+        if let Some((id, r)) = self.pointer.moving {
+            if m.panes[&id].floating {
+                chrome::moving(b, d, r);
+            } else {
+                tile_resize::draw(b, d, m, id, p, self.pointer.initial.as_ref());
+            }
+        }
+    }
+    pub(crate) fn testing_leader(&self) -> bool {
+        matches!(self.page, "settings" | "quick")
+            && self
+                .settings
+                .as_ref()
+                .is_some_and(|s| s.selected == settings::Setting::Leader)
     }
 }

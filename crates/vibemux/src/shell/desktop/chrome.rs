@@ -178,3 +178,39 @@ pub(crate) fn moving(b: &mut Buffer, d: crate::shell::host::Display, r: vibe_mux
         s,
     );
 }
+
+pub(crate) fn program(title: &str) -> &str {
+    let lower = title.to_ascii_lowercase();
+    if lower.contains("note") || lower.ends_with(".md") {
+        "✎"
+    } else if ["vim", "editor", "emacs", "nano"]
+        .iter()
+        .any(|k| lower.contains(k))
+    {
+        "◆"
+    } else if lower.contains("tail") || lower.contains("log") {
+        "≡"
+    } else if lower.contains("test") || lower.contains("run") || lower.contains("cargo") {
+        "▸"
+    } else {
+        "$"
+    }
+}
+#[test]
+fn failed_program_badge() {
+    use vibe_tui_kit::theme::palette::RED;
+    let a = Rect::new(0, 0, 48, 8);
+    let mut b = Buffer::empty(a);
+    let title = "cargo test";
+    Chrome {
+        active: true,
+        icon: program(title),
+        title,
+        path: "",
+        floating: false,
+        fixed: false,
+    }
+    .render_with_badge(UiTier::T3, UiLang::Ru, a, &mut b, Some(("× 1", RED)));
+    assert_eq!(b[(8, 0)].symbol(), "▸");
+    assert!(b.content.iter().any(|c| c.symbol() == "×" && c.fg == RED));
+}

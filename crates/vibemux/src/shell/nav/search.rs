@@ -172,6 +172,9 @@ impl Search {
         self.selected = self.selected.min(self.hits.len().saturating_sub(1));
     }
 
+    pub(crate) fn first_run(&self) -> bool {
+        self.hits.first().is_some_and(|r| r.kind == "shell")
+    }
     pub fn step(&mut self, delta: isize) {
         let (index, count) = match &mut self.action {
             Some(i) => (i, LaunchAction::choices(false).len()),
@@ -181,7 +184,6 @@ impl Search {
             .saturating_add_signed(delta)
             .min(count.saturating_sub(1));
     }
-
     pub fn activate(&self) -> Option<Intent> {
         let hit = self.hits.get(self.selected)?;
         if let (Some(i), Intent::Launch(key, _)) = (self.action, &hit.intent) {
@@ -212,7 +214,6 @@ impl Search {
             &[base, overlay],
         )
     }
-
     pub fn surface(&self, width: u16, height: u16, tier: UiTier, l: UiLang) -> LayerSurface {
         let launch = self.scope == Scope::Launch;
         let w = width.min(if launch { 108 } else { 100 });
@@ -320,7 +321,12 @@ impl Search {
                 p.text(3, 6, self.launcher.toggle_label(l), TEAL, CARD, false);
             }
         }
-        let hints = if self.launcher.picking {
+        let hints = if gallery && self.first_run() {
+            l.tr(
+                "Enter — open terminal · ←→↑↓ select · P — favorite · Tab — actions · Esc",
+                "Enter — открыть терминал · ←→↑↓ выбор · P — в избранное · Tab — действия · Esc",
+            )
+        } else if self.launcher.picking {
             l.tr("Enter — pin to Favorites", "Enter — закрепить в избранном")
         } else if gallery {
             l.tr("←→↑↓ select · Enter — open in new window · Tab — actions · Ctrl+B a or «+» on the top bar","←→↑↓ выбор · Enter — открыть в новом окне · Tab — действия · Ctrl+B a или «+» в верхней строке")

@@ -162,6 +162,7 @@ impl Settings {
                 }
             }
             Leader => {
+                self.received = false;
                 d.leader = match d.leader {
                     LeaderKey::CtrlB => LeaderKey::F12,
                     LeaderKey::F12 => LeaderKey::CtrlB,
@@ -193,11 +194,11 @@ impl Settings {
 
     /// Run before prefix routing while the key inspector has focus.
     pub fn receipt(&mut self, key: KeyEvent) -> bool {
-        let f12 = LeaderKey::F12.key();
+        let leader = self.draft.leader.key();
         let hit = self.selected == Leader
             && key.kind == KeyEventKind::Press
-            && key.code == f12.code
-            && key.modifiers == f12.modifiers;
+            && key.code == leader.code
+            && key.modifiers == leader.modifiers;
         self.received |= hit;
         hit
     }
@@ -470,10 +471,19 @@ impl Settings {
             "Внутри tmux: внешний tmux перехватит — выберите F12",
         );
         let conflict = l.tr("Key conflicts", "Конфликты клавиш");
-        let prompt = l.tr("Press F12 to test", "Нажмите F12 для проверки");
+        let prompt = l
+            .tr("Press {} to test", "Нажмите {} для проверки")
+            .replace("{}", self.draft.leader());
         let checks = [
             (ok, if ok { system } else { conflict }),
-            (self.received, if self.received { tested } else { prompt }),
+            (
+                self.received,
+                if self.received {
+                    tested
+                } else {
+                    prompt.as_str()
+                },
+            ),
             (false, shell),
             (false, nested),
         ];
@@ -505,5 +515,30 @@ impl Settings {
                 false,
             );
         }
+    }
+}
+
+#[test]
+fn selected_leader_only() {
+    let mut s = Settings::new(
+        Preview {
+            ribbon: RibbonMode::AutoHide,
+            dock: DockMode::Always,
+            leader: LeaderKey::CtrlB,
+            reduce_motion: false,
+            theme: Appearance::Dark,
+            mouse: true,
+            slim: true,
+            broadcast: false,
+            tier: UiTier::T3,
+        },
+        Terminal::default(),
+    );
+    for leader in [LeaderKey::CtrlB, LeaderKey::F12] {
+        assert_eq!(s.draft.leader, leader);
+        assert!(s.receipt(leader.key()));
+        s.activate(Leader);
+        assert!(!s.receipt(leader.key()));
+        assert!(!s.received);
     }
 }
