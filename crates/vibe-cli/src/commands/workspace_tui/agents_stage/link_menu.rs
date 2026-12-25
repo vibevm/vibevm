@@ -6,7 +6,114 @@ impl Hit {
         self.raw.starts_with("https://") || self.raw.starts_with("http://")
     }
 }
+const WEB_LABELS_RU: [&str; 5] = [
+    "Enter Открыть в браузере",
+    "В Взять в Карман",
+    "Ц Цитировать в сообщение",
+    "К Копировать адрес",
+    "Tab — следующая ссылка · Esc",
+];
+const WEB_LABELS_EN: [&str; 5] = [
+    "Enter Open in browser",
+    "D Add to Pocket",
+    "W Quote in Message",
+    "C Copy URL",
+    "Tab next link · Esc",
+];
+const FILE_LABELS_RU: [&str; 8] = [
+    "Enter Открыть в редакторе",
+    "Alt+Enter Открыть рядом с агентом",
+    "В Взять в Карман",
+    "Ц Цитировать в сообщение",
+    "Ф Показать в Файлах (2)",
+    "Ж История строки в Журнале (4)",
+    "К Копировать путь",
+    "Tab — следующая ссылка · Esc",
+];
+const FILE_LABELS_EN: [&str; 8] = [
+    "Enter Open in editor",
+    "Alt+Enter Open next to agent",
+    "D Add to Pocket",
+    "W Quote in Message",
+    "A Show in Files (2)",
+    "; Line history in Log (4)",
+    "C Copy path",
+    "Tab next link · Esc",
+];
+
 impl Stage {
+    pub fn unc_question(ru: bool) -> &'static str {
+        if ru {
+            "Открыть сетевой путь? · Enter — да · Esc — нет"
+        } else {
+            "Open network path? · Enter yes · Esc no"
+        }
+    }
+    pub fn link_menu_labels(web: bool, ru: bool) -> &'static [&'static str] {
+        match (web, ru) {
+            (true, true) => &WEB_LABELS_RU,
+            (true, false) => &WEB_LABELS_EN,
+            (false, true) => &FILE_LABELS_RU,
+            (false, false) => &FILE_LABELS_EN,
+        }
+    }
+    pub fn link_popup_rows(&self) -> Vec<(usize, bool, String)> {
+        if !self.link_popup {
+            return vec![];
+        }
+        let Some(hit) = &self.link else {
+            return vec![];
+        };
+        if self.unc {
+            return vec![(1, false, Self::unc_question(self.ru).into())];
+        }
+        if hit.web() {
+            let labels = Self::link_menu_labels(true, self.ru);
+            let mut rows = vec![(1, true, labels[0].into())];
+            if let Some(preview) = &self.preview
+                && let Ok(data) = preview.lock()
+                && let Some(text) = data.as_ref()
+            {
+                rows.push((2, false, text.clone()));
+            }
+            for (i, label) in labels[1..].iter().enumerate() {
+                rows.push((i + 3, false, (*label).into()));
+            }
+            rows
+        } else {
+            Self::link_menu_labels(false, self.ru)
+                .iter()
+                .enumerate()
+                .map(|(i, label)| (i + 1, false, (*label).into()))
+                .collect()
+        }
+    }
+    pub fn link_status_line(&self) -> Option<&'static str> {
+        if self.agent {
+            return None;
+        }
+        if self.link_popup && self.unc {
+            Some(if self.ru {
+                "Enter — да · Esc — нет"
+            } else {
+                "Enter yes · Esc no"
+            })
+        } else if self.link_popup {
+            Some(if self.ru {
+                "Enter — открыть · В — в Карман · Ц — цитировать · К — копировать · Tab · Esc"
+            } else {
+                "Enter open · D Pocket · W quote · C copy · Tab next · Esc"
+            })
+        } else if self.link.is_some() {
+            Some(if self.ru {
+                "Enter — открыть · → — действия · Tab — следующая ссылка · Esc"
+            } else {
+                "Enter open · → actions · Tab next link · Esc"
+            })
+        } else {
+            None
+        }
+    }
     pub(super) fn open_hit(&mut self, hit: Hit, confirmed: bool) {
         if !self.valid(&hit.target) {
             return;
@@ -57,7 +164,7 @@ impl Stage {
         self.unc = false;
         self.preview = None;
         let Some(hit) = &self.link else { return };
-        if hit.web() {
+        if hit.web() && self.settings.load_link_preview {
             let raw = hit.raw.clone();
             let result = Arc::new(Mutex::new(None));
             self.preview = Some(result.clone());
@@ -148,7 +255,7 @@ impl Stage {
                 match c.to_lowercase().next().unwrap_or(c) {
                     'в' | 'd' => self.take_hit(h, false),
                     'ц' | 'w' => self.take_hit(h, true),
-                    'к' | 'r' | 'c' => self.copy_text(h.raw),
+                    'к' | 'с' | 'r' | 'c' => self.copy_text(h.raw),
                     'ф' | 'a' | 'ж' | ';' => {
                         if unc::host(&h.raw).is_some() {
                             self.open_hit(h, false);
@@ -262,5 +369,85 @@ mod panel_tests {
         let text = render(&mut p);
         assert!(text.contains("[a] src/main.rs:88:5"));
         assert!(text.contains("[b]https://example.org"));
+    }
+    #[test]
+    fn unc_question_link_labels_footer_and_preview_gate() {
+        use super::super::super::agents_bridge::display_text;
+        let mut p = fixture();
+        let hits = p.stage.hits(false);
+        let file_hit = hits[0].clone();
+        let web_hit = hits[1].clone();
+
+        p.stage.ru = true;
+        assert_eq!(
+            Stage::unc_question(true),
+            "Открыть сетевой путь? · Enter — да · Esc — нет"
+        );
+        assert_eq!(
+            display_text(Stage::unc_question(true), true, UiLang::Ru),
+            "Открыть сетевой путь? - Enter - да - Esc - нет"
+        );
+        assert_eq!(
+            Stage::unc_question(false),
+            "Open network path? · Enter yes · Esc no"
+        );
+        assert_eq!(
+            display_text(Stage::unc_question(false), true, UiLang::En),
+            "Open network path? - Enter yes - Esc no"
+        );
+
+        let mut unc_hit = file_hit.clone();
+        unc_hit.raw = r"\\server\share\main.rs".into();
+        p.stage.open_hit(unc_hit, false);
+        assert!(p.stage.unc && p.stage.link_popup);
+        assert_eq!(p.stage.status_line(), "Enter — да · Esc — нет");
+        p.stage.ru = false;
+        assert_eq!(p.stage.status_line(), "Enter yes · Esc no");
+
+        p.stage.ru = true;
+        p.stage.link = Some(file_hit);
+        p.stage.menu_link();
+        let file_rows: Vec<String> = p
+            .stage
+            .link_popup_rows()
+            .into_iter()
+            .map(|(_, _, s)| s)
+            .collect();
+        assert!(file_rows.contains(&"Ф Показать в Файлах (2)".to_string()));
+        assert!(file_rows.contains(&"Ж История строки в Журнале (4)".to_string()));
+        assert!(!p.stage.status_line().is_empty());
+
+        p.stage.ru = false;
+        let en_file_rows: Vec<String> = p
+            .stage
+            .link_popup_rows()
+            .into_iter()
+            .map(|(_, _, s)| s)
+            .collect();
+        assert!(en_file_rows.contains(&"A Show in Files (2)".to_string()));
+        assert!(en_file_rows.contains(&"; Line history in Log (4)".to_string()));
+
+        p.stage.settings.load_link_preview = false;
+        p.stage.link = Some(web_hit);
+        p.stage.menu_link();
+        assert!(p.stage.preview.is_none());
+
+        p.stage.ru = true;
+        let ru_web_rows: Vec<String> = p
+            .stage
+            .link_popup_rows()
+            .into_iter()
+            .map(|(_, _, s)| s)
+            .collect();
+        assert!(ru_web_rows.contains(&"К Копировать адрес".to_string()));
+
+        p.stage.ru = false;
+        let en_web_rows: Vec<String> = p
+            .stage
+            .link_popup_rows()
+            .into_iter()
+            .map(|(_, _, s)| s)
+            .collect();
+        assert!(en_web_rows.contains(&"C Copy URL".to_string()));
     }
 }

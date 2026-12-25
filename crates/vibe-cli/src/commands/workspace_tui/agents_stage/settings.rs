@@ -12,6 +12,7 @@ pub struct Settings {
     pub ring: usize,
     pub policy: usize,
     pub click: usize,
+    pub load_link_preview: bool,
     pub shell: String,
     pub args: String,
     pub windows: String,
@@ -45,6 +46,7 @@ impl Default for Settings {
             ring: 50,
             policy: 0,
             click: 0,
+            load_link_preview: true,
             shell: String::new(),
             args: String::new(),
             windows: String::new(),
@@ -212,7 +214,7 @@ impl Page {
             }
             5 => vec![
                 format!("Передать файлом от: {} КБ", s.threshold / 1024),
-                format!("Карман: {}", s.ring),
+                format!("Карман: {} записей", s.ring),
                 format!(
                     "Запись в буфер от программ в окнах: {}",
                     ["спрашивать", "разрешать", "запрещать"][s.policy.min(2)]
@@ -221,7 +223,11 @@ impl Page {
                     "Щелчок по ссылке в Пульте: {}",
                     ["меню действий", "открыть", "ничего"][s.click.min(2)]
                 ),
-                format!("Сбросить разрешения поставщиков: {}", s.grants.len()),
+                format!("Загружать описание ссылки: {}", on(s.load_link_preview)),
+                format!(
+                    "Разрешения на запись в буфер: {} · Enter — сбросить",
+                    s.grants.len()
+                ),
             ],
             _ => s
                 .launch
@@ -260,16 +266,23 @@ impl Page {
                 title,
                 vec![
                     format!("Send as file above: {} KB", s.threshold / 1024),
-                    format!("Pocket: {}", s.ring),
+                    format!("Pocket: {} items", s.ring),
                     format!(
                         "Clipboard writes from programs: {}",
                         ["ask", "allow", "deny"][s.policy.min(2)]
                     ),
                     format!(
-                        "Link clicks in Pult: {}",
+                        "Link clicks in Desk: {}",
                         ["menu", "open", "none"][s.click.min(2)]
                     ),
-                    format!("Clear provider grants: {}", s.grants.len()),
+                    format!(
+                        "Load link preview: {}",
+                        if s.load_link_preview { "on" } else { "off" }
+                    ),
+                    format!(
+                        "Clipboard write permissions: {} · Enter reset",
+                        s.grants.len()
+                    ),
                 ],
             );
         }
@@ -429,11 +442,12 @@ impl Page {
                 (2, 0) => s.awake = next(&[0, 1, 2], s.awake),
                 (2, 1) => s.screen = !s.screen,
                 (3, 0) if s.limit().editable => self.edit = Some(String::new()),
-                (5, 4) => s.grants.clear(),
                 (5, 0) => s.threshold = next(&[8192, 16384, 32768, 65536], s.threshold),
                 (5, 1) => s.ring = next(&[10, 25, 50, 100], s.ring),
                 (5, 2) => s.policy = next(&[0, 1, 2], s.policy),
                 (5, 3) => s.click = next(&[0, 1, 2], s.click),
+                (5, 4) => s.load_link_preview = !s.load_link_preview,
+                (5, 5) => s.grants.clear(),
                 (4, i) => {
                     if k == K::Enter {
                         if s.launch[i].0 != "shell" {
@@ -454,5 +468,52 @@ impl Page {
             _ => (),
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn delivery_settings_copy_desk_and_link_preview_toggle() {
+        let mut s = Settings::default();
+        assert!(s.load_link_preview);
+        s.grants.insert("claude".into());
+        s.grants.insert("codex".into());
+        let mut page = Page {
+            tab: 5,
+            ..Default::default()
+        };
+        let (_, ru_rows) = page.localized(&s, true);
+        assert_eq!(ru_rows[1], "Карман: 50 записей");
+        assert_eq!(ru_rows[3], "Щелчок по ссылке в Пульте: меню действий");
+        assert_eq!(ru_rows[4], "Загружать описание ссылки: да");
+        assert_eq!(
+            ru_rows[5],
+            "Разрешения на запись в буфер: 2 · Enter — сбросить"
+        );
+
+        let (_, en_rows) = page.localized(&s, false);
+        assert_eq!(en_rows[1], "Pocket: 50 items");
+        assert_eq!(en_rows[3], "Link clicks in Desk: menu");
+        assert_eq!(en_rows[4], "Load link preview: on");
+        assert_eq!(en_rows[5], "Clipboard write permissions: 2 · Enter reset");
+
+        page.row = 4;
+        assert!(page.key(K::Enter, &mut s));
+        assert!(!s.load_link_preview);
+        assert_eq!(
+            page.localized(&s, true).1[4],
+            "Загружать описание ссылки: нет"
+        );
+        assert_eq!(page.localized(&s, false).1[4], "Load link preview: off");
+
+        page.row = 5;
+        assert!(page.key(K::Enter, &mut s));
+        assert!(s.grants.is_empty());
+        assert_eq!(
+            page.localized(&s, true).1[5],
+            "Разрешения на запись в буфер: 0 · Enter — сбросить"
+        );
     }
 }

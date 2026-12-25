@@ -378,16 +378,10 @@ impl Stage {
             return full.clone();
         }
         if let Some(h) = &self.hints {
-            return format!(
-                "{} {} | {}",
-                if self.ru { "Метки" } else { "Hints" },
-                h.hits.len(),
-                if self.ru {
-                    "буква — в Карман · Shift — в сообщение · Tab — отметить · Alt — открыть · Enter · Esc"
-                } else {
-                    "letter to Pocket · Shift quote · Tab mark · Alt open · Enter · Esc"
-                }
-            );
+            return h.status_line(self.ru);
+        }
+        if let Some(link_status) = self.link_status_line() {
+            return link_status.into();
         }
         if self.agent && self.pass_all {
             return if self.ru {

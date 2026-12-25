@@ -51,6 +51,12 @@ pub fn register(schema: &mut Schema) -> Result<(), SchemaError> {
             Scope::User,
             "Link action: menu, open or none",
         ),
+        (
+            "links.load_preview",
+            KeyType::Bool,
+            Scope::User,
+            "Fetch web link title and description",
+        ),
     ] {
         schema.register(KeyMeta::new(
             format!("agents.{key}"),
@@ -149,6 +155,7 @@ pub struct AgentSettings {
     pub ring_capacity: usize,
     pub presets: BTreeMap<char, Preset>,
     pub click_mode: ClickMode,
+    pub load_link_preview: bool,
 }
 impl Default for AgentSettings {
     fn default() -> Self {
@@ -168,6 +175,7 @@ impl Default for AgentSettings {
             ring_capacity: 50,
             presets: BTreeMap::new(),
             click_mode: ClickMode::Menu,
+            load_link_preview: true,
         }
     }
 }
@@ -184,12 +192,15 @@ struct Karman {
 #[derive(Default, Deserialize)]
 struct Links {
     click_mode: Option<ClickMode>,
+    #[serde(alias = "load_link_preview")]
+    load_preview: Option<bool>,
 }
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Overlay {
     osc52_policy: Option<Osc52Policy>,
     osc52_allow_providers: Option<Vec<String>>,
+    load_link_preview: Option<bool>,
     delivery: Delivery,
     karman: Karman,
     links: Links,
@@ -247,6 +258,9 @@ impl AgentSettings {
             if let Some(mode) = layer.links.click_mode {
                 out.click_mode = mode
             }
+            if let Some(preview) = layer.links.load_preview.or(layer.load_link_preview) {
+                out.load_link_preview = preview;
+            }
             let mut seen = BTreeSet::new();
             let mut ids = BTreeSet::new();
             for mut p in layer.presets {
@@ -266,7 +280,7 @@ impl AgentSettings {
 fn layers() {
     let mut schema = Schema::new();
     register(&mut schema).unwrap();
-    assert_eq!(schema.len(), 7);
+    assert_eq!(schema.len(), 8);
     let mut raw = LayeredRaw::new();
     let defaults = AgentSettings::resolve(&raw).unwrap();
     assert_eq!(
@@ -278,8 +292,11 @@ fn layers() {
         (50, 32768, 2000)
     );
     assert_eq!(defaults.click_mode, ClickMode::Menu);
+    assert!(defaults.load_link_preview);
     raw.l1 = toml::from_str(
-        r#"[agents.delivery.settle_ms]
+        r#"[agents]
+load_link_preview=false
+[agents.delivery.settle_ms]
 other=250
 [[agents.presets]]
 slot="а"
@@ -290,8 +307,11 @@ text="ls"
 "#,
     )
     .unwrap();
+    assert!(!AgentSettings::resolve(&raw).unwrap().load_link_preview);
     raw.l2 = toml::from_str(
-        r#"[[agents.presets]]
+        r#"[agents.links]
+load_preview=true
+[[agents.presets]]
 slot="а"
 id="two"
 label="new"
@@ -300,8 +320,11 @@ text="hello"
 "#,
     )
     .unwrap();
-    raw.l3 = toml::from_str("agents.osc52_allow_providers=['a']\nagents.links.click_mode='open'")
-        .unwrap();
+    assert!(AgentSettings::resolve(&raw).unwrap().load_link_preview);
+    raw.l3 = toml::from_str(
+        "agents.osc52_allow_providers=['a']\nagents.links.click_mode='open'\nagents.links.load_preview=false",
+    )
+    .unwrap();
     let s = AgentSettings::resolve(&raw).unwrap();
     assert_eq!(s.settle_ms["other"], 250);
     assert_eq!(s.settle_ms["default"], 1500);
@@ -310,12 +333,15 @@ text="hello"
     assert_eq!(s.policy_for("a"), Osc52Policy::Allow);
     assert_eq!(s.policy_for("b"), Osc52Policy::Ask);
     assert_eq!(s.click_mode, ClickMode::Open);
+    assert!(!s.load_link_preview);
 }
 #[test]
 fn invalid() {
     for field in [
         "osc52_policy='allow'",
         "links.click_mode='bad'",
+        "links.load_preview='bad'",
+        "load_link_preview=1",
         "karman.ring_capacity=0",
         "delivery.settle_ms.x=-1",
         "delivery.large_text_threshold_bytes=0",
