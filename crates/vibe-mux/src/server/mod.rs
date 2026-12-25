@@ -43,9 +43,6 @@ impl Server {
         sessions: Vec<PtyCommandSpec>,
         factory: Box<dyn ClientHostFactory>,
     ) -> io::Result<Self> {
-        if sessions.is_empty() {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
         let listener = Listener::bind(root, &crate::nonce()?)?;
         let endpoint = listener.endpoint.clone();
         #[cfg(windows)]

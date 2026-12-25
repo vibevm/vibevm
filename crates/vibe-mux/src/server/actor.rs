@@ -22,7 +22,17 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod dispatch;
+mod geometry;
+mod io_command;
+mod output;
+mod panes;
+mod settings;
+mod windows;
+use crate::bus::parser::Command;
+use dispatch::{Cli, Level, Reply, Target};
 pub(super) struct Actor {
+    cli: Cli,
     state: MuxState,
     children: BTreeMap<PaneId, Child>,
     factory: Box<dyn ClientHostFactory>,
@@ -69,6 +79,7 @@ impl Actor {
             state.panes.insert(pid, pane);
         }
         Ok(Self {
+            cli: Cli::new(path, children.len() as u64),
             state,
             children,
             factory,
@@ -87,7 +98,10 @@ impl Actor {
                 }
                 _ => (),
             }
-            self.tick();
+            if self.cli.stop {
+                break;
+            }
+            let _ = self.tick(false);
         }
     }
     fn detach(&mut self, id: ClientId) {
@@ -98,6 +112,18 @@ impl Actor {
         let _ = catch_unwind(AssertUnwindSafe(|| drop(host)));
     }
     fn handle(&mut self, id: ClientId, req: Request) -> Result<Frame, String> {
+        if let Request::Execute { script } = req {
+            let screen = self.execute(id, &script)?;
+            return Ok(Frame {
+                client: id.0,
+                pid: None,
+                owner: None,
+                desktop: [0; 2],
+                viewport: [0; 4],
+                pty: [0; 4],
+                screen,
+            });
+        }
         let mut action = Action::Layout;
         let mut input = vec![];
         if let Request::Attach {
@@ -168,7 +194,7 @@ impl Actor {
             .unwrap()
             .update_size(id, &caps, action, Instant::now());
         if !detach {
-            self.hook(id, wid, pid, &input);
+            self.hook(id, wid, &input);
         }
         let child = self.children.get_mut(&pid).unwrap();
         child.input(&input)?;
@@ -195,17 +221,22 @@ impl Actor {
         }
         Ok(frame)
     }
-    fn hook(&mut self, id: ClientId, wid: WindowId, pid: PaneId, input: &[u8]) {
+    fn hook(&mut self, id: ClientId, wid: WindowId, input: &[u8]) {
         let Some(mut host) = self.hosts.remove(&id) else {
             return;
         };
         let model = self.state.snapshot();
-        let screen = self.children[&pid].pty.screen();
-        let grid = {
-            let terminal = screen.lock().unwrap_or_else(|e| e.into_inner());
-            Arc::new(terminal.grid().clone())
-        };
-        let surfaces = BTreeMap::from([(pid, grid)]);
+        let surfaces = self.state.windows[&wid]
+            .intention
+            .ids()
+            .into_iter()
+            .map(|n| {
+                let pid = PaneId(n);
+                let screen = self.children[&pid].pty.screen();
+                let terminal = screen.lock().unwrap_or_else(|e| e.into_inner());
+                (pid, Arc::new(terminal.grid().clone()))
+            })
+            .collect();
         let result = catch_unwind(AssertUnwindSafe(|| {
             if input.is_empty() {
                 host.render(model, surfaces)
@@ -237,57 +268,6 @@ impl Actor {
                 _ => (),
             }
             self.state.dispatch(command, Instant::now());
-        }
-    }
-    fn tick(&mut self) {
-        let now = Instant::now();
-        for (&pid, child) in &mut self.children {
-            let pane = self.state.panes.get_mut(&pid).unwrap();
-            if pane.pid.is_some() && child.pty.exited().unwrap_or(false) {
-                pane.pid = None;
-            }
-            let sizing = self.state.windows[&pane.window].sizing();
-            let Some(owner) = sizing.owner() else {
-                if matches!(sizing.policy(), crate::model::DesktopSizePolicy::Latest) {
-                    child.target = child.applied;
-                    self.state.scheduler.forget(pid);
-                    continue;
-                }
-                let s = sizing.size();
-                child.target = TermSize::cells(s.cols, s.rows);
-                self.state.scheduler.queue(pid, s, now);
-                continue;
-            };
-            let raw = self.state.clients[&owner].capabilities.size;
-            let area = work_area(
-                Rect::new(0, 0, raw.cols, raw.rows),
-                self.zones.get(&owner).copied().unwrap_or_default(),
-            );
-            let cols = area.width.max(2);
-            let rows = area.height.max(1);
-            let target = TermSize {
-                cols,
-                rows,
-                xpixel: (raw.xpixel as u32 * cols as u32 / raw.cols as u32) as u16,
-                ypixel: (raw.ypixel as u32 * rows as u32 / raw.rows as u32) as u16,
-            };
-            if target != child.target {
-                // Cell-only scheduler deduplicates pixel-only changes; invalidate its last send.
-                if (cols, rows) == (child.applied.cols, child.applied.rows) {
-                    self.state.scheduler.forget(pid);
-                }
-                child.target = target;
-                self.state.scheduler.queue(pid, Size { cols, rows }, now);
-            }
-        }
-        for change in self.state.scheduler.poll(&self.state.panes, now) {
-            let child = self.children.get_mut(&change.pane).unwrap();
-            if child.pty.resize_size(child.target).is_ok() {
-                child.applied = child.target;
-            } else {
-                self.state.scheduler.forget(change.pane);
-                child.target = child.applied;
-            }
         }
     }
 }

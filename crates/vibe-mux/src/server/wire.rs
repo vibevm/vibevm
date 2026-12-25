@@ -32,6 +32,9 @@ pub(super) enum Request {
     Input {
         bytes: Vec<u8>,
     },
+    Execute {
+        script: String,
+    },
     Snapshot,
     Detach,
 }
@@ -104,6 +107,16 @@ fn serve(stream: Stream, id: ClientId, tx: &mpsc::SyncSender<Message>) -> io::Re
 /// One ordered request/reply stream. Dropping it detaches without closing the PTY.
 pub struct Client(BufReader<Stream>);
 impl Client {
+    /// Connect without attaching a display. Commands share this client identity.
+    pub fn connect(endpoint: &Path) -> io::Result<Self> {
+        Ok(Self(BufReader::new(Listener::connect(endpoint)?)))
+    }
+    pub fn execute(&mut self, script: &str) -> io::Result<String> {
+        self.request(Request::Execute {
+            script: script.into(),
+        })
+        .map(|frame| frame.screen)
+    }
     pub fn attach(
         endpoint: &Path,
         session: SessionId,

@@ -51,6 +51,46 @@ impl Default for OptionStore {
     }
 }
 impl OptionStore {
+    pub(crate) fn update(&mut self, key: &str, value: Option<&str>, ui: bool) {
+        match key {
+            "base-index" => {
+                self.base_index_explicit = value.is_some();
+                self.base_index = value.and_then(|s| s.parse().ok()).unwrap_or(0)
+            }
+            "pane-border-status" => {
+                self.pane_border_status_explicit = value.is_some();
+                self.pane_border_status = match value {
+                    Some("top") => PaneBorderStatus::Top,
+                    Some("bottom") => PaneBorderStatus::Bottom,
+                    None if ui => PaneBorderStatus::Top,
+                    _ => PaneBorderStatus::Off,
+                }
+            }
+            "allow-passthrough" => {
+                self.allow_passthrough = match value {
+                    Some("on") => AllowPassthrough::On,
+                    Some("all") => AllowPassthrough::All,
+                    _ => AllowPassthrough::Off,
+                }
+            }
+            "window-size" => {
+                self.window_size = match value {
+                    Some("largest") => WindowSize::Largest,
+                    Some("smallest") => WindowSize::Smallest,
+                    Some("manual") => WindowSize::Manual,
+                    _ => WindowSize::Latest,
+                }
+            }
+            k if k.starts_with('@') => {
+                if let Some(v) = value {
+                    self.set_user(k.into(), v.into());
+                } else {
+                    self.user.remove(k);
+                }
+            }
+            _ => (),
+        }
+    }
     pub fn session(&self, ui: bool) -> Self {
         let mut options = self.clone();
         if ui && !options.base_index_explicit {

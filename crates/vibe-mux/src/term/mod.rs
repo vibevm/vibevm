@@ -214,6 +214,9 @@ impl Terminal {
         });
         Ok(())
     }
+    pub fn set_allow_passthrough(&mut self, mode: AllowPassthrough) {
+        self.state.config.allow_passthrough = mode;
+    }
     pub fn grid(&self) -> &Grid {
         &self.state.grid
     }
