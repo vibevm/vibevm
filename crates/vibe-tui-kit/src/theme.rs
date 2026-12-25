@@ -44,6 +44,28 @@ pub struct UiTokens {
     pub settings_inspector: Style,
 }
 
+pub mod palette {
+    use super::Color;
+    pub const BG: Color = Color::Rgb(0x15, 0x14, 0x1b);
+    pub const BAR: Color = Color::Rgb(0x1f, 0x1d, 0x28);
+    pub const PANEL: Color = Color::Rgb(0x1b, 0x1a, 0x22);
+    pub const CARD: Color = Color::Rgb(0x23, 0x21, 0x2d);
+    pub const CARD2: Color = Color::Rgb(0x2a, 0x28, 0x36);
+    pub const SEL: Color = Color::Rgb(0x33, 0x2d, 0x4a);
+    pub const ACC: Color = Color::Rgb(0xb4, 0x8c, 0xff);
+    pub const ACCD: Color = Color::Rgb(0x6f, 0x58, 0xa8);
+    pub const TEAL: Color = Color::Rgb(0x7f, 0xd1, 0xc7);
+    pub const TXT: Color = Color::Rgb(0xe8, 0xe4, 0xf0);
+    pub const DIM: Color = Color::Rgb(0x8b, 0x86, 0x9a);
+    pub const FAINT: Color = Color::Rgb(0x4d, 0x4a, 0x5c);
+    pub const GREEN: Color = Color::Rgb(0x8f, 0xd6, 0xa8);
+    pub const AMBER: Color = Color::Rgb(0xf2, 0xc4, 0x6b);
+    pub const RED: Color = Color::Rgb(0xf0, 0x7a, 0x7a);
+    pub const BLUE: Color = Color::Rgb(0x86, 0xb3, 0xf5);
+    pub const PINK: Color = Color::Rgb(0xf0, 0xa0, 0xc8);
+    pub const ORANGE: Color = Color::Rgb(0xf5, 0xa6, 0x6b);
+}
+
 impl UiTokens {
     pub fn for_tier(tier: UiTier) -> Self {
         match tier {
@@ -53,37 +75,26 @@ impl UiTokens {
     }
 
     pub fn rose_pine() -> Self {
-        use Color::Rgb;
-        let base = Rgb(25, 23, 36);
-        let paper = Rgb(31, 29, 46);
-        let raised = Rgb(38, 35, 58);
-        let muted = Rgb(110, 106, 134);
-        let subtext = Rgb(144, 140, 170);
-        let text = Rgb(224, 222, 244);
-        let accent = Rgb(196, 167, 231);
-        let love = Rgb(235, 111, 146);
-        let gold = Rgb(246, 193, 119);
-        let foam = Rgb(156, 207, 216);
-        let rose = Rgb(235, 188, 186);
+        use palette::*;
         let paint = |fg, bg| Style::default().fg(fg).bg(bg);
         Self {
-            wallpaper: paint(muted, base),
-            window_active: paint(accent, raised),
-            window_inactive: paint(muted, paper),
-            close: paint(love, raised),
-            minimize: paint(gold, raised),
-            maximize: paint(foam, raised),
-            ribbon: paint(text, paper),
-            key_tip: paint(base, gold),
-            slim_bar: paint(subtext, base),
-            dock: paint(text, raised),
-            dock_active: paint(base, foam),
-            overlay: paint(text, raised),
-            hud: paint(rose, paper),
-            search: paint(foam, base),
-            launcher: paint(text, paper),
-            selection: paint(base, accent),
-            settings_inspector: paint(subtext, paper),
+            wallpaper: paint(ACCD, BG),
+            window_active: paint(ACC, PANEL),
+            window_inactive: paint(FAINT, PANEL),
+            close: paint(RED, PANEL),
+            minimize: paint(AMBER, PANEL),
+            maximize: paint(GREEN, PANEL),
+            ribbon: paint(TXT, BAR),
+            key_tip: paint(BG, AMBER),
+            slim_bar: paint(DIM, BAR),
+            dock: paint(TXT, BAR),
+            dock_active: paint(ACC, CARD2),
+            overlay: paint(TXT, CARD),
+            hud: paint(PINK, BAR),
+            search: paint(TEAL, BG),
+            launcher: paint(TXT, PANEL),
+            selection: paint(TXT, SEL),
+            settings_inspector: paint(DIM, PANEL),
         }
     }
 }
@@ -121,9 +132,9 @@ mod tests {
     #[test]
     fn rose_pine_chrome() {
         let t = UiTokens::for_tier(UiTier::T3);
-        assert_eq!(t.wallpaper.bg, Some(Color::Rgb(25, 23, 36)));
-        assert_eq!(t.window_active.fg, Some(Color::Rgb(196, 167, 231)));
+        assert_eq!(t.wallpaper.bg, Some(Color::Rgb(21, 20, 27)));
+        assert_eq!(t.window_active.fg, Some(Color::Rgb(180, 140, 255)));
         assert_ne!(t.window_active, t.window_inactive);
-        assert_eq!(t.selection.bg, t.window_active.fg);
+        assert_eq!(t.selection.bg, Some(Color::Rgb(51, 45, 74)));
     }
 }

@@ -3,7 +3,10 @@ use ratatui_core::{
     style::{Color, Modifier},
     text::Span,
 };
-use vibe_tui_kit::theme::UiTier;
+use vibe_tui_kit::theme::{
+    UiTier,
+    palette::{BG, TXT},
+};
 
 /// Pass None on the first frame or a capability change. A size change repaints everything.
 pub fn encode_frame(previous: Option<&Buffer>, frame: &Buffer, tier: UiTier) -> Vec<u8> {
@@ -56,9 +59,7 @@ pub fn encode_frame(previous: Option<&Buffer>, frame: &Buffer, tier: UiTier) -> 
                         }
                     }
                     if tier == UiTier::T3 {
-                        for (channel, color, default) in
-                            [(38, cell.fg, [224, 222, 244]), (48, cell.bg, [25, 23, 36])]
-                        {
+                        for (channel, color, default) in [(38, cell.fg, TXT), (48, cell.bg, BG)] {
                             let [r, g, b] = rgb(color, default);
                             out.push_str(&format!(";{channel};2;{r};{g};{b}"));
                         }
@@ -83,10 +84,15 @@ pub fn encode_frame(previous: Option<&Buffer>, frame: &Buffer, tier: UiTier) -> 
     out.into_bytes()
 }
 
-fn rgb(color: Color, default: [u8; 3]) -> [u8; 3] {
+pub(super) fn rgb(color: Color, default: Color) -> [u8; 3] {
     use Color::*;
     let index = match color {
-        Reset => return default,
+        Reset => {
+            let Rgb(r, g, b) = default else {
+                unreachable!()
+            };
+            return [r, g, b];
+        }
         Rgb(r, g, b) => return [r, g, b],
         Indexed(i) => i,
         Black => 0,

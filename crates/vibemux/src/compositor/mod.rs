@@ -9,7 +9,7 @@ use ratatui_core::{
     style::{Color, Modifier, Style},
 };
 use vibe_mux::wm::{ExclusiveZones, WindowPlacement};
-use vibe_tui_kit::theme::{UiTier, UiTokens};
+use vibe_tui_kit::theme::{UiTier, UiTokens, palette::*};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompositorLayer {
@@ -57,29 +57,43 @@ impl Compositor {
     ) -> Buffer {
         let tokens = UiTokens::for_tier(self.tier);
         let mut frame = Buffer::filled(Rect::new(0, 0, width, height), blank(tokens.wallpaper));
+        if self.tier == UiTier::T3 {
+            let dot = mix(BG, ACCD, 45);
+            for y in 0..height {
+                let start = (11 - (2 * (y % 11)) % 11) % 11;
+                for x in (start..width).step_by(11) {
+                    frame[(x, y)].set_symbol("·").set_fg(dot);
+                }
+            }
+        }
         let mut visible: Vec<_> = windows.iter().filter(|w| !w.placement.minimized).collect();
         visible.sort_by_key(|w| w.placement.z_order);
         use CompositorLayer::*;
         for layer in [Background, Bottom, Top, Overlay] {
             for surface in layers.iter().filter(|s| s.layer == layer) {
                 if surface.opacity_dim {
-                    dim(&mut frame.content);
+                    scrim(&mut frame.content, self.tier);
                 }
                 blit(
                     &mut frame,
                     surface.rect,
                     &surface.cells,
                     false,
-                    false,
+                    None,
                     Style::default(),
                 );
             }
             if layer == Background {
+                let mut shadows = if self.tier == UiTier::T3 {
+                    vec![0u8; frame.content.len()]
+                } else {
+                    Vec::new()
+                };
                 for window in &visible {
                     let r = window.placement.rect;
                     let rect = Rect::new(r.x, r.y, r.width, r.height);
-                    if self.tier == UiTier::T3 && window.placement.floating {
-                        shadow(&mut frame, rect);
+                    if !shadows.is_empty() {
+                        shadow(&mut shadows, frame.area, rect, window.placement.floating);
                     }
                     let style = if window.active {
                         tokens.window_active
@@ -91,9 +105,15 @@ impl Compositor {
                         rect,
                         window.cells,
                         !window.size_owner || window.fixed_size,
-                        !window.active,
+                        (!window.active).then_some(self.tier),
                         style,
                     );
+                }
+                for (cell, strength) in frame.content.iter_mut().zip(shadows) {
+                    if strength != 0 {
+                        cell.fg = mix(cell.fg, Color::Black, strength);
+                        cell.bg = mix_bg(cell.bg, Color::Black, strength);
+                    }
                 }
             }
         }
@@ -112,14 +132,36 @@ fn blank(style: Style) -> Cell {
     c.set_style(style);
     c
 }
-fn dim(cells: &mut [Cell]) {
+fn mix(from: Color, to: Color, percent: u8) -> Color {
+    let [r, g, b] = ansi::rgb(from, TXT);
+    let [tr, tg, tb] = ansi::rgb(to, BG);
+    let p = u16::from(percent);
+    let blend = |a: u8, b: u8| ((u16::from(a) * (100 - p) + u16::from(b) * p + 50) / 100) as u8;
+    Color::Rgb(blend(r, tr), blend(g, tg), blend(b, tb))
+}
+fn mix_bg(from: Color, to: Color, percent: u8) -> Color {
+    mix(if from == Color::Reset { BG } else { from }, to, percent)
+}
+fn scrim(cells: &mut [Cell], tier: UiTier) {
     for cell in cells {
-        cell.modifier.insert(Modifier::DIM);
+        if tier == UiTier::T0 {
+            cell.modifier.insert(Modifier::DIM);
+        } else {
+            cell.fg = mix(cell.fg, cell.bg, 65);
+            cell.bg = mix_bg(cell.bg, BG, 35);
+        }
     }
 }
 
 /// Clip at the viewport, not at the source: dragging off screen never recenters a pane.
-fn blit(frame: &mut Buffer, rect: Rect, src: &Buffer, center: bool, inactive: bool, style: Style) {
+fn blit(
+    frame: &mut Buffer,
+    rect: Rect,
+    src: &Buffer,
+    center: bool,
+    inactive: Option<UiTier>,
+    style: Style,
+) {
     let clip = rect.intersection(frame.area);
     if clip.is_empty() {
         return;
@@ -150,40 +192,45 @@ fn blit(frame: &mut Buffer, rect: Rect, src: &Buffer, center: bool, inactive: bo
             row[left..left + n].clone_from_slice(&src.content[start..start + n]);
             row[left + n..].fill(pad.clone());
         }
-        if inactive {
-            dim(row);
+        if let Some(tier) = inactive {
+            for cell in row {
+                if tier == UiTier::T0 {
+                    cell.modifier.insert(Modifier::DIM);
+                } else if cell.fg != FAINT {
+                    cell.fg = mix(cell.fg, cell.bg, 25);
+                }
+            }
         }
     }
 }
 
-fn shadow(frame: &mut Buffer, r: Rect) {
-    if r.is_empty() {
+// An opaque window replaces all shadow coverage beneath it. Resolve the
+// remaining maximum once, before painting any foreground layers.
+fn shadow(mask: &mut [u8], area: Rect, r: Rect, floating: bool) {
+    let clip = r.intersection(area);
+    if clip.is_empty() {
         return;
     }
-    let stride = frame.area.width as usize;
-    for distance in 1..=2 {
-        let mut shade = |x: u16, y: u16| {
-            if x >= frame.area.width || y >= frame.area.height {
-                return;
-            }
-            let cell = &mut frame.content[y as usize * stride + x as usize];
-            let darken = |color| {
-                let scale = |v: u8| (v as u16 * (distance + 1) / (distance + 2)) as u8;
-                match color {
-                    Color::Rgb(r, g, b) => Color::Rgb(scale(r), scale(g), scale(b)),
-                    other => other,
-                }
-            };
-            cell.fg = darken(cell.fg);
-            cell.bg = darken(cell.bg);
-        };
-        let right = r.right().saturating_add(distance - 1);
-        let bottom = r.bottom().saturating_add(distance - 1);
-        for y in r.y.saturating_add(distance)..bottom {
-            shade(right, y);
+    let stride = area.width as usize;
+    for y in clip.y..clip.bottom() {
+        let i = y as usize * stride + clip.x as usize;
+        mask[i..i + clip.width as usize].fill(0);
+    }
+    if !floating {
+        return;
+    }
+    let mut shade = |x: u16, y: u16| {
+        let value = &mut mask[y as usize * stride + x as usize];
+        *value = (*value).max(38);
+    };
+    if r.right() < area.width {
+        for y in r.y + 1..clip.bottom() {
+            shade(r.right(), y);
         }
-        for x in r.x.saturating_add(distance)..=right {
-            shade(x, bottom);
+    }
+    if r.bottom() < area.height {
+        for x in r.x + 1..=r.right().min(area.width - 1) {
+            shade(x, r.bottom());
         }
     }
 }
