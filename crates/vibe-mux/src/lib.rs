@@ -9,6 +9,7 @@ pub mod model;
 pub mod panes;
 pub mod protocol;
 pub mod search;
+pub mod server;
 pub mod term;
 pub mod wm;
 pub use ipc::MuxPaths;
