@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W6-OPS-PET-SEC title="Custom companion pet bundle import safety and activity-state API (deferred until the GUI client exists)">
+    <p><W6-OPS-PET-SEC-RULE fact="true" status="spec/plan">Data, schema, import-safety, and activity-state rules for optional GUI companion sprites (deferred until the GUI client exists); pixel rendering, floating overlays, and bundle import UI (deferred until the GUI client exists) are omitted in the TUI.</W6-OPS-PET-SEC-RULE></p>
+    <W6-OPS-PET-001 title="Symlink-safe custom pet bundle manifest validation, spritesheet bounds, and atomic UUID staging" kind="req" key="W6-OPS-PET-001">
+      <p><W6-OPS-PET-001-RULE fact="true" status="spec/plan">Importing a custom animated companion bundle (deferred until the GUI client exists) accepts either a bundle directory or its manifest JSON file (using the parent directory). The importer MUST verify that the manifest JSON file is a regular non-symlink file not exceeding `65536` bytes (rechecked in UTF-8 bytes after read, stripping any UTF-8 BOM), parse its schema (bundle ID `&lt;= 128` chars, display name `&lt;= 120` chars, relative spritesheet path `&lt;= 255` chars forbidding NUL, leading slashes or backslashes, and `..`, frame width and height integer `1..1024`, frame rate in `(0, 60]`, animation rows `0..256`, frames `1..512`, per-frame duration milliseconds positive `&lt;= 60000` with length equal to the animation's frame count, and default animation existing in the animations table), and reject unsafe or invalid manifests with coded errors. Spritesheet resolution MUST normalize Windows/POSIX separators, reject absolute/drive-prefixed paths, reject symlinks and SVG files, canonicalize both bundle root and spritesheet path to guarantee containment inside the bundle root, verify a regular file `&lt;= 67108864` bytes (64 MiB, rechecked after read), verify raster dimensions divide evenly by frame width and height, and verify each animation's row lies within the sheet and its frame count fits within the sheet's columns. To prevent collisions and path injection, the importer MUST ignore any bundle id in the manifest, generate a fresh UUID target folder, copy both files with `O_NOFOLLOW` semantics into a sibling `.tmp` directory, atomically rename into place (removing `.tmp` on any failure), and cap the display label to `40` characters without splitting grapheme clusters or UTF-8 scalar boundaries.</W6-OPS-PET-001-RULE></p>
+      <W6-OPS-PET-001-S1 title="Import valid bundle into fresh UUID directory with validated grid metadata" kind="scenario" key="W6-OPS-PET-001-S1">
+        <list ordered="false">
+          <item>**WHEN** (deferred until the GUI client exists) User imports a bundle containing a 1024-byte manifest JSON file (ID `"../evil"`, display name "Buddy", spritesheet path `"sheet.png"`, frame width 64, height 64, frame rate 12, idle animation at row 0 with 4 frames) and a 256x128 PNG spritesheet.</item>
+          <item>**THEN** Import ignores `"../evil"`, creates a new UUID directory via sibling `.tmp` atomic rename with the copied spritesheet and manifest, and returns bundle metadata of 4 columns, 2 rows, 12 frames per second, and label "Buddy".</item>
+        </list>
+      </W6-OPS-PET-001-S1>
+      <W6-OPS-PET-001-S2 title="Reject symlinked manifest, escaping spritesheet path, SVG sheet, or dimension mismatch" kind="scenario" key="W6-OPS-PET-001-S2">
+        <list ordered="false">
+          <item>**WHEN** (deferred until the GUI client exists) Bundles where (a) the manifest file is a symlink, (b) the spritesheet path traverses outside the bundle via symlinked ancestor or `..`, (c) spritesheet is `.svg` or exceeds 64 MiB, or (d) 250x128 raster does not divide evenly by 64x64 frames.</item>
+          <item>**THEN** Each case fails with a distinct typed rejection reason (symlinked manifest, escaping spritesheet path, unsupported sheet type or oversized sheet, frame-dimension mismatch) and leaves no partial directory on disk.</item>
+        </list>
+      </W6-OPS-PET-001-S2>
+    </W6-OPS-PET-001>
+    <W6-OPS-PET-002 title="Companion pet activity-state precedence from attention_state, size bounds, and TUI hidden-setting rule" kind="req" key="W6-OPS-PET-002">
+      <p><W6-OPS-PET-002-RULE fact="true" status="spec/plan">Settings schema (deferred until the GUI client exists) retains `SET-EXPERIMENTAL-PET` (`boolean`, default `false`, global) and sprite display size bounds (`60` to `360`, default `180`) for GUI clients; pixel rendering, floating window placement, and drag gestures (deferred until the GUI client exists) are omitted in the TUI. The companion base animation state MUST derive strictly from fresh (non-stale) canonical `attention_state` with precedence: waiting (any agent in `asking` or `failed` `attention_state`) &gt; running (any actively working agent) &gt; review (any unacknowledged `review` `attention_state`) &gt; idle. Interaction overlays select running right on horizontal drag delta `&gt;= 4` or running left on `&lt;= -4`, retain base animation during stationary drag, and select jumping on plain hover. There is no floating pixel pet overlay in the TUI, and `SET-EXPERIMENTAL-PET` MUST NOT be shown in TUI settings.</W6-OPS-PET-002-RULE></p>
+      <W6-OPS-PET-002-S1 title="Derive pet waiting &gt; running &gt; unacknowledged review &gt; idle precedence from attention_state" kind="scenario" key="W6-OPS-PET-002-S1">
+        <list ordered="false">
+          <item>**WHEN** (deferred until the GUI client exists) Fresh canonical `attention_state` entries include one idle agent, one acknowledged `review`, and one stale `asking`; then a fresh unacknowledged `review` arrives; then a fresh actively working agent arrives; then a fresh `asking` (or `failed`) arrives.</item>
+          <item>**THEN** Base animation transitions sequentially from idle to review, then to running, and finally to waiting.</item>
+        </list>
+      </W6-OPS-PET-002-S1>
+      <W6-OPS-PET-002-S2 title="Apply horizontal drag threshold and hide pet setting in TUI" kind="scenario" key="W6-OPS-PET-002-S2">
+        <list ordered="false">
+          <item>**WHEN** (a) (deferred until the GUI client exists) Companion base state is running; pointer drag moves `+3` units horizontally, then `+5` units horizontally; (b) separately, user opens `0 Settings ▸ Agents` / `0 Настройки ▸ Агенты` in the TUI.</item>
+          <item>**THEN** (a) (deferred until the GUI client exists) `+3` keeps running and `+5` selects running right; (b) `SET-EXPERIMENTAL-PET` does not appear in TUI settings.</item>
+        </list>
+      </W6-OPS-PET-002-S2>
+    </W6-OPS-PET-002>
+  </W6-OPS-PET-SEC>
+</spec>

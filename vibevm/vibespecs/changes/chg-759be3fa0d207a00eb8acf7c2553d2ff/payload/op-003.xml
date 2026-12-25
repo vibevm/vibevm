@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W6-SET-CMD-SEC title="Built-in application command dispatch validation and plugin-replacement seam">
+    <p><W6-SET-CMD-SEC-RULE fact="true" status="spec/plan">Validates built-in action identifiers before dispatch and isolates plugin replacement hooks from infinite recursion.</W6-SET-CMD-SEC-RULE></p>
+    <W6-SET-CMD-001 title="Validated built-in action dispatch and non-recursive plugin-replacement boundary" kind="req" key="W6-SET-CMD-001">
+      <p><W6-SET-CMD-001-RULE fact="true" status="spec/plan">Centralized command dispatch MUST accept an action identifier and invocation source (plugin keybinding, plugin palette, plugin host, or plugin replacement) (deferred until after the MVP), verify that the action identifier belongs to the registered built-in action catalog, and invoke the active core handler only when both the identifier is recognized and a dispatcher is registered; otherwise dispatch MUST return `false` without failing. Invoking the built-in dispatcher MUST execute vibevm's own built-in handler directly and MUST NOT re-enter plugin replacement overrides, preventing infinite recursion when a plugin wraps a built-in command. Unregistering a dispatcher MUST clear the active slot only if the unregister handle still matches the currently installed dispatcher.</W6-SET-CMD-001-RULE></p>
+      <W6-SET-CMD-001-S1 title="Dispatch recognized built-in action, reject unknown ID, and skip re-entering replacement hook" kind="scenario" key="W6-SET-CMD-001-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) A core dispatcher is registered and called with the recognized built-in open-settings action and a plugin-replacement invocation source (deferred until after the MVP); (b) called with an unregistered action ID; (c) called after the active dispatcher unregisters.</item>
+          <item>**THEN** (a) Core handler runs directly without re-entering plugin replacements and returns `true`; (b) returns `false` without invoking the handler; (c) returns `false`.</item>
+        </list>
+      </W6-SET-CMD-001-S1>
+    </W6-SET-CMD-001>
+  </W6-SET-CMD-SEC>
+</spec>

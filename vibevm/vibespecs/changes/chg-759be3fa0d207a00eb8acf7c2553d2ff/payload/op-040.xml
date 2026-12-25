@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W6-OPS-AOT-SEC title="Agent CLI update consent mode and live update-state broadcasts">
+    <p><W6-OPS-AOT-SEC-RULE fact="true" status="spec/plan">Building on vibevm's CLI update and outdated commands, vibevm persists a per-host user consent mode for managed agent CLI updates and broadcasts live update state transitions to attached clients; vibevm itself is natively compiled and updated through the user's package manager or explicit release workflow without remote compiled-helper rollout flags.</W6-OPS-AOT-SEC-RULE></p>
+    <W6-OPS-AOT-001 title="Agent CLI update mode setting, managed-only auto scope, strict consent validation, and live state broadcasts" kind="req" key="W6-OPS-AOT-001">
+      <p><W6-OPS-AOT-001-RULE fact="true" status="spec/plan">Extending vibevm's `update` and `outdated` commands, `SET-AGENTS-CLI-UPDATE-MODE` (enum `off` | `remind` | `auto`, per-host, stored in vibevm's TOML settings under `0 Settings ▸ Agents` / `0 Настройки ▸ Агенты`) governs CLI update checks with explicit user consent (`remind` default; never silently promoted to `auto`). Mode `auto` applies ONLY to vibevm-managed copies under vibevm state; the person's own installation on `PATH` gets ONLY `off` | `remind`, where "Remind" / «Напомнить» (`remind`) displays the agent's own update command with "Copy command" / «Скопировать команду», and any user-requested update of an own install goes through "Write to other programs' files" / «Запись в файлы других программ». When the host has no vibevm-managed copy, the `auto` option MUST be hidden in `0 Settings ▸ Agents` / `0 Настройки ▸ Агенты`. Answering a CLI update consent prompt MUST accept only `auto` (only when a managed copy exists) or `remind` and MUST reject any other value with an explicit validation error, while live update state transitions (idle, running, succeeded, or failed) broadcast to all attached clients and can be queried on demand. Cloud enterprise team-policy locks on CLI update mode (deferred until after the MVP) are not active in the MVP.</W6-OPS-AOT-001-RULE></p>
+      <W6-OPS-AOT-001-S1 title="Hide auto without managed copy, reject invalid consent choice, and broadcast live state changes" kind="scenario" key="W6-OPS-AOT-001-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Host has only the user's own `claude` binary on `PATH` (no vibevm-managed copy) and user opens `0 Settings ▸ Agents` / `0 Настройки ▸ Агенты`; (b) client answers the CLI update consent prompt with mode `"always"`, then with mode `"remind"`, and a subsequent managed CLI update transitions from running to succeeded.</item>
+          <item>**THEN** (a) Only `off` and `remind` appear (`auto` is hidden), and `remind` offers the agent's own update command with "Copy command" / «Скопировать команду»; (b) `"always"` is rejected with an invalid-choice error without mutating settings, `"remind"` persists explicitly, and all attached clients receive live state-change notifications for running and succeeded.</item>
+        </list>
+      </W6-OPS-AOT-001-S1>
+    </W6-OPS-AOT-001>
+  </W6-OPS-AOT-SEC>
+</spec>

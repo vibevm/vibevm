@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W7-DEV-DSC-SEC title="Desktop app/window discovery, accessibility snapshots, incremental diffs, and waits">
+    <p><W7-DEV-DSC-SEC-RULE fact="true" status="spec/plan">Cross-OS discovery (`vibe agents computer capabilities`, `vibe agents computer list-apps`, `vibe agents computer launch-app`, `vibe agents computer list-windows`), standardized accessibility tree formatting, subtree slicing, query filtering, temp screenshot export, incremental tree diffs, and bounded polling waits.</W7-DEV-DSC-SEC-RULE></p>
+    <W7-DEV-DSC-001 title="Provider capabilities, running-app discovery, background-first launch with per-call activate consent, and hidden browsers/terminals" kind="req" key="W7-DEV-DSC-001">
+      <p><W7-DEV-DSC-001-RULE fact="true" status="spec/plan">The host MUST expose OS-provider support inspection, running-app listing, app launch, and window listing (via `vibe agents computer capabilities`, `vibe agents computer list-apps`, `vibe agents computer launch-app`, and `vibe agents computer list-windows`). Support inspection MUST report the OS provider, platform, and structured OS support booleans across apps, windows, observation (the support report always says incremental tree diffs are supported at the sidecar boundary), actions, and background input (with no peer protocol-version negotiation). App launch MUST launch an app in the background by default, reporting already-running without relaunching; from an agent, passing `--activate` is a request to ask per call with NO "Always" / «Всегда» ("claude-1 asks to bring &lt;app&gt; to the foreground · 1 Yes · 3 No" / «claude-1 просит вывести &lt;приложение&gt; на передний план · 1 Да · 3 Нет») — the flag alone grants nothing, and without consent MUST fail with a typed background-unavailable refusal. Desktop browsers and terminals MUST be hidden from agents by default (matched by bundle id, executable path, or desktop file, never by window title). Window listing MUST report each window's index, optional ID, title, geometry `(width, height, x, y)`, optional screen index, and minimized/offscreen state; missing apps or windows MUST return a typed app-not-found or window-not-found refusal with structured recovery hints, and when an agent targets a website, the app-not-found refusal MUST point the agent to vibevm's browser tools.</W7-DEV-DSC-001-RULE></p>
+      <W7-DEV-DSC-001-S1 title="Query provider capabilities and list windows for a running app" kind="scenario" key="W7-DEV-DSC-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Caller queries OS provider support and lists windows for running app `"TextEdit"`.</item>
+          <item>**THEN** Support report includes incremental tree-diff support and OS-provider action booleans; window listing returns indexed windows with title, dimensions, origin, and minimized/offscreen flags.</item>
+        </list>
+      </W7-DEV-DSC-001-S1>
+      <W7-DEV-DSC-001-S2 title="Launch app in background, require per-call --activate consent, hide browsers/terminals, and point websites to vibevm browser tools" kind="scenario" key="W7-DEV-DSC-001-S2">
+        <list ordered="false">
+          <item>**WHEN** An agent runs (a) `vibe agents computer launch-app --app Calculator` without `--activate`; (b) `vibe agents computer launch-app --app Calculator --activate` without person consent; (c) `vibe agents computer list-windows` targeting default-hidden desktop browser `Safari` or a terminal; (d) `vibe agents computer list-windows --app Gmail`.</item>
+          <item>**THEN** (a) Calculator starts in background delivery mode; (b) `--activate` triggers a per-call ask ("claude-1 asks to bring Calculator to the foreground · 1 Yes · 3 No" / «claude-1 просит вывести „Калькулятор“ на передний план · 1 Да · 3 Нет», no "Always" / «Всегда») and refuses with a typed background-unavailable refusal without consent; (c) the hidden browser or terminal refuses with a typed app-blocked refusal and "Safari is hidden from agents. Do it yourself or remove it from the list: 0 Settings ▸ Agents ▸ Computer" / «Приложение Safari скрыто от агентов. Сделайте это сами или уберите его из списка: 0 Настройки ▸ Агенты ▸ Компьютер»; (d) Gmail fails with a typed app-not-found refusal and recovery hints pointing the agent to vibevm's browser tools.</item>
+        </list>
+      </W7-DEV-DSC-001-S2>
+    </W7-DEV-DSC-001>
+    <W7-DEV-DSC-002 title="Standardized accessibility snapshots, secure-field/hidden-app blanking, subtree slicing, filtering, and owner-only state screenshots" kind="req" key="W7-DEV-DSC-002">
+      <p><W7-DEV-DSC-002-RULE fact="true" status="spec/plan">Reading app state (`vibe agents computer get-app-state`) MUST return a structured window snapshot whose indented tree text uses one grammar shared by every OS provider, listing each element's tab-indented index, role, and attributes between a header and a blank-line-delimited footer, along with element count, focused element ID, coordinate space, truncation metadata (truncated flag, max nodes, max depth), and screenshot status. Secure text fields MUST NEVER expose values in the tree text and their bounds MUST be blanked in screenshots; every screenshot MUST also blank the windows of hidden apps (`[agents.computer] hidden_apps`). Passing `--element-index` MUST return only that subtree and MUST fail with a typed unsupported-operation refusal if the provider response omits the requested root element index instead of silently returning the full tree. Client-side `--query` MUST match element lines case-insensitively (excluding numeric indexes) and retain ancestor lines for context, while `--max-elements` caps matched elements. When a snapshot or action captures a screenshot, the host/CLI MUST write it under vibevm state (or the host directory override `SET-COMPUTER-USE-SCREENSHOT-DIR`) with owner-only permissions (`0700` for directories, `0600` for files) and TTL cleanup (recording file path, expiry timestamp, and omitting inline image data, preserving inline data if file export fails), `--no-screenshot` MUST skip capture, and before kitty graphics the agent's event history MUST display screenshots as a metadata card.</W7-DEV-DSC-002-RULE></p>
+      <W7-DEV-DSC-002-S1 title="Filter snapshot tree with --query and --max-elements while preserving ancestor lines" kind="scenario" key="W7-DEV-DSC-002-S1">
+        <list ordered="false">
+          <item>**WHEN** A 10-element tree where element `7 button Save` sits under `0 window` → `2 group Footer`, filtered with `--query save --max-elements 1`.</item>
+          <item>**THEN** Output retains header, summary note (`1 of 10 elements match "save"`), ancestor lines 0 and 2 (first line only), matched element 7, and footer.</item>
+        </list>
+      </W7-DEV-DSC-002-S1>
+      <W7-DEV-DSC-002-S2 title="Fail on dropped root element index, blank secure fields and hidden apps, and store owner-only screenshots in vibevm state" kind="scenario" key="W7-DEV-DSC-002-S2">
+        <list ordered="false">
+          <item>**WHEN** (a) Request with `--element-index 12` receives a snapshot omitting the requested root element index; (b) a normal snapshot captures a window containing a secure text field while a hidden app window overlaps the screen.</item>
+          <item>**THEN** (a) Fails with a typed unsupported-operation refusal; (b) the secure field value is omitted from the tree text, both the secure field bounds and the hidden app's window are blanked in the PNG, the `.png` file is written inside vibevm state with `0700` directory / `0600` file permissions and TTL (recording path and expiry with inline base64 omitted), and before kitty graphics the agent's history displays the screenshot as a metadata card.</item>
+        </list>
+      </W7-DEV-DSC-002-S2>
+    </W7-DEV-DSC-002>
+    <W7-DEV-DSC-003 title="Incremental accessibility tree diffs and cached element-identity baselines" kind="req" key="W7-DEV-DSC-003">
+      <p><W7-DEV-DSC-003-RULE fact="true" status="spec/plan">When a snapshot or post-action re-observation requests an incremental tree diff, the sidecar MUST compare the newly captured tree text against the latest baseline stored per owner (session, worktree, or the default) and app PID for the same window (retaining at most `32` baselines with a `120000` ms TTL). If no elements were added, moved, or reparented and the resulting diff text is at most `50%` of the full tree length, the tree text MUST emit only changed lines (`~` followed by the changed line), contiguous removed index ranges (`- &lt;first&gt;-&lt;last&gt;, &lt;single&gt;`), or a no-change message, accompanied by diff metadata (baseline snapshot ID plus changed, added, and removed counts). Whenever elements are added, reordered, or reparented, or the diff exceeds `50%` of the full tree, the sidecar MUST return the full tree so omitted lines cannot hide control locations. OS-window snapshot caches MUST keep element identity for follow-up actions without retaining raw screenshot buffers and MUST evict expired or explicitly invalidated window targets without removing newer aliases.</W7-DEV-DSC-003-RULE></p>
+      <W7-DEV-DSC-003-S1 title="Emit compact tree diff when one control changes and fall back to full tree on insertion" kind="scenario" key="W7-DEV-DSC-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Second snapshot of the same window requesting an incremental tree diff changes element 4 text; third snapshot inserts a new element 5.</item>
+          <item>**THEN** Second returns a changed (`~`) line for element 4 with diff changed count 1; third falls back to the full tree without omitting lines.</item>
+        </list>
+      </W7-DEV-DSC-003-S1>
+      <W7-DEV-DSC-003-S2 title="Snapshot store strips screenshot payload and preserves newer alias during eviction" kind="scenario" key="W7-DEV-DSC-003-S2">
+        <list ordered="false">
+          <item>**WHEN** Two snapshots for the same app window are stored, then the older snapshot expires or is pruned.</item>
+          <item>**THEN** Cached entries omit PNG payloads, and pruning the expired entry does not delete the newer snapshot mapped under the same alias.</item>
+        </list>
+      </W7-DEV-DSC-003-S2>
+    </W7-DEV-DSC-003>
+    <W7-DEV-DSC-004 title="Bounded client-side wait polling for text, enabled controls, and window titles" kind="req" key="W7-DEV-DSC-004">
+      <p><W7-DEV-DSC-004-RULE fact="true" status="spec/plan">`vibe agents computer wait` MUST poll app-state snapshots (with `--no-screenshot`) for `--text` and `--enabled` conditions or window listings for `--window-title` at `250` ms intervals until the condition holds or the deadline expires (default `10000` ms, maximum `120000` ms, minimum per-read timeout `2000` ms). Before polling `--enabled`, the CLI MUST check OS provider support for reporting disabled control states and fail fast with a typed unsupported-operation refusal if unsupported. During polling, transient app-not-found, window-not-found, and stale-window refusals MUST be treated as not-yet-satisfied rather than fatal; `--enabled` MUST succeed only when matching elements exist and none are disabled. On expiry, the command MUST fail with a typed wait-timeout refusal, reporting the last observed state (noting empty macOS window titles require Screen Recording) and actionable recovery hints.</W7-DEV-DSC-004-RULE></p>
+      <W7-DEV-DSC-004-S1 title="Tolerate transient window-not-found and succeed once matching element is enabled" kind="scenario" key="W7-DEV-DSC-004-S1">
+        <list ordered="false">
+          <item>**WHEN** `vibe agents computer wait --app BuildApp --enabled Deploy --timeout 5000` where poll 1 returns a typed window-not-found refusal, poll 2 shows `3 button (disabled) Deploy`, and poll 3 shows `3 button Deploy`.</item>
+          <item>**THEN** Polls continue every `250` ms until poll 3 succeeds, returning filtered tree text and wait metadata recording kind `enabled`, target `"Deploy"`, and elapsed milliseconds.</item>
+        </list>
+      </W7-DEV-DSC-004-S1>
+      <W7-DEV-DSC-004-S2 title="Fail fast when OS provider lacks disabled-state reporting and return wait-timeout on empty macOS titles" kind="scenario" key="W7-DEV-DSC-004-S2">
+        <list ordered="false">
+          <item>**WHEN** `--enabled Submit` against an OS provider that does not report disabled control states; separately `--window-title Report --timeout 1000` when every window title is empty.</item>
+          <item>**THEN** The first fails immediately with a typed unsupported-operation refusal; the second fails with a typed wait-timeout refusal noting that macOS window titles require Screen Recording permission.</item>
+        </list>
+      </W7-DEV-DSC-004-S2>
+    </W7-DEV-DSC-004>
+  </W7-DEV-DSC-SEC>
+</spec>

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W6-OPS-PRF-SEC title="Actionable performance notices, cooldown ledger, and opt-out settings">
+    <p><W6-OPS-PRF-SEC-RULE fact="true" status="spec/plan">Lazy detection of low workspace disk space, excessive hidden browser tabs, and large chat history, governed by quiet-time and cooldown gating, opt-out settings in `[agents.perf_notices]`, and one-key remediation actions.</W6-OPS-PRF-SEC-RULE></p>
+    <W6-OPS-PRF-001 title="Low workspace disk-space, hidden browser tabs, and large chat-history signal probes with one-key fix" kind="req" key="W6-OPS-PRF-001">
+      <p><W6-OPS-PRF-001-RULE fact="true" status="spec/plan">Performance probes MUST run lazily only when the corresponding notice is eligible to display (neither opted out in `[agents.perf_notices]` nor in cooldown), and each surfaced notice MUST offer "One-key fix" / «Исправление одной клавишей» from the non-overlapping status strip or banner: (a) **Low disk space** stats local workspace roots cached for `10` minutes (`600000` ms) per root-set topology under a `15`-second (`15000` ms) deadline (sharing one in-flight scan across callers), triggering when free volume space is below `min(10 GiB, 0.05 * total volume bytes)` and silently skipping missing roots, unplugged volumes, or workspaces removed mid-scan; (b) **Hidden browser tabs** checks only once embedded browser tabs are active and browser idle-tab discard retention is disabled, rechecking at most every `10` minutes and counting only discardable hidden pages (honoring idle-tab discard protection rules so protected tabs are never counted), triggering at `&gt;= 10` tabs; and (c) **Large chat history** checks eligible profiles whose automatic workspace chat-deletion switch is off, triggering when stored chat history and old-chat preview reach `&gt;= 5 GiB` (`5368709120` bytes) under `10000` ms / `60000` ms timeouts and a `24`-hour re-measurement floor.</W6-OPS-PRF-001-RULE></p>
+      <W6-OPS-PRF-001-S1 title="Trigger low-disk-space notice below min(10 GiB, 5%) and skip unplugged or removed roots" kind="scenario" key="W6-OPS-PRF-001-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) `500 GiB` volume has `8 GiB` free (`&lt; 10 GiB`); (b) `100 GiB` volume has `6 GiB` free (`&gt;= 5%`); (c) workspace root is on an unplugged volume or removed while scan awaits.</item>
+          <item>**THEN** (a) triggers the low-disk-space notice; (b) and (c) produce no alarm.</item>
+        </list>
+      </W6-OPS-PRF-001-S1>
+      <W6-OPS-PRF-001-S2 title="Count only discardable hidden tabs at threshold 10 and large chat history at 5 GiB" kind="scenario" key="W6-OPS-PRF-001-S2">
+        <list ordered="false">
+          <item>**WHEN** (a) 12 hidden browser tabs exist of which 3 are memory-protected; (b) 10 discardable hidden tabs exist; (c) eligible profile has `5.2 GiB` old chat history.</item>
+          <item>**THEN** (a) counts `9` and does not trigger; (b) triggers the hidden-browser-tabs notice; (c) triggers the large chat-history notice.</item>
+        </list>
+      </W6-OPS-PRF-001-S2>
+    </W6-OPS-PRF-001>
+    <W6-OPS-PRF-002 title="Quiet-time gating, per-notice cooldown ledger, and resilient in-session fallback" kind="req" key="W6-OPS-PRF-002">
+      <p><W6-OPS-PRF-002-RULE fact="true" status="spec/plan">Performance notice evaluation MUST hold off unless the active terminal is focused (or a GUI window is focused (deferred until the GUI client exists)), user presence is confirmed, at least `5000` ms have elapsed since the last keypress, and no dialog, settings page, or resource manager is open—rechecking after every async probe before showing. A persisted cooldown ledger MUST enforce: (a) a `10`-minute (`600000` ms) post-launch quiet period for non-urgent notices (bypassed by urgent low-disk-space notices); (b) a `24`-hour (`86400000` ms) global spacing between any two performance notices; (c) `24`-hour repeat and snooze intervals for urgent low-disk-space notices; (d) `7`-day (`604800000` ms) repeat and snooze intervals for hidden-browser-tabs notices; and (e) strictly one-shot delivery for the large chat-history tip. If persistent storage writes fail, the client MUST fall back to its in-session ledger so cooldowns and snoozes remain enforced without overwriting newer state with stale disk contents.</W6-OPS-PRF-002-RULE></p>
+      <W6-OPS-PRF-002-S1 title="Enforce launch quiet period, urgent bypass, 24 h global cap, 7-day snooze, and one-shot rule" kind="scenario" key="W6-OPS-PRF-002-S1">
+        <list ordered="false">
+          <item>**WHEN** At `t = 2` min post-launch, the hidden-browser-tabs and low-disk-space notices are checked; the low-disk-space notice shows and is snoozed; the hidden-browser-tabs notice is checked at `t = 12` min then after 24 h and snoozed; the large chat-history tip shows once and is checked 14 days later.</item>
+          <item>**THEN** The hidden-browser-tabs notice is suppressed at 2 min (launch quiet) and at 12 min (24 h global cap); the low-disk-space notice bypasses launch quiet and snoozes for 24 h; the hidden-browser-tabs notice snoozes for 7 days; large chat-history never repeats.</item>
+        </list>
+      </W6-OPS-PRF-002-S1>
+      <W6-OPS-PRF-002-S2 title="Preserve in-session snoozes and global cap when storage write fails" kind="scenario" key="W6-OPS-PRF-002-S2">
+        <list ordered="false">
+          <item>**WHEN** Persisting the cooldown ledger fails with a storage quota error when the low-disk-space notice is shown and snoozed.</item>
+          <item>**THEN** Subsequent checks in the same session read the in-session ledger and suppress repeats for 24 hours rather than reloading stale pre-failure storage.</item>
+        </list>
+      </W6-OPS-PRF-002-S2>
+    </W6-OPS-PRF-002>
+    <W6-OPS-PRF-003 title="Performance notice opt-out settings in [agents.perf_notices], one-key remediation, and confirmed transcript deletion" kind="req" key="W6-OPS-PRF-003">
+      <p><W6-OPS-PRF-003-RULE fact="true" status="spec/plan">Three boolean settings (all default `true`, stored in vibevm's `[agents.perf_notices]` TOML table under `0 Settings ▸ Agents ▸ Attention` / `0 Настройки ▸ Агенты ▸ Внимание`, preserving unknown future opt-out IDs across downgrades) control performance notices: `SET-NOTIFICATIONS-PERF-DISK-ALMOST-FULL`, `SET-NOTIFICATIONS-PERF-HIDDEN-BROWSER-TABS` (active when embedded browser tabs are available), and `SET-NOTIFICATIONS-PERF-LARGE-CHAT-HISTORY`. Choosing to permanently suppress a notice records the opt-out notice ID in `[agents.perf_notices]`, and enabling the suggested remediation (e.g., turning on browser idle-tab discard or workspace chat deletion) immediately cancels any pending notice for that condition. Each notice offers "One-key fix" / «Исправление одной клавишей» from the non-overlapping status strip or banner (never floating toasts): opening workspace disk-space cleanup (reusing spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A23-workspaces.xml#W4-DISK-01 and spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A23-workspaces.xml#W4-DISK-02), enabling browser idle-tab discard, or launching bounded old-transcript deletion. Deleting old transcripts MUST first ask explicit confirmation showing the transcript count and total size, naming the exact folders affected, and MUST be logged in vibevm's own log. `SET-NOTIFICATIONS-PERF-HIDDEN-BROWSER-TABS` is omitted in TUI settings until embedded browser tabs are active.</W6-OPS-PRF-003-RULE></p>
+      <W6-OPS-PRF-003-S1 title="Persist opt-out IDs while preserving unknown future IDs across downgrades" kind="scenario" key="W6-OPS-PRF-003-S1">
+        <list ordered="false">
+          <item>**WHEN** `[agents.perf_notices]` opt-out list contains an unknown future opt-out identifier (`"future-notice-id"`); user disables `SET-NOTIFICATIONS-PERF-DISK-ALMOST-FULL`, then re-enables it.</item>
+          <item>**THEN** The opt-out list adds and then removes the low-disk-space opt-out while keeping `"future-notice-id"` intact without stripping it.</item>
+        </list>
+      </W6-OPS-PRF-003-S1>
+      <W6-OPS-PRF-003-S2 title="Cancel pending notice once user enables its remediation setting" kind="scenario" key="W6-OPS-PRF-003-S2">
+        <list ordered="false">
+          <item>**WHEN** A hidden-browser-tabs probe is in flight while the user enables browser idle-tab discard retention.</item>
+          <item>**THEN** Post-await recheck sees the remediation is already enabled and suppresses the notice.</item>
+        </list>
+      </W6-OPS-PRF-003-S2>
+    </W6-OPS-PRF-003>
+  </W6-OPS-PRF-SEC>
+</spec>

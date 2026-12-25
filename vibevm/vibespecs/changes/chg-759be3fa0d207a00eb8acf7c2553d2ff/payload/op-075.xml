@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W7-DEV-IOS-SEC title="macOS iOS Simulator backend via simctl and simulator streaming helper">
+    <p><W7-DEV-IOS-SEC-RULE fact="true" status="spec/plan">Platform-specific macOS iOS Simulator backend (macOS-only scope): `xcrun simctl` discovery, quarantined-safe helper materialization, background non-focus-stealing launch, MJPEG streaming, binary touch framing, hardware keyboard sync, and normalized accessibility trees.</W7-DEV-IOS-SEC-RULE></p>
+    <W7-DEV-IOS-001 title="macOS-only simctl simulator discovery, clean-room helper provenance/digest, staging, and TUI platform hiding" kind="req" key="W7-DEV-IOS-001">
+      <p><W7-DEV-IOS-001-RULE fact="true" status="spec/plan">On macOS hosts, the iOS backend MUST discover simulators via `xcrun simctl` across spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam.xml#W1-LAUNCH-SEAM (all iOS subprocess invocations — `xcrun simctl`, `plutil`, `xattr`, and the simulator helper — use shell-free argv and bounded timeouts), mapping `Booted`/`Booting`/`Shutdown` states, runtime names, and availability errors; on Linux and Windows, the TUI MUST NOT list iOS devices or iOS settings rows at all, while backend APIs cleanly report iOS unsupported (requires macOS/Xcode) without disrupting Android workflows. vibevm MUST use either (a) vibevm's own iOS simulator helper shipped inside vibevm's signed release, or (b) an open-source simulator helper with a compatible licence installed through vibevm's `DeclaredInput` installer (`PROP-068` transfer wrapper, `PROP-066` offline drops, pinned `sha256` digest and size rejecting mismatch with a typed digest-mismatch refusal, moment-of-need consent on first attach, agent never triggers download and receives a typed setup-required refusal, non-TTY CLI refuses printing command and digest), explicitly declaring the helper's source, licence, and pinned digest (and surfacing installed helper version, digest, and "Remove" / «Удалить» on "0 Settings ▸ Agents ▸ Emulators" / «0 Настройки ▸ Агенты ▸ Эмуляторы»). Runtime materialization on macOS MUST stage into a version/arch-keyed app-data directory via atomic rename without mutating the signed app bundle (clearing only `com.apple.quarantine` under a `30000` ms timeout when applicable and pruning stale version directories best-effort), and helper teardown MUST kill and reap any orphaned helper processes for that UDID.</W7-DEV-IOS-001-RULE></p>
+      <W7-DEV-IOS-001-S1 title="Verify iOS helper source/licence/digest on install or signed-release staging and prune stale versions" kind="scenario" key="W7-DEV-IOS-001-S1">
+        <list ordered="false">
+          <item>**WHEN** First macOS simulator launch on version `1.2.0` (`arm64`) while stale directory `1.1.0-arm64` exists; separately, an open-source helper installed via `DeclaredInput` receives bytes with a wrong `sha256` digest, and an agent attaches before the helper is installed.</item>
+          <item>**THEN** A helper shipped in vibevm's signed release or verified against its declared source, licence, and pinned `sha256` digest after person consent stages atomically into `1.2.0-arm64` without mutating the signed bundle and prunes `1.1.0-arm64`; a wrong digest fails with a typed digest-mismatch refusal keeping nothing; an agent attach returns a typed setup-required refusal without triggering a download.</item>
+        </list>
+      </W7-DEV-IOS-001-S1>
+      <W7-DEV-IOS-001-S2 title="List iOS simulators on macOS and hide iOS devices completely in Linux and Windows TUI" kind="scenario" key="W7-DEV-IOS-001-S2">
+        <list ordered="false">
+          <item>**WHEN** `xcrun simctl` returns iPhone `dummy-udid-1` (`Booted`) on macOS; separately, Linux and Windows hosts query emulator availability and open the TUI device list and "0 Settings ▸ Agents ▸ Emulators" / «0 Настройки ▸ Агенты ▸ Эмуляторы».</item>
+          <item>**THEN** macOS lists `dummy-udid-1` as an iOS simulator; Linux and Windows TUI do not list iOS devices or iOS settings rows at all while Android discovery reports normally.</item>
+        </list>
+      </W7-DEV-IOS-001-S2>
+    </W7-DEV-IOS-001>
+    <W7-DEV-IOS-002 title="Background hidden Simulator launch, wedged-framebuffer recovery, loopback endpoints, MJPEG streaming, and capability flags" kind="req" key="W7-DEV-IOS-002">
+      <p><W7-DEV-IOS-002-RULE fact="true" status="spec/plan">On macOS, launching the iOS simulator helper MUST inject a temporary `PATH` `open` shim that rewrites Simulator launches to `/usr/bin/open -gj -a Simulator` (never falling back to Device Hub), scrub helper environment tokens/overrides, set `XDG_CONFIG_HOME=/dev/null`, and keep native `Simulator.app` hidden so `Simulator.app` NEVER steals user focus. Stream and control endpoints MUST bind loopback only; where the protocol carries a per-session token, require it, and where it does not, accept only the first connection made by vibevm; pages in vibevm's browser MUST NEVER reach these ports. If detached helper startup fails with a missing framebuffer display descriptor, the backend MUST recycle the simulator boot once (`shutdown` + `boot` without altering boot ownership) and retry before failing with a typed helper-failure refusal advising `xcrun simctl erase &lt;udid&gt;`; if the stream endpoint is unreachable, it MUST stop/reap the helper and retry once before returning a typed unreachable-endpoint failure. The stream parser MUST decode MJPEG/AVCC video frames across arbitrary chunk splits. The iOS backend MUST report install, launch, permissions, and logcat unsupported (refusing them with a typed emulator-unsupported refusal) while supporting accessibility tree queries.</W7-DEV-IOS-002-RULE></p>
+      <W7-DEV-IOS-002-S1 title="Parse fragmented MJPEG frames and reject Android-only install on iOS as unsupported" kind="scenario" key="W7-DEV-IOS-002-S1">
+        <list ordered="false">
+          <item>**WHEN** MJPEG boundary stream arrives split mid-header and mid-JPEG payload; separately caller invokes `vibe agents emulator install` targeting an attached iOS simulator.</item>
+          <item>**THEN** MJPEG parser emits complete JPEG frames without corruption; install returns a typed emulator-unsupported refusal.</item>
+        </list>
+      </W7-DEV-IOS-002-S1>
+      <W7-DEV-IOS-002-S2 title="Launch Simulator hidden via open shim and recycle once on missing framebuffer" kind="scenario" key="W7-DEV-IOS-002-S2">
+        <list ordered="false">
+          <item>**WHEN** Detached iOS simulator helper startup invokes `open -a Simulator` and first attempt fails with a missing framebuffer display descriptor.</item>
+          <item>**THEN** The `PATH` shim runs `/usr/bin/open -gj -a Simulator` without stealing focus; backend reboots the simulator once and retries detached helper startup.</item>
+        </list>
+      </W7-DEV-IOS-002-S2>
+    </W7-DEV-IOS-002>
+    <W7-DEV-IOS-003 title="iOS framed touch messages, host-first keyboard HID mapping with boot-gated AppleKeyboards fallback, and normalized AX queries" kind="req" key="W7-DEV-IOS-003">
+      <p><W7-DEV-IOS-003-RULE fact="true" status="spec/plan">On macOS, iOS touch gestures MUST encode as framed touch messages carrying touch phase (begin, move, or end), normalized `(x, y)` coordinates, and optional edge indicator, and taps MUST pass raw coordinates so portrait coordinates are not remapped in landscape. Hardware keyboard layout MUST be handled per launch first by mapping the host macOS layout on the host and sending HID key codes without mutating simulator files; only if host-side HID mapping cannot work MAY vibevm fall back to serialized `AppleKeyboards` updates (`defaults write` + `AppleKeyboardsPreferencesChangedNotification`), and ONLY on simulators that vibevm booted, restoring the original hardware layouts on detach (preserving user-added keyboards) and recording the write on "Files of other programs" / «Файлы других программ»; for a simulator the person booted, any `AppleKeyboards` change MUST ask through "Write to other programs' files" / «Запись в файлы других программ» first. Accessibility tree queries (`vibe agents emulator ax`) on iOS MUST query the attached helper's AX endpoint with a `5000` ms timeout, truncate HTTP error bodies to `512` characters (adding a warm-up retry hint on HTTP `503`), refuse malformed JSON/non-array payloads with a typed emulator-error refusal, and normalize pixel frames into `[0, 1]` coordinates matching tap and gesture.</W7-DEV-IOS-003-RULE></p>
+      <W7-DEV-IOS-003-S1 title="Normalize iOS AX tree to 0..1 coordinates and attach warm-up retry hint on HTTP 503" kind="scenario" key="W7-DEV-IOS-003-S1">
+        <list ordered="false">
+          <item>**WHEN** AX endpoint returns HTTP `503` on first call, then HTTP `200` with pixel-framed JSON nodes on second call.</item>
+          <item>**THEN** First call returns a typed helper-failure refusal mentioning warm-up retry; second call returns nodes normalized to `[0, 1]` coordinates.</item>
+        </list>
+      </W7-DEV-IOS-003-S1>
+      <W7-DEV-IOS-003-S2 title="Encode framed touch message, prefer host HID mapping, and gate AppleKeyboards fallback by boot ownership" kind="scenario" key="W7-DEV-IOS-003-S2">
+        <list ordered="false">
+          <item>**WHEN** A touch-begin event at `(0.5, 0.25)` with edge 0 is sent; separately, macOS host layout `com.apple.keylayout.German` is used on (A) a simulator vibevm booted where host-side HID mapping cannot work, and (B) a simulator the person booted.</item>
+          <item>**THEN** Touch event encodes as a framed touch message carrying phase, coordinates, and edge; host-side HID key code mapping is attempted first without writing simulator preferences; in fallback case A, `AppleKeyboards` is modified only on the vibevm-booted simulator, recorded on "Files of other programs" / «Файлы других программ», and restored on detach; in case B, vibevm asks via "Write to other programs' files" / «Запись в файлы других программ» before modifying `AppleKeyboards`.</item>
+        </list>
+      </W7-DEV-IOS-003-S2>
+    </W7-DEV-IOS-003>
+  </W7-DEV-IOS-SEC>
+</spec>

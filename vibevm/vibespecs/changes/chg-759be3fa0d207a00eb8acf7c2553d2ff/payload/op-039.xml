@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W6-OPS-CLIU-SEC title="Managed fallback agent CLIs and consented CLI updates">
+    <p><W6-OPS-CLIU-SEC-RULE fact="true" status="spec/plan">Building on vibevm's app package manager (the packaged Claude Code app, outdated checks, and update commands), vibevm maintains a managed fallback registry for agent CLIs, coalesced release checks, priority-gated verified updater execution, durable receipt history, crash reconciliation, and structured failure diagnostics.</W6-OPS-CLIU-SEC-RULE></p>
+    <W6-OPS-CLIU-001 title="Managed fallback agent CLI registry, consented install, and user-installation precedence" kind="req" key="W6-OPS-CLIU-001">
+      <p><W6-OPS-CLIU-001-RULE fact="true" status="spec/plan">Extending vibevm's packaged agent CLI support (`vibe app`), the host MUST maintain a managed fallback registry covering the seven-agent roster (`claude`, `codex`, `opencode`, `qwen`, `hermes`, `pi`, `agy`, plus any agent added later) for hosts lacking a user-installed binary. A managed copy MUST be installed ONLY when the person explicitly accepts the install offer; vibevm never installs a managed CLI silently in the background. Resolution MUST always prefer the user's own installation on `PATH` when present and fall back to the vibevm-managed copy only when absent. When launching child shells or sign-in commands through vibevm's shell wrappers, managed fallback directories MUST be appended at the tail of `PATH` (deduplicated case-insensitively on Windows) and exported via a dedicated vibevm managed-agent path environment variable so startup profile rebuilds inside vibevm's shell wrappers can re-append them without shadowing user binaries; this `PATH` re-append exists ONLY inside vibevm's shell wrappers and never modifies user shell profile files. Managed CLI update eligibility MUST track real usage triggered when a launch resolves to a managed copy rather than polling unused fallbacks.</W6-OPS-CLIU-001-RULE></p>
+      <W6-OPS-CLIU-001-S1 title="Append managed fallback directories to tail of child PATH without shadowing user binary" kind="scenario" key="W6-OPS-CLIU-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Child environment has `PATH=/usr/local/bin:/usr/bin` where `/usr/local/bin/claude` exists, and the host holds managed fallback directories for `claude` and `codex`.</item>
+          <item>**THEN** Child `PATH` keeps `/usr/local/bin:/usr/bin` first and appends the managed directories at the tail; the dedicated vibevm managed-agent path environment variable lists the managed fallback directories, and launch resolves to `/usr/local/bin/claude`.</item>
+        </list>
+      </W6-OPS-CLIU-001-S1>
+      <W6-OPS-CLIU-001-S2 title="Resolve managed fallback copy when user binary is absent and record usage" kind="scenario" key="W6-OPS-CLIU-001-S2">
+        <list ordered="false">
+          <item>**WHEN** Host has no user-installed `codex` on `PATH` and has a verified managed `codex` release folder recorded from launch reclaim.</item>
+          <item>**THEN** Launch resolves to the managed `codex` executable and invokes the managed-use listener for `codex`.</item>
+        </list>
+      </W6-OPS-CLIU-001-S2>
+    </W6-OPS-CLIU-001>
+    <W6-OPS-CLIU-002 title="Coalesced CLI release checks, managed-prefix verified updater priority, and release-age diagnostics" kind="req" key="W6-OPS-CLIU-002">
+      <p><W6-OPS-CLIU-002-RULE fact="true" status="spec/plan">Extending `vibe app outdated` and `vibe update -g`, concurrent version checks for the same agent across clients MUST coalesce into one shared probe and re-read any agent whose update completed while a check was in flight. CLI updaters MUST run ONLY against the vibevm-managed prefix under vibevm state and ONLY through vibevm's verified installer with a digest check; the person's own installation on `PATH` is never updated automatically (surfacing `off` | `remind` with the agent's own update command and "Copy command" / «Скопировать команду», or routing an explicit user-requested update through "Write to other programs' files" / «Запись в файлы других программ»). Running managed CLI updaters MUST share a host concurrency semaphore where user-initiated manual updates acquire higher priority (`0`) than background automatic updates (`1`); if a user triggers a manual update while an unstarted automatic update for that managed agent is queued, the host MUST promote the queued run to manual rather than spawning a duplicate updater. When an update fails because of package-manager release-age policies (`notarget ... with a date before ...`), the host MUST inspect only the single policy keys (`min-release-age`, `before`) under a `5000` ms read timeout without invoking full config dumps that could leak registry tokens, and MUST surface whether an update plan is runnable automatically or requires a manual command.</W6-OPS-CLIU-002-RULE></p>
+      <W6-OPS-CLIU-002-S1 title="Promote queued unstarted automatic managed update to manual through verified installer and coalesce concurrent checks" kind="scenario" key="W6-OPS-CLIU-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Two clients request release checks for a vibevm-managed `claude` copy simultaneously while an unstarted automatic update targeting the vibevm-managed prefix is waiting on the installer semaphore, and the user triggers manual Update.</item>
+          <item>**THEN** Both check callers share one probe; the queued automatic update promotes to manual priority without starting a second updater process and executes against the vibevm-managed prefix through vibevm's verified installer with digest verification.</item>
+        </list>
+      </W6-OPS-CLIU-002-S1>
+      <W6-OPS-CLIU-002-S2 title="Diagnose release-age refusal within 5 s timeout without leaking registry tokens" kind="scenario" key="W6-OPS-CLIU-002-S2">
+        <list ordered="false">
+          <item>**WHEN** Package-manager updater exits with `notarget No matching version found for @scope/agent-cli@2.1.0 with a date before 2026-12-18T00:00:00Z` while `min-release-age` is set to 7 days.</item>
+          <item>**THEN** The failure diagnostic identifies `@scope/agent-cli` and the active `min-release-age` policy within `5000` ms and never invokes a full configuration dump.</item>
+        </list>
+      </W6-OPS-CLIU-002-S2>
+    </W6-OPS-CLIU-002>
+    <W6-OPS-CLIU-003 title="Managed-only automatic CLI update admission gates, checksum confirmation, receipt ledger, and restart reconciliation" kind="req" key="W6-OPS-CLIU-003">
+      <p><W6-OPS-CLIU-003-RULE fact="true" status="spec/plan">Automatic CLI updates MUST act ONLY on vibevm-managed copies under vibevm state; the person's own installation on `PATH` is NEVER updated automatically, and any user-requested update of an own install goes through "Write to other programs' files" / «Запись в файлы других программ». All managed CLI downloads and installs MUST route through vibevm's verified installer with digest verification and explicit user consent; unattended silent installs without consent are forbidden, and a catalog entry without a checksum installs ONLY after the person explicitly confirms "no checksum in catalog" / «нет контрольной суммы в каталоге». Before reserving an attempt on a managed copy, automatic updates MUST pass strict admission checks: agent enabled, target is a vibevm-managed copy, no custom launch command override, fresh semver release strictly newer than the installed semver, native executable header verified, owner-writable launcher/target paths without group/world write bits, no opt-out environment flags (`DISABLE_AUTOUPDATER`, `DISABLE_UPDATES`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`), and no blocking policy files. Concurrent or repeated automatic update calls carrying the same request ID MUST coalesce and return the stored receipt; reusing a request ID with mismatched agent, target version, or retried-request link MUST fail with a conflict error. The durable attempt ledger MUST cap entries at `64` installs (without evicting prior retry budgets), cap retained receipts at `128`, enforce a `24`-hour (`86400000` ms) failure cooldown for the same install unless explicitly retried, reconcile any interrupted pending attempts to failed on startup, and re-verify the installed version post-update (reporting verification failure if below the target version).</W6-OPS-CLIU-003-RULE></p>
+      <W6-OPS-CLIU-003-S1 title="Restrict automatic updates to managed copies, confirm missing checksum, coalesce request ID, and enforce 24-hour cooldown" kind="scenario" key="W6-OPS-CLIU-003-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) An automatic update is requested for a user's own `PATH` install of `claude`; (b) a managed `claude` catalog entry lacks a checksum; (c) on a consented managed `claude` copy with verified checksum, automatic update is invoked twice with request ID `"req-1"`, agent `"claude"`, target version `"2.5.0"`, a third call reuses request ID `"req-1"` with target version `"2.6.0"`, and after a failed attempt a new automatic attempt targets `2.6.0` within 1 hour.</item>
+          <item>**THEN** (a) Automatic update refuses without modifying the user's own install; (b) install proceeds only after explicit person confirmation of "no checksum in catalog" / «нет контрольной суммы в каталоге»; (c) the first two calls return the same receipt, the mismatched third call fails with a request-ID conflict error, and the follow-up automatic attempt within `86400000` ms is blocked by the failure cooldown.</item>
+        </list>
+      </W6-OPS-CLIU-003-S1>
+      <W6-OPS-CLIU-003-S2 title="Reconcile interrupted pending attempt on restart and verify post-update version" kind="scenario" key="W6-OPS-CLIU-003-S2">
+        <list ordered="false">
+          <item>**WHEN** Persisted attempt ledger contains an entry with a pending outcome left by an abrupt crash; on restart reconciliation runs, and a subsequent verified update reports installed version `2.4.9` when the target version was `2.5.0`.</item>
+          <item>**THEN** Reconciliation transitions the interrupted pending entry to failed before new attempts evaluate, and the under-target install records a verification failure.</item>
+        </list>
+      </W6-OPS-CLIU-003-S2>
+    </W6-OPS-CLIU-003>
+    <W6-OPS-CLIU-004 title="Model-requirement minimum CLI version warnings, vibe-package refresh, and Inbox failure routing" kind="req" key="W6-OPS-CLIU-004">
+      <p><W6-OPS-CLIU-004-RULE fact="true" status="spec/plan">When checking agent CLI versions, the host MUST compare the installed version and latest channel release against a schema-validated minimum-version model requirement list that ships bundled locally and refreshes as a vibe package (never via an automatic HTTP poll), skipping unknown agent IDs cleanly and partitioning blocked models into reachable (satisfied by updating on the current channel) and channel-lagged (latest release on the user's channel is still below the model's minimum required version). Multi-host update receipt synchronization (when paired remote hosts are active, bounded to `4` concurrent host refresh slots with host-alias deduplication) delivers structured failure details into `⇧2 Inbox` / `⇧2 Входящие` rather than creating a second receipt inbox, preserving unseen failure notices until acknowledged. In vibevm TUI, CLI update offers appear in their own status-line segment "update: &lt;agent&gt;" / «обновление: &lt;агент&gt;» (spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A36-host-operations-and-diagnostics.xml#W6-OPS-SBR-003) and in `0 Settings ▸ Agents` / `0 Настройки ▸ Агенты` or `vibe app outdated`, while update failures route to `⇧2 Inbox` / `⇧2 Входящие` without floating GUI modals or a second inbox.</W6-OPS-CLIU-004-RULE></p>
+      <W6-OPS-CLIU-004-S1 title="Split models needing CLI update into reachable vs channel-lagged sets" kind="scenario" key="W6-OPS-CLIU-004-S1">
+        <list ordered="false">
+          <item>**WHEN** Installed `claude` is `2.1.0`, channel latest is `2.3.0`, Model A requires minimum CLI version `"2.2.0"`, and Model B requires minimum CLI version `"2.4.0"`.</item>
+          <item>**THEN** Model A is classified as reachable and Model B is classified as channel-lagged.</item>
+        </list>
+      </W6-OPS-CLIU-004-S1>
+      <W6-OPS-CLIU-004-S2 title="Deduplicate multi-host aliases, cap concurrent remote refresh slots, and route failures to Inbox" kind="scenario" key="W6-OPS-CLIU-004-S2">
+        <list ordered="false">
+          <item>**WHEN** Five paired remote environments connect with two aliases pointing to the same host ID carrying failed CLI update receipts.</item>
+          <item>**THEN** At most `4` refresh calls execute concurrently, the shared host ID keeps one deduplicated machine record, and unseen failure notices route into `⇧2 Inbox` / `⇧2 Входящие` (not a separate receipt inbox).</item>
+        </list>
+      </W6-OPS-CLIU-004-S2>
+    </W6-OPS-CLIU-004>
+  </W6-OPS-CLIU-SEC>
+</spec>

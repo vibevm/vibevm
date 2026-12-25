@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W6-CHR-ERR-SEC title="Surface render error containment, manual retry, and reset-key recovery">
+    <p><W6-CHR-ERR-SEC-RULE fact="true" status="spec/plan">Render error containment isolates surface render faults into recoverable inline alert panels with manual Retry, automatic reset-key clearing, and local-only diagnostic deduplication.</W6-CHR-ERR-SEC-RULE></p>
+    <W6-CHR-ERR-001 title="Isolate per-surface render faults into recoverable inline fallback panels with a &quot;Retry&quot; / «Повторить» key" kind="req" key="W6-CHR-ERR-001">
+      <p><W6-CHR-ERR-001-RULE fact="true" status="spec/plan">Major shell regions (workspace sidebar/rail, active stage/view, utility/inspector panes, and docked dialogs) MUST each be wrapped in an independent render error boundary keyed by a boundary identifier so a rendering failure in one surface NEVER crashes, freezes, or blanks any sibling surface. When a child surface fails during rendering, the boundary MUST capture the error and display either a caller-supplied custom fallback or a default inline fallback panel with localized explanatory copy (stating that the rest of vibevm is still running) and a "Retry" / «Повторить» key (with a focusable `alert`-role Retry control (deferred until the GUI client exists)). Activating "Retry" / «Повторить» MUST invoke any registered reset callback before clearing the captured error state to re-render the failed surface.</W6-CHR-ERR-001-RULE></p>
+      <W6-CHR-ERR-001-S1 title="Contain a single pane crash without blanking sibling surfaces and re-render on &quot;Retry&quot; / «Повторить»" kind="scenario" key="W6-CHR-ERR-001-S1">
+        <list ordered="false">
+          <item>**WHEN** The inspector/utility pane fails with a render error while the rail and active agent pane are visible; user activates "Retry" / «Повторить» after clearing the fault condition.</item>
+          <item>**THEN** The rail and active agent pane remain interactive; the failed pane renders an inline fallback panel with localized copy and a "Retry" / «Повторить» key; activating "Retry" / «Повторить» invokes the reset callback, clears the error, and re-renders the failed pane.</item>
+        </list>
+      </W6-CHR-ERR-001-S1>
+    </W6-CHR-ERR-001>
+    <W6-CHR-ERR-002 title="Automatic error clearing on reset-key transition and local diagnostic deduplication" kind="req" key="W6-CHR-ERR-002">
+      <p><W6-CHR-ERR-002-RULE fact="true" status="spec/plan">Whenever a render error boundary's reset key changes (for example, switching the active workspace, active agent, or top-level view), the boundary MUST automatically clear any captured error state and re-render its children without requiring manual Retry. Upon capturing an error, the boundary MUST log the diagnostic with its boundary identifier locally and MUST suppress crash-report emission whenever crash reporting is disabled for that boundary OR when the captured error is already classified as a contained lazy-chunk load error (preventing duplicate reports). Error boundary reports are written exclusively to local diagnostics, with no remote crash-telemetry upload.</W6-CHR-ERR-002-RULE></p>
+      <W6-CHR-ERR-002-S1 title="Clear error automatically when reset key changes and suppress duplicate report for chunk-load errors" kind="scenario" key="W6-CHR-ERR-002-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) A boundary displays its fallback for reset key `ws-1`, then the user switches to reset key `ws-2`; (b) a boundary catches a contained lazy-chunk load error with crash reporting at its default.</item>
+          <item>**THEN** (a) Error state clears automatically and `ws-2` renders without pressing Retry; (b) the error is logged locally and no duplicate crash report is emitted.</item>
+        </list>
+      </W6-CHR-ERR-002-S1>
+    </W6-CHR-ERR-002>
+  </W6-CHR-ERR-SEC>
+</spec>
