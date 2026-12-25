@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W4-ASK-SEC title="Resumable ask/reply questions between agents and coordinators">
+    <p><W4-ASK-SEC-RULE fact="true" status="spec/plan">Commands and acts for asking structured questions with optional choices, returning pending receipts or waiting within bounded 30-minute windows, and resuming without duplicates.</W4-ASK-SEC-RULE></p>
+    <W4-ASK-001 title="Question creation, strict flag validation, and immediate vs blocking wait" kind="req" key="W4-ASK-001">
+      <p><W4-ASK-001-RULE fact="true" status="spec/plan">`vibe agents orchestration ask` posts structured questions (human-answerable questions surface in TUI `⇧2` "Inbox" / «Входящие»). Callers must pass exactly one of `--question` (non-blank text, optionally paired with comma-separated `--options`) or `--resume` (existing question message ID); passing both, neither, blank `--question`, empty `--to`, or `--options` together with `--resume` fails client-side with an invalid-argument error before any host call. Creating a new question returns an immediate pending receipt (carrying the question message ID and thread ID) unless `--wait` is explicitly requested, while `--resume` always blocks until answered, timed out, or cancelled.</W4-ASK-001-RULE></p>
+      <W4-ASK-001-S1 title="Reject empty --to and conflicting --question/--resume combinations" kind="scenario" key="W4-ASK-001-S1">
+        <list ordered="false">
+          <item>**WHEN** (1) Invoke `vibe agents orchestration ask --question "Which base branch?" --to ""`; (2) Invoke `vibe agents orchestration ask --resume msg_q1 --options "a,b"`; (3) Invoke `vibe agents orchestration ask --question "Ship now?" --options "yes,no"` without `--wait`.</item>
+          <item>**THEN** (1) Fails before any host call with an invalid-argument error for missing `--to`; (2) Fails with an invalid-argument error stating `--options` is only valid when creating a new question; (3) Does not wait and returns a pending receipt with the new question message ID and thread ID immediately.</item>
+        </list>
+      </W4-ASK-001-S1>
+    </W4-ASK-001>
+    <W4-ASK-002 title="30-minute wait cap, duplicate-free resumption, and cancellation outcomes" kind="req" key="W4-ASK-002">
+      <p><W4-ASK-002-RULE fact="true" status="spec/plan">Blocking waits on `vibe agents orchestration ask` default to 600,000 ms and are capped at 1,800,000 ms (30 minutes), with a 5,000 ms client transport grace margin above the server timeout; requesting `--timeout-ms` above 1,800,000 fails with an invalid-argument error. When a wait times out, the response reports timeout with the original question message ID and effective timeout, exits non-zero in CLI mode, and emits a resume command using `--resume &lt;id&gt;` so the caller never creates a duplicate question. If the owning dispatch becomes inactive, is cancelled, or the transport disconnects, the wait terminates cleanly as cancelled (noting connection loss on transport drop).</W4-ASK-002-RULE></p>
+      <W4-ASK-002-S1 title="Reject &gt;30m timeout and return resumable receipt on timeout" kind="scenario" key="W4-ASK-002-S1">
+        <list ordered="false">
+          <item>**WHEN** (1) Invoke `vibe agents orchestration ask --question "Proceed?" --wait --timeout-ms 1800001`; (2) Invoke `vibe agents orchestration ask --question "Proceed?" --wait --timeout-ms 5000` with no reply arriving within 5,000 ms.</item>
+          <item>**THEN** (1) Fails with an invalid-argument error stating `--timeout-ms` must be at most 1800000 (30 minutes) per wait; (2) Reports timeout with no answer, preserves question ID `"msg_q42"` and effective timeout `5000`, exits non-zero, and instructs resuming with `--resume msg_q42 --timeout-ms 5000`.</item>
+        </list>
+      </W4-ASK-002-S1>
+    </W4-ASK-002>
+  </W4-ASK-SEC>
+</spec>

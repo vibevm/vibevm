@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W4-CRW-SEC title="Live crew relationship projection and streamed worker approvals">
+    <p><W4-CRW-SEC-RULE fact="true" status="spec/plan">API snapshots and framed approval streams projecting manager, worker, and peer relationships for any viewing agent or chat.</W4-CRW-SEC-RULE></p>
+    <W4-CRW-001 title="Three-section live crew snapshot with explicit unknown fallback" kind="req" key="W4-CRW-001">
+      <p><W4-CRW-001-RULE fact="true" status="spec/plan">For any viewing agent or chat, vibevm computes a live crew snapshot partitioned into three sections — managed by, managing, and talking with — surfaced in TUI "Agent Inspector" / «Инспектор агента» → "Connections" / «Связи». Each row carries the party identity, role (manager, worker, or peer), label, agent kind, optional host label, live status, optional linked task (title and status), progress, latest message summary (direction, preview, timestamp, sequence), reply action, pending question, open approvals, send address, and open target (chat, terminal, or dispatch). If the orchestration relationship graph cannot be resolved, "Connections" / «Связи» shows one line "Connections are currently unknown" / «Связи сейчас неизвестны» with empty sections and never shows stale rows.</W4-CRW-001-RULE></p>
+      <W4-CRW-001-S1 title="Return explicit unknown crew snapshot when graph is unresolved" kind="scenario" key="W4-CRW-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Inspect «Connections» / «Связи» for an agent whose orchestration relationship graph is currently unavailable.</item>
+          <item>**THEN** Reports unknown status («Connections are currently unknown» / «Связи сейчас неизвестны») with all three sections empty and zero stale worker or peer rows.</item>
+        </list>
+      </W4-CRW-001-S1>
+    </W4-CRW-001>
+    <W4-CRW-002 title="Bounded framed worker-approval subscription stream" kind="req" key="W4-CRW-002">
+      <p><W4-CRW-002-RULE fact="true" status="spec/plan">Chat coordinators subscribe to and unsubscribe from a dedicated bounded framed stream of worker permission approvals keyed by coordinator session and subscription, so unsubscribing ends only that subscription. Snapshots stream as bounded frames (begin marker, one frame per approval entry, snapshot-complete marker, and stream-end marker on close). Within the 100-entry cap, open approvals on live dispatches are ordered first (oldest first), followed by the newest closed approval receipts; an approval left open when its owning dispatch finishes is closed as ended-with-worker (no decision or delivered reason) stamped at dispatch completion, and plain mail or another mailbox's reports never overwrite an approval's state.</W4-CRW-002-RULE></p>
+      <W4-CRW-002-S1 title="Order 10 open live approvals ahead of 90 newest closed approvals within 100-item bound" kind="scenario" key="W4-CRW-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Seed 300 approval threads across live and completed local/remote dispatches (10 still open on live dispatches, plus newer unrelated plain mail and cross-mailbox approval messages) and read crew approvals for the coordinator's mailbox.</item>
+          <item>**THEN** Exactly 100 entries are returned: the 10 open approvals on live dispatches first (oldest first), followed by the 90 newest closed approvals; approvals left open on completed dispatches appear as answered/closed because the worker ended, and plain mail does not overwrite any approval.</item>
+        </list>
+      </W4-CRW-002-S1>
+    </W4-CRW-002>
+  </W4-CRW-SEC>
+</spec>

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W2-WOS-SEC title="Windows Native Security, Job Containment, Read-Only Registry, and Elevated Restart">
+    <p><W2-WOS-SEC-RULE fact="true" status="impl/work">General native NTFS DACL hardening, loopback TCP connection owner verification, fail-closed read-only registry enumeration, suspended-in-job process containment with release semantics, and packaged elevated Administrator restart (deferred until the GUI client exists). Today, the Windows ConPTY driver spawns ConPTY children suspended into a single kill-on-close Job Object and the Windows named-pipe transport applies protected user-SID SDDL DACLs to local named pipes, while general NTFS DACL helpers, loopback TCP owner verification, read-only registry queries, nested jobs, job release, active-process limits, and elevated Administrator restart are unbuilt.</W2-WOS-SEC-RULE></p>
+    <W2-WOS-01 title="General Windows native DACL hardening, loopback TCP owner check, and fail-closed read-only registry" kind="req" key="W2-WOS-01">
+      <p><W2-WOS-01-RULE fact="true" status="spec/plan">Building on private file ACLs, Windows hosts MUST provide a native OS security layer that applies explicit SDDL DACLs (rejecting missing or NULL DACLs with `ERROR_INVALID_SECURITY_DESCR` so everyone-full-control is never installed), supports atomic new-file private writes with exclusive sharing (exclusive share mode 0) and strict pre/post-flush protected-DACL verification that deletes the file on any failure, and supports inheritable user-SID directory grants. Loopback TCP listeners MUST verify peer ownership asynchronously against the OS TCP connection table (matching IPv4 and v4-mapped IPv6 rows, ignoring `PID 0` `TIME_WAIT` rows) and process token queries to obtain the peer `{pid, sid}` or fail closed on error. Windows policy registry reads MUST use a stripped read-only registry query operation accepting `(root, path)` (contract v2, 32,767 wide-char name limit, 1 MiB value data limit, zero write or delete primitives) that returns `null` strictly for `ERROR_FILE_NOT_FOUND` or `ERROR_PATH_NOT_FOUND` and fails with an error on access denied, enumeration failure, or odd-byte-length UTF-16 string data so policy checks fail closed.</W2-WOS-01-RULE></p>
+      <W2-WOS-01-S1 title="Windows DACL application rejects NULL DACL and strict file write deletes torn files" kind="scenario" key="W2-WOS-01-S1">
+        <list ordered="false">
+          <item>**WHEN** Apply an SDDL descriptor with no DACL present; separately perform a strict DACL file creation where `FlushFileBuffers` or post-flush `GetSecurityInfo` verification fails.</item>
+          <item>**THEN** Missing DACL fails with `ERROR_INVALID_SECURITY_DESCR` without touching the target; failed strict file creation closes and deletes the partial file before returning the Win32 error.</item>
+        </list>
+      </W2-WOS-01-S1>
+      <W2-WOS-01-S2 title="Read-only Windows registry reader returns null only for absent keys and fails closed on errors" kind="scenario" key="W2-WOS-01-S2">
+        <list ordered="false">
+          <item>**WHEN** Query Windows registry `(HKLM, path)` on a missing key (`ERROR_FILE_NOT_FOUND`), on a key returning `ERROR_ACCESS_DENIED`, and on a key holding a `REG_SZ` value with an odd byte count.</item>
+          <item>**THEN** Absent key returns null; access denied and odd-byte UTF-16 values both return errors so callers fail closed.</item>
+        </list>
+      </W2-WOS-01-S2>
+    </W2-WOS-01>
+    <W2-WOS-02 title="Suspended-in-job Windows containment, release semantics, and elevated Administrator restart" kind="req" key="W2-WOS-02">
+      <p><W2-WOS-02-RULE fact="true" status="impl/work">Windows kill-on-close Job Objects MUST support breakaway-allowance selection, suspended-in-job spawning (supporting both single-job and job-list binding to preserve inherited job limits while adding a private job before the child runs, throwing rather than launching uncontained when nested job containment is required and unavailable), explicit job release that clears kill-on-close before closing the handle (keeping the handle open if clearing fails so live members are never killed), single-handle identity-verified termination across creation-time check and `TerminateProcess`, and positive 32-bit active-process-limit validation (`1..4294967295`). On packaged Windows installs (deferred until the GUI client exists), an elevated Administrator restart flow MUST relaunch via a dedicated elevation helper stripping background-open flags and, once elevated, restart any adopted local terminal daemon only after explicit user confirmation when existing terminals or agents would be terminated. Today, the Windows ConPTY driver creates a single kill-on-close Job Object and assigns each CREATE_SUSPENDED ConPTY child before ResumeThread, while breakaway-allowance selection, nested job-list binding, explicit kill-on-close release, identity-verified termination, active-process limits, and elevated Administrator restart are unbuilt.</W2-WOS-02-RULE></p>
+      <W2-WOS-02-S1 title="Nested job requirement fails closed and failed job release preserves handle" kind="scenario" key="W2-WOS-02-S1">
+        <list ordered="false">
+          <item>**WHEN** Request contained process spawn requiring a nested job when suspended nested job spawning is unavailable; separately invoke job release on a live job when clearing kill-on-close fails.</item>
+          <item>**THEN** Contained spawn throws without spawning an uncontained child; failed job release returns `false` and retains the open job handle without terminating members.</item>
+        </list>
+      </W2-WOS-02-S1>
+      <W2-WOS-02-S2 title="Administrator restart rejects not installed Windows builds and confirms before terminating adopted terminals" kind="scenario" key="W2-WOS-02-S2">
+        <list ordered="false">
+          <item>**WHEN** Trigger Windows Administrator restart on a not installed Windows build; then trigger elevated local-terminal restart on an installed Windows package connected to an adopted terminal daemon while the user chooses Cancel (deferred until the GUI client exists).</item>
+          <item>**THEN** Not installed Windows build throws an error requiring an installed Windows package; installed Windows package prompts for confirmation before restarting the adopted daemon and preserves running sessions when cancelled (deferred until the GUI client exists).</item>
+        </list>
+      </W2-WOS-02-S2>
+    </W2-WOS-02>
+  </W2-WOS-SEC>
+</spec>

@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W4-MBX-SEC title="Typed agent mailbox, polling, and lifecycle mail delivery">
+    <p><W4-MBX-SEC-RULE fact="true" status="spec/plan">Commands and acts for exchanging typed peer and lifecycle messages across sessions, terminals, dispatches, runs, and `@` group addresses.</W4-MBX-SEC-RULE></p>
+    <W4-MBX-001 title="Typed mail sending, flag validation, fail-closed run routing, and lifecycle message invariants" kind="req" key="W4-MBX-001">
+      <p><W4-MBX-001-RULE fact="true" status="spec/plan">`vibe agents orchestration send` sends typed peer and lifecycle messages (rendered in TUI logs as typed mail cards). Messages carry required `--subject`, `--type` (`status`, `dispatch`, `worker_done`, `merge_ready`, `escalation`, `handoff`, `decision_gate`, `question`, or `heartbeat`), optional body (inline or file), optional structured JSON payload, file attachments, priority (normal, high, or urgent), and delivery/interrupt flags. Passing an empty string to `--type`, `--to`, `--chat`, `--item`, `--run`, `--thread-id`, `--host`, or `--for` fails client-side with an invalid-argument error before any host call. When resolving the target run for `vibe agents orchestration send`, targeting a named run mailbox `run:` with an empty or whitespace-only Run ID MUST fail closed before inserting any message (worded from vibevm's own message catalogue to explain that the `run:` address needs a Run ID and nothing was sent), and supplying an explicit `--run` that does not exist MUST fail closed instead of falling back to the coordinator's current run. Lifecycle message types (`worker_done` completion reports and `heartbeat`) forbid `@` group recipients, MUST require an identified sender — meaning a launch token (`spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A04-hooks.xml#W1-HSRV-04`) or an identified session (such as an injected terminal-handle or session-ID environment variable, never guessing from UI focus) — MUST refuse a bare `--from` from a caller with neither launch token nor session with a typed refusal (for an identified caller, `--from` is only the name it gives), reject blank `worker_done` completion-report bodies, and allow `--outcome` only on `worker_done` completion reports. When `vibe agents orchestration send --to dispatch:&lt;id&gt; --item &lt;n&gt;` is refused because the target worker cannot accept a follow-up for task `&lt;n&gt;` (either because it is still running, runs on another host, or just accepted work, or because the finished worker previously worked for another task or its history is too long to verify it worked only for task `&lt;n&gt;`), the refusal MUST fail with an invalid-argument refusal and no effects applied, and MUST instruct starting a new worker without `--terminal` (providing a concrete `vibe agents orchestration worker-start --item &lt;n&gt; --worktree &lt;workspace&gt; --agent &lt;agent&gt; --spec "&lt;task&gt;"` command when refusing cross-item or unverifiable-history reuse, and noting that omitting `--item` messages a currently running worker directly; worded from vibevm's message catalogue).</W4-MBX-001-RULE></p>
+      <W4-MBX-001-S1 title="Reject empty routing flags and group-targeted worker completion reports" kind="scenario" key="W4-MBX-001-S1">
+        <list ordered="false">
+          <item>**WHEN** (1) Invoke `vibe agents orchestration send --subject hi --to bot:Other --type ""`; (2) Invoke `vibe agents orchestration send --subject done` with a worker completion report type, `--to @all`, and `--body "finished"`.</item>
+          <item>**THEN** (1) Fails before any host call with an invalid-argument error for missing `--type`; (2) Fails with an invalid-argument error stating that worker completion reports belong to one exact dispatch and cannot target a group address.</item>
+        </list>
+      </W4-MBX-001-S1>
+      <W4-MBX-001-S2 title="Fail closed on empty run: mailbox addresses and unknown explicit --run without falling back" kind="scenario" key="W4-MBX-001-S2">
+        <list ordered="false">
+          <item>**WHEN** Coordinator bound to active `run_current` invokes `vibe agents orchestration send` with (1) `--to "run:"` (or `"run:   "`) and `--subject "ping"`; (2) explicit `--run run_missing`, `--to term_worker`, and `--subject "ping"`.</item>
+          <item>**THEN** Both calls fail closed before inserting any row (zero messages stored in `run_current` or elsewhere), with (1) reporting from vibevm's message catalogue that the `run:` address requires a Run ID and nothing was sent and (2) refusing without rerouting into `run_current`.</item>
+        </list>
+      </W4-MBX-001-S2>
+      <W4-MBX-001-S3 title="Refusing `vibe agents orchestration send --to dispatch:&lt;id&gt; --item &lt;n&gt;` guides starting a new worker without `--terminal`" kind="scenario" key="W4-MBX-001-S3">
+        <list ordered="false">
+          <item>**WHEN** Invoke `vibe agents orchestration send --to dispatch:d1 --item 12 --subject "follow-up"` against (a) a settled worker that previously worked for task 7, (b) a settled worker whose history is too long to verify single-task scope, and (c) a worker that is still running.</item>
+          <item>**THEN** Each call fails with an invalid-argument refusal and no effects applied; (a) and (b) instruct starting a new worker for task 12 without `--terminal` via `vibe agents orchestration worker-start --item 12 --worktree wt-1 --agent claude --spec "next task"`, and (c) instructs waiting for its report or starting a new worker without `--terminal` via `vibe agents orchestration worker-start --item 12` (or omitting `--item` to message the running worker now).</item>
+        </list>
+      </W4-MBX-001-S3>
+    </W4-MBX-001>
+    <W4-MBX-002 title="Threaded replies and run-scoped inbox inspection" kind="req" key="W4-MBX-002">
+      <p><W4-MBX-002-RULE fact="true" status="spec/plan">`vibe agents orchestration reply` sends threaded replies and `vibe agents orchestration inbox` lists run-scoped mailbox messages with optional limit, terminal, and `--run` filters. Replying requires a target message `--id` and non-empty body (inline or file) and returns the created message identifier plus any delivery warnings. If a caller supplies `--run` and a connected peer returns messages belonging to a different run, the client rejects the response as incompatible rather than presenting cross-run mail.</W4-MBX-002-RULE></p>
+      <W4-MBX-002-S1 title="Reply to message and detect unscoped inbox response" kind="scenario" key="W4-MBX-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Invoke `vibe agents orchestration reply --id msg_10 --body "Proceed with plan B" --from term_coord`; then invoke `vibe agents orchestration inbox --run run_alpha` against a peer response containing a row from `run_beta`.</item>
+          <item>**THEN** `reply` returns the new message identifier; `vibe agents orchestration inbox --run run_alpha` rejects the response instead of displaying mail from `run_beta`.</item>
+        </list>
+      </W4-MBX-002-S1>
+    </W4-MBX-002>
+    <W4-MBX-003 title="Mutually exclusive mailbox check modes, blocking wait, and reply guidance" kind="req" key="W4-MBX-003">
+      <p><W4-MBX-003-RULE fact="true" status="spec/plan">`vibe agents orchestration check` supports three mutually exclusive read modes: `--unread` (consuming), `--peek` (non-consuming unread), and `--all` (non-consuming history); requesting more than one mode fails client-side with an invalid-argument error. `check` supports comma-separated `--types` filtering accepting the public message type names (`status`, `dispatch`, `worker_done`, `merge_ready`, `escalation`, `handoff`, `decision_gate`, `question`, `heartbeat`), MUST list all nine valid `--types` names in `vibe agents orchestration check --help`, and MUST reject any unknown `--types` value with an invalid-argument refusal that names both the invalid value(s) and the valid `--types` names; `check` also supports explicit acknowledgement, formatted/injected rendering, and blocking wait via `--wait` with `--timeout-ms` and periodic keepalives. Formatted check text appends a reply hint directing the caller to `vibe agents orchestration reply --id &lt;id&gt;` for peer/agent senders and omits raw reply guidance for internal system senders (item, background-task, and wake notices). Mail headers formatted for local terminal or structured worker senders without a paired name MUST print the sender handle once alongside its message type (never duplicating the handle in uppercase before the real handle); paired names and non-terminal senders retain their existing header format.</W4-MBX-003-RULE></p>
+      <W4-MBX-003-S1 title="Enforce mutually exclusive read modes, single-handle terminal mail header, and system sender hint suppression" kind="scenario" key="W4-MBX-003-S1">
+        <list ordered="false">
+          <item>**WHEN** (1) Invoke `vibe agents orchestration check --unread --peek`; (2) Format check output for two messages with ID `msg_1`: one handoff from local terminal sender `term_abc` (no paired name) and one from the internal background-task notice sender.</item>
+          <item>**THEN** (1) Fails with an invalid-argument error explaining that at most one read mode (`--unread`, `--peek`, or `--all`) may be chosen; (2) The `term_abc` message header prints the sender handle `term_abc` once with its `handoff` message type (never duplicating the handle in uppercase before `term_abc`) and appends a reply hint directing the caller to `vibe agents orchestration reply --id msg_1`, while the internal background-task notice omits the reply hint.</item>
+        </list>
+      </W4-MBX-003-S1>
+      <W4-MBX-003-S2 title="`vibe agents orchestration check --help` and invalid `--types` errors list all nine valid message type names" kind="scenario" key="W4-MBX-003-S2">
+        <list ordered="false">
+          <item>**WHEN** (1) Invoke `vibe agents orchestration check --help`; (2) Invoke `vibe agents orchestration check --peek --types bogus,worker_done`.</item>
+          <item>**THEN** (1) Help output lists all nine valid `--types` names: `status`, `dispatch`, `worker_done`, `merge_ready`, `escalation`, `handoff`, `decision_gate`, `question`, `heartbeat`; (2) Fails with an invalid-argument refusal naming the invalid value (`bogus`) and listing the nine valid `--types` names.</item>
+        </list>
+      </W4-MBX-003-S2>
+    </W4-MBX-003>
+    <W4-MBX-004 title="Bounded worker completion-report retry and state-gated recipient wake delivery" kind="req" key="W4-MBX-004">
+      <p><W4-MBX-004-RULE fact="true" status="spec/plan">Sending a worker completion report retries transient outages and timeouts within a 120,000 ms retry-start budget, replaying the original idempotency request key after a timeout (never issuing a fresh send) and waiting for lifecycle settlement so rejected lifecycle claims surface as structured errors. Turn delivery that wakes a target agent or terminal obeys state-gated delivery (the clipboard and prompt delivery specification): idle recipients receive the wake notice, recipients waiting on a question or permission prompt are held without typing over the prompt, and working recipients queue the notice.</W4-MBX-004-RULE></p>
+      <W4-MBX-004-S1 title="Replay worker completion report under same request key after transient timeout" kind="scenario" key="W4-MBX-004-S1">
+        <list ordered="false">
+          <item>**WHEN** A worker invokes `vibe agents orchestration send` for a completion report with body `"All tests pass"` and request key `"req_wd_1"`; the first transport attempt times out after 2,000 ms while the 120,000 ms budget remains open.</item>
+          <item>**THEN** The client replays the send with the identical request key `"req_wd_1"` (never minting a second request key) and returns the settled receipt once the host acknowledges.</item>
+        </list>
+      </W4-MBX-004-S1>
+    </W4-MBX-004>
+  </W4-MBX-SEC>
+</spec>

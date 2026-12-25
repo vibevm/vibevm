@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W4-DCK-SEC title="Cross-chat delegation tracking and coordinator activity surface">
+    <p><W4-DCK-SEC-RULE fact="true" status="spec/plan">Tracking source-to-target handoff delegations across chats and projecting delegated worker counts and acknowledgments to clients.</W4-DCK-SEC-RULE></p>
+    <W4-DCK-001 title="Cross-chat handoff delegation ledger with 24-hour/outcome window and 30-day pruning" kind="req" key="W4-DCK-001">
+      <p><W4-DCK-001-RULE fact="true" status="spec/plan">When one chat sends a non-broadcast handoff mail (not marked non-delegating) to another chat, local dispatch assignee, or local run coordinator, the runtime records a source-to-target delegation relation (with latest timestamp and message identifier) keyed by session lineage root (surviving `/clear` resets). Group fan-out mail, self-handoffs, federated dispatches, terminal-coordinated runs, and historical runs with multiple distinct former chat coordinators never create a delegation. Delegated activity counts running target workers (starting, ready, or stopping) created no later than 24 hours after the latest handoff or the handoff's recorded end, whichever is earlier. Recent bot handoffs from the prior 30 days are backfilled incrementally across restarts, and relations older than 30 days (`2,592,000,000` ms) are pruned once no counted worker remains active.</W4-DCK-001-RULE></p>
+      <W4-DCK-001-S1 title="Stop counting delegated workers created after handoff outcome ends" kind="scenario" key="W4-DCK-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Chat A sends a handoff mail M1 to Chat B; B starts worker W1 before M1's outcome is recorded as ended, M1 is marked ended at time T, and B starts worker W2 one second after T (still within 24 hours of M1).</item>
+          <item>**THEN** A's delegated-work view counts W1 while running, never counts W2, and ignores any group fan-out handoff from A.</item>
+        </list>
+      </W4-DCK-001-S1>
+    </W4-DCK-001>
+    <W4-DCK-002 title="Delegated worker acknowledgment/stop acts, cancelled-task hiding, and TUI rail mapping" kind="req" key="W4-DCK-002">
+      <p><W4-DCK-002-RULE fact="true" status="spec/plan">The host projects delegated-activity snapshots and supports acknowledging finished delegated indicators and stopping counted workers. Failed workers whose task has been cancelled ("cancelled" / «отменена») MUST be excluded from the active delegated-worker ("leads N" / «ведёт N») projection (matching failed workers whose task later reached "done" / «готово» or gained a follow-up dispatch), while failed workers whose task failed with another result ("in progress · attempt failed" / «в работе · попытка не удалась») remain visible until acknowledged. In a GUI client (deferred until the GUI client exists), these may render in a bottom delegated-worker strip attached to a chat drawer. In the TUI, vibevm has no floating drawers; the host projection maps onto the coordinator's "leads N" / «ведёт N» badge and quiet expandable worker rows in "Roster" / «Состав» (marked "new" / «новый») plus "Agent Inspector" / «Инспектор агента» → "Connections" / «Связи», without taking stage focus. Pressing "Acknowledged" / «Принято» on a finished worker row acknowledges the worker to clear its finished indicator, and "Stop…" / «Остановить…» runs the ordinary confirmed stop.</W4-DCK-002-RULE></p>
+      <W4-DCK-002-S1 title="Project delegated worker count without opening a TUI drawer" kind="scenario" key="W4-DCK-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Coordinator chat A has 2 active delegated workers on target chat B and a TUI client renders ⇧1 "Desk" / «Пульт».</item>
+          <item>**THEN** The host projection reports 2 active delegated workers for A; the TUI updates A's "leads 2" / «ведёт 2» badge and expandable rows in "Roster" / «Состав» without opening any drawer or stealing stage focus.</item>
+        </list>
+      </W4-DCK-002-S1>
+      <W4-DCK-002-S2 title="Pressing &quot;Acknowledged&quot; / «Принято» on a finished worker row clears its finished indicator without moving stage" kind="scenario" key="W4-DCK-002-S2">
+        <list ordered="false">
+          <item>**WHEN** Coordinator row in "Roster" / «Состав» shows "leads 2" / «ведёт 2» with finished worker W1 under it while Client A has Agent X on stage; user presses "Acknowledged" / «Принято» on W1.</item>
+          <item>**THEN** vibevm acknowledges W1, clearing W1's finished indicator while leaving Agent X untouched on stage.</item>
+        </list>
+      </W4-DCK-002-S2>
+      <W4-DCK-002-S3 title="Hide a failed worker from the delegated-worker projection once its task is cancelled" kind="scenario" key="W4-DCK-002-S3">
+        <list ordered="false">
+          <item>**WHEN** Worker W1 fails on task T1 and appears in the coordinator's "leads N" / «ведёт N» projection; coordinator then cancels T1 ("cancelled" / «отменена», via `vibe agents orchestration task-update` or "Cancel task" / «Отменить задачу»), while failed worker W2's task T2 remains failed ("in progress · attempt failed" / «в работе · попытка не удалась», tests failed).</item>
+          <item>**THEN** W1 is excluded from the projection once T1 is cancelled, whereas W2 remains visible until acknowledged.</item>
+        </list>
+      </W4-DCK-002-S3>
+    </W4-DCK-002>
+  </W4-DCK-SEC>
+</spec>

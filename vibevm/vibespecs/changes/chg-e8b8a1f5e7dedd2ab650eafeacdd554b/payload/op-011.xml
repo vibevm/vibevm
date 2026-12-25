@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W1-DASH title="Agent Dashboard and companion view">
+    <p><W1-DASH-RULE fact="true" status="impl/work">Normative surface-neutral behavior for the Agent Dashboard and companion view: API-backed status grouping, Unicode-normalized search and facet filtering, live terminal output preview, quick actions, settings/keybinding controls, and companion drawer/pop-out modes (deferred until the GUI client exists). Today's code implements the TUI Desk rail grouping, `/` Unicode NFD text search over status records (while `repo:`, `status:`/`статус:`, and `pr:` facets have no data yet), detail preview, and reveal/check actions on Agents tab 1, while reconnect credit filtering, stale-status decay patching, snapshot bounds validation, and GUI companion drawer or pop-out modes are not built yet.</W1-DASH-RULE></p>
+    <W1-DASH-001 title="Project live agents into four ordered rail groups (WaitingForYou oldest-first, ReadyForReview, Working, collapsed Finished)" kind="req" key="W1-DASH-001">
+      <p><W1-DASH-001-RULE fact="true" status="impl/work">Both the «Desk» / «Пульт» and «Inbox» / «Входящие» views read from the shared status snapshot on Agents tab 1. In `View::All`, the Desk rail MUST project live agent records into four ordered `RailGroup` sections with per-group counts, active roster total, and waiting count: (1) `WaitingForYou` («WAITING FOR YOU» / «ЖДУТ ВАС») holding `AttentionState::Asking` before `AttentionState::Failed`, sorted oldest-first by `state_started_ms`; (2) `ReadyForReview` («READY FOR REVIEW» / «ГОТОВ К ПРОВЕРКЕ») holding `AttentionState::Review`, sorted newest-first by `state_started_ms` (dimming seen reviews visually without dimming their stripe or changing group membership); (3) `Working` («WORKING» / «РАБОТАЮТ») holding `AttentionState::Working` and `AttentionState::Unknown`, sorted newest-first by `state_started_ms`; and (4) `Finished` («FINISHED» / «ЗАВЕРШЕНЫ») holding `AttentionState::Idle` and `AttentionState::Exited`, sorted newest-first by `state_started_ms` and initially collapsed until expanded via `f` or a non-empty search query. The English UI still says Pult.</W1-DASH-001-RULE></p>
+      <W1-DASH-001-S1 title="Attention states project into four rail groups with WaitingForYou oldest-first and Finished initially collapsed" kind="scenario" key="W1-DASH-001-S1">
+        <list ordered="false">
+          <item>**WHEN** snapshot records `[A(Asking, t=200), B(Asking, t=100), C(Failed, t=50), D(Review, unseen=true, t=150), E(Working, t=300), F(Unknown, t=250), G(Idle, t=400)]` with `Finished` collapsed and empty search query</item>
+          <item>**THEN** `WaitingForYou` lists `[B, A, C]` (count 3: `Asking` oldest-first before `Failed`), `ReadyForReview` lists `[D]` (count 1), `Working` lists `[E, F]` (count 2: newest-first), and `Finished` displays count 1 while collapsed; pressing f (or entering a non-empty query) expands `Finished` revealing `[G]`.</item>
+        </list>
+      </W1-DASH-001-S1>
+    </W1-DASH-001>
+    <W1-DASH-002 title="Filter Desk agents by NFD-folded Unicode search and repo, status, and PR facets" kind="req" key="W1-DASH-002">
+      <p><W1-DASH-002-RULE fact="true" status="impl/work">The Desk rail MUST filter visible cards across set bands and regular groups by the intersection of: (1) case-insensitive text search applying NFD Unicode case-folding (including algorithmic Hangul Jamo decomposition) across member ID, host, display name, branch, repository, worktree ID, provider slug and display name, prompts, last assistant message, interactive prompt, tool input, agent type, and subagent IDs/types; (2) `repo:` multi-value facet; (3) `status:` / `статус:` multi-value facet; and (4) `pr:` multi-value facet (`open`, `closed`, `merged`, `draft`, `none`). In TUI, pressing `/` MUST open folded search (with `Tab` completing facet prefixes and tokens), while `Ctrl+K` returns `Unhandled`; a GUI search focus shortcut (`Cmd+K` on macOS, `Ctrl+K` on Linux/Windows, without Alt, outside text inputs or terminals) is deferred until the GUI client exists. Today, `/` Unicode NFD search runs over live status records in the TUI Desk, while `repo:`, `status:`/`статус:`, and `pr:` facets have no populated card data in production yet.</W1-DASH-002-RULE></p>
+      <W1-DASH-002-S1 title="Desk search NFD-folds composed and decomposed Unicode names consistently" kind="scenario" key="W1-DASH-002-S1">
+        <list ordered="false">
+          <item>**WHEN** card with NFD worktree name `"Café-한글"` (decomposed) and card with NFC repo name `"Café-한글"` (composed) searched with NFC `"CAFÉ-한글"`, NFD `"café-한글"`, and ASCII `"cafe"`</item>
+          <item>**THEN** NFC query matches decomposed card (`true`), NFD query matches composed card (`true`), and ASCII `"cafe"` matches both decomposed (`true`) and composed (`true`) because NFD case-folding decomposes both forms.</item>
+        </list>
+      </W1-DASH-002-S1>
+      <W1-DASH-002-S2 title="Multi-facet filters intersect project, workspace status, and review state" kind="scenario" key="W1-DASH-002-S2">
+        <list ordered="false">
+          <item>**WHEN** cards `[C1(repo-a, status=active, review=open), C2(repo-a, status=active, review=merged), C3(repo-b, status=active, review=open)]` with project filter `["repo-a"]`, workspace-status filter `["active"]`, and review-state filter `["open"]`</item>
+          <item>**THEN** only `[C1]` matches.</item>
+        </list>
+      </W1-DASH-002-S2>
+    </W1-DASH-002>
+    <W1-DASH-003 title="Inspect live agent terminal previews with resilient reconnection and stale-status decay tracking" kind="req" key="W1-DASH-003">
+      <p><W1-DASH-003-RULE fact="true" status="impl/work">Selecting a dashboard card MUST open an inspection view displaying the agent's live terminal stream (or last messages plus an unavailable notice when no live PTY exists), immediately emitting an explicit read acknowledgement for that pane via the unified API and automatically marking subsequent unseen transitions as read by view while the preview remains open. Live preview subscriptions MUST discard retired snapshots and late flow-control write credits across transport disconnects and reconnects, crediting only bytes written for the active stream generation. If an inspected card vanishes from live snapshots, the preview MUST remain open until dismissed while clearing stale PTY/leaf routing identifiers. Incremental status patches MUST update a card's staleness deadline from evidence observation time plus the stale timeout and assign no deadline to already-idle cards. Today's code renders the selected agent detail or terminal preview in the Desk and acknowledges selection via Stage::acknowledge, while reconnect flow-control write-credit filtering and per-card staleness decay deadline patches are not implemented yet.</W1-DASH-003-RULE></p>
+      <W1-DASH-003-S1 title="Preview stream discards retired snapshot and stale write credit across reconnect" kind="scenario" key="W1-DASH-003-S1">
+        <list ordered="false">
+          <item>**WHEN** preview connects with snapshot `"1"`, receives `"old"` (3 bytes), disconnects while reconnect attempt 2 is pending and rejects (`Disconnected`), reconnects with snapshot `"3"`, receives `"live"` (4 bytes), and flushes all write callbacks</item>
+          <item>**THEN** replayed snapshots are `["1", "3"]` and acknowledged byte credits equal `[4]` only (excluding the stale 3-byte write).</item>
+        </list>
+      </W1-DASH-003-S1>
+      <W1-DASH-003-S2 title="Status patch computes decay deadline from evidence observation time and omits deadline for idle cards" kind="scenario" key="W1-DASH-003-S2">
+        <list ordered="false">
+          <item>**WHEN** (a) `waiting` card patched with receipt time `T + 50m` and evidence observation time `T + 40m`; (b) card with `"idle"` display state</item>
+          <item>**THEN** (a) decay deadline updates to `T + 40m` plus the stale timeout; (b) decay deadline is absent.</item>
+        </list>
+      </W1-DASH-003-S2>
+    </W1-DASH-003>
+    <W1-DASH-004 title="Invoke workspace reveal and acknowledgement actions through the unified API with validated snapshot boundaries" kind="req" key="W1-DASH-004">
+      <p><W1-DASH-004-RULE fact="true" status="impl/work">Quick actions on a Desk card MUST route through the shared status/stage controller: revealing an agent activates its workspace (preserving host-qualified identity when workspace IDs collide across hosts) and focuses its session or terminal pane (with visual pane flash and closing an in-window overlay deferred until the GUI client exists); explicit check marks (`p/п` in TUI) and read acknowledgements update shared state across subscribed surfaces. Published snapshots MUST validate envelope integrity and bounds (at most `1,000` cards, `500` launchable workspaces, `2,000` map workspaces, and `1,024`-char labels), dropping malformed individual cards so remaining rows render while rejecting malformed envelopes without clearing the previous valid view. Today's code routes TUI reveal (Enter) and explicit check (p/п) actions through agents_bridge::focus_agent and mark_agent_checked, while the bounded snapshot admission validator (1,000 cards / 1,024-char labels) and GUI pane flash or drawer close are not implemented yet.</W1-DASH-004-RULE></p>
+      <W1-DASH-004-S1 title="Reveal action focuses the target workspace and pane while snapshot validation drops only bad cards" kind="scenario" key="W1-DASH-004-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) reveal request for repository `"r1"`, worktree `"wt-1"` on host `"local"`, tab `"tab-1"`, leaf `"leaf-2"` (from an in-window GUI dashboard, deferred until the GUI client exists); (b) snapshot containing 2 valid cards and 1 card with a label exceeding `1,024` chars</item>
+          <item>**THEN** (a) activates `wt-1` and focuses terminal pane `tab-1:leaf-2` (with visual pane flash and closing the in-window drawer deferred until the GUI client exists); (b) admits snapshot with the 2 valid cards and reports 1 dropped card.</item>
+        </list>
+      </W1-DASH-004-S1>
+    </W1-DASH-004>
+    <W1-DASH-005 title="Keep the Agent Desk always available on Agents tab 1 and configure GUI display mode" kind="req" key="W1-DASH-005">
+      <p><W1-DASH-005-RULE fact="true" status="impl/work">The cross-workspace Agent Desk («Desk» / «Пульт») MUST remain permanently available on Agents tab 1 (reached directly through the top-level tab layout) with no experimental rollout toggle gate or separate visibility toggle shortcut. On a GUI client (deferred until the GUI client exists), the board display-mode setting (`"in-window"` default or `"popout"`, to be defined in the settings specification) MUST control whether the board opens in-window or in a separate pop-out window, and clients unable to open secondary OS windows (such as paired web clients) MUST coerce the effective mode to `"in-window"`. Today's code keeps the TUI Desk permanently available on Agents tab 1 without any experimental rollout toggle, while the GUI display-mode setting (in-window vs popout) and web-client coercion are deferred until the GUI client exists. The English UI still says Pult.</W1-DASH-005-RULE></p>
+      <W1-DASH-005-S1 title="Agent Desk stays available without a rollout toggle and web clients coerce GUI pop-out mode to in-window" kind="scenario" key="W1-DASH-005-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) start vibevm on a fresh profile and open Agents tab 1 («Desk» / «Пульт»); (b) on a GUI client or paired web client (deferred until the GUI client exists), resolve open mode when the board display-mode setting is `"popout"` on a client unable to open secondary OS windows</item>
+          <item>**THEN** (a) the Agent Desk is immediately available with no experimental visibility toggle required; (b) the effective mode resolves to `"in-window"` (deferred until the GUI client exists).</item>
+        </list>
+      </W1-DASH-005-S1>
+    </W1-DASH-005>
+    <W1-DASH-006 title="Support non-modal companion drawer dismissal and singleton pop-out window handoff" kind="req" key="W1-DASH-006">
+      <p><W1-DASH-006-RULE fact="true" status="spec/plan">On future GUI surfaces (deferred until the GUI client exists): in `"in-window"` mode, the Agent Board MUST open as a non-modal companion panel beside the workspace sidebar so sidebar controls remain directly interactive, mounting live snapshot derivation only while open to avoid closed-path overhead. Pressing `Escape` MUST close the companion panel (even when focus is outside it) unless an IME composition is active or a nested menu, popover, dialog, or listbox owns `Escape`; closing without a focus handoff MUST restore focus to the opener element when focus would otherwise fall to the document body (deferred until the GUI client exists). Switching from `"in-window"` to `"popout"` mode MUST close the drawer and open or focus a singleton companion window subscribing to live snapshots; in the companion window, the configured close-tab shortcut MUST close the window unless a terminal preview dialog is open, key repeat is active, or IME composition is in progress (deferred until the GUI client exists).</W1-DASH-006-RULE></p>
+      <W1-DASH-006-S1 title="Nested overlays intercept Escape before the companion drawer and preview dialogs block popout close" kind="scenario" key="W1-DASH-006-S1">
+        <list ordered="false">
+          <item>**WHEN** On future GUI surfaces (deferred until the GUI client exists): (a) in-window drawer open with settings dropdown open -&gt; press `Escape` twice; (b) pop-out window open with terminal preview dialog open -&gt; press configured close-tab shortcut</item>
+          <item>**THEN** (a) first `Escape` closes only the dropdown (drawer stays open); second `Escape` closes the drawer and restores opener focus; (b) the close-tab shortcut does not close the pop-out window while the preview dialog is open (deferred until the GUI client exists).</item>
+        </list>
+      </W1-DASH-006-S1>
+    </W1-DASH-006>
+  </W1-DASH>
+</spec>

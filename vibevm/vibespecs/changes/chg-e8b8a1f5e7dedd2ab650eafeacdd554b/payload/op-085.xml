@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W4-MCPS-SEC title="Shared Stdio MCP Server Process Pooling Behind Host Listener">
+    <p><W4-MCPS-SEC-RULE fact="true" status="spec/plan">Defines host-side pooling of long-lived command-transport MCP servers (`SET-MCP-SHARED-PROCESS`, registered in the settings specification) behind a per-server MCP path on the host listener, covering SHA-256 fingerprint keying, execution through the launch seam (`spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam.xml#W1-LAUNCH-SEAM`), 5,000 ms replacement barrier, 10,000 ms failed-start storm suppression, and listener abort/revocation propagation.</W4-MCPS-SEC-RULE></p>
+    <W4-MCPS-01 title="Shared stdio MCP process pooling by launch fingerprint and session lifecycle cleanup" kind="req" key="W4-MCPS-01">
+      <p><W4-MCPS-01-RULE fact="true" status="spec/plan">When a command-transport host MCP server enables `SET-MCP-SHARED-PROCESS` (registered in the settings specification) (defaulting to off and available for command servers only), the host MUST run at most one shared child process per (folder, server identifier) keyed by the SHA-256 fingerprint of `[command, args, env]` and multiplex all authorized agent and bot MCP sessions over a per-server MCP path on the host listener. Launching the shared child MUST route through the launch seam (`spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam.xml#W1-LAUNCH-SEAM`) inheriting the host login-shell environment with per-session host identity variables and bundled-runtime mount variables stripped, and server-specific environment overlaid (case-insensitively on Windows), expanding leading `~/` on the command and resolving it on `PATH`. Concurrent initial `initialize` requests MUST share the single starting child; when the last active session terminates, or if the only waiting client aborts during startup, or on host shutdown, the shared child MUST be stopped cleanly.</W4-MCPS-01-RULE></p>
+      <W4-MCPS-01-S1 title="Two concurrent sessions share one child PID and stop it only after the second session terminates" kind="scenario" key="W4-MCPS-01-S1">
+        <list ordered="false">
+          <item>**WHEN** Shared command server `'srv-1'` with shared-process pooling enabled; sessions A and B connect concurrently and call tool `whoami`; session A terminates and closes; session B calls `whoami`; then session B terminates and closes.</item>
+          <item>**THEN** Spawn count is 1; A and B observe identical child PID; after A closes, child stays alive and serves B with the same PID; after B terminates, child exits.</item>
+        </list>
+      </W4-MCPS-01-S1>
+    </W4-MCPS-01>
+    <W4-MCPS-02 title="Fingerprint-change replacement barrier (5,000 ms), failed-start suppression (10,000 ms), and session-gone signaling" kind="req" key="W4-MCPS-02">
+      <p><W4-MCPS-02-RULE fact="true" status="spec/plan">Whenever a shared server's `(command, args, env)` fingerprint changes, or it is removed or unshared, the host MUST stop the old child, answer existing `mcp-session-id` calls with HTTP 404 session-gone (or 404 refusal when no longer shared), and answer non-initialize requests without a session with no-session error. Before launching a replacement child, the pool MUST wait for previously stopped children of that server to exit for up to 5,000 ms (chaining across rapid superseding edits so an intermediate edit that never started never races ahead of the still-lingering first child). When a child fails to start for a given fingerprint, the pool MUST cache the failure for 10,000 ms so retrying agents receive immediate unavailable responses instead of triggering a spawn storm; changing the server's configuration to a new fingerprint MUST bypass the stale failure window immediately. An `initialize` whose child stops before answering MUST retry once on a fresh child before answering unavailable.</W4-MCPS-02-RULE></p>
+      <W4-MCPS-02-S1 title="Config edit waits for lingering old child before spawning replacement and unsharing stops child" kind="scenario" key="W4-MCPS-02-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Shared server runs with env `MARK='one'` and `LINGER='1'` ignoring SIGTERM; config changes rapidly to `MARK: 'two'` then `MARK: 'three'`; client connects for 'three'; then child #1 is killed; (b) Server is subsequently removed/unshared and an active client calls a tool.</item>
+          <item>**THEN** (a) Child #2 never spawns; child #3 does not spawn while child #1 is still alive (bounded at 5,000 ms); once child #1 exits, child #3 spawns (total spawns = 2) and answers with `MARK: 'three'`; (b) Active client call fails with 404 and child #3 stops.</item>
+        </list>
+      </W4-MCPS-02-S1>
+    </W4-MCPS-02>
+    <W4-MCPS-03 title="Listener abort/token-revocation cut, invalid JSON parse errors, and Antigravity (`agy`) schema normalization" kind="req" key="W4-MCPS-03">
+      <p><W4-MCPS-03-RULE fact="true" status="spec/plan">Every shared-process HTTP request MUST honor the listener's abort signal: a request whose bearer token was revoked before dispatch MUST fail immediately without reaching the child, and an abort while in flight MUST destroy the open HTTP response/SSE stream immediately. Malformed POST JSON bodies MUST receive a JSON-RPC parse error without spawning a child. When the request asks for Antigravity (`agy`) schema normalization, `tools/list` responses MUST normalize array properties missing `items` before forwarding to the client.</W4-MCPS-03-RULE></p>
+      <W4-MCPS-03-S1 title="Revoked token aborts request before child dispatch and malformed JSON returns parse error" kind="scenario" key="W4-MCPS-03-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Send POST initialize with an already-aborted listener signal (revoked token); (b) Send POST with body '{bad-json' to a shared server endpoint.</item>
+          <item>**THEN** (a) Aborts immediately without spawning or contacting any child process; (b) Answers with JSON-RPC parse error and spawn count stays 0.</item>
+        </list>
+      </W4-MCPS-03-S1>
+    </W4-MCPS-03>
+  </W4-MCPS-SEC>
+</spec>

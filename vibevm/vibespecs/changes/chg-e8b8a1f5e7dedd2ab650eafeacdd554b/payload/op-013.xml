@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W1-SRCH-SEC title="Listing and Searching Live Agents from Global Search">
+    <p><W1-SRCH-SEC-RULE fact="true" status="impl/work">Defines live-agent indexing, filtering, ranking, status display, and activation within global search. The existing Search Everywhere categories and fuzzy matcher remain unchanged. Today's code integrates live and resumable agents into F1 Search Everywhere (AGT) with Unicode folding, urgency-aware ranking, live badge/age refresh, and two-phase Enter/Alt+Enter activation, while async pending/dropped query guards and GUI cross-window or structured-chat routing are not wired yet.</W1-SRCH-SEC-RULE></p>
+    <W1-SRCH-01 title="Query, filter, and rank live agent sessions and agent-occupied tabs via unified search" kind="req" key="W1-SRCH-01">
+      <p><W1-SRCH-01-RULE fact="true" status="impl/work">The agent search query (`agents_search::rank`) MUST index live and resumable agent sessions across title, worktree name, branch name, repository name, type aliases (`chat`, `terminal tab`), and fallback agent metadata snippets (prompts, last assistant message, agent type, provider slug, session ID, canonical EN/RU status labels, and agent ID), with Unicode folding and host/repository filter chips (with merged-host alias expansion). Queries larger than `2,048` bytes or exceeding 32 whitespace tokens MUST return empty results; single-character Latin queries MUST NOT match secondary keyword sections whereas single Han/Kana/Hangul characters MUST match title prefixes only as `Partial` quality. Non-empty matches MUST rank by semantic `Quality` (`Intent`, `Visible`, `Prefix`, `Evidence`, `Partial`, `Fuzzy`, with fallback snippet matches assigned `Fuzzy` and highlight spans returned as UTF-8 byte ranges mapped onto original grapheme boundaries), then attention `urgency` (`Asking` &lt; `Failed` &lt; `Review` &lt; `Working` &lt; other), then activity age bucket (`&lt;1h`, `&lt;24h`, `&lt;7d`, weekly thereafter), placement (current tab, current worktree), newest activity timestamp, tab order, and collision-safe `Identity`; empty queries list available live and resumable sessions ordered by recent stage usage and placement/recency without an artificial 6-tab/5-workspace/10-row cap. Global agent search MUST open through the unified `F1` Search Everywhere entry point under the «Agents» / «Агенты» tab and `AGT` badge. Today's code indexes and ranks live and resumable agent sessions with Unicode folding, single-character Latin/CJK rules, urgency/age ordering, and F1 AGT integration via agents_search::rank, while host and repository filter chips are not wired in production (the TUI search bridge always passes default empty filters with no chip picker UI).</W1-SRCH-01-RULE></p>
+      <W1-SRCH-01-S1 title="Match decomposed NFD agent prompt snippet against composed NFC query as fuzzy-evidence" kind="scenario" key="W1-SRCH-01-S1">
+        <list ordered="false">
+          <item>**WHEN** Agent-occupied terminal tab with snippet candidate `"Re: "` + NFD-decomposed `"회의록"` + `" 정리"` and text parts `["claude", "idle"]`, searched with composed NFC query `"회의록"`</item>
+          <item>**THEN** returns the tab with `Fuzzy` match quality, UTF-8 byte highlight range `4..25` slicing the exact original NFD text `"회의록"`, and deduplicates identical strings across snippet candidates.</item>
+        </list>
+      </W1-SRCH-01-S1>
+      <W1-SRCH-01-S2 title="Filter search results by host chip and gate single-character Latin vs CJK queries" kind="scenario" key="W1-SRCH-01-S2">
+        <list ordered="false">
+          <item>**WHEN** (a) Filter results to host `"local"` (no repository filter) across one local repo and one remote SSH repo on host `"box"`; (b) search secondary keyword sections with Latin single-character query `"t"` vs CJK single-character query `"终"`</item>
+          <item>**THEN** (a) retains only local-host targets (plus merged-host aliases of `local`) and excludes the remote `"box"` repo; (b) `"t"` returns `[]`, while `"终"` returns only rows whose title starts with `"终"` with partial-evidence match quality.</item>
+        </list>
+      </W1-SRCH-01-S2>
+    </W1-SRCH-01>
+    <W1-SRCH-02 title="Display live agent status badges, unread markers, and compact session age on global search rows" kind="req" key="W1-SRCH-02">
+      <p><W1-SRCH-02-RULE fact="true" status="impl/work">While the global search surface is open (and during its `300` ms close linger), each agent search row MUST project its canonical bilingual status label, overlaying ● when `unseen` is `true`, from the shared status snapshot without re-ordering visible hits on status churn, sharing one `30,000` ms freshness tick so age tokens refresh consistently. Each row with a valid latest activity timestamp (max of `received_ms`, `focused_ms`, and `created_ms` not exceeding `now`, non-zero) MUST display a compact bilingual session-age token: `&lt;N&gt;s` / `&lt;N&gt;с` for under 60 s, `&lt;N&gt;m` / `&lt;N&gt;м` for 1–59 min, `&lt;N&gt;h` / `&lt;N&gt;ч` for 1–23 h, `&lt;N&gt;d` / `&lt;N&gt;д` for 24 h or more, and omitted (`None`) when no valid timestamp is available. Today's code refreshes live bilingual status labels, unseen ● markers, and compact session-age tokens (&lt;N&gt;s/&lt;N&gt;m/&lt;N&gt;h/&lt;N&gt;d) on a shared 30,000 ms tick without reordering while F1 Search Everywhere is open, while the 300 ms close linger is not wired in production (LiveRows.closed_ms is never set in the TUI search bridge and the TUI shell loop stops calling sync_agent_hits() as soon as search closes).</W1-SRCH-02-RULE></p>
+      <W1-SRCH-02-S1 title="Format bilingual compact session age across second, minute, hour, 24-hour day, and absent-timestamp boundaries" kind="scenario" key="W1-SRCH-02-S1">
+        <list ordered="false">
+          <item>**WHEN** Format session age for elapsed time since last activity equal to `45_000` ms, `300_000` ms, `10_800_000` ms, `86_400_000` ms, `172_800_000` ms, and missing timestamp (0) in English and Russian</item>
+          <item>**THEN** English returns `"45s"`, `"5m"`, `"3h"`, `"1d"`, `"2d"`, and `None` (omitted); Russian returns `"45с"`, `"5м"`, `"3ч"`, `"1д"`, `"2д"`, and `None` (omitted).</item>
+        </list>
+      </W1-SRCH-02-S1>
+      <W1-SRCH-02-S2 title="LiveRows refreshes subtitles during the 300 ms close linger without reordering and stops at 300 ms" kind="scenario" key="W1-SRCH-02-S2">
+        <list ordered="false">
+          <item>**WHEN** ranked `LiveRows` closed at `t = 100` ms while agent a transitions to `Working` at `t = 399` ms and then `Unknown` at `t = 400` ms</item>
+          <item>**THEN** refresh at `t = 399` ms updates agent a subtitle to include `"working"` without changing row order; refresh at `t = 400` ms (past the `300` ms linger) is a no-op and leaves the subtitle unchanged.</item>
+        </list>
+      </W1-SRCH-02-S2>
+    </W1-SRCH-02>
+    <W1-SRCH-03 title="Validate target ownership and activate/focus the chosen live agent from global search" kind="req" key="W1-SRCH-03">
+      <p><W1-SRCH-03-RULE fact="true" status="impl/work">Activating a selected agent result from global search MUST validate host-qualified workspace ownership, unique group/tab identity, and live or resumable session availability both before and after revealing the workspace; if the worktree, tab, or agent vanished or is ambiguous, activation MUST return a typed failure notice («Worktree removed» / «Дерево удалено», «Tab closed» / «Вкладка закрыта», or «Agent already closed» / «Агент уже закрыт») without changing focus. On valid activation, the surface MUST dismiss without restoring prior focus and select the agent in the «Desk» / «Пульт»: pressing `Enter` MUST open and focus the agent in Desk mode, and pressing `Alt+Enter` MUST open the agent and enter Agent mode (cross-window routing, structured chat composer focus, and remote session notifications are deferred until the GUI client exists). Pressing `Enter` while the live query differs from the deferred ranked query (or while asynchronous ranking is pending without a matching explicit selection) MUST defer activation rather than opening a stale row, and MUST discard if prior keyboard navigation was dropped or the displayed item changed. Today's code executes two-phase host/worktree/group/tab/live-agent validation and Enter vs Alt+Enter Desk handoff in agents_search::activate, while the TUI search bridge hard-wires pending=false and dropped=false for synchronous TUI ranking and GUI cross-window or structured-chat routing is deferred until the GUI client exists. The English UI still says Pult.</W1-SRCH-03-RULE></p>
+      <W1-SRCH-03-S1 title="Defer implicit Enter while query ranking lags and activate explicit matching selection" kind="scenario" key="W1-SRCH-03-S1">
+        <list ordered="false">
+          <item>**WHEN** Palette Enter evaluation with (a) live query `"terminal "` ahead of deferred query `"terminal"`, settings loaded, the new-terminal item selected, no explicit selection, and navigation not dropped; (b) live and deferred query both `"terminal"`, waiting for settings, explicit selection matching query `"terminal"` and the new-terminal item, and navigation previously dropped; (c) same as (b) with no explicit selection</item>
+          <item>**THEN** (a) defers activation; (b) activates the selected item; (c) discards the activation.</item>
+        </list>
+      </W1-SRCH-03-S1>
+      <W1-SRCH-03-S2 title="Reject vanished or host-ambiguous tab and focus active terminal pane on valid activation" kind="scenario" key="W1-SRCH-03-S2">
+        <list ordered="false">
+          <item>**WHEN** Activate terminal search target for worktree `"wt-1"`, group `"g-1"`, tab `"t-1"`, entity `"term-1"` on host `"local"` (a) while tab `"t-1"` is open with active leaf `"leaf-2"` vs (b) after tab `"t-1"` was closed</item>
+          <item>**THEN** (a) reveals `"wt-1"`, activates group `"g-1"` and tab `"t-1"`, focuses terminal surface (`"term-1"`, `"leaf-2"`), dismisses search without restoring prior focus, and reports activated; (b) returns a typed missing-tab failure refusal and notifies that the tab no longer exists.</item>
+        </list>
+      </W1-SRCH-03-S2>
+    </W1-SRCH-03>
+  </W1-SRCH-SEC>
+</spec>
