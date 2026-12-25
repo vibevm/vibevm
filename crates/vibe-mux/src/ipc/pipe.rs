@@ -8,6 +8,10 @@ use std::{
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
     },
     ptr::null_mut,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 use windows_sys::Win32::{
     Foundation::*,
@@ -122,6 +126,7 @@ impl User {
 pub struct Listener {
     pub endpoint: std::path::PathBuf,
     pipe: File,
+    stopped: Arc<AtomicBool>,
 }
 impl Listener {
     pub fn bind(root: &std::path::Path, id: &str) -> io::Result<Self> {
@@ -140,7 +145,30 @@ impl Listener {
             super::suffix(id)
         ));
         let pipe = create(&endpoint, true)?;
-        Ok(Self { endpoint, pipe })
+        Ok(Self {
+            endpoint,
+            pipe,
+            stopped: Arc::default(),
+        })
+    }
+    /// Capture before moving the listener to its accept thread.
+    pub fn shutdown_handle(&self) -> impl Fn() -> io::Result<()> + Send + Sync + use<> {
+        let endpoint = self.endpoint.clone();
+        let stopped = self.stopped.clone();
+        move || {
+            stopped.store(true, Ordering::SeqCst);
+            // A busy instance already has a client, so accept will wake anyway.
+            match File::options().read(true).write(true).open(&endpoint) {
+                Ok(_) => Ok(()),
+                Err(e)
+                    if e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32)
+                        || e.kind() == io::ErrorKind::NotFound =>
+                {
+                    Ok(())
+                }
+                Err(e) => Err(e),
+            }
+        }
     }
     #[specmark::spec(
         deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
@@ -148,12 +176,20 @@ impl Listener {
     )]
     #[allow(unsafe_code)]
     pub fn accept(&mut self) -> io::Result<File> {
+        if self.stopped.load(Ordering::SeqCst) {
+            return Err(io::ErrorKind::ConnectionAborted.into());
+        }
         // SAFETY: synchronous pipe handle remains owned for the duration of the call.
         if unsafe { ConnectNamedPipe(self.pipe.as_raw_handle(), null_mut()) } == 0 {
             let e = io::Error::last_os_error();
-            if e.raw_os_error() != Some(ERROR_PIPE_CONNECTED as i32) {
+            if !self.stopped.load(Ordering::SeqCst)
+                && e.raw_os_error() != Some(ERROR_PIPE_CONNECTED as i32)
+            {
                 return Err(e);
             }
+        }
+        if self.stopped.load(Ordering::SeqCst) {
+            return Err(io::ErrorKind::ConnectionAborted.into());
         }
         let next = create(&self.endpoint, false)?;
         Ok(std::mem::replace(&mut self.pipe, next))
@@ -202,7 +238,7 @@ fn create(path: &std::path::Path, first: bool) -> io::Result<File> {
                     0
                 },
             PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
-            49,
+            PIPE_UNLIMITED_INSTANCES,
             65536,
             65536,
             30000,
@@ -213,4 +249,23 @@ fn create(path: &std::path::Path, first: bool) -> io::Result<File> {
         }
         Ok(File::from_raw_handle(h))
     }
+}
+
+#[test]
+fn shutdown_interrupts_accept() {
+    use std::{sync::mpsc, thread, time::Duration};
+    let root = tempfile::tempdir().unwrap();
+    let mut listener = Listener::bind(root.path(), "shutdown-test").unwrap();
+    let shutdown = listener.shutdown_handle();
+    let (tx, rx) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        tx.send(listener.accept().unwrap_err().kind()).unwrap();
+    });
+    thread::sleep(Duration::from_millis(50));
+    shutdown().unwrap();
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+        io::ErrorKind::ConnectionAborted
+    );
+    worker.join().unwrap();
 }

@@ -5,6 +5,90 @@ use std::{
     sync::Mutex,
     time::{Duration, Instant},
 };
+#[cfg(target_os = "linux")]
+pub(super) fn process_name(pid: i32) -> io::Result<String> {
+    let raw = std::fs::read(format!("/proc/{pid}/comm"))?;
+    clean_name(&String::from_utf8_lossy(&raw))
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+fn clean_name(name: &str) -> io::Result<String> {
+    let name: String = name.chars().filter(|c| !c.is_control()).collect();
+    if name.trim().is_empty() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(name)
+}
+
+#[cfg(target_os = "macos")]
+#[specmark::spec(
+    deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+    reason = "unsafe-gate: borrow fixed output storage for libproc process name lookup"
+)]
+#[allow(unsafe_code)]
+pub(super) fn process_name(pid: i32) -> io::Result<String> {
+    #[link(name = "proc")]
+    #[allow(unsafe_code)]
+    unsafe extern "C" {
+        fn proc_name(pid: i32, buf: *mut std::ffi::c_void, size: u32) -> i32;
+    }
+    let mut buf = [0u8; 1024];
+    // SAFETY: libproc writes at most the supplied capacity during this call.
+    let n = unsafe { proc_name(pid, buf.as_mut_ptr().cast(), buf.len() as u32) };
+    if n <= 0 {
+        return Err(io::Error::last_os_error());
+    }
+    clean_name(&String::from_utf8_lossy(&buf[..n as usize]))
+}
+
+#[cfg(windows)]
+#[specmark::spec(
+    deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+    reason = "unsafe-gate: enumerate process entries using an owned ToolHelp snapshot"
+)]
+#[allow(unsafe_code)]
+pub(super) fn process_name(pid: u32) -> io::Result<String> {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::{
+        Foundation::{ERROR_NO_MORE_FILES, INVALID_HANDLE_VALUE},
+        System::Diagnostics::ToolHelp::*,
+    };
+    let mut root = None;
+    // SAFETY: the snapshot remains owned throughout enumeration and the entry
+    // is initialized with its ABI size. No entry pointers escape the loop.
+    unsafe {
+        let raw = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if raw == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
+        }
+        let _snapshot = OwnedHandle::from_raw_handle(raw);
+        let mut entry = PROCESSENTRY32W::default();
+        entry.dwSize = size_of_val(&entry) as u32;
+        let mut ok = Process32FirstW(raw, &mut entry);
+        while ok != 0 {
+            // ConPTY has no foreground group. Prefer a direct child to the shell.
+            if entry.th32ParentProcessID == pid || entry.th32ProcessID == pid {
+                let exe = entry
+                    .szExeFile
+                    .split(|&u| u == 0)
+                    .next()
+                    .unwrap_or_default();
+                let name = clean_name(&String::from_utf16_lossy(exe))?;
+                if entry.th32ParentProcessID == pid {
+                    return Ok(name);
+                }
+                root = Some(name);
+            }
+            ok = Process32NextW(raw, &mut entry);
+        }
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() != Some(ERROR_NO_MORE_FILES as i32) {
+            return Err(error);
+        }
+    }
+    root.ok_or_else(|| io::ErrorKind::NotFound.into())
+}
+
 #[derive(Debug, Clone)]
 pub struct Process {
     pub pid: u32,

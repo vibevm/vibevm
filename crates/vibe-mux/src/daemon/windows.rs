@@ -292,6 +292,12 @@ impl Pty {
     pub fn pid(&self) -> u32 {
         self.pid
     }
+    pub fn foreground(&self) -> io::Result<Option<String>> {
+        if self.status(0)?.is_some() {
+            return Ok(None);
+        }
+        super::observe::process_name(self.pid).map(Some)
+    }
     pub fn try_wait(&mut self) -> io::Result<Option<u32>> {
         if let Some(code) = self.exit_code {
             return Ok(Some(code));
@@ -352,6 +358,9 @@ impl Drop for Pty {
     }
 }
 impl Session for Pty {
+    fn foreground(&self) -> io::Result<Option<String>> {
+        self.foreground()
+    }
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         self.input.write(data)
     }
