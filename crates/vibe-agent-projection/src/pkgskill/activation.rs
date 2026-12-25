@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Standalone activation in the existing adjacent receipt, never a second inventory.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-073#MANAGED-ACTIVATION");
 use super::*;
@@ -366,14 +367,8 @@ pub fn register_builtin_skill_snapshot(
 
 /// Explicit builtin registration with a stated adoption policy.
 ///
-/// An unreceipted `vibevm` skill target is claimed only by an explicit
-/// command: byte-identical canonical content is adopted as-is; stale
-/// content is replaced only under [`BuiltinAdoption::force`], and only when
-/// every file in the target is one the builtin skill itself ships (a target
-/// carrying any other file is never claimed). The replaced `SKILL.md` digest
-/// is reported. Files are written before the receipt so an interrupted
-/// forced adoption leaves canonical unreceipted bytes that a plain explicit
-/// registration adopts, never a receipt that claims bytes not on disk.
+/// Unreceipted content must match the canonical snapshot exactly.
+/// Force never authorizes replacing foreign skill bytes.
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-073#MANAGED-ACTIVATION")]
 pub fn adopt_builtin_skill_snapshot(
     agent: Agent,
@@ -410,7 +405,7 @@ pub fn adopt_builtin_skill_snapshot_with_dirs(
     let current = snapshot_dir(&target)?;
     if let (None, Some(current)) = (&prior, &current) {
         let identical = current == desired;
-        if !identical && !adoption.force {
+        if !identical {
             return Err(PackageSkillError::Unowned {
                 path: target.clone(),
                 reason: "unreceipted builtin skill differs from the canonical template; refusing to overwrite".into(),
@@ -424,15 +419,7 @@ pub fn adopt_builtin_skill_snapshot_with_dirs(
             }
             .into());
         }
-        let replaced: Vec<String> = current
-            .iter()
-            .filter(|(rel, bytes)| desired.get(*rel) != Some(*bytes))
-            .map(|(rel, bytes)| format!("{rel} sha256 {}", digest_bytes(bytes)))
-            .collect();
         if !dry_run {
-            if !identical {
-                reconcile_standalone_files(&target, None, desired)?;
-            }
             let mut receipt = standalone_receipt("vibevm", desired);
             receipt.schema = 2;
             receipt.provider = Some("org.vibevm.core/vibevm".into());
@@ -445,14 +432,7 @@ pub fn adopt_builtin_skill_snapshot_with_dirs(
                 desired,
             )?;
         }
-        let note = if replaced.is_empty() {
-            "new ownership by explicit registration; prior author unknown".to_string()
-        } else {
-            format!(
-                "new ownership by forced registration; replaced unreceipted content written by an older vibe ({})",
-                replaced.join(", ")
-            )
-        };
+        let note = "new ownership by explicit registration; prior author unknown".to_string();
         return Ok(PackageSkillReport {
             skill: "vibevm".into(),
             agent: agent.as_str().into(),

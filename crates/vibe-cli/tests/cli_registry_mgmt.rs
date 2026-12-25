@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! End-to-end tests for the remaining CLI surfaces: `vibe update` /
 //! `outdated`, `show` / `check` / config layering, `vibe registry vendor` /
 //! `set-mirror`, feature-aware installs, the `vibe mcp` provisioning and
@@ -5,6 +6,8 @@
 //! dependencies, the help-text smoke, and `vibe reinstall`.
 
 mod common;
+mod foreign_consent;
+use foreign_consent::ConsentCommand;
 #[path = "cli_registry_mgmt/configuration_view.rs"]
 mod configuration_view;
 
@@ -51,6 +54,7 @@ fn install_builtin_claude(user: &UserScratch, project: &Path) {
         .arg("project")
         .arg("--what")
         .arg("both")
+        .approve()
         .assert()
         .success();
 }
@@ -1350,6 +1354,7 @@ fn mcp_install_writes_claude_mcp_json() {
         .arg("project")
         .arg("--what")
         .arg("mcp")
+        .approve()
         .assert()
         .success();
 
@@ -1380,6 +1385,7 @@ fn mcp_install_is_idempotent() {
         .arg("project")
         .arg("--what")
         .arg("mcp")
+        .approve()
         .assert()
         .success();
 
@@ -1396,6 +1402,7 @@ fn mcp_install_is_idempotent() {
         .arg("project")
         .arg("--what")
         .arg("mcp")
+        .approve()
         .output()
         .unwrap();
     assert!(out.status.success());
@@ -1429,6 +1436,7 @@ fn mcp_install_dry_run_does_not_write() {
         .arg("--what")
         .arg("mcp")
         .arg("--dry-run")
+        .approve()
         .assert()
         .success();
 
@@ -1458,6 +1466,7 @@ fn mcp_install_force_writes_even_without_marker() {
         .arg("--what")
         .arg("mcp")
         .arg("--force")
+        .approve()
         .assert()
         .success();
 
@@ -1468,7 +1477,7 @@ fn mcp_install_force_writes_even_without_marker() {
 }
 
 #[test]
-fn mcp_install_force_adopts_stale_unreceipted_legacy_entry() {
+fn mcp_install_force_refuses_unreceipted_skill_before_mcp_write() {
     let user = UserScratch::new();
     let project = tempfile::tempdir().unwrap();
     user.init_project(project.path());
@@ -1501,66 +1510,12 @@ fn mcp_install_force_adopts_stale_unreceipted_legacy_entry() {
     assert_eq!(fs::read_to_string(&config).unwrap(), original);
     assert_eq!(fs::read_to_string(&skill).unwrap(), "stale content");
 
-    // --force explicitly adopts and replaces only the builtin entry.
+    // Force cannot replace the foreign skill, and the MCP leg stays unchanged.
     let out = install(true);
-    assert!(
-        out.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    let mcp = claude_project_row(&v, "results");
-    assert_eq!(mcp["status"], "adopted", "{mcp}");
-    assert!(
-        mcp["note"].as_str().unwrap().contains("old-binary"),
-        "{mcp}"
-    );
-    let skill_row = claude_project_row(&v, "skill_results");
-    assert_eq!(skill_row["status"], "adopted", "{skill_row}");
-    assert!(
-        skill_row["note"].as_str().unwrap().contains("sha256"),
-        "{skill_row}"
-    );
-    let parsed: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(&config).unwrap()).unwrap();
-    assert_eq!(
-        json_entry_argv(&parsed["mcpServers"]["vibevm"]),
-        expected_vibevm_argv()
-    );
-    assert_eq!(parsed["keep"], "me");
-    assert_eq!(parsed["mcpServers"]["other"]["command"], "other-bin");
-    assert_eq!(
-        fs::read_to_string(&skill).unwrap(),
-        vibe_mcp::install::SKILL_TEMPLATE
-    );
-    let receipt: serde_json::Value = serde_json::from_str(
-        &fs::read_to_string(project.path().join(".mcp.json.vibevm-mcp.json")).unwrap(),
-    )
-    .unwrap();
-    assert!(receipt["entries"].get("other").is_none());
-    assert!(receipt["entries"]["vibevm"]["pending_previous"].is_null());
-
-    // Now receipt-owned: an ordinary upgrade sees nothing stale.
-    let out = user
-        .vibe()
-        .arg("--json")
-        .arg("mcp")
-        .arg("upgrade")
-        .arg("--path")
-        .arg(project.path())
-        .arg("--scope")
-        .arg("project")
-        .arg("--agent")
-        .arg("claude")
-        .output()
-        .unwrap();
-    assert!(out.status.success());
-    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(claude_project_row(&v, "results")["status"], "unchanged");
-    assert_eq!(
-        claude_project_row(&v, "skill_results")["status"],
-        "unchanged"
-    );
+    assert!(!out.status.success());
+    assert_eq!(fs::read_to_string(&config).unwrap(), original);
+    assert_eq!(fs::read_to_string(&skill).unwrap(), "stale content");
+    assert!(!project.path().join(".mcp.json.vibevm-mcp.json").exists());
 }
 
 #[test]
@@ -1583,6 +1538,7 @@ fn mcp_install_what_both_writes_skill_md_for_claude() {
         .arg("project")
         .arg("--what")
         .arg("both")
+        .approve()
         .output()
         .unwrap();
     assert!(
@@ -1628,6 +1584,7 @@ fn mcp_install_what_both_writes_skill_for_opencode() {
         .arg("project")
         .arg("--what")
         .arg("both")
+        .approve()
         .assert()
         .success();
 
@@ -1664,6 +1621,7 @@ fn mcp_install_what_skill_for_cursor_reports_skipped() {
         .arg("project")
         .arg("--what")
         .arg("skill")
+        .approve()
         .output()
         .unwrap();
     assert!(out.status.success());
@@ -1695,6 +1653,7 @@ fn mcp_install_what_mcp_emits_empty_skill_results() {
         .arg("project")
         .arg("--what")
         .arg("mcp")
+        .approve()
         .output()
         .unwrap();
     assert!(out.status.success());
@@ -1728,6 +1687,7 @@ fn mcp_install_auto_with_dry_run_previews_every_detected_agent() {
         .arg(project.path())
         .arg("--auto")
         .arg("--dry-run")
+        .approve()
         .output()
         .unwrap();
     assert!(
@@ -1802,6 +1762,7 @@ fn mcp_install_scope_user_works_without_vibe_toml() {
             .arg("mcp")
             .arg("--dry-run")
             .arg("--force")
+            .approve()
             .output()
             .unwrap();
         assert!(
@@ -1843,6 +1804,7 @@ fn mcp_install_user_scope_mcp_entry_omits_path_arg() {
         .arg("mcp")
         .arg("--dry-run")
         .arg("--force")
+        .approve()
         .output()
         .unwrap();
     assert!(
@@ -1871,6 +1833,7 @@ fn mcp_install_scope_project_without_vibe_toml_errors() {
         .arg("--what")
         .arg("mcp")
         .arg("--force")
+        .approve()
         .output()
         .unwrap();
     assert!(
@@ -1891,7 +1854,7 @@ fn mcp_install_scope_project_without_vibe_toml_errors() {
 /// (project leg silently skipped) and stamp `unattended: true` on
 /// the JSON envelope.
 #[test]
-fn mcp_install_unattended_replaces_yes_for_provisioning_recipe() {
+fn mcp_install_unattended_with_reviewed_plan_provisions() {
     let user = UserScratch::new();
     let project = tempfile::tempdir().unwrap();
     // No init_project — fresh user, no vibevm project on the machine.
@@ -1912,6 +1875,7 @@ fn mcp_install_unattended_replaces_yes_for_provisioning_recipe() {
         .arg("both")
         .arg("--dry-run")
         .arg("--force")
+        .approve()
         .output()
         .unwrap();
     assert!(
@@ -1954,6 +1918,7 @@ fn mcp_install_unattended_bails_when_wizard_dimensions_missing() {
         .arg("--scope")
         .arg("user")
         // Deliberately no --agent, no --what.
+        .approve()
         .output()
         .unwrap();
     assert!(
@@ -2039,6 +2004,7 @@ fn mcp_install_scope_both_without_vibe_toml_does_user_leg_only() {
         .arg("--yes")
         .arg("--dry-run")
         .arg("--force")
+        .approve()
         .output()
         .unwrap();
     assert!(
@@ -2100,6 +2066,7 @@ fn mcp_install_scope_both_writes_to_project_and_user_for_claude() {
         .arg("--what")
         .arg("mcp")
         .arg("--dry-run")
+        .approve()
         .output()
         .unwrap();
     assert!(
@@ -2139,6 +2106,7 @@ fn mcp_install_scope_both_writes_codex_project_and_user_configs() {
         .arg("mcp")
         .arg("--force")
         .arg("--dry-run")
+        .approve()
         .output()
         .unwrap();
     assert!(
@@ -2178,6 +2146,7 @@ fn mcp_install_auto_conflicts_with_explicit_agent() {
         .arg("--auto")
         .arg("--agent")
         .arg("claude")
+        .approve()
         .output()
         .unwrap();
     assert!(
@@ -2204,6 +2173,7 @@ fn mcp_install_no_args_in_non_tty_emits_error() {
         .arg("install")
         .arg("--path")
         .arg(project.path())
+        .approve()
         .output()
         .unwrap();
     assert!(
@@ -2239,6 +2209,7 @@ fn mcp_install_with_invoked_by_stamps_envelope() {
         .arg("project")
         .arg("--what")
         .arg("mcp")
+        .approve()
         .output()
         .unwrap();
     assert!(out.status.success());
@@ -2265,6 +2236,7 @@ fn mcp_upgrade_reports_not_installed_when_block_absent() {
         .arg("--agent")
         .arg("claude")
         .arg("--dry-run")
+        .approve()
         .output()
         .unwrap();
     assert!(
@@ -2302,6 +2274,7 @@ fn mcp_upgrade_reports_unchanged_after_fresh_install() {
         .arg("project")
         .arg("--what")
         .arg("both")
+        .approve()
         .assert()
         .success();
 
@@ -2317,6 +2290,7 @@ fn mcp_upgrade_reports_unchanged_after_fresh_install() {
         .arg("project")
         .arg("--agent")
         .arg("claude")
+        .approve()
         .output()
         .unwrap();
     assert!(
@@ -2367,6 +2341,7 @@ fn mcp_upgrade_detects_drift_and_rewrites_to_current() {
         .arg("project")
         .arg("--agent")
         .arg("claude")
+        .approve()
         .output()
         .unwrap();
     assert!(
@@ -2416,6 +2391,7 @@ fn mcp_upgrade_dry_run_does_not_write() {
         .arg("claude")
         .arg("--config-only")
         .arg("--dry-run")
+        .approve()
         .output()
         .unwrap();
     assert!(
@@ -2466,7 +2442,11 @@ fn mcp_upgrade_reports_unreceipted_legacy_entries_unmanaged() {
                 row["note"]
                     .as_str()
                     .unwrap()
-                    .contains("vibe mcp install --force"),
+                    .contains(if key == "skill_results" {
+                        "move differing content aside"
+                    } else {
+                        "vibe mcp install --force"
+                    }),
                 "{key}: {row}"
             );
         }
@@ -2514,6 +2494,7 @@ fn mcp_upgrade_adopts_byte_canonical_legacy_entries() {
         .arg("project")
         .arg("--agent")
         .arg("claude")
+        .approve()
         .output()
         .unwrap();
     assert!(
@@ -2557,6 +2538,7 @@ fn mcp_upgrade_skill_only_skips_mcp_results() {
         .arg("claude")
         .arg("--skill-only")
         .arg("--dry-run")
+        .approve()
         .output()
         .unwrap();
     assert!(out.status.success());
@@ -2580,6 +2562,7 @@ fn mcp_upgrade_scope_project_without_vibe_toml_errors() {
         .arg(project.path())
         .arg("--scope")
         .arg("project")
+        .approve()
         .output()
         .unwrap();
     assert!(!out.status.success());
@@ -2609,6 +2592,7 @@ fn mcp_uninstall_removes_vibevm_block_from_claude() {
         .arg("project")
         .arg("--what")
         .arg("both")
+        .approve()
         .assert()
         .success();
     let config = project.path().join(".mcp.json");
@@ -2628,6 +2612,7 @@ fn mcp_uninstall_removes_vibevm_block_from_claude() {
         .arg("claude")
         .arg("--scope")
         .arg("project")
+        .approve()
         .output()
         .unwrap();
     assert!(
@@ -2707,6 +2692,7 @@ fn mcp_uninstall_preserves_foreign_keys() {
         .arg("--scope")
         .arg("project")
         .arg("--config-only")
+        .approve()
         .assert()
         .success();
 
@@ -2736,6 +2722,7 @@ fn mcp_uninstall_dry_run_does_not_delete() {
         .arg("project")
         .arg("--what")
         .arg("both")
+        .approve()
         .assert()
         .success();
     let config = project.path().join(".mcp.json");
@@ -2753,6 +2740,7 @@ fn mcp_uninstall_dry_run_does_not_delete() {
         .arg("--scope")
         .arg("project")
         .arg("--dry-run")
+        .approve()
         .assert()
         .success();
 
@@ -2779,6 +2767,7 @@ fn mcp_uninstall_reports_not_installed_when_block_absent() {
         .arg("claude")
         .arg("--scope")
         .arg("project")
+        .approve()
         .output()
         .unwrap();
     assert!(out.status.success());
@@ -2809,6 +2798,7 @@ fn mcp_uninstall_skill_only_keeps_mcp_block() {
         .arg("project")
         .arg("--what")
         .arg("both")
+        .approve()
         .assert()
         .success();
 
@@ -2822,6 +2812,7 @@ fn mcp_uninstall_skill_only_keeps_mcp_block() {
         .arg("--scope")
         .arg("project")
         .arg("--skill-only")
+        .approve()
         .assert()
         .success();
 
@@ -2919,7 +2910,7 @@ fn mcp_status_reports_skill_drift() {
         claude_skill["note"]
             .as_str()
             .unwrap()
-            .contains("vibe mcp install --force"),
+            .contains("move differing content aside"),
         "{claude_skill}"
     );
     assert_eq!(fs::read_to_string(&skill_path).unwrap(), "stale content");

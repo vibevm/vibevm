@@ -72,7 +72,6 @@ use crate::cli::{
     McpArgs, McpInstallArgs, McpServeArgs, McpStatusArgs, McpSubcommand, McpUninstallArgs,
     McpUpgradeArgs,
 };
-use crate::exit_code::InstallError;
 use crate::output;
 
 /// The config-entry key vibevm writes under each agent's MCP section.
@@ -434,7 +433,7 @@ pub(super) fn install_builtin_mcp(
 }
 
 /// The adoption policy `vibe mcp install [--force]` applies to unreceipted
-/// builtin entries (MCP entry and SKILL.md alike).
+/// builtin MCP entries. Skill adoption separately requires identical bytes.
 pub(super) fn install_adoption(force: bool) -> vibe_agent_projection::activation::BuiltinAdoption {
     if force {
         vibe_agent_projection::activation::BuiltinAdoption::forced("vibe mcp install")
@@ -459,7 +458,7 @@ pub(super) fn unreceipted_skill_row(
             .skill_path_with_dirs(scope, project_root, &ctx.agent_user_dirs)?
             .map(|path| machine_json_path(&path)),
         status,
-        note: Some(package_registration::UNRECEIPTED_HINT.into()),
+        note: Some("unreceipted skill: only identical canonical bytes can be adopted; review and move differing content aside before registration".into()),
     })
 }
 
@@ -511,3 +510,5 @@ mod package_registration;
 mod status;
 mod uninstall;
 mod upgrade;
+
+pub(crate) mod consent;

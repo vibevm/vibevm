@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Project package-declared skills into coding agents (PROP-018 §2.5, §2.6).
 //!
 //! `vibe skill install` reads the `[[skill]]` declarations of installed
@@ -118,7 +119,7 @@ pub enum PackageSkillError {
         "unowned skill target `{path}`: {reason} \
          (violates spec://org.vibevm.core/vibevm/common/PROP-073#MANAGED-ACTIVATION; \
           fix: the target has no Vibe ownership receipt (an older vibe or another tool wrote it); \
-          for the builtin `vibevm` skill run `vibe mcp install --force` to adopt and replace it, \
+          review and move differing foreign content aside before explicit registration, \
           otherwise move the target aside and rerun)"
     )]
     Unowned { path: PathBuf, reason: String },

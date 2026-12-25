@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Register selected package servers and preserve prior agent configs.
 
 use super::*;
@@ -116,6 +117,9 @@ pub(super) fn register_requested_in(
             .insert("enabled".into(), false.into());
     }
     let desired = (!retracted).then_some(&wanted);
+    if dry_run {
+        super::super::consent::record(config, name, desired)?;
+    }
     let adopting = previous.is_none() && current.is_some();
     let unchanged = current.as_ref() == desired;
     let rendered = if unchanged {

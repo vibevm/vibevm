@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Durable activation stays in the existing ownership receipt.
 use super::*;
 use vibe_agent_projection::activation::{ActivationIntent, BuiltinAdoption};
@@ -145,6 +146,7 @@ pub(in crate::commands::mcp) fn remove_builtin(
         register_builtin_explicit(agent, scope, config, &payload, adoption, false)?;
         return remove_builtin(agent, scope, config, false);
     }
+    super::super::consent::record(config, SERVER_NAME, None)?;
     Ok(AgentInstallReport {
         agent: agent.as_str().into(),
         scope: scope.as_str(),
@@ -192,6 +194,9 @@ pub(in crate::commands::mcp) fn register_builtin_explicit(
             config: machine_json_path(config),
         }
         .into());
+    }
+    if dry_run {
+        super::super::consent::record(config, SERVER_NAME, Some(&canonical))?;
     }
     if !dry_run {
         let result = adopt_builtin(

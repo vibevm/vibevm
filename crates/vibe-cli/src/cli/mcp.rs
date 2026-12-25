@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Argument structs for `vibe mcp …` (PROP-004 §5.1 / ROADMAP §M1.7).
 //!
 //! Split from the `cli` hub along command-family lines; the hub
@@ -87,8 +88,7 @@ pub struct McpInstallArgs {
     pub agent: Option<String>,
 
     /// Detect every supported agent on this machine and install in
-    /// all of them. No prompts (except final apply confirm — pass
-    /// `--yes` to skip even that). Conflicts with `--agent`.
+    /// all of them. Foreign writes still require exact plan consent. Conflicts with `--agent`.
     #[arg(long)]
     pub auto: bool,
 
@@ -111,12 +111,11 @@ pub struct McpInstallArgs {
     #[arg(long)]
     pub dry_run: bool,
 
-    /// Skip the final apply confirm prompt. Implied by `--auto` when
-    /// `--scope` is also explicit. The global `--unattended` flag
-    /// (or `VIBE_UNATTENDED` env-var) has the same effect; pick
-    /// whichever reads better in your context. `--assume-yes` is an
-    /// alias for symmetry with `vibe install` / `uninstall` /
-    /// `update`.
+    /// Approve exactly the SHA-256 plan printed by --dry-run.
+    #[arg(long, value_name = "PLAN_HASH", conflicts_with = "dry_run")]
+    pub apply: Option<String>,
+
+    /// Accepted for compatibility; never approves foreign-file writes.
     #[arg(long, alias = "assume-yes")]
     pub yes: bool,
 
@@ -124,7 +123,7 @@ pub struct McpInstallArgs {
     /// tree / on this machine (useful when the agent's marker dir
     /// is not yet present but the operator wants the config
     /// provisioned). Also explicitly adopts and replaces a stale
-    /// builtin `vibevm` MCP entry / SKILL.md that an older vibe wrote
+    /// builtin `vibevm` MCP entry (never an unreceipted SKILL.md) that an older vibe wrote
     /// without an ownership receipt (only that builtin entry; other
     /// keys are never touched). The replaced bytes are reported.
     #[arg(long)]
@@ -178,9 +177,11 @@ pub struct McpUninstallArgs {
     #[arg(long)]
     pub dry_run: bool,
 
-    /// Skip the apply confirm prompt. Useful in CI / cron.
-    /// `--assume-yes` is an alias for symmetry with `vibe install`
-    /// / `uninstall` / `update`.
+    /// Approve exactly the SHA-256 plan printed by --dry-run.
+    #[arg(long, value_name = "PLAN_HASH", conflicts_with = "dry_run")]
+    pub apply: Option<String>,
+
+    /// Accepted for compatibility; never approves foreign-file writes.
     #[arg(long, alias = "assume-yes")]
     pub yes: bool,
 }
@@ -219,9 +220,11 @@ pub struct McpUpgradeArgs {
     #[arg(long)]
     pub dry_run: bool,
 
-    /// Skip the apply confirm prompt. Useful in CI / cron.
-    /// `--assume-yes` is an alias for symmetry with `vibe install`
-    /// / `uninstall` / `update`.
+    /// Approve exactly the SHA-256 plan printed by --dry-run.
+    #[arg(long, value_name = "PLAN_HASH", conflicts_with = "dry_run")]
+    pub apply: Option<String>,
+
+    /// Accepted for compatibility; never approves foreign-file writes.
     #[arg(long, alias = "assume-yes")]
     pub yes: bool,
 }

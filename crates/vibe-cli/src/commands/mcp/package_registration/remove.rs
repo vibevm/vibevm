@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Remove selected and legacy package registrations.
 
 use super::*;
@@ -72,6 +73,11 @@ pub(super) fn remove_selected_in(
             );
         }
     }
+    if dry_run {
+        for name in &names {
+            super::super::consent::record(config, name, None)?;
+        }
+    }
     let mut rows = Vec::new();
     if !dry_run {
         for name in &names {
@@ -142,6 +148,9 @@ pub(in crate::commands::mcp) fn remove_all_managed(
         )?);
     }
     for server in &legacy {
+        if dry_run {
+            super::super::consent::record(config, &server.decl.name, None)?;
+        }
         planned.push(AgentInstallReport {
             agent: agent.as_str().to_owned(),
             scope: scope.as_str(),

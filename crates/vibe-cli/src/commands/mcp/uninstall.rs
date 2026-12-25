@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! `vibe mcp uninstall` — strip vibevm MCP entries + SKILL.md, preserving
 //! foreign config (PROP-015 §2.7). Split out of the mcp god-file (§7.3d).
 
@@ -70,41 +71,22 @@ pub(super) fn run_uninstall(ctx: &output::Context, args: McpUninstallArgs) -> Re
     // destructive of the three MCP commands (it deletes SKILL.md
     // files and drops the vibevm block from MCP configs), so the
     // confirm step here matters more than for install / upgrade.
+    consent::begin();
     let (preview_results, preview_skill) =
         walk_uninstall(ctx, &agents, scope, project_root.as_deref(), what, true)?;
     let needs_change = preview_results.iter().any(|r| r.status == "would-remove")
         || preview_skill.iter().any(|r| r.status == "would-remove");
 
-    if !args.dry_run && needs_change {
-        // Same TTY-only confirm policy as install / upgrade.
-        let approved = if ctx.legacy_json_consent(args.yes, "vibe mcp uninstall")
-            || !console::user_attended()
-        {
-            true
-        } else {
-            print_uninstall_results(ctx, true, &preview_results, &preview_skill);
-            let to_remove = preview_results
-                .iter()
-                .filter(|r| r.status == "would-remove")
-                .count()
-                + preview_skill
-                    .iter()
-                    .filter(|r| r.status == "would-remove")
-                    .count();
-            crate::output::prompts::confirm(
-                &format!(
-                    "Remove {to_remove} entr{}?",
-                    if to_remove == 1 { "y" } else { "ies" }
-                ),
-                false,
-            )
-            .context("reading user confirmation")?
-        };
-        if !approved {
-            return Err(InstallError::UserDeclined.into());
-        }
-    }
+    let consent = consent::finish("mcp:uninstall", &preview_results, &preview_skill)?;
+    consent.authorize(ctx, args.dry_run, args.apply.as_deref(), needs_change)?;
 
+    if !args.dry_run && needs_change {
+        consent::begin();
+        let (fresh, skills) =
+            walk_uninstall(ctx, &agents, scope, project_root.as_deref(), what, true)?;
+        consent.require_same(consent::finish("mcp:uninstall", &fresh, &skills)?)?;
+        consent.revalidate_targets()?;
+    }
     let (results, skill_results) = if args.dry_run || !needs_change {
         (preview_results, preview_skill)
     } else {
@@ -123,7 +105,7 @@ pub(super) fn run_uninstall(ctx: &output::Context, args: McpUninstallArgs) -> Re
     };
 
     if ctx.is_json() {
-        ctx.emit_json(&report)?;
+        consent.emit(ctx, &report)?;
         return Ok(());
     }
     if ctx.is_quiet() {
@@ -183,6 +165,7 @@ fn run_selected_uninstall(ctx: &output::Context, args: McpUninstallArgs) -> Resu
             }
         }
     }
+    consent::begin();
     let preview = package_registration::remove_from_configs(
         &destinations,
         package,
@@ -198,19 +181,23 @@ fn run_selected_uninstall(ctx: &output::Context, args: McpUninstallArgs) -> Resu
                 .unwrap_or_default()
         );
     }
-    if !args.dry_run
-        && !ctx.legacy_json_consent(args.yes, "vibe mcp uninstall")
-        && console::user_attended()
-    {
-        for row in &preview {
-            ctx.step(&format!(
-                "{} {} ({}) → {}",
-                row.status, row.agent, row.scope, row.config_path
-            ));
-        }
-        if !crate::output::prompts::confirm("Remove these MCP registrations?", false)? {
-            return Err(InstallError::UserDeclined.into());
-        }
+    let consent = consent::finish("mcp:uninstall", &preview, &[])?;
+    consent.authorize(
+        ctx,
+        args.dry_run,
+        args.apply.as_deref(),
+        !preview.is_empty(),
+    )?;
+    if !args.dry_run {
+        consent::begin();
+        let fresh = package_registration::remove_from_configs(
+            &destinations,
+            package,
+            args.server.as_deref(),
+            true,
+        )?;
+        consent.require_same(consent::finish("mcp:uninstall", &fresh, &[])?)?;
+        consent.revalidate_targets()?;
     }
     let results = if args.dry_run {
         preview
@@ -223,10 +210,13 @@ fn run_selected_uninstall(ctx: &output::Context, args: McpUninstallArgs) -> Resu
         )?
     };
     if ctx.is_json() {
-        ctx.emit_json(&serde_json::json!({
-            "ok": true, "command": "mcp:uninstall", "package": package,
-            "scope": scope.as_str(), "results": results, "dry_run": args.dry_run,
-        }))?;
+        consent.emit(
+            ctx,
+            &serde_json::json!({
+                "ok": true, "command": "mcp:uninstall", "package": package,
+                "scope": scope.as_str(), "results": results, "dry_run": args.dry_run,
+            }),
+        )?;
     } else if ctx.is_quiet() {
         let count = results.len();
         ctx.summary(&format!(

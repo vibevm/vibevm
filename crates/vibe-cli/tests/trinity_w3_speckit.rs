@@ -1,4 +1,7 @@
 //! Install the classic provider in one project and follow its discovery card for another.
+#![deny(unsafe_code)]
+mod foreign_consent;
+use foreign_consent::ConsentCommand;
 
 mod common;
 
@@ -458,6 +461,7 @@ fn pickup_report(user: &UserScratch, root: &Path, args: &[&str]) -> serde_json::
         .current_dir(root)
         .args(["--offline", "--json"])
         .args(args)
+        .approve()
         .output()
         .unwrap();
     assert!(out.status.success(), "{args:?}: {out:?}");
@@ -1747,7 +1751,7 @@ fn transition_cli(user: &UserScratch, card: &str, prefix: &str, last: &str, node
             literal => Path::new(literal),
         });
     }
-    let out = cli.current_dir(node).output().unwrap();
+    let out = cli.current_dir(node).approve().output().unwrap();
     assert!(out.status.success(), "{line}: {out:?}");
 }
 
@@ -2725,7 +2729,7 @@ fn menu_install_order(first: &str, second: &str, faults: &mut std::collections::
         for name in selection {
             c.args(["--skill", name]);
         }
-        c.output().unwrap()
+        c.approve().output().unwrap()
     };
     let apply = |verb: &str, agent: &str, names: &[&str], flag: &str| {
         let out = skill(verb, agent, names, flag);
@@ -4181,6 +4185,7 @@ fn eco05_vibespeckit_1_0_15_elevation_prop083_and_routing() {
             "project",
             "--yes",
         ])
+        .approve()
         .output()
         .unwrap();
     assert!(
@@ -4423,6 +4428,7 @@ fn eco07_four_slot_ecosystem_elevation_coexistence() {
             "project",
             "--yes",
         ])
+        .approve()
         .output()
         .unwrap();
     assert!(

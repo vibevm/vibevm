@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Real command contracts under isolated temporary homes and client configurations.
 #![cfg(target_os = "linux")]
 mod common;
@@ -47,7 +48,27 @@ fn init(user: &UserScratch, home: &Path, project: &Path) {
 }
 #[cfg(test)]
 fn run(user: &UserScratch, home: &Path, args: &[&str]) -> Value {
-    let output = isolated(user, home).args(args).output().unwrap();
+    let mut command = isolated(user, home);
+    command.args(args);
+    if args
+        .windows(2)
+        .any(|p| matches!(p, ["mcp" | "skill", "install" | "uninstall" | "upgrade"]))
+        && !args.contains(&"--dry-run")
+    {
+        let preview = isolated(user, home)
+            .args(args)
+            .arg("--dry-run")
+            .output()
+            .unwrap();
+        assert!(
+            preview.status.success(),
+            "{}",
+            String::from_utf8_lossy(&preview.stdout)
+        );
+        let plan: Value = serde_json::from_slice(&preview.stdout).unwrap();
+        command.args(["--apply", plan["plan_hash"].as_str().unwrap()]);
+    }
+    let output = command.output().unwrap();
     assert!(
         output.status.success(),
         "argv={args:?} stdout={} stderr={}",
@@ -288,7 +309,27 @@ fn builtin_skill_migration_requires_real_explicit_register_command() {
 
 #[cfg(test)]
 fn refused(user: &UserScratch, home: &Path, args: &[&str]) -> String {
-    let output = isolated(user, home).args(args).output().unwrap();
+    let mut command = isolated(user, home);
+    command.args(args);
+    if args
+        .windows(2)
+        .any(|p| matches!(p, ["mcp" | "skill", "install" | "uninstall" | "upgrade"]))
+        && !args.contains(&"--dry-run")
+    {
+        let preview = isolated(user, home)
+            .args(args)
+            .arg("--dry-run")
+            .output()
+            .unwrap();
+        assert!(
+            preview.status.success(),
+            "{}",
+            String::from_utf8_lossy(&preview.stdout)
+        );
+        let plan: Value = serde_json::from_slice(&preview.stdout).unwrap();
+        command.args(["--apply", plan["plan_hash"].as_str().unwrap()]);
+    }
+    let output = command.output().unwrap();
     assert!(!output.status.success(), "unexpected success argv={args:?}");
     format!(
         "{}{}",

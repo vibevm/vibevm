@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Declared-skill inventory and projection orchestration.
 //!
 //! The CLI is one surface over this owner: discovery, selection, per-skill
@@ -199,6 +200,9 @@ impl<'a> DeclaredSkillFilter<'a> {
     }
 
     fn requested_agents(&self) -> Result<Vec<Agent>> {
+        if self.names.iter().any(|name| name.trim().is_empty()) {
+            bail!("--skill requires a nonempty skill name");
+        }
         Ok(match self.agents {
             AgentSelection::Cli(Some(value)) => Agent::parse_filter(value)?,
             AgentSelection::Cli(None) => Agent::ALL.to_vec(),
@@ -578,3 +582,6 @@ where
 #[cfg(test)]
 #[path = "projection/tests.rs"]
 mod tests;
+
+#[path = "consent.rs"]
+mod consent;

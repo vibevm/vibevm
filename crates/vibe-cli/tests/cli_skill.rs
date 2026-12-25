@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Differential CLI/library oracles for standalone package-skill projection.
 
 mod common;
@@ -45,15 +46,33 @@ description = "Demo skill"
 }
 
 fn run_json(user: &UserScratch, args: &[&str], project: &std::path::Path) -> Value {
-    let output = user
-        .vibe()
+    let mut command = user.vibe();
+    command
         .arg("--json")
         .arg("skill")
         .args(args)
         .arg("--path")
-        .arg(project)
-        .output()
-        .unwrap();
+        .arg(project);
+    if matches!(args.first(), Some(&"install" | &"uninstall")) && !args.contains(&"--dry-run") {
+        let preview = user
+            .vibe()
+            .arg("--json")
+            .arg("skill")
+            .args(args)
+            .arg("--path")
+            .arg(project)
+            .arg("--dry-run")
+            .output()
+            .unwrap();
+        assert!(
+            preview.status.success(),
+            "{}",
+            String::from_utf8_lossy(&preview.stdout)
+        );
+        let plan: Value = serde_json::from_slice(&preview.stdout).unwrap();
+        command.args(["--apply", plan["plan_hash"].as_str().unwrap()]);
+    }
+    let output = command.output().unwrap();
     assert!(
         output.status.success(),
         "stdout:\n{}\nstderr:\n{}",
@@ -95,7 +114,7 @@ fn list_and_project_dry_run_keep_the_exact_json_contract_and_library_parity() {
         })
     );
 
-    let cli = run_json(
+    let mut cli = run_json(
         &user,
         &[
             "install",
@@ -116,6 +135,9 @@ fn list_and_project_dry_run_keep_the_exact_json_contract_and_library_parity() {
     .install(true)
     .unwrap();
     assert_eq!(cli["results"], serde_json::to_value(&direct).unwrap());
+    for key in ["plan_hash", "apply_hint", "changes"] {
+        cli.as_object_mut().unwrap().remove(key);
+    }
     assert_eq!(
         cli,
         json!({
@@ -175,6 +197,7 @@ fn install_warns_once_about_an_unshipped_script_reference_and_reports_it_in_json
             "skill", "install", "--agent", "claude", "--scope", "project", "--yes", "--path",
         ])
         .arg(project.path())
+        .args(["--apply", value["plan_hash"].as_str().unwrap()])
         .output()
         .unwrap();
     assert!(
@@ -274,4 +297,86 @@ fn explicit_user_and_both_scopes_remain_available_without_global_writes_in_dry_r
             .all(|row| row["status"] == "skipped" && row["path"].is_null())
     );
     assert!(!project.path().join(".cursor").exists());
+}
+
+#[test]
+fn foreign_skill_requires_exact_consent_and_rejects_stale_hash() {
+    let user = UserScratch::new();
+    let project = project();
+    for extra in [
+        vec![],
+        vec!["--yes"],
+        vec!["--assume-yes"],
+        vec!["--unattended"],
+    ] {
+        let out = user
+            .vibe()
+            .args(["skill", "install", "--agent", "claude", "--json"])
+            .arg("--path")
+            .arg(project.path())
+            .args(extra)
+            .output()
+            .unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(8),
+            "{}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+        let reply: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert!(reply.to_string().contains("sha256:"));
+        assert!(!project.path().join(".claude").exists());
+    }
+    let preview = run_json(
+        &user,
+        &["install", "--agent", "claude", "--dry-run"],
+        project.path(),
+    );
+    let hash = preview["plan_hash"].as_str().unwrap();
+    fs::write(
+        project.path().join("skills/demo/SKILL.md"),
+        "changed source",
+    )
+    .unwrap();
+    let out = user
+        .vibe()
+        .args([
+            "skill", "install", "--agent", "claude", "--json", "--apply", hash,
+        ])
+        .arg("--path")
+        .arg(project.path())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(8));
+    assert!(!project.path().join(".claude").exists());
+    run_json(&user, &["install", "--agent", "claude"], project.path());
+    assert_eq!(
+        fs::read(project.path().join(".claude/skills/demo/SKILL.md")).unwrap(),
+        b"changed source"
+    );
+}
+
+#[test]
+fn blank_skill_selector_is_an_error_even_with_valid_selector() {
+    let user = UserScratch::new();
+    let project = project();
+    let out = user
+        .vibe()
+        .args([
+            "skill",
+            "install",
+            "--skill",
+            "demo",
+            "--skill",
+            "",
+            "--dry-run",
+            "--json",
+        ])
+        .arg("--path")
+        .arg(project.path())
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("nonempty skill name"));
+    assert!(!project.path().join(".claude").exists());
 }

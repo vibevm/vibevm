@@ -1,3 +1,5 @@
+#![deny(unsafe_code)]
+mod foreign_consent;
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-094#VIBESDD-1015-SURFACE");
 
 use serde_json::{Value, json};
@@ -222,7 +224,7 @@ fn project(user: &UserScratch, root: &Path, slot: &Path, src: &Path, names: &[&s
     for name in names {
         cmd.args(["--skill", name]);
     }
-    let receipt: Value = serde_json::from_slice(&run(&mut cmd)).unwrap();
+    let receipt: Value = serde_json::from_slice(&run(foreign_consent::approve(&mut cmd))).unwrap();
     assert_eq!(receipt["unresolved_references"], json!([]));
     let results = receipt["results"].as_array().unwrap();
     assert_eq!(results.len(), rows.len());

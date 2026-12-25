@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Argument structs for `vibe skill …` (PROP-018 §2.6).
 //!
 //! Standalone-mode skill projection: read the `[[skill]]` declarations of
@@ -73,8 +74,11 @@ pub struct SkillInstallArgs {
     #[arg(long)]
     pub dry_run: bool,
 
-    /// Skip the apply confirm prompt. `--assume-yes` is an alias for
-    /// symmetry with `vibe install` / `vibe mcp install`.
+    /// Approve exactly the SHA-256 plan printed by --dry-run.
+    #[arg(long, value_name = "PLAN_HASH", conflicts_with = "dry_run")]
+    pub apply: Option<String>,
+
+    /// Accepted for compatibility; never approves foreign-file writes.
     #[arg(long, alias = "assume-yes")]
     pub yes: bool,
 }
@@ -103,7 +107,11 @@ pub struct SkillUninstallArgs {
     #[arg(long)]
     pub dry_run: bool,
 
-    /// Skip the apply confirm prompt. `--assume-yes` is an alias.
+    /// Approve exactly the SHA-256 plan printed by --dry-run.
+    #[arg(long, value_name = "PLAN_HASH", conflicts_with = "dry_run")]
+    pub apply: Option<String>,
+
+    /// Accepted for compatibility; never approves foreign-file writes.
     #[arg(long, alias = "assume-yes")]
     pub yes: bool,
 }

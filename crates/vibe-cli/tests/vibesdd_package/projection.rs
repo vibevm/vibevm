@@ -1,3 +1,6 @@
+#![deny(unsafe_code)]
+#[path = "../foreign_consent/mod.rs"]
+mod foreign_consent;
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-091#VIBESDD-SKILLS");
 
 use serde_json::{Value, json};
@@ -31,7 +34,9 @@ pub(super) fn project_skill(
     assert!(!row.description.as_deref().unwrap().trim().is_empty());
     let report = |args: &[&str]| {
         let mut cmd = user.vibe();
-        json(cmd.current_dir(root).args(["--json", "skill"]).args(args))
+        json(foreign_consent::approve(
+            cmd.current_dir(root).args(["--json", "skill"]).args(args),
+        ))
     };
     let list = report(&["list"]);
     let skills = list["skills"].as_array().unwrap();

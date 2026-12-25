@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! End-to-end tests for the `mcp` package kind (PROP-027; VIBEVM-SPEC
 //! §4.1): the kind installs like any other, its slot carries the
 //! `mcp-` prefix, and — the load-bearing law — its exact `=X.Y.Z` pin
@@ -8,6 +9,8 @@
 //! exactly this test.
 
 mod common;
+mod foreign_consent;
+use foreign_consent::ConsentCommand;
 
 use std::fs;
 
@@ -116,6 +119,7 @@ fn mcp_install_registers_and_uninstall_removes_package_servers() {
         .arg("mcp")
         .arg("--yes")
         .arg("--force")
+        .approve()
         .assert()
         .success();
     let cfg_path = project.path().join(".mcp.json");
@@ -156,6 +160,7 @@ fn mcp_install_registers_and_uninstall_removes_package_servers() {
         .args(["mcp", "install", "mcp:org.vibevm/pin-server", "--path"])
         .arg(project.path())
         .args(["--agent", "claude", "--scope", "project", "--yes"])
+        .approve()
         .assert()
         .success();
     assert!(
@@ -176,6 +181,7 @@ fn mcp_install_registers_and_uninstall_removes_package_servers() {
         .arg("project")
         .arg("--config-only")
         .arg("--yes")
+        .approve()
         .assert()
         .success();
     let doc: serde_json::Value =
@@ -208,6 +214,7 @@ fn selected_mcp_package_registers_and_removes_codex_project_entry() {
         ])
         .arg(project.path())
         .args(["--agent", "codex", "--scope", "project", "--yes", "--quiet"])
+        .approve()
         .output()
         .unwrap();
     assert!(
@@ -226,6 +233,7 @@ fn selected_mcp_package_registers_and_removes_codex_project_entry() {
         .args(["mcp", "uninstall", "mcp:org.vibevm/pin-server", "--path"])
         .arg(project.path())
         .args(["--agent", "codex", "--scope", "project", "--yes", "--quiet"])
+        .approve()
         .output()
         .unwrap();
     assert!(
@@ -236,4 +244,96 @@ fn selected_mcp_package_registers_and_removes_codex_project_entry() {
     assert!(String::from_utf8_lossy(&removed.stdout).contains("vibe mcp uninstall:"));
     let text = fs::read_to_string(config).unwrap();
     assert!(!text.contains("pin-server"), "{text}");
+}
+
+#[test]
+fn builtin_mcp_requires_exact_plan_consent_and_preserves_foreign_bytes() {
+    let user = UserScratch::new();
+    let project = tempfile::tempdir().unwrap();
+    user.init_project(project.path());
+    let config = project.path().join(".mcp.json");
+    fs::write(&config, b"{\"foreign\":true}\n").unwrap();
+    let run = |verb: &str, extra: &[&str]| {
+        let mut cmd = user.vibe();
+        cmd.args([
+            "mcp", verb, "--agent", "claude", "--scope", "project", "--json",
+        ])
+        .arg("--path")
+        .arg(project.path());
+        if verb == "install" {
+            cmd.args(["--force", "--what", "both"]);
+        }
+        cmd.args(extra).output().unwrap()
+    };
+    for flag in [
+        &[][..],
+        &["--yes"][..],
+        &["--assume-yes"][..],
+        &["--unattended"][..],
+    ] {
+        let output = run("install", flag);
+        assert_eq!(
+            output.status.code(),
+            Some(8),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        let value: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(value["plan_hash"].as_str().unwrap().len(), 71);
+        assert!(
+            value["apply_hint"]
+                .as_str()
+                .unwrap()
+                .contains("--apply sha256:")
+        );
+        assert_eq!(fs::read(&config).unwrap(), b"{\"foreign\":true}\n");
+        assert!(!project.path().join(".claude/skills/vibevm").exists());
+        assert!(!project.path().join(".mcp.json.vibevm-mcp.json").exists());
+    }
+    let preview = run("install", &["--dry-run"]);
+    assert!(preview.status.success());
+    let plan: serde_json::Value = serde_json::from_slice(&preview.stdout).unwrap();
+    for entry in plan["changes"]["entries"].as_array().unwrap() {
+        assert!(entry.get("before").is_none());
+        assert!(entry.get("desired").is_none());
+    }
+    let hash = plan["plan_hash"].as_str().unwrap();
+    assert_eq!(
+        run("install", &["--apply", "sha256:wrong"]).status.code(),
+        Some(8)
+    );
+    assert!(run("install", &["--apply", hash]).status.success());
+    let before = fs::read(&config).unwrap();
+    assert_eq!(run("uninstall", &["--yes"]).status.code(), Some(8));
+    assert_eq!(fs::read(&config).unwrap(), before);
+    let preview = run("uninstall", &["--dry-run"]);
+    let plan: serde_json::Value = serde_json::from_slice(&preview.stdout).unwrap();
+    fs::write(
+        &config,
+        String::from_utf8(before.clone())
+            .unwrap()
+            .replace("true", "false"),
+    )
+    .unwrap();
+    assert_eq!(
+        run(
+            "uninstall",
+            &["--apply", plan["plan_hash"].as_str().unwrap()]
+        )
+        .status
+        .code(),
+        Some(8)
+    );
+    fs::write(&config, before).unwrap();
+    assert!(
+        run(
+            "uninstall",
+            &["--apply", plan["plan_hash"].as_str().unwrap()]
+        )
+        .status
+        .success()
+    );
+    let final_config: serde_json::Value =
+        serde_json::from_slice(&fs::read(config).unwrap()).unwrap();
+    assert_eq!(final_config["foreign"], true);
 }
