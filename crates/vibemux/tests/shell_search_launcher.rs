@@ -3,10 +3,7 @@ use ratatui_core::{
     layout::Rect,
     style::{Color, Modifier, Style},
 };
-use std::{
-    path::PathBuf,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 use vibe_mux::protocol::WindowId;
 use vibe_tui_kit::{UiLang, UiTier};
 use vibe_tui_kit::{
@@ -24,7 +21,7 @@ use vibemux::{
 
 const TESTS: &str = "running 124 tests\ntest api::login ... ok\ntest api::logout ... ok\ntest db::pool ... ok\ntest db::retry ... FAILED\ntest router::match ... ok\n\nfailures: db::retry\ntest result: FAILED. 123 passed; 1 failed";
 
-fn desktop(t: UiTier) -> Buffer {
+fn desktop(l: UiLang, t: UiTier) -> Buffer {
     let mut b = Buffer::empty(Rect::new(0, 0, 120, 36));
     let paint = |fg, bg| {
         if t == UiTier::T3 {
@@ -36,7 +33,7 @@ fn desktop(t: UiTier) -> Buffer {
     b.set_style(Rect::new(0, 0, 120, 1), paint(TXT, BAR));
     for (x, s, c, bold) in [
         (1, "≡", ACC, true),
-        (3, "Ctrl+B — меню", DIM, false),
+        (3, l.tr("Ctrl+B — menu", "Ctrl+B — меню"), DIM, false),
         (38, "◉", ACC, false),
         (40, "1 editor", TXT, true),
         (51, "○ 2 tests", DIM, false),
@@ -45,7 +42,12 @@ fn desktop(t: UiTier) -> Buffer {
         (76, "○ 4 notes", DIM, false),
         (86, "!", RED, true),
         (90, "+", DIM, false),
-        (96, "app · 2 клиента · 14:32", DIM, false),
+        (
+            96,
+            l.tr("app · 2 clients · 14:32", "app · 2 клиента · 14:32"),
+            DIM,
+            false,
+        ),
     ] {
         let mut style = paint(c, BAR);
         if bold && t == UiTier::T3 {
@@ -145,25 +147,22 @@ fn desktop(t: UiTier) -> Buffer {
 
 #[test]
 fn replay_mockups() {
-    let l = UiLang::Ru;
-    let t = UiTier::T3;
+    variants(replay_variant);
+}
+fn replay_variant(l: UiLang, t: UiTier) {
     let capture = |s: &Search, name: &str| {
-        let b = s.compose(desktop(t), t, l);
+        let b = s.compose(desktop(l, t), t, l);
         assert_eq!(b[(1, 0)].symbol(), "≡");
+        export(name, l, t, &b);
+        if t == UiTier::T0 {
+            return;
+        }
         assert_eq!(b[(1, 0)].fg, mix_color(ACC, BAR, 0.65));
         assert!(
             b.content
                 .iter()
                 .any(|c| c.fg == BG && c.bg == ACC && c.modifier.contains(Modifier::BOLD))
         );
-        if let Some(dir) = std::env::var_os("VIBEMUX_EARLY_FRAMES_DIR") {
-            std::fs::create_dir_all(&dir).unwrap();
-            std::fs::write(
-                PathBuf::from(dir).join(format!("{name}-ru-T3.ansi")),
-                encode_frame(None, &b, t),
-            )
-            .unwrap();
-        }
     };
     let mut s = Search::default();
     let window = |id, name: &str, preview: &str| Item {
@@ -172,14 +171,34 @@ fn replay_mockups() {
         intent: Intent::Window(WindowId(id)),
     };
     let items = [
-        window(2, "cargo test\tСтол 2 · tests\t~/src/app", TESTS),
-        window(3, "tail -f\tСтол 3 · logs", "retry"),
-        window(2, "test db::retry ... FAILED\tcargo test · стр. 412", TESTS),
+        window(
+            2,
+            l.tr(
+                "cargo test\tDesktop 2 · tests\t~/src/app",
+                "cargo test\tСтол 2 · tests\t~/src/app",
+            ),
+            TESTS,
+        ),
+        window(
+            3,
+            l.tr("tail -f\tDesktop 3 · logs", "tail -f\tСтол 3 · logs"),
+            "retry",
+        ),
+        window(
+            2,
+            l.tr(
+                "test db::retry ... FAILED\tcargo test · line 412",
+                "test db::retry ... FAILED\tcargo test · стр. 412",
+            ),
+            TESTS,
+        ),
         window(1, "fn retry_with_backoff(\tnvim · db.rs:88", "retry"),
     ];
     let mut items = Vec::from(items);
     items.push(Item {
-        name: "Перезапустить окно\tCtrl+B R".into(),
+        name: l
+            .tr("Restart window\tCtrl+B R", "Перезапустить окно\tCtrl+B R")
+            .into(),
         preview: "retry".into(),
         intent: Intent::Command(vibemux::input::ShellAction::RibbonAction("restart")),
     });
@@ -228,10 +247,10 @@ fn replay_mockups() {
     .enumerate()
     {
         let last = match name {
-            "lazygit" => Some("стол 1 · 10 мин назад"),
-            "cargo watch -x test" => Some("стол 2 · 1 ч назад"),
-            "htop" => Some("стол 3 · вчера"),
-            "k9s" => Some("стол 4 · вчера"),
+            "lazygit" => Some(l.tr("desktop 1 · 10 min ago", "стол 1 · 10 мин назад")),
+            "cargo watch -x test" => Some(l.tr("desktop 2 · 1 hr ago", "стол 2 · 1 ч назад")),
+            "htop" => Some(l.tr("desktop 3 · yesterday", "стол 3 · вчера")),
+            "k9s" => Some(l.tr("desktop 4 · yesterday", "стол 4 · вчера")),
             _ => None,
         };
         if let Some(v) = last {
@@ -277,19 +296,23 @@ fn replay_mockups() {
             name.into(),
             match name {
                 "psql" => "Homebrew",
-                "tig" => "система · apt",
-                "git" | "gh" => "система · PATH",
+                "tig" => l.tr("system · apt", "система · apt"),
+                "git" | "gh" => l.tr("system · PATH", "система · PATH"),
                 _ => "system",
             }
             .into(),
         );
     }
-    s.launcher
-        .usage
-        .insert("lazygit".into(), "23 · последний вчера".into());
-    s.launcher
-        .alternate_versions
-        .insert("lazygit".into(), "0.43.0 · слот lazygit@0.43".into());
+    s.launcher.usage.insert(
+        "lazygit".into(),
+        l.tr("23 · last used yesterday", "23 · последний вчера")
+            .into(),
+    );
+    s.launcher.alternate_versions.insert(
+        "lazygit".into(),
+        l.tr("0.43.0 · slot lazygit@0.43", "0.43.0 · слот lazygit@0.43")
+            .into(),
+    );
     s.launcher.recent_labels = recents;
     s.launcher
         .recent_commands
@@ -310,14 +333,15 @@ fn replay_mockups() {
         ("zellij", "0.41"),
         ("helix", "24.07"),
         ("lazydocker", "0.23 ↑"),
-        ("ripgrep", "команда"),
+        ("ripgrep", l.tr("command", "команда")),
         ("tig", ""),
         ("gh", ""),
     ] {
         let description = match name {
-            "lazygit" => {
-                "Терминальный интерфейс для Git: коммиты,\nветки, rebase и stash в одном окне."
-            }
+            "lazygit" => l.tr(
+                "Git terminal UI: commits, branches,\nrebase and stash in one window.",
+                "Терминальный интерфейс для Git: коммиты,\nветки, rebase и stash в одном окне.",
+            ),
             "tig" | "gh" => "git",
             _ => "",
         };
@@ -334,9 +358,18 @@ fn replay_mockups() {
     s.step(1);
     capture(&s, "17-launcher-home");
     let related = [
-        window(2, "git log --graph\tстол 2 · tests", ""),
+        window(
+            2,
+            l.tr(
+                "git log --graph\tdesktop 2 · tests",
+                "git log --graph\tстол 2 · tests",
+            ),
+            "",
+        ),
         Item {
-            name: "Git и тесты\t3 слота".into(),
+            name: l
+                .tr("Git and tests\t3 slots", "Git и тесты\t3 слота")
+                .into(),
             preview: String::new(),
             intent: Intent::Grid("tests".into()),
         },
@@ -395,7 +428,7 @@ fn frame(search: &Search, l: UiLang, t: UiTier, name: &str) -> String {
         }
     }
     assert!(layer.opacity_dim);
-    let b = search.compose(desktop(t), t, l);
+    let b = search.compose(desktop(l, t), t, l);
     let ansi = encode_frame(None, &b, t);
     if t == UiTier::T0 {
         assert!(!String::from_utf8_lossy(&ansi).contains("8;2;"));
@@ -496,4 +529,60 @@ fn gallery_does_not_wait_for_discovery() {
     search.set(Scope::Launch, "", &[], UiLang::Ru);
     let _frame = search.surface(120, 36, UiTier::T3, UiLang::Ru);
     assert!(start.elapsed() < Duration::from_millis(100));
+}
+
+fn variants(render: fn(UiLang, UiTier)) {
+    for lang in [UiLang::Ru, UiLang::En] {
+        for tier in [UiTier::T3, UiTier::T0] {
+            render(lang, tier);
+        }
+    }
+}
+
+fn export(name: &str, l: UiLang, t: UiTier, b: &Buffer) {
+    use std::{env, fs, path::PathBuf};
+    let file = format!("{name}-{}-{t:?}.ansi", l.tr("en", "ru"));
+    let bytes = encode_frame(None, b, t);
+    let ansi = std::str::from_utf8(&bytes).unwrap();
+    let text: String = b.content.iter().map(|c| c.symbol()).collect();
+    if l == UiLang::En {
+        assert!(
+            !ansi.chars().any(|c| (0x400..=0x4ff).contains(&(c as u32))),
+            "{file}: {text}"
+        );
+    }
+    if t == UiTier::T0 {
+        assert!(!ansi.contains("38;2;") && !ansi.contains("48;2;"), "{file}");
+        assert!(text.contains("┏ x _ +"), "{file}");
+    }
+    let lower = text.to_lowercase();
+    for term in [
+        "в новое окно терминала",
+        "move to new terminal window",
+        "можно восстановить",
+        "restorable",
+        concat!("or", "ca"),
+        concat!("oc", "kl"),
+    ] {
+        assert!(!lower.contains(term), "{file}: {term}");
+    }
+    let write = |dir: PathBuf| {
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(&file), &bytes).unwrap();
+    };
+    if l == UiLang::Ru
+        && t == UiTier::T3
+        && let Some(dir) = env::var_os("VIBEMUX_EARLY_FRAMES_DIR")
+    {
+        write(dir.into());
+    }
+    if let Some(dir) = env::var_os("VIBEMUX_FIXTURE_MATRIX_DIR") {
+        write(dir.into());
+    } else {
+        let dir = env::temp_dir().join(format!("vibemux-{}-{file}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        write(dir.clone());
+        fs::remove_file(dir.join(file)).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
 }

@@ -357,6 +357,10 @@ const LOGS: &[Line] = &[
 
 #[test]
 fn early_frames() {
+    variants(render_desktop);
+}
+fn render_desktop(lang: UiLang, tier: UiTier) {
+    let d = Display { lang, tier, ..WIDE };
     let mut model = fixture();
     let session = model.sessions.get_mut(&SessionId(1)).unwrap();
     session.name = "app".into();
@@ -415,7 +419,7 @@ fn early_frames() {
         .enumerate()
         .map(|(i, &(_, _, w, h, icon, title, path, badge, lines))| {
             let mut b = Buffer::empty(Rect::new(0, 0, w, h));
-            let style = UiTokens::for_tier(WIDE.tier).launcher;
+            let style = UiTokens::for_tier(d.tier).launcher;
             b.set_style(b.area, style);
             let hits = Chrome {
                 active: i == 0,
@@ -425,7 +429,7 @@ fn early_frames() {
                 floating: false,
                 fixed: false,
             }
-            .render_with_badge(WIDE.tier, WIDE.lang, b.area, &mut b, badge);
+            .render_with_badge(d.tier, d.lang, b.area, &mut b, badge);
             for (j, line) in lines.iter().enumerate() {
                 let mut x = hits.content.x;
                 for &(part, fg) in *line {
@@ -455,14 +459,14 @@ fn early_frames() {
         .collect();
     for (name, menu) in [("01-desktop", false), ("15-green-button-menu", true)] {
         if menu {
-            host.tick(&snapshot, WIDE, |s, _, _| {
+            host.tick(&snapshot, d, |s, _, _| {
                 s.green_menu = Some(WindowId(1));
                 s.selected = 10;
             });
         }
         let frame = host.desktop_with_target(
             &snapshot,
-            WIDE,
+            d,
             slim_bar::Context {
                 time: "14:32",
                 ..context()
@@ -477,14 +481,26 @@ fn early_frames() {
             }),
             None,
         );
-        let mut b = frame.compose(WIDE, &windows);
+        let mut b = frame.compose(d, &windows);
         if menu {
             b[(7, 1)].set_symbol("↖").set_style(
-                UiTokens::for_tier(WIDE.tier)
+                UiTokens::for_tier(d.tier)
                     .launcher
                     .add_modifier(Modifier::BOLD),
             );
+        }
+        export(name, lang, tier, &b);
+        if lang != UiLang::Ru || tier != UiTier::T3 {
+            continue;
+        }
+        if menu {
             assert!(text(&b).contains("Окно nvim · стол 1 editor"));
+        }
+        export(name, lang, tier, &b);
+        if lang != UiLang::Ru || tier != UiTier::T3 {
+            continue;
+        }
+        if menu {
             assert!(text(&b).contains("Окно уедет на новый стол справа"));
             assert!(!text(&b).contains("В новое окно терминала"));
             assert_eq!(b[(6, 11)].symbol(), "─");
@@ -494,13 +510,61 @@ fn early_frames() {
         assert_eq!(b[(72, 1)].fg, FAINT);
         assert_eq!(b[(74, 1)].fg, FAINT);
         assert_eq!(b[(71, 35)].symbol(), "╯");
-        if let Some(dir) = std::env::var_os("VIBEMUX_EARLY_FRAMES_DIR") {
-            std::fs::create_dir_all(&dir).unwrap();
-            std::fs::write(
-                std::path::Path::new(&dir).join(format!("{name}-ru-T3.ansi")),
-                encode_frame(None, &b, WIDE.tier),
-            )
-            .unwrap();
+    }
+}
+
+fn variants(render: fn(UiLang, UiTier)) {
+    for lang in [UiLang::Ru, UiLang::En] {
+        for tier in [UiTier::T3, UiTier::T0] {
+            render(lang, tier);
         }
+    }
+}
+
+fn export(name: &str, l: UiLang, t: UiTier, b: &Buffer) {
+    use std::{env, fs, path::PathBuf};
+    let file = format!("{name}-{}-{t:?}.ansi", l.tr("en", "ru"));
+    let bytes = encode_frame(None, b, t);
+    let ansi = std::str::from_utf8(&bytes).unwrap();
+    let text: String = b.content.iter().map(|c| c.symbol()).collect();
+    if l == UiLang::En {
+        assert!(
+            !ansi.chars().any(|c| (0x400..=0x4ff).contains(&(c as u32))),
+            "{file}: {text}"
+        );
+    }
+    if t == UiTier::T0 {
+        assert!(!ansi.contains("38;2;") && !ansi.contains("48;2;"), "{file}");
+        assert!(text.contains("┏ x _ +"), "{file}");
+    }
+    let lower = text.to_lowercase();
+    for term in [
+        "в новое окно терминала",
+        "move to new terminal window",
+        "можно восстановить",
+        "restorable",
+        concat!("or", "ca"),
+        concat!("oc", "kl"),
+    ] {
+        assert!(!lower.contains(term), "{file}: {term}");
+    }
+    let write = |dir: PathBuf| {
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(&file), &bytes).unwrap();
+    };
+    if l == UiLang::Ru
+        && t == UiTier::T3
+        && let Some(dir) = env::var_os("VIBEMUX_EARLY_FRAMES_DIR")
+    {
+        write(dir.into());
+    }
+    if let Some(dir) = env::var_os("VIBEMUX_FIXTURE_MATRIX_DIR") {
+        write(dir.into());
+    } else {
+        let dir = env::temp_dir().join(format!("vibemux-{}-{file}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        write(dir.clone());
+        fs::remove_file(dir.join(file)).unwrap();
+        fs::remove_dir(dir).unwrap();
     }
 }

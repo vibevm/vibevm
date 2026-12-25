@@ -5,7 +5,7 @@ use ratatui_core::{
 };
 use vibe_mux::wm::grid::{GridPolicy, GridSpec};
 use vibe_tui_kit::{
-    theme::{UiTier, mix_color, palette::*},
+    theme::{UiLang, UiTier, mix_color, palette::*},
     widgets::WindowFrame,
 };
 use vibemux::{
@@ -18,7 +18,7 @@ use vibemux::{
         slot_picker::SlotPicker,
     },
 };
-const T: UiTier = UiTier::T3;
+
 const USER: &str = r#"[vibemux]
 trusted_repos=['/app']
 [vibemux.grids.code]
@@ -55,30 +55,48 @@ cols=4
 rows=2
 slots=[{col=0,row=0,col_span=2,row_span=2},{col=2,row=0,col_span=1,row_span=1,color='amber'},{col=3,row=0,col_span=1,row_span=1},{col=2,row=1,col_span=1,row_span=1,color='amber'},{col=3,row=1,col_span=1,row_span=1,color='amber'}]
 "#;
-fn settings() -> VibemuxSettings {
-    VibemuxSettings::load(USER, SHARED, "", "/app").unwrap()
+fn settings(l: UiLang) -> VibemuxSettings {
+    let localize = |src: &str| {
+        let mut data = src.to_owned();
+        if l == UiLang::En {
+            for (ru, en) in [
+                ("Код и тесты", "Code and tests"),
+                ("моя · по умолчанию", "mine · default"),
+                ("Редактор", "Editor"),
+                ("Тесты", "Tests"),
+                ("Логи", "Logs"),
+                ("Заметки", "Notes"),
+                ("Три колонки", "Three columns"),
+                ("Фокус и лента", "Focus and ribbon"),
+                ("моя · есть пустоты", "mine · has gaps"),
+                ("Ревью", "Review"),
+                ("Сервер + 4 лога", "Server + 4 logs"),
+                ("проект app", "app project"),
+            ] {
+                data = data.replace(ru, en);
+            }
+        }
+        data
+    };
+    VibemuxSettings::load(&localize(USER), &localize(SHARED), "", "/app").unwrap()
 }
 fn frame() -> Buffer {
     Buffer::empty(Rect::new(0, 0, 120, 36))
 }
-fn export(name: &str, b: &Buffer) {
-    if let Some(dir) = std::env::var_os("VIBEMUX_EARLY_FRAMES_DIR") {
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(
-            std::path::Path::new(&dir).join(format!("{name}-ru-T3.ansi")),
-            encode_frame(None, b, T),
-        )
-        .unwrap();
-    }
-}
 #[test]
 fn gallery() {
-    let mut list = Gallery::load(&settings());
+    variants(gallery_variant);
+}
+fn gallery_variant(l: UiLang, t: UiTier) {
+    let mut list = Gallery::load_in(&settings(l), l);
     assert_eq!(list.grids.len(), 8);
     assert_eq!(list.grids[3].spec.id, "logs");
     let mut b = frame();
-    list.render(&mut b, T, 2, "tests");
-    export("07a-grid-gallery", &b);
+    list.render(&mut b, t, 2, "tests");
+    export("07a-grid-gallery", l, t, &b);
+    if t == UiTier::T0 {
+        return;
+    }
     let c = &b[(3, 35)];
     assert_eq!((c.fg, c.bg, c.modifier), (BG, ACC, Modifier::BOLD));
     list.key(Down);
@@ -92,21 +110,24 @@ fn gallery() {
             .any(|g| g.spec.id == "logs")
     );
 }
-fn editor() -> Editor {
-    let mut e = Editor::new(Gallery::load(&settings()).grids.remove(0)).unwrap();
+fn editor(l: UiLang) -> Editor {
+    let mut e = Editor::new_in(Gallery::load_in(&settings(l), l).grids.remove(0), l).unwrap();
     e.key(KeyEvent::new(Left, Mods::CONTROL));
     assert_eq!(e.layout().spec.slots[3].col, 3);
     e
 }
 #[test]
 fn draw_resize_save() {
-    let mut e = editor();
+    variants(draw_resize_save_variant);
+}
+fn draw_resize_save_variant(l: UiLang, t: UiTier) {
+    let mut e = editor(l);
     let mut b = frame();
     let a = b.area;
     e.down(a, 4, 24, false);
     e.drag(a, 22, 32);
-    e.render(&mut b, T);
-    export("07b-grid-editor-draw", &b);
+    e.render(&mut b, t);
+    export("07b-grid-editor-draw", l, t, &b);
     assert_eq!(b[(2, 23)].symbol(), "┆");
     e.up();
     let s = &e.layout().spec.slots[4];
@@ -117,10 +138,11 @@ fn draw_resize_save() {
     assert_eq!(e.layout().spec.slots[4].col_span, 4);
     e.key(KeyEvent::new(Char('z'), Mods::CONTROL));
     assert_eq!(e.layout().spec.slots[4].col_span, 3);
+    let mut prefs = settings(l);
     let Some(Effect::Save(l)) = e.key(KeyEvent::new(Char('s'), Mods::CONTROL)) else {
         panic!()
     };
-    let mut prefs = settings();
+
     l.save(&mut prefs).unwrap();
     let saved = Layout::from_settings("code", &prefs.effective().grids["code"]).unwrap();
     assert_eq!(saved.spec, l.spec);
@@ -128,7 +150,10 @@ fn draw_resize_save() {
 }
 #[test]
 fn keys() {
-    let mut e = editor();
+    variants(keys_variant);
+}
+fn keys_variant(l: UiLang, t: UiTier) {
+    let mut e = editor(l);
     let mut b = frame();
     for (count, k, m) in [
         (8, Right, Mods::NONE),
@@ -139,8 +164,8 @@ fn keys() {
             e.key(KeyEvent::new(k, m));
         }
     }
-    e.render(&mut b, T);
-    export("07c-grid-editor-keys", &b);
+    e.render(&mut b, t);
+    export("07c-grid-editor-keys", l, t, &b);
     assert_eq!(b[(58, 28)].symbol(), "┏");
     for k in [Enter, Char('['), Left] {
         e.key(KeyEvent::new(k, Mods::NONE));
@@ -172,7 +197,10 @@ fn move_and_swap() {
 }
 #[test]
 fn picker() {
-    let mut b = Compositor::new(T).compose(120, 36, &[], &[]);
+    variants(picker_variant);
+}
+fn picker_variant(l: UiLang, t: UiTier) {
+    let mut b = Compositor::new(t).compose(120, 36, &[], &[]);
     let windows = [
         Rect::new(0, 1, 80, 26),
         Rect::new(80, 1, 40, 18),
@@ -182,7 +210,10 @@ fn picker() {
     let code = "use std::net::TcpListener;\n\npub fn main() -> Result<()> {\n    let cfg = Config::load(\"app.toml\")?;\n    let listener = TcpListener::bind(cfg.addr)?;\n    // accept loop, one task per client\n    for stream in listener.incoming() {\n        spawn(handle(stream?));\n    }\n    Ok(())\n}\n\nfn handle(s: TcpStream) -> Task {\n    Task::new(async move {\n        let req = read_request(&s).await?;\n        route(req).await\n    })\n}";
     let tests = "$ cargo test\n   Compiling app v0.4.0\n    Finished test profile in 6.12s\nrunning 124 tests\ntest api::login ... ok\ntest api::logout ... ok\ntest db::pool ... ok\ntest db::retry ... FAILED\ntest router::match ... ok\n\nfailures: db::retry\ntest result: FAILED. 123 passed; 1 failed";
     let logs = "14:32:01 GET  /health      200\n14:32:02 GET  /            200\n14:32:04 POST /            401\n14:32:04 POST /            200\n14:32:07 GET  /orders?p=2  200\n14:32:09 GET  /orders?p=3  200\n14:32:11 PUT  /orders/77   204";
-    let notes = "# Сегодня\n- [x] пул соединений\n- [ ] db::retry падает\n- [ ] бенчмарки";
+    let notes = l.tr(
+        "# Today\n- [x] Connection pool\n- [ ] db::retry fails\n- [ ] Benchmarks",
+        "# Сегодня\n- [x] пул соединений\n- [ ] db::retry падает\n- [ ] бенчмарки",
+    );
     for c in &mut b.content {
         if c.symbol() == " " {
             c.set_fg(TXT);
@@ -192,7 +223,7 @@ fn picker() {
     b.set_string(0, 0, " ".repeat(120), bar);
     for (x, label, fg, bold) in [
         (1, "≡", ACC, true),
-        (3, "Ctrl+B — меню", DIM, false),
+        (3, l.tr("Ctrl+B — menu", "Ctrl+B — меню"), DIM, false),
         (38, "○ 1 editor", DIM, false),
         (51, "◉", ACC, false),
         (53, "2 tests", TXT, true),
@@ -201,7 +232,12 @@ fn picker() {
         (76, "○ 4 notes", DIM, false),
         (86, "!", RED, true),
         (90, "+", DIM, false),
-        (96, "app · 2 клиента · 14:32", DIM, false),
+        (
+            96,
+            l.tr("app · 2 clients · 14:32", "app · 2 клиента · 14:32"),
+            DIM,
+            false,
+        ),
     ] {
         b.set_string(
             x,
@@ -234,7 +270,7 @@ fn picker() {
             );
         }
         WindowFrame {
-            tier: T,
+            tier: t,
             active,
             title,
             lock_badge: badge,
@@ -354,20 +390,81 @@ fn picker() {
     ];
     let p = SlotPicker {
         slots: &slots,
-        russian: true,
+        russian: l == UiLang::Ru,
     };
     let before = b.clone();
-    p.overlay(&mut b, T);
-    export("08-grid-slots", &b);
+    p.overlay(&mut b, t);
+    export("08-grid-slots", l, t, &b);
     for (pos, letter) in [
-        ((21, 12), "а"),
-        ((100, 9), "б"),
-        ((100, 22), "в"),
-        ((64, 28), "г"),
+        ((21, 12), l.tr("A", "а")),
+        ((100, 9), l.tr("B", "б")),
+        ((100, 22), l.tr("C", "в")),
+        ((64, 28), l.tr("D", "г")),
     ] {
         assert_eq!(b[pos].symbol(), letter);
     }
     assert_eq!(b[(82, 2)], before[(82, 2)]);
+    if t == UiTier::T0 {
+        return;
+    }
     assert_eq!(b[(80, 1)].fg, ACC);
     assert_eq!(b[(0, 1)].fg, FAINT);
+}
+
+fn variants(render: fn(UiLang, UiTier)) {
+    for lang in [UiLang::Ru, UiLang::En] {
+        for tier in [UiTier::T3, UiTier::T0] {
+            render(lang, tier);
+        }
+    }
+}
+
+fn export(name: &str, l: UiLang, t: UiTier, b: &Buffer) {
+    use std::{env, fs, path::PathBuf};
+    let file = format!("{name}-{}-{t:?}.ansi", l.tr("en", "ru"));
+    let bytes = encode_frame(None, b, t);
+    let ansi = std::str::from_utf8(&bytes).unwrap();
+    let text: String = b.content.iter().map(|c| c.symbol()).collect();
+    if l == UiLang::En {
+        assert!(
+            !ansi.chars().any(|c| (0x400..=0x4ff).contains(&(c as u32))),
+            "{file}: {text}"
+        );
+    }
+    if t == UiTier::T0 {
+        assert!(!ansi.contains("38;2;") && !ansi.contains("48;2;"), "{file}");
+        if name == "08-grid-slots" {
+            assert!(text.contains("┏ x _ +"), "{file}");
+        }
+    }
+    let lower = text.to_lowercase();
+    for term in [
+        "в новое окно терминала",
+        "move to new terminal window",
+        "можно восстановить",
+        "restorable",
+        concat!("or", "ca"),
+        concat!("oc", "kl"),
+    ] {
+        assert!(!lower.contains(term), "{file}: {term}");
+    }
+    let write = |dir: PathBuf| {
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(&file), &bytes).unwrap();
+    };
+    if l == UiLang::Ru
+        && t == UiTier::T3
+        && let Some(dir) = env::var_os("VIBEMUX_EARLY_FRAMES_DIR")
+    {
+        write(dir.into());
+    }
+    if let Some(dir) = env::var_os("VIBEMUX_FIXTURE_MATRIX_DIR") {
+        write(dir.into());
+    } else {
+        let dir = env::temp_dir().join(format!("vibemux-{}-{file}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        write(dir.clone());
+        fs::remove_file(dir.join(file)).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
 }

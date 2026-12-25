@@ -29,13 +29,8 @@ fn capture(name: &str, lang: UiLang, tier: UiTier, b: Buffer) {
     if tier == UiTier::T0 {
         let ansi = String::from_utf8_lossy(&bytes);
         assert!(!ansi.contains(";38;2;") && !ansi.contains(";48;2;"));
-    } else if lang == UiLang::Ru
-        && let Some(path) = std::env::var_os("VIBEMUX_EARLY_FRAMES_DIR")
-    {
-        let dir = std::path::PathBuf::from(path);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join(format!("{name}-ru-T3.ansi")), bytes).unwrap();
     }
+    export(name, lang, tier, &b, &bytes);
 }
 fn desktop(float: bool) -> ArrangementIntention {
     let desktop = if float {
@@ -483,5 +478,54 @@ fn localized_frames() {
             large_frames(l, t);
             small_frames(l, t);
         }
+    }
+}
+
+fn export(name: &str, l: UiLang, t: UiTier, b: &Buffer, bytes: &[u8]) {
+    use std::{env, fs, path::PathBuf};
+    let file = format!("{name}-{}-{t:?}.ansi", l.tr("en", "ru"));
+    let ansi = std::str::from_utf8(bytes).unwrap();
+    let text: String = b.content.iter().map(|c| c.symbol()).collect();
+    if l == UiLang::En {
+        assert!(
+            !ansi.chars().any(|c| (0x400..=0x4ff).contains(&(c as u32))),
+            "{file}: {text}"
+        );
+    }
+    if t == UiTier::T0 {
+        assert!(!ansi.contains("38;2;") && !ansi.contains("48;2;"), "{file}");
+        if !matches!(name, "02-ribbon" | "22-resize-tiny") {
+            assert!(text.contains("┏ x _ +"), "{file}");
+        }
+    }
+    let lower = text.to_lowercase();
+    for term in [
+        "в новое окно терминала",
+        "move to new terminal window",
+        "можно восстановить",
+        "restorable",
+        concat!("or", "ca"),
+        concat!("oc", "kl"),
+    ] {
+        assert!(!lower.contains(term), "{file}: {term}");
+    }
+    let write = |dir: PathBuf| {
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(&file), bytes).unwrap();
+    };
+    if l == UiLang::Ru
+        && t == UiTier::T3
+        && let Some(dir) = env::var_os("VIBEMUX_EARLY_FRAMES_DIR")
+    {
+        write(dir.into());
+    }
+    if let Some(dir) = env::var_os("VIBEMUX_FIXTURE_MATRIX_DIR") {
+        write(dir.into());
+    } else {
+        let dir = env::temp_dir().join(format!("vibemux-{}-{file}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        write(dir.clone());
+        fs::remove_file(dir.join(file)).unwrap();
+        fs::remove_dir(dir).unwrap();
     }
 }

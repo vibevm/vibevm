@@ -5,11 +5,7 @@ use ratatui_core::{
     text::Line,
     widgets::Widget,
 };
-use std::{
-    fs,
-    path::PathBuf,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 use vibe_mux::{
     protocol::{SessionId, WindowId},
     wm::{Rect, work_area},
@@ -268,11 +264,16 @@ const TRANSCRIPTS: &[&[&[(&str,Color)]]] = &[
  ],
 ];
 
-fn transcript(i: usize, start: usize, n: usize) -> Buffer {
+fn transcript(l: UiLang, i: usize, start: usize, n: usize) -> Buffer {
     let mut b = Buffer::empty(Area::new(0, 0, 64, n as u16));
     for (y, line) in TRANSCRIPTS[i].iter().skip(start).take(n).enumerate() {
         let mut x = 0;
         for &(s, col) in *line {
+            let s = if i == 4 && y + start == 4 {
+                l.tr("↻ Restart   ✕ Dismiss", s)
+            } else {
+                s
+            };
             b.set_string(x, y as u16, s, Style::default().fg(col));
             x += s.chars().count() as u16;
         }
@@ -280,6 +281,7 @@ fn transcript(i: usize, start: usize, n: usize) -> Buffer {
     b
 }
 fn live(v: View) -> LayerSurface {
+    let l = v.lang;
     let rect = Area::new(0, 0, v.width, v.height);
     let mut b = Buffer::empty(rect);
     b.set_style(rect, Style::default().fg(TXT).bg(PANEL));
@@ -289,9 +291,9 @@ fn live(v: View) -> LayerSurface {
     );
     #[rustfmt::skip]
     let bar = [
-        (1,"≡",ACC,true),(3,"Ctrl+B — меню",DIM,false), (38,"◉",ACC,false),(40,"1 editor",TXT,true),
+        (1,"≡",ACC,true),(3,l.tr("Ctrl+B — menu", "Ctrl+B — меню"),DIM,false), (38,"◉",ACC,false),(40,"1 editor",TXT,true),
         (51,"○ 2 tests",DIM,false),(61,"●",AMBER,false),(65,"○ 3 logs",DIM,false),
-        (76,"○ 4 notes",DIM,false),(86,"!",RED,true),(90,"+",DIM,false),(96,"app · 2 клиента · 14:32",DIM,false),
+        (76,"○ 4 notes",DIM,false),(86,"!",RED,true),(90,"+",DIM,false),(96,l.tr("app · 2 clients · 14:32", "app · 2 клиента · 14:32"),DIM,false),
     ];
     for (x, s, col, bold) in bar {
         if x < v.width {
@@ -356,7 +358,7 @@ fn live(v: View) -> LayerSurface {
                     .add_modifier(Modifier::BOLD),
             );
         }
-        let src = transcript(i, 0, a.height as usize - 2);
+        let src = transcript(l, i, 0, a.height as usize - 2);
         for y in 0..a.height - 2 {
             for x in 0..(a.width - 4).min(64) {
                 let c = &src[(x, y)];
@@ -431,7 +433,9 @@ fn miniature(i: usize) -> Buffer {
 }
 #[test]
 fn replay() {
-    for v in views().filter(|v| v.tier == UiTier::T3 && v.lang == UiLang::Ru) {
+    for v in views() {
+        let l = v.lang;
+        let transcript = |i, start, n| transcript(l, i, start, n);
         let sources = [
             transcript(0, 2, 9),
             transcript(1, 3, 9),
@@ -463,20 +467,20 @@ fn replay() {
             Info {
                 icon: ["◆", "▸", "≡", "$", "✎", "▸", "✕"][i],
                 desktop: Some((num, names[num - 1])),
-                layout: Some("Три колонки"),
+                layout: Some(l.tr("Three columns", "Три колонки")),
                 path: match i {
                     0 => "~/src/app/main.rs",
                     2 => "logs/api.log",
                     _ => "~/src/app",
                 },
                 status: [
-                    "изменён",
-                    "123 из 124",
-                    "активность",
-                    "свободен",
+                    l.tr("modified", "изменён"),
+                    l.tr("123 of 124", "123 из 124"),
+                    l.tr("activity", "активность"),
+                    l.tr("idle", "свободен"),
                     "",
-                    "ждёт изменений",
-                    "завершён, код 101",
+                    l.tr("watching", "ждёт изменений"),
+                    l.tr("exited, code 101", "завершён, код 101"),
                 ][i],
                 desktop_mark: match i {
                     1 => Some(("●", AMBER)),
@@ -487,7 +491,7 @@ fn replay() {
                     1 => Some(("✕ 1", RED)),
                     2 => Some(("●", AMBER)),
                     4 => Some(("!", RED)),
-                    6 => Some(("код 101", RED)),
+                    6 => Some((l.tr("code 101", "код 101"), RED)),
                     _ => None,
                 },
             }
@@ -507,7 +511,7 @@ fn replay() {
         let d = AllDesktops::new(0, 1).render_with(v, &sessions, &|id| {
             if id == WindowId(1) {
                 Info {
-                    status: "идёт 0:41",
+                    status: l.tr("running 0:41", "идёт 0:41"),
                     ..info(id)
                 }
             } else {
@@ -517,7 +521,7 @@ fn replay() {
         let w = AllWindows::default().render_results(v, &cards[..4], &info, Some("te"));
         let desk = live(v);
         let m = Switcher::new(&cards[..5], false).render_with(v, &desk.cells, &|id| Info {
-            status: "1 тест упал",
+            status: l.tr("1 test failed", "1 тест упал"),
             ..info(id)
         });
         let comp = Compositor::new(v.tier);
@@ -530,18 +534,64 @@ fn replay() {
             if name == "05-switcher" {
                 assert_eq!(frame[(1, 0)].symbol(), "≡");
                 assert_ne!(frame[(1, 0)].fg, ACC);
-                assert!(text(&frame).contains("1 тест упал"));
+                assert!(text(&frame).contains(l.tr("1 test failed", "1 тест упал")));
             }
-            if let Some(path) = std::env::var_os("VIBEMUX_EARLY_FRAMES_DIR") {
-                let dir = PathBuf::from(path);
-                fs::create_dir_all(&dir).unwrap();
-                let suffix = if v.width == 120 { "" } else { "-80x24" };
-                fs::write(
-                    dir.join(format!("{name}-ru-T3{suffix}.ansi")),
-                    encode_frame(None, &frame, v.tier),
-                )
-                .unwrap();
-            }
+            export(name, l, v.tier, &frame);
         }
+    }
+}
+
+fn export(name: &str, l: UiLang, t: UiTier, b: &Buffer) {
+    use std::{env, fs, path::PathBuf};
+    let suffix = if b.area.width == 80 && b.area.height == 24 {
+        "-80x24"
+    } else {
+        ""
+    };
+    let file = format!("{name}-{}-{t:?}{suffix}.ansi", l.tr("en", "ru"));
+    let bytes = encode_frame(None, b, t);
+    let ansi = std::str::from_utf8(&bytes).unwrap();
+    let text: String = b.content.iter().map(|c| c.symbol()).collect();
+    if l == UiLang::En {
+        assert!(
+            !ansi.chars().any(|c| (0x400..=0x4ff).contains(&(c as u32))),
+            "{file}: {text}"
+        );
+    }
+    if t == UiTier::T0 {
+        assert!(!ansi.contains("38;2;") && !ansi.contains("48;2;"), "{file}");
+        if name == "05-switcher" {
+            assert!(text.contains("┏ x _ +"), "{file}");
+        }
+    }
+    let lower = text.to_lowercase();
+    for term in [
+        "в новое окно терминала",
+        "move to new terminal window",
+        "можно восстановить",
+        "restorable",
+        concat!("or", "ca"),
+        concat!("oc", "kl"),
+    ] {
+        assert!(!lower.contains(term), "{file}: {term}");
+    }
+    let write = |dir: PathBuf| {
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(&file), &bytes).unwrap();
+    };
+    if l == UiLang::Ru
+        && t == UiTier::T3
+        && let Some(dir) = env::var_os("VIBEMUX_EARLY_FRAMES_DIR")
+    {
+        write(dir.into());
+    }
+    if let Some(dir) = env::var_os("VIBEMUX_FIXTURE_MATRIX_DIR") {
+        write(dir.into());
+    } else {
+        let dir = env::temp_dir().join(format!("vibemux-{}-{file}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        write(dir.clone());
+        fs::remove_file(dir.join(file)).unwrap();
+        fs::remove_dir(dir).unwrap();
     }
 }

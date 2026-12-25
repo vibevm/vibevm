@@ -49,16 +49,8 @@ fn frame(name: &str, l: UiLang, tier: UiTier, draw: impl FnOnce(Rect, &mut Buffe
         }
         let output = String::from_utf8_lossy(&ansi);
         assert!(!output.contains("38;2;") && !output.contains("48;2;"));
-    } else if l == UiLang::Ru
-        && let Some(path) = std::env::var_os("VIBEMUX_EARLY_FRAMES_DIR")
-    {
-        std::fs::create_dir_all(&path).unwrap();
-        std::fs::write(
-            std::path::PathBuf::from(path).join(format!("{name}-ru-T3.ansi")),
-            ansi,
-        )
-        .unwrap();
     }
+    export(name, l, tier, &b, &ansi);
     b.content.iter().map(|c| c.symbol()).collect()
 }
 
@@ -130,7 +122,7 @@ fn desktop(tier: UiTier, l: UiLang, b: &mut Buffer) {
         b.set_string(x, 0, t, st);
     };
     bar(1, "≡", ACC, true);
-    bar(3, "Ctrl+B — меню", DIM, false);
+    bar(3, l.tr("Ctrl+B — menu", "Ctrl+B — меню"), DIM, false);
     bar(38, "◉", ACC, false);
     bar(40, "1 editor", TXT, true);
     bar(51, "○ 2 tests", DIM, false);
@@ -139,7 +131,12 @@ fn desktop(tier: UiTier, l: UiLang, b: &mut Buffer) {
     bar(76, "○ 4 notes", DIM, false);
     bar(86, "!", RED, true);
     bar(90, "+", DIM, false);
-    bar(96, "app · 2 клиента · 14:32", DIM, false);
+    bar(
+        96,
+        l.tr("app · 2 clients · 14:32", "app · 2 клиента · 14:32"),
+        DIM,
+        false,
+    );
     for (r, icon, title, path, badge, lines) in [
         (
             Rect::new(0, 1, 72, 35),
@@ -441,5 +438,54 @@ fn running_only_and_return() {
             assert!(outer.contains("ssh box -t vibemux"));
             assert!(outer.contains(l.tr("Detached from app.", "Отключено от app.")));
         }
+    }
+}
+
+fn export(name: &str, l: UiLang, t: UiTier, b: &Buffer, bytes: &[u8]) {
+    use std::{env, fs, path::PathBuf};
+    let file = format!("{name}-{}-{t:?}.ansi", l.tr("en", "ru"));
+    let ansi = std::str::from_utf8(bytes).unwrap();
+    let text: String = b.content.iter().map(|c| c.symbol()).collect();
+    if l == UiLang::En {
+        assert!(
+            !ansi.chars().any(|c| (0x400..=0x4ff).contains(&(c as u32))),
+            "{file}: {text}"
+        );
+    }
+    if t == UiTier::T0 {
+        assert!(!ansi.contains("38;2;") && !ansi.contains("48;2;"), "{file}");
+        if name == "12-welcome-back" {
+            assert!(text.contains("┏ x _ +"), "{file}");
+        }
+    }
+    let lower = text.to_lowercase();
+    for term in [
+        "в новое окно терминала",
+        "move to new terminal window",
+        "можно восстановить",
+        "restorable",
+        concat!("or", "ca"),
+        concat!("oc", "kl"),
+    ] {
+        assert!(!lower.contains(term), "{file}: {term}");
+    }
+    let write = |dir: PathBuf| {
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(&file), bytes).unwrap();
+    };
+    if l == UiLang::Ru
+        && t == UiTier::T3
+        && let Some(dir) = env::var_os("VIBEMUX_EARLY_FRAMES_DIR")
+    {
+        write(dir.into());
+    }
+    if let Some(dir) = env::var_os("VIBEMUX_FIXTURE_MATRIX_DIR") {
+        write(dir.into());
+    } else {
+        let dir = env::temp_dir().join(format!("vibemux-{}-{file}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        write(dir.clone());
+        fs::remove_file(dir.join(file)).unwrap();
+        fs::remove_dir(dir).unwrap();
     }
 }
