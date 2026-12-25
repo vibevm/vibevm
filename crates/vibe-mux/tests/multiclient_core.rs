@@ -62,8 +62,7 @@ fn end(session: &str, closed: bool) -> Option<ClientEnd> {
         closed,
     })
 }
-#[test]
-fn shared_session_and_independent_views() {
+fn desktop() -> (tempfile::TempDir, Server, Capture, Client, Frame) {
     let dir = tempfile::tempdir().unwrap();
     let capture = Capture::default();
     let spec = PtyCommandSpec {
@@ -79,7 +78,98 @@ fn shared_session_and_independent_views() {
         Box::new(capture.clone()),
     )
     .unwrap();
-    let (mut a, first) = attach(&server, "A", 120, 36, false);
+    let (a, first) = attach(&server, "A", 120, 36, false);
+    (dir, server, capture, a, first)
+}
+#[test]
+fn hidden_resize_waits_for_selection() {
+    let (_dir, _server, _capture, mut client, _) = desktop();
+    client.execute("refresh-client").unwrap();
+    assert_eq!(client.snapshot().unwrap().pty, [120, 36, 0, 0]);
+    client
+        .execute("new-window; resize-window -t @1 -x 91 -y 27")
+        .unwrap();
+    thread::sleep(Duration::from_millis(300));
+    client.execute("send-keys -t %1 'stty size' Enter").unwrap();
+    let start = Instant::now();
+    loop {
+        let text = client.execute("capture-pane -p -t %1").unwrap();
+        if text.contains("36 120") {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(3), "{text}");
+        thread::sleep(Duration::from_millis(10));
+    }
+    client
+        .execute("resize-window -t @1 -x 95 -y 28; select-window -t @1")
+        .unwrap();
+    assert_eq!(client.snapshot().unwrap().pty, [95, 28, 0, 0]);
+}
+#[test]
+fn desktop_remembers_each_size_class() {
+    let (_dir, _server, capture, mut client, _) = desktop();
+    client.execute("split-window -h").unwrap();
+    let read = |client: &mut Client| {
+        capture.read(client).0.windows[&WindowId(1)]
+            .intention
+            .clone()
+    };
+    let regular = read(&mut client);
+    client.resize(TermSize::cells(82, 25)).unwrap();
+    client.execute("select-layout even-vertical").unwrap();
+    let compact = read(&mut client);
+    assert_ne!(compact, regular);
+    client.resize(TermSize::cells(120, 36)).unwrap();
+    assert_eq!(read(&mut client), regular);
+    client.resize(TermSize::cells(82, 25)).unwrap();
+    assert_eq!(read(&mut client), compact);
+}
+#[test]
+fn overlay_clamps_then_recovers_its_anchor() {
+    let (_dir, _server, capture, mut client, _) = desktop();
+    client.execute("toggle-floating").unwrap();
+    let anchor = capture.read(&mut client).0.windows[&WindowId(1)]
+        .intention
+        .floating_overlay
+        .unwrap()
+        .anchor;
+    for (cols, rows, expected) in [
+        (120, 36, [60, 18, 0, 0]),
+        (44, 12, [44, 12, 0, 0]),
+        (120, 36, [60, 18, 0, 0]),
+    ] {
+        client.resize(TermSize::cells(cols, rows)).unwrap();
+        client.execute("refresh-client").unwrap();
+        assert_eq!(client.snapshot().unwrap().pty, expected);
+        assert_eq!(
+            capture.read(&mut client).0.windows[&WindowId(1)]
+                .intention
+                .floating_overlay
+                .unwrap()
+                .anchor,
+            anchor
+        );
+    }
+}
+#[test]
+fn actor_split_history_restores_geometry() {
+    let (_dir, _server, capture, mut client, _) = desktop();
+    client.execute("split-window -h").unwrap();
+    let before = capture.read(&mut client).0.windows[&WindowId(1)]
+        .intention
+        .clone();
+    client.execute("resize-pane -L 7").unwrap();
+    let mut window = capture.read(&mut client).0.windows[&WindowId(1)].clone();
+    let resized = window.intention.clone();
+    assert_ne!(resized, before);
+    assert!(window.undo_split());
+    assert_eq!(window.intention, before);
+    assert!(window.redo_split());
+    assert_eq!(window.intention, resized);
+}
+#[test]
+fn shared_session_and_independent_views() {
+    let (_dir, server, capture, mut a, first) = desktop();
     let (mut b, second) = attach(&server, "B", 100, 30, false);
     assert_eq!(second.owner, Some(first.client));
     a.execute("rename-session demo").unwrap();

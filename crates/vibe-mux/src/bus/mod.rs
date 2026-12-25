@@ -7,7 +7,7 @@ use crate::{
     model::{DesktopSizePolicy, MuxState},
     panes::Action,
     protocol::{BusCommand, CommandResult, Size},
-    wm::{FloatingEntry, Rect, floating::FloatingAnchor},
+    wm::{FloatingEntry, Rect, floating::FloatingPolicy},
 };
 use std::time::Instant;
 
@@ -51,14 +51,9 @@ impl CommandBus for MuxState {
                     let overlay = &mut target.intention.floating_overlay;
                     *overlay = (!overlay.is_some_and(|e| e.id == pane.0)).then(|| FloatingEntry {
                         id: pane.0,
-                        anchor: FloatingAnchor::nearest(
-                            Rect::new(cols / 8, rows / 8, cols / 2, rows / 2),
-                            Rect::new(0, 0, cols, rows),
-                        ),
+                        anchor: FloatingPolicy::initial(Rect::new(0, 0, cols, rows)),
                     });
-                    for (id, pane) in self.panes.iter_mut().filter(|(_, p)| p.window == window) {
-                        pane.floating = overlay.is_some_and(|entry| entry.id == id.0);
-                    }
+                    self.sync_floating();
                 }
             }
             BusCommand::RestoreLastMinimized { window } => {

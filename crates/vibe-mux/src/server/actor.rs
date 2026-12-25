@@ -212,9 +212,12 @@ impl Actor {
             .get_mut(&wid)
             .unwrap()
             .update_size(id, &caps, action, Instant::now());
+        self.state.sync_floating();
         let effects = !detach && self.hook(id, wid, &input);
         if effects || action == Action::Take {
             self.tick(true)?;
+        } else if action == Action::Enter {
+            self.tick(false)?;
         }
         let child = self.children.get_mut(&pid).unwrap();
         child.input(&input)?;

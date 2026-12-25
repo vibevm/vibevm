@@ -168,6 +168,7 @@ impl Actor {
         self.cli.last.remove(&w);
         self.cli.options.remove(&w.to_string());
         self.state.windows.remove(&w);
+        self.state.scheduler.forget_window(w);
     }
     fn kill_window(&mut self, s: SessionId, w: WindowId) {
         for p in self.state.windows[&w].intention.ids() {

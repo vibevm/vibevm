@@ -143,6 +143,23 @@ impl Actor {
                     | "set-option"
             ) {
                 self.tick(true)?;
+            } else if matches!(
+                name,
+                "new-session"
+                    | "new-window"
+                    | "kill-session"
+                    | "kill-window"
+                    | "select-window"
+                    | "last-window"
+                    | "next-window"
+                    | "previous-window"
+                    | "move-window"
+                    | "swap-window"
+                    | "attach-session"
+                    | "switch-client"
+                    | "detach-client"
+            ) {
+                self.tick(false)?;
             }
         }
         Ok(text)

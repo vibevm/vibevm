@@ -23,14 +23,24 @@ pub struct ResizeScheduler {
     pending: BTreeMap<PaneId, Pending>,
     sent: BTreeMap<PaneId, (Size, Instant)>,
     hidden: BTreeSet<WindowId>,
+    revealed: BTreeSet<WindowId>,
 }
 impl ResizeScheduler {
     pub fn set_visible(&mut self, window: WindowId, visible: bool) {
         if visible {
-            self.hidden.remove(&window);
+            if self.hidden.remove(&window) {
+                self.revealed.insert(window);
+            }
         } else {
             self.hidden.insert(window);
         }
+    }
+    pub(crate) fn just_revealed(&self, window: WindowId) -> bool {
+        self.revealed.contains(&window)
+    }
+    pub(crate) fn forget_window(&mut self, window: WindowId) {
+        self.hidden.remove(&window);
+        self.revealed.remove(&window);
     }
     pub fn forget(&mut self, id: PaneId) {
         self.pending.remove(&id);
@@ -81,7 +91,10 @@ impl ResizeScheduler {
                 return false;
             }
             if self.hidden.contains(&pane.window)
-                || (!sync && now < p.deadline && now.saturating_duration_since(p.changed) < QUIET)
+                || (!sync
+                    && !self.revealed.contains(&pane.window)
+                    && now < p.deadline
+                    && now.saturating_duration_since(p.changed) < QUIET)
             {
                 return true;
             }
@@ -92,6 +105,7 @@ impl ResizeScheduler {
             });
             false
         });
+        self.revealed.clear();
         commands
     }
 }

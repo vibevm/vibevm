@@ -1,10 +1,11 @@
 use super::{PaneId, SplitNode};
 use std::collections::VecDeque;
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct State {
     tree: SplitNode,
     zoom: Option<PaneId>,
 }
+#[derive(Clone, Debug)]
 pub struct Layout {
     state: State,
     past: VecDeque<State>,

@@ -1,6 +1,7 @@
 use super::*;
 use crate::wm::{
     WmPolicy,
+    floating::FloatingPolicy,
     grid::{GridPolicy, GridSpec},
     split::{
         Axis::{self, *},
@@ -116,13 +117,17 @@ impl Actor {
             .into_iter()
             .map(|a| (PaneId(a.id), a.rect))
             .collect(),
-            DesktopIntention::Floating(v) => v
-                .iter()
-                .map(|a| (PaneId(a.id), a.anchor.resolve(r)))
-                .collect(),
+            DesktopIntention::Floating(v) => FloatingPolicy {
+                windows: v.iter().map(|a| (a.id, a.anchor)).collect(),
+            }
+            .arrange(r)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|a| (PaneId(a.id), a.rect))
+            .collect(),
         };
         if let Some(a) = i.floating_overlay {
-            out.insert(PaneId(a.id), a.anchor.resolve(r));
+            out.insert(PaneId(a.id), FloatingPolicy::place(a, r));
         }
         if let Some(p) = i.zoomed {
             out.insert(PaneId(p), r);
@@ -145,7 +150,7 @@ impl Actor {
         if next.ids().len() != ids.len() {
             return Err("slot count".into());
         }
-        self.state.windows.get_mut(&w).unwrap().intention = next;
+        self.state.windows.get_mut(&w).unwrap().install_layout(next);
         Ok(())
     }
     pub fn tree(&self, w: WindowId) -> SplitNode {
@@ -159,12 +164,22 @@ impl Actor {
         }
     }
     pub fn tick(&mut self, sync: bool) -> Result<(), String> {
+        self.state.sync_floating();
         let now = Instant::now();
+        let visible: std::collections::BTreeSet<_> = self
+            .state
+            .clients
+            .values()
+            .filter_map(|client| self.state.sessions.get(&client.session)?.active_window)
+            .collect();
         let mut targets = BTreeMap::new();
         for (&w, window) in &self.state.windows {
+            self.state.scheduler.set_visible(w, visible.contains(&w));
             let sizing = window.sizing();
             let owner = sizing.owner();
             if !sync
+                && visible.contains(&w)
+                && !self.state.scheduler.just_revealed(w)
                 && owner.is_none()
                 && matches!(sizing.policy(), crate::model::DesktopSizePolicy::Latest)
             {

@@ -30,8 +30,11 @@ impl Actor {
         }
     }
     fn install(&mut self, w: WindowId, t: SplitNode) {
-        self.state.windows.get_mut(&w).unwrap().intention =
-            ArrangementIntention::new(DesktopIntention::Tiled(t));
+        self.state
+            .windows
+            .get_mut(&w)
+            .unwrap()
+            .install_layout(ArrangementIntention::new(DesktopIntention::Tiled(t)));
     }
     fn remove(&mut self, Target(s, w, p): Target) {
         let mut t = self.tree(w);

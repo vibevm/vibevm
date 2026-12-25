@@ -127,6 +127,25 @@ pub struct FloatingPolicy<Id = u64> {
     /// Stored back to front. Projection never writes clamped coordinates back.
     pub windows: Vec<(Id, FloatingAnchor)>,
 }
+impl FloatingPolicy {
+    pub(crate) fn initial(area: Rect) -> FloatingAnchor {
+        let half = SnapZone::TopLeft.preview(area);
+        FloatingAnchor {
+            horizontal: Anchor::Center(0),
+            vertical: Anchor::Center(0),
+            width: half.width.max(2),
+            height: half.height.max(1),
+        }
+    }
+    pub(crate) fn place(entry: super::FloatingEntry, area: Rect) -> Rect {
+        Self::project(entry.anchor, area)
+    }
+}
+impl<Id> FloatingPolicy<Id> {
+    fn project(anchor: FloatingAnchor, area: Rect) -> Rect {
+        anchor.resolve(area)
+    }
+}
 impl<Id: Copy> WmPolicy<Id> for FloatingPolicy<Id> {
     fn mode(&self) -> DesktopMode {
         DesktopMode::Floating
@@ -138,7 +157,7 @@ impl<Id: Copy> WmPolicy<Id> for FloatingPolicy<Id> {
             .map(|(i, &(id, anchor))| {
                 Some(WindowPlacement {
                     id,
-                    rect: anchor.resolve(area),
+                    rect: Self::project(anchor, area),
                     z_order: i.try_into().ok()?,
                     floating: true,
                     minimized: false,

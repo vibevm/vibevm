@@ -3,7 +3,9 @@ pub mod scheduler;
 pub mod sizing;
 use crate::{
     protocol::*,
-    wm::{ArrangementIntention, ArrangementMemory},
+    wm::{
+        self, ArrangementIntention, ArrangementMemory, DesktopIntention, SizeClass, split::Layout,
+    },
 };
 pub use options::OptionStore;
 pub use sizing::{DesktopSizePolicy, DesktopSizing};
@@ -28,6 +30,7 @@ pub struct Window {
     pub memory: ArrangementMemory,
     pub active_pane: PaneId,
     sizing: DesktopSizing,
+    history: Option<Arc<Layout>>,
 }
 impl Window {
     pub fn new(
@@ -40,6 +43,7 @@ impl Window {
             name,
             intention,
             active_pane,
+            history: None,
             memory: ArrangementMemory::default(),
             sizing: DesktopSizing::new(options.default_size),
         };
@@ -54,7 +58,9 @@ impl Window {
     }
     pub fn set_policy(&mut self, policy: DesktopSizePolicy) -> Option<Size> {
         self.memory.manual_size_lock = matches!(policy, DesktopSizePolicy::Manual(..));
-        self.sizing.set_policy(policy)
+        let old = self.sizing.size();
+        let changed = self.sizing.set_policy(policy);
+        self.transition(old, changed)
     }
     pub fn update_size(
         &mut self,
@@ -63,7 +69,65 @@ impl Window {
         action: crate::panes::Action,
         now: std::time::Instant,
     ) -> Option<Size> {
-        self.sizing.update(id, caps, action, now)
+        let old = self.sizing.size();
+        let changed = self.sizing.update(id, caps, action, now);
+        self.transition(old, changed)
+    }
+    fn transition(&mut self, old: Size, changed: Option<Size>) -> Option<Size> {
+        let next = changed?;
+        let class = |Size { cols, rows }| SizeClass::from_outer(wm::Size { cols, rows });
+        if !self.memory.manual_size_lock && class(old) != class(next) {
+            self.memory.save(class(old), &self.intention);
+            self.intention = self.memory.recall(class(next), &self.intention);
+            self.history = None;
+        }
+        Some(next)
+    }
+    pub(crate) fn install_layout(&mut self, next: ArrangementIntention) {
+        // History changes geometry, never the lifetime or ownership of a PTY.
+        let mut before = self.intention.ids();
+        let mut after = next.ids();
+        before.sort_unstable();
+        after.sort_unstable();
+        if let (DesktopIntention::Tiled(old), DesktopIntention::Tiled(new)) =
+            (&self.intention.desktop, &next.desktop)
+            && self.intention.floating_overlay.is_none()
+            && before == after
+        {
+            let history = self
+                .history
+                .get_or_insert_with(|| Arc::new(Layout::new(old.clone(), 64)));
+            Arc::make_mut(history).edit(|tree| {
+                *tree = new.clone();
+                true
+            });
+        } else {
+            self.history = None;
+        }
+        self.intention = next;
+    }
+    /// Restore the previous split geometry within the current pane set.
+    pub fn undo_split(&mut self) -> bool {
+        self.step_split(Layout::undo)
+    }
+    pub fn redo_split(&mut self) -> bool {
+        self.step_split(Layout::redo)
+    }
+    fn step_split(&mut self, step: fn(&mut Layout) -> bool) -> bool {
+        let Some(history) = &mut self.history else {
+            return false;
+        };
+        if self.intention.floating_overlay.is_some()
+            || self.intention.desktop != DesktopIntention::Tiled(history.visible())
+        {
+            return false;
+        }
+        if !step(Arc::make_mut(history)) {
+            return false;
+        }
+        self.intention.desktop = DesktopIntention::Tiled(history.visible());
+        self.intention.zoomed = None;
+        true
     }
 }
 #[derive(Clone, Debug)]
@@ -152,7 +216,19 @@ impl MuxState {
     pub fn detach(&mut self, id: ClientId) {
         if self.clients.remove(&id).is_some() {
             for window in self.windows.values_mut() {
-                window.sizing.detach(id);
+                let old = window.sizing.size();
+                let changed = window.sizing.detach(id);
+                window.transition(old, changed);
+            }
+        }
+    }
+    pub(crate) fn sync_floating(&mut self) {
+        for (id, pane) in &mut self.panes {
+            if let Some(window) = self.windows.get(&pane.window) {
+                pane.floating = window
+                    .intention
+                    .floating_overlay
+                    .is_some_and(|entry| entry.id == id.0);
             }
         }
     }

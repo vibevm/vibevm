@@ -25,7 +25,15 @@ impl ArrangementMemory {
             return current.clone();
         };
         let mut missing: BTreeSet<_> = current.ids().into_iter().collect();
-        saved.floating_overlay = saved.floating_overlay.filter(|e| missing.remove(&e.id));
+        // A toggled overlay retains its base slot; a broken-out pane does not.
+        if let Some(entry) = saved.floating_overlay.take()
+            && missing.contains(&entry.id)
+        {
+            if !saved.ids().contains(&entry.id) {
+                missing.remove(&entry.id);
+            }
+            saved.floating_overlay = Some(entry);
+        }
         match &mut saved.desktop {
             DesktopIntention::Tiled(tree) => {
                 let mut retained = None;

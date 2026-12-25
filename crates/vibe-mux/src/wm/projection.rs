@@ -56,7 +56,7 @@ impl FrameProjection {
     fn float(&mut self, entry: FloatingEntry) {
         self.summary.clamped_floating |= entry.anchor.is_clamped(self.work_area);
         self.tiles.push(ProjectedTile::Window {
-            rect: entry.anchor.resolve(self.work_area),
+            rect: super::floating::FloatingPolicy::place(entry, self.work_area),
             id: entry.id,
             floating: true,
         });
