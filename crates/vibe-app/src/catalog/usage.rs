@@ -30,6 +30,22 @@ pub struct LauncherUsage {
     pub last_started: Option<String>,
 }
 
+/// The most recent context explicitly supplied for a launcher.
+///
+/// ```
+/// let context = vibe_app::LaunchContext::default();
+/// assert!(context.last_args.is_none() && context.last_cwd.is_none());
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-catalog")]
+pub struct LaunchContext {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_args: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_cwd: Option<String>,
+}
+
 /// The usage facts of one home, by launcher key.
 ///
 /// ```
@@ -50,6 +66,8 @@ pub struct Usage {
     /// Launcher key → its facts.
     #[serde(default)]
     pub launchers: BTreeMap<String, LauncherUsage>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    contexts: BTreeMap<String, LaunchContext>,
 }
 
 impl Default for Usage {
@@ -57,6 +75,7 @@ impl Default for Usage {
         Self {
             protocol: USAGE_PROTOCOL.into(),
             launchers: BTreeMap::new(),
+            contexts: BTreeMap::new(),
         }
     }
 }
@@ -105,8 +124,47 @@ impl Usage {
     /// so the started child never inherits it.
     #[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-catalog")]
     pub fn record_start(settings: &SettingsRoot, key: &str) -> Result<LauncherUsage, StateError> {
+        Self::record_start_with_context(settings, key, None, None)
+    }
+
+    /// Return the last supplied context, if any.
+    ///
+    /// ```
+    /// assert!(vibe_app::Usage::default().context("system:path:htop").is_none());
+    /// ```
+    pub fn context(&self, key: &str) -> Option<&LaunchContext> {
+        self.contexts.get(key)
+    }
+
+    /// Count a start and replace the saved context when either value is supplied.
+    /// Passing neither value leaves an earlier context intact.
+    ///
+    /// ```
+    /// use vibe_app::{SettingsRoot, Usage};
+    /// let dir = tempfile::tempdir().unwrap();
+    /// let settings = SettingsRoot::new(dir.path());
+    /// let key = "system:path:htop";
+    /// Usage::record_start_with_context(&settings, key, Some(vec![]), None).unwrap();
+    /// let usage = Usage::load(&settings).unwrap();
+    /// assert_eq!(usage.context(key).unwrap().last_args, Some(vec![]));
+    /// ```
+    pub fn record_start_with_context(
+        settings: &SettingsRoot,
+        key: &str,
+        last_args: Option<Vec<String>>,
+        last_cwd: Option<String>,
+    ) -> Result<LauncherUsage, StateError> {
         let _lock = settings.lock()?;
         let mut usage = Self::load(settings)?;
+        if last_args.is_some() || last_cwd.is_some() {
+            usage.contexts.insert(
+                key.to_owned(),
+                LaunchContext {
+                    last_args,
+                    last_cwd,
+                },
+            );
+        }
         let entry = usage.launchers.entry(key.to_owned()).or_default();
         entry.starts = entry.starts.saturating_add(1);
         entry.last_started =
@@ -119,6 +177,7 @@ impl Usage {
     /// Forget every named launcher key, so an uninstalled installation
     /// leaves no counts behind.
     pub(crate) fn forget(&mut self, keys: &[String]) {
+        self.contexts.retain(|key, _| !keys.contains(key));
         self.launchers.retain(|key, _| !keys.contains(key));
     }
 }

@@ -26,6 +26,8 @@ mod carry;
 mod edit;
 #[path = "catalog/events.rs"]
 mod events;
+#[path = "catalog/processes.rs"]
+pub(crate) mod processes;
 #[path = "catalog/running.rs"]
 mod running;
 #[path = "catalog/seed.rs"]
@@ -53,7 +55,7 @@ pub use events::{
 pub use running::{ProcessState, ProcessTable, RUNNING_PROTOCOL, running, stop as stop_launcher};
 pub use seed::{drop_package, seed_package};
 pub use start::{StartRequest, start};
-pub use usage::{LauncherUsage, Usage};
+pub use usage::{LaunchContext, LauncherUsage, Usage};
 pub use user::{USER_LAUNCHERS_PROTOCOL, UserCollection, UserLauncher, UserLaunchers, UserPins};
 pub use view::LauncherCatalog;
 pub use watch::{WatchRequest, watch};
@@ -83,6 +85,73 @@ pub fn launcher_key(package_key: &str, launcher_id: &str) -> String {
 pub fn split_launcher_key(key: &str) -> Option<(&str, &str)> {
     key.split_once(LAUNCHER_KEY_SEPARATOR)
         .filter(|(package, launcher)| !package.is_empty() && !launcher.is_empty())
+}
+
+/// A launcher from the home inventory or a read-only system source.
+///
+/// ```
+/// use vibe_app::LauncherKey;
+/// assert!(matches!(LauncherKey::parse("system:path:htop"), Some(LauncherKey::System { .. })));
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-catalog")]
+pub enum LauncherKey {
+    Installed { package: String, id: String },
+    System { origin: String, slug: String },
+}
+
+impl LauncherKey {
+    /// Parse an installed key or two nonempty system components.
+    ///
+    /// ```
+    /// use vibe_app::LauncherKey;
+    /// assert!(LauncherKey::parse("org.example/x@1.0.0#main").is_some());
+    /// assert!(LauncherKey::parse("system:path:").is_none());
+    /// ```
+    pub fn parse(key: &str) -> Option<Self> {
+        if let Some(rest) = key.strip_prefix("system:") {
+            let (origin, slug) = rest.split_once(':')?;
+            if origin.is_empty()
+                || slug.is_empty()
+                || slug.contains(':')
+                || rest.contains('#')
+                || rest.chars().any(|c| c.is_whitespace() || c.is_control())
+            {
+                return None;
+            }
+            return Some(Self::System {
+                origin: origin.into(),
+                slug: slug.into(),
+            });
+        }
+        let (package, id) = split_launcher_key(key)?;
+        Some(Self::Installed {
+            package: package.into(),
+            id: id.into(),
+        })
+    }
+
+    /// Format the key for storage in the user layer.
+    ///
+    /// ```
+    /// let key = vibe_app::LauncherKey::parse("system:path:htop").unwrap();
+    /// assert_eq!(key.as_key(), "system:path:htop");
+    /// ```
+    pub fn as_key(&self) -> String {
+        match self {
+            Self::Installed { package, id } => launcher_key(package, id),
+            Self::System { origin, slug } => format!("system:{origin}:{slug}"),
+        }
+    }
+
+    /// Does this key refer to a system source rather than an installation?
+    ///
+    /// ```
+    /// assert!(vibe_app::LauncherKey::parse("system:path:htop").unwrap().is_system());
+    /// ```
+    pub fn is_system(&self) -> bool {
+        matches!(self, Self::System { .. })
+    }
 }
 
 /// Whether `key` names a launcher of an installation this home records.
