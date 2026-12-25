@@ -6,6 +6,14 @@ use ratatui_core::{style::Modifier, text::Span};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyModifiers as M};
 use screens::ScreenBlock;
 impl WorkspaceApp {
+    pub(super) fn chrome_height_for(&self, width: u16) -> u16 {
+        let h = self.chrome_height();
+        if self.active == Screen::Agents && width < 72 {
+            h.min(2)
+        } else {
+            h
+        }
+    }
     pub(super) fn chrome_height(&self) -> u16 {
         if self.mode == ShellMode::FullScreen {
             0
@@ -21,8 +29,17 @@ impl WorkspaceApp {
         }
         let theme = self.tree.as_ref().map_or(&self.theme, |t| &t.theme);
         let ascii = theme.tier() == Tier::T0;
+        let agents = self.active == Screen::Agents && self.roster.pult.stage.page.is_none();
+        let compact_agents = agents && bar.width < 72;
         let base = theme.status_bar();
         buf.set_style(bar, base);
+        if agents {
+            for y in [0, 2] {
+                if bar.height > y {
+                    buf.set_style(Rect::new(bar.x, bar.y + y, bar.width, 1), theme.base());
+                }
+            }
+        }
         let l = self.lang;
         let action = theme.key_label();
         let running = self.tg.daemon_running();
@@ -53,24 +70,24 @@ impl WorkspaceApp {
             ("shortcuts", "?", l.tr("Help", "Справка")),
             ("search", "F1", l.tr("Search", "Поиск")),
         ] {
-            if name == "zen" && bar.width < 116 {
+            if compact_agents && name != "search" || name == "zen" && bar.width < 116 {
                 continue;
             }
             let (mut text, hit) = binding(name, key);
-            if bar.width >= 80 || ascii && name == "shortcuts" {
+            if compact_agents || bar.width >= 80 || ascii && name == "shortcuts" {
                 text.push(' ');
                 text.push_str(title);
             }
             pills.push((text, hit, action));
         }
-        if !ascii {
+        if !ascii && !compact_agents {
             pills.push(if running {
                 (theme.glyphs().flag_on.to_string(), None, theme.success())
             } else {
                 (theme.glyphs().flag_off.to_string(), None, theme.dim())
             });
         }
-        if self.offline {
+        if self.offline && !compact_agents {
             pills.push((l.tr("OFFLINE", "АВТОНОМНО").into(), None, theme.warning()));
         }
         let mut right = bar.right();
@@ -100,7 +117,7 @@ impl WorkspaceApp {
             .return_stack
             .peek()
             .map(|frame| frame.screen)
-            .filter(|&screen| screen != self.active)
+            .filter(|&screen| !compact_agents && screen != self.active)
             .or_else(|| {
                 (self.active == Screen::Tree)
                     .then_some(self.tree_origin.as_ref())
@@ -116,17 +133,52 @@ impl WorkspaceApp {
         } else {
             free
         };
-        let line = self
-            .header_coords
-            .get()
-            .format_line(ascii, coord_width as usize);
-        let (end, _) = buf.set_stringn(
-            bar.x,
-            bar.y,
-            line,
-            coord_width as usize,
-            theme.status_value(),
-        );
+        let end = if agents {
+            let name = &self.header_coords.get().repo_name;
+            let project = if self.roster.fixture
+                || self.root.starts_with(std::env::temp_dir())
+                || name.starts_with(".tmp")
+            {
+                "vibevm"
+            } else if name.is_empty() {
+                self.root
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("vibevm")
+            } else {
+                name
+            };
+            let page = if self.roster.inbox_active {
+                l.tr("Inbox", "Входящие")
+            } else {
+                l.tr("Desk", "Пульт")
+            };
+            let sep = if ascii { " > " } else { " ▸ " };
+            let mut x = (bar.x + 1).min(right);
+            for (part, ink) in [
+                (project, theme.text().add_modifier(Modifier::BOLD)),
+                (sep, theme.dim()),
+                (l.tr("Agents", "Агенты"), theme.key_desc()),
+                (sep, theme.dim()),
+                (page, theme.key_desc()),
+            ] {
+                x = buf.set_stringn(x, bar.y, part, (right - x) as usize, ink).0;
+            }
+            x
+        } else {
+            let line = self
+                .header_coords
+                .get()
+                .format_line(ascii, coord_width as usize);
+            buf.set_stringn(
+                bar.x,
+                bar.y,
+                line,
+                coord_width as usize,
+                theme.status_value(),
+            )
+            .0
+        };
         let mut x = end.saturating_add(1);
         if let Some(screen) = origin {
             let label = format!("{} {}", if ascii { "<-" } else { "←" }, screen.numbered(l));
@@ -233,6 +285,8 @@ impl WorkspaceApp {
                 (true, 2, true)
             }
         };
+        let narrow = narrow || compact_agents;
+        let compact = compact && !compact_agents;
         x = bar.x;
         let mut block = ScreenBlock::Agents;
         let mut first = true;
@@ -299,79 +353,86 @@ impl WorkspaceApp {
                 .push(Rect::new(x, bar.y + 1, end - x, 1), hit);
             x = end;
         }
-        if bar.height < 3 {
+        if agents && (compact_agents || bar.height >= 3) {
+            let b = self.roster.badges();
+            let n = b.unread_inbox_count.max(b.waiting_count);
+            let pocket = self.roster.pult.stage.pocket.search(None, None, "").count();
+            let y = bar.y + if compact_agents { 1 } else { 2 };
+            let shift = if ascii { "Shift+" } else { "⇧" };
+            let labels = [
+                l.tr("Desk", "Пульт"),
+                l.tr(
+                    "Inbox",
+                    if compact_agents {
+                        "Вход."
+                    } else {
+                        "Входящие"
+                    },
+                ),
+                l.tr("Tasks", "Задачи"),
+                l.tr("Pocket", "Карман"),
+                l.tr("History", "История"),
+                l.tr("Automations", "Автоматика"),
+            ];
+            if !compact_agents {
+                x = bar.x.saturating_add(2).min(bar.right());
+            }
+            for (i, name) in labels.iter().enumerate() {
+                if compact_agents && i != 1 {
+                    continue;
+                }
+                let active = i == usize::from(self.roster.inbox_active);
+                let text = format!("{shift}{} {name}", i + 1);
+                let count = match i {
+                    1 => n,
+                    3 => pocket,
+                    _ => 0,
+                };
+                let badge = if count > 0 {
+                    format!(" {count}")
+                } else {
+                    String::new()
+                };
+                if compact_agents {
+                    x = x.max(
+                        bar.right()
+                            .saturating_sub((Span::raw(&text).width() + badge.len() + 2) as u16),
+                    );
+                }
+                if x >= bar.right() {
+                    break;
+                }
+                let style = if compact_agents {
+                    theme.danger()
+                } else {
+                    theme.agents_tab(active)
+                };
+                let mut end = draw_tab(buf, bar, x, y, &text, 0, ascii, active, style);
+                if count > 0 {
+                    end = buf
+                        .set_stringn(
+                            end,
+                            y,
+                            badge,
+                            (bar.right() - end) as usize,
+                            if i == 1 { theme.danger() } else { theme.dim() },
+                        )
+                        .0;
+                }
+                if i < 2 {
+                    self.mouse.hits.push(
+                        Rect::new(x, y, end - x, 1),
+                        HitTarget::Key(KeyCode::Char(if i == 0 { '1' } else { '2' }), M::SHIFT),
+                    );
+                }
+                x = end.saturating_add(3).min(bar.right());
+            }
+            return;
+        }
+        if bar.height < 3 || self.active == Screen::Agents {
             return;
         }
         x = bar.x.saturating_add(2).min(bar.right());
-        if self.active == Screen::Agents && self.roster.pult.stage.page.is_some() {
-            return;
-        }
-        if self.active == Screen::Agents {
-            let b = self.roster.badges();
-            let n = b.unread_inbox_count.max(b.waiting_count);
-            for (i, name) in [l.tr("Desk", "Пульт"), l.tr("Inbox", "Входящие")]
-                .iter()
-                .enumerate()
-            {
-                let active = self.roster.inbox_active == (i == 1);
-                let text = format!("{}{} {}", if ascii { "Shift+" } else { "⇧" }, i + 1, name);
-                let end = draw_tab(
-                    buf,
-                    bar,
-                    x,
-                    bar.y + 2,
-                    &text,
-                    if i == 1 { n } else { 0 },
-                    ascii,
-                    active,
-                    theme.tab_block(1, active),
-                );
-                self.mouse.hits.push(
-                    Rect::new(x, bar.y + 2, end.saturating_sub(x), 1),
-                    HitTarget::Key(KeyCode::Char(if i == 0 { '1' } else { '2' }), M::SHIFT),
-                );
-                x = (end + 3).min(bar.right());
-            }
-            if !self.roster.inbox_active && !self.roster.pult.stage.captures() {
-                for (hit, label) in [
-                    (
-                        HitTarget::QuitStop,
-                        l.tr("Quit and stop agents…", "Выйти и остановить агентов…"),
-                    ),
-                    (
-                        HitTarget::SessionBatch(false),
-                        l.tr("Stop all", "Остановить все"),
-                    ),
-                    (
-                        HitTarget::SessionBatch(true),
-                        l.tr("Restart daemon…", "Перезапустить демон…"),
-                    ),
-                ] {
-                    let label = if ascii {
-                        label.replace('…', "...")
-                    } else {
-                        label.to_owned()
-                    };
-                    if Span::raw(&label).width() > bar.right().saturating_sub(x) as usize {
-                        break;
-                    }
-                    let end = buf
-                        .set_stringn(
-                            x,
-                            bar.y + 2,
-                            label,
-                            bar.right().saturating_sub(x) as usize,
-                            theme.tab_block(1, false),
-                        )
-                        .0;
-                    self.mouse
-                        .hits
-                        .push(Rect::new(x, bar.y + 2, end.saturating_sub(x), 1), hit);
-                    x = (end + 3).min(bar.right());
-                }
-            }
-            return;
-        }
         for (i, &screen) in self.active.subtabs().iter().enumerate() {
             let (badge, hit) = binding(
                 match screen {
@@ -439,7 +500,7 @@ fn draw_tab(
     if count > 0 {
         put(" ", style);
         if ascii {
-            put(&format!("({count})"), style);
+            put(&format!("{count}"), style);
         } else {
             put(
                 &format!(" {count} "),

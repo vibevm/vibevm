@@ -2,16 +2,19 @@
 //! Keyboard-safe destructive confirmation, independent of screen controllers.
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#dialogs");
 
-use super::super::theme::Theme;
+use super::super::theme::{Role, Theme, Tier};
 use super::hit_map::{HitMap, HitTarget};
 use super::modal_frame::{
     MODAL_BUTTON_GAP, ModalAir, ModalButton, popup_size, render_centered_buttons,
 };
+use super::system::wrap::{display, wrap_text};
 use super::window::Window;
+use ratatui_core::text::Span;
 use ratatui_core::{buffer::Buffer, layout::Rect, text::Line, widgets::Widget};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 use ratatui_widgets::paragraph::{Paragraph, Wrap};
 use std::sync::atomic::{AtomicU64, Ordering};
+use unicode_width::UnicodeWidthStr;
 static NEXT_PROMPT: AtomicU64 = AtomicU64::new(1);
 use crate::commands::tg_i18n::UiLang;
 
@@ -90,7 +93,25 @@ impl DangerModalState {
 }
 
 #[derive(Debug, Clone)]
+pub struct DangerRow {
+    pub glyph: String,
+    pub glyph_role: Role,
+    pub name: String,
+    pub detail: String,
+    pub status: String,
+    pub status_role: Role,
+}
+#[derive(Debug, Clone, Default)]
+struct Rich {
+    title: Option<String>,
+    affected: Option<(String, Vec<DangerRow>, Option<String>)>,
+    notes: Vec<(String, Role, String)>,
+    offset: (i16, i16),
+    width: Option<u16>,
+}
+#[derive(Debug, Clone)]
 pub struct DangerModal {
+    rich: Rich,
     headline: String,
     summary: Vec<String>,
     footer: String,
@@ -108,6 +129,7 @@ impl DangerModal {
         lang: UiLang,
     ) -> Self {
         Self {
+            rich: Rich::default(),
             headline: headline.into(),
             summary,
             footer: footer.into(),
@@ -122,6 +144,196 @@ impl DangerModal {
         self.cancel_label = Some(cancel.into());
         self.confirm_label = Some(confirm.into());
         self
+    }
+
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.rich.title = Some(title.into());
+        self
+    }
+    pub fn with_affected(
+        mut self,
+        header: impl Into<String>,
+        rows: Vec<DangerRow>,
+        summary_line: Option<String>,
+    ) -> Self {
+        self.rich.affected = Some((header.into(), rows, summary_line));
+        self
+    }
+    pub fn with_unaffected(mut self, notes: Vec<(String, Role, String)>) -> Self {
+        self.rich.notes = notes;
+        self
+    }
+    pub fn with_offset(mut self, dx: i16, dy: i16) -> Self {
+        self.rich.offset = (dx, dy);
+        self
+    }
+    pub fn with_max_width(mut self, w: u16) -> Self {
+        self.rich.width = Some(w);
+        self
+    }
+
+    fn render_rich(
+        &self,
+        a: Rect,
+        buf: &mut Buffer,
+        t: &Theme,
+        state: &DangerModalState,
+        mut hits: Option<&mut HitMap>,
+        title: Line<'static>,
+    ) {
+        if a.width < 8 || a.height < 6 {
+            return;
+        }
+        let r = &self.rich;
+        let w = r.width.unwrap_or(70).clamp(8, a.width);
+        let cols = usize::from(w - 6);
+        let tier = t.tier();
+        let ascii = tier == Tier::T0;
+        let mut lines = vec![];
+        for s in std::iter::once(&self.headline)
+            .chain(&self.summary)
+            .filter(|s| !s.is_empty())
+        {
+            for text in wrap_text(&display(s, tier), cols) {
+                lines.push(Line::styled(text, t.text()));
+            }
+        }
+        if let Some((header, rows, summary)) = &r.affected {
+            lines.push(Line::default());
+            let bg = t.surface_raised();
+            if !header.is_empty() {
+                lines.push(Line::styled(
+                    format!(" {header}"),
+                    bg.patch(t.role_fg_bold(Role::Subtext)),
+                ));
+            }
+            for row in rows {
+                let mut spans = vec![Span::raw("  ")];
+                if !row.glyph.is_empty() {
+                    spans.push(Span::styled(
+                        format!("{} ", display(&row.glyph, tier)),
+                        t.role_fg_bold(row.glyph_role),
+                    ));
+                }
+                let pad = if row.glyph.is_empty() { 10usize } else { 14 };
+                spans.push(Span::styled(&row.name, t.role_fg_bold(Role::Text)));
+                spans.push(Span::raw(
+                    " ".repeat(pad.saturating_sub(row.name.width()).max(1)),
+                ));
+                spans.push(Span::styled(&row.detail, t.dim()));
+                let used: usize = spans.iter().map(Span::width).sum();
+                spans.push(Span::raw(
+                    " ".repeat(cols.saturating_sub(used + row.status.width() + 2)),
+                ));
+                spans.push(Span::styled(&row.status, t.role_fg(row.status_role)));
+                lines.push(Line::from(spans).style(bg));
+            }
+            if let Some(s) = summary {
+                lines.push(Line::styled(format!("  {s}"), bg.patch(t.dim())));
+            }
+        }
+        if !r.notes.is_empty() {
+            lines.push(Line::default());
+        }
+        for (glyph, role, note) in &r.notes {
+            let prefix = if glyph.is_empty() {
+                String::new()
+            } else {
+                format!("{} ", display(glyph, tier))
+            };
+            let style = if *role == Role::Muted {
+                t.dim()
+            } else {
+                t.key_desc()
+            };
+            for (i, s) in wrap_text(note, cols.saturating_sub(prefix.width()).max(1))
+                .into_iter()
+                .enumerate()
+            {
+                let lead = if i == 0 {
+                    prefix.clone()
+                } else {
+                    " ".repeat(prefix.width())
+                };
+                lines.push(Line::from(vec![
+                    Span::styled(lead, t.role_fg(*role)),
+                    Span::styled(s, style),
+                ]));
+            }
+        }
+        let h = (lines.len() + 7).min(a.height as usize) as u16;
+        let shift = |space: u16, d: i16| (space / 2).saturating_add_signed(d).min(space);
+        let p = Rect::new(
+            a.x + shift(a.width - w, r.offset.0),
+            a.y + shift(a.height - h, r.offset.1),
+            w,
+            h,
+        );
+        Window::paint_popup(a, buf, title, p, t.role_fg(Role::Danger), t, true);
+        if tier == Tier::T3 {
+            let shadow = Rect::new(p.x + 1, p.y + 1, w, h).intersection(a);
+            for pos in shadow.positions().filter(|pos| !p.contains(*pos)) {
+                buf[pos].reset();
+                buf[pos].set_style(t.popup_shadow());
+            }
+        }
+        let x = p.x + 3;
+        let by = p.bottom() - 4;
+        for (y, line) in (p.y + 2..by).zip(lines) {
+            buf.set_style(Rect::new(x, y, w - 6, 1), line.style);
+            buf.set_line(x, y, &line, w - 6);
+        }
+        let tr = |en, ru| self.lang.tr(en, ru);
+        let yes = state.confirmed_selected;
+        let cancel = self
+            .cancel_label
+            .as_deref()
+            .unwrap_or(tr("Cancel", "Отмена"));
+        let confirm = self
+            .confirm_label
+            .as_deref()
+            .unwrap_or(tr("Delete", "Удалить"));
+        let arrow = if ascii { ">" } else { "▸" };
+        let no = format!("{} {cancel} ", if yes { " " } else { arrow });
+        let ok = format!("{} {confirm} ", if yes { arrow } else { "" });
+        let mut bx = x + cols.saturating_sub(no.width() + ok.width() + 3) as u16;
+        for (approve, label, style) in [
+            (false, no, t.cancel_button(!yes)),
+            (true, ok, t.danger_button(yes)),
+        ] {
+            if bx >= p.right() - 3 {
+                break;
+            }
+            let end = buf
+                .set_stringn(bx, by, &label, (p.right() - 3 - bx) as usize, style)
+                .0;
+            if usize::from(end - bx) == label.width()
+                && let Some(map) = hits.as_deref_mut()
+            {
+                map.push(
+                    Rect::new(bx, by, end - bx, 1),
+                    HitTarget::Danger {
+                        prompt: state.id,
+                        approve,
+                    },
+                );
+            }
+            bx = end.saturating_add(3);
+        }
+        let legend = if !self.footer.is_empty() {
+            self.footer.as_str()
+        } else if yes {
+            tr(
+                "Enter — confirm · Tab — switch · Esc — close",
+                "Enter — подтвердить · Tab — к кнопке · Esc — закрыть",
+            )
+        } else {
+            tr(
+                "Enter — cancel · Tab — switch · Esc — close",
+                "Enter — отмена · Tab — к кнопке · Esc — закрыть",
+            )
+        };
+        buf.set_stringn(x, by + 2, display(legend, tier), cols, t.dim());
     }
 
     /// Draws a centered dialog. Content is clipped safely in small areas.
@@ -161,6 +373,19 @@ impl DangerModal {
             UiLang::En => "DANGER ZONE",
             UiLang::Ru => "ЗОНА ПОВЫШЕННОЙ ОПАСНОСТИ",
         };
+        if self.rich.title.is_some()
+            || self.rich.affected.is_some()
+            || !self.rich.notes.is_empty()
+            || self.rich.width.is_some()
+            || self.rich.offset != (0, 0)
+        {
+            let banner = self.rich.title.as_deref().unwrap_or(banner);
+            let title = Line::styled(
+                format!(" {warn} {banner} "),
+                theme.role_fg_bold(Role::Danger),
+            );
+            return self.render_rich(area.intersection(buf.area), buf, theme, state, hits, title);
+        }
         let (no, yes) = match self.lang {
             UiLang::En => ("[ No ]", "[ Yes, delete ]"),
             UiLang::Ru => ("[ Нет ]", "[ Да, удалить ]"),
@@ -268,33 +493,21 @@ mod tests {
 
     #[test]
     fn safe_default_and_navigation() {
+        use DangerOutcome::*;
+        use KeyCode::*;
         let mut state = DangerModalState::new();
         assert!(!state.confirmed_selected);
-        assert_eq!(
-            state.handle_key(key(KeyCode::Enter)),
-            DangerOutcome::Cancelled
-        );
-        assert_eq!(
-            state.handle_key(key(KeyCode::Right)),
-            DangerOutcome::Pending
-        );
-        assert_eq!(
-            state.handle_key(key(KeyCode::Enter)),
-            DangerOutcome::Confirmed
-        );
-        assert_eq!(
-            state.handle_key(key(KeyCode::Esc)),
-            DangerOutcome::Cancelled
-        );
-        assert_eq!(
-            state.handle_key(key(KeyCode::Char('N'))),
-            DangerOutcome::Cancelled
-        );
-        state.handle_key(key(KeyCode::BackTab));
-        assert_eq!(
-            state.handle_key(key(KeyCode::Char(' '))),
-            DangerOutcome::Cancelled
-        );
+        for (code, outcome) in [
+            (Enter, Cancelled),
+            (Right, Pending),
+            (Enter, Confirmed),
+            (Esc, Cancelled),
+            (Char('N'), Cancelled),
+            (BackTab, Pending),
+            (Char(' '), Cancelled),
+        ] {
+            assert_eq!(state.handle_key(key(code)), outcome);
+        }
     }
 
     #[test]
@@ -307,19 +520,16 @@ mod tests {
             let modal = DangerModal::new("Delete", vec![], "Irreversible", lang);
             modal.render_with_hits(area, &mut buf, &Theme::default(), &state, &mut hits);
             assert_eq!(hits.hit(0, 0), Some(HitTarget::Block));
-            let mut yes = None;
-            for y in 0..area.height {
-                for x in 0..area.width {
-                    if let Some(HitTarget::Danger {
-                        prompt,
-                        approve: true,
-                    }) = hits.hit(x, y)
-                    {
-                        yes.get_or_insert((x, y, prompt));
-                    }
-                }
-            }
-            let (x, y, prompt) = yes.unwrap();
+            let prompt = state.id;
+            let target = HitTarget::Danger {
+                prompt,
+                approve: true,
+            };
+            let pos = area
+                .positions()
+                .find(|p| hits.hit(p.x, p.y) == Some(target))
+                .unwrap();
+            let (x, y) = (pos.x, pos.y);
             assert_eq!(buf[(x, y)].symbol(), "[");
             assert_eq!(hits.hit(x - 1, y), Some(HitTarget::Block));
             assert_eq!(state.mouse_action(prompt, true), DangerOutcome::Confirmed);
@@ -368,18 +578,20 @@ mod tests {
         ] {
             let area = Rect::new(0, 0, 80, 20);
             let mut buf = Buffer::empty(area);
-            DangerModal::new(
-                "Delete repository",
-                vec!["Data will be lost".into()],
-                "Irreversible",
-                lang,
-            )
-            .render(area, &mut buf, &Theme::default(), &DangerModalState::new());
-            let text: String = (0..area.height)
-                .flat_map(|y| (0..area.width).map(move |x| (x, y)))
-                .map(|p| buf[p].symbol())
-                .collect();
+            let modal = DangerModal::new("Delete repository", vec![], "", lang);
+            let state = DangerModalState::new();
+            let theme = Theme::default();
+            modal.render(area, &mut buf, &theme, &state);
+            let text: String = buf.content.iter().map(|c| c.symbol()).collect();
             assert!(text.contains(banner));
+            modal
+                .with_title("Reset?")
+                .with_offset(100, -100)
+                .with_max_width(64)
+                .with_affected("Grants", vec![], Some("2 grants".into()))
+                .render(area, &mut buf, &theme, &state);
+            let rich: String = buf.content.iter().map(|c| c.symbol()).collect();
+            assert!(rich.contains("Reset?") && rich.contains("2 grants") && rich.contains("Tab"));
         }
     }
 }

@@ -57,7 +57,10 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
         } else {
             let r = Layout::default()
                 .direction(Direction::Vertical)
-                .constraints([Constraint::Length(app.chrome_height()), Constraint::Min(0)])
+                .constraints([
+                    Constraint::Length(app.chrome_height_for(area.width)),
+                    Constraint::Min(0),
+                ])
                 .split(area);
             app.draw_chrome(r[0], buf);
             r[1]

@@ -3,6 +3,15 @@ use super::{super::system::hint_bar::McKeyBar, contribution::EditorShellContribu
 use crate::commands::{tg_i18n::UiLang, tree::tui::theme::Theme};
 use ratatui_core::{buffer::Buffer, layout::Rect};
 
+pub(super) fn draw_slots(
+    area: Rect,
+    slots: &[(String, &str, &str)],
+    theme: &Theme,
+    buf: &mut Buffer,
+) {
+    McKeyBar::paint(area, slots, theme, buf);
+}
+
 /// Dispatch a click as the corresponding function key, just like keyboard input.
 pub(crate) fn draw_keybar(
     area: Rect,
