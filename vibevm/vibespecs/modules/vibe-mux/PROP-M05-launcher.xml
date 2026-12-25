@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">PROP-M05 — Application launcher</title>
+  <status stage="impl" state="work"/>
+  <VMX-LNC-SEC title="Application launcher">
+    <p><VMX-LNC-SEC-RULE fact="true" status="impl/work">Defines the built-in "Launch" / «Запуск» mode of Search everywhere (`Ctrl+B a` and `+` on the slim bar): shared catalog with `vibevm` (`vibe-app` plus read-only `system` source), gallery layout with Favorites/Recent/Installed/System groups and hidden-GUI counter, grouped search with preview pane and `name: args` syntax, terminal-only default filter (`SET-VIBEMUX-LAUNCH-SHOW`), kind-specific opening rules including SSH GUI guard, right-hand action panel, Wave 2 install-from-launcher (`Can be installed`), and Wave 2 alternate-screen prompt. Today, the Launch gallery, grouped results, terminal-only filter toggle, and 8-item action panel are built in the shell UI, while Ctrl+B a, + bar entry, live LauncherService snapshot wiring, the preview pane, kind-based launching, SSH GUI hiding, and user pin/hide persistence are not yet connected in the live host.</VMX-LNC-SEC-RULE></p>
+    <VMX-LNC-001 title="Launch entry points and single shared catalog with vibevm" kind="req" key="VMX-LNC-001">
+      <p><VMX-LNC-001-RULE fact="true" status="impl/work">Pressing `Ctrl+B a`, clicking `+` on the slim bar, choosing "Launch" / «Запуск» from the ribbon, or selecting the "Launch" / «Запуск» tab in Search everywhere MUST open the launcher inside the same Search everywhere modal (not a second separate modal). The launcher MUST read from the single shared `vibe-app` catalog (installed `vibevm` apps plus the read-only `system` source per spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core.xml#SYSTEM-CATALOG) and MUST NEVER maintain a second private inventory. Today, Launch is implemented as a provider inside Search everywhere, while Ctrl+B a is missing from prefix keys, + on the slim bar is not wired to Launch, and the live host does not wire catalog snapshots into Search.</VMX-LNC-001-RULE></p>
+      <VMX-LNC-001-S1 title="Ctrl+B a opens Search everywhere directly on the Launch tab backed by vibe-app" kind="scenario" key="VMX-LNC-001-S1">
+        <list ordered="false">
+          <item>**WHEN** User presses `Ctrl+B a` while `vibe-app` contains installed app `lazygit` plus system entry `system:path:htop`.</item>
+          <item>**THEN** Search everywhere opens on the "Launch" / «Запуск» tab listing both `lazygit` and `htop` from the shared catalog.</item>
+        </list>
+      </VMX-LNC-001-S1>
+    </VMX-LNC-001>
+    <VMX-LNC-002 title="Launch zero-query gallery with Favorites, Recent, Installed, Found on system, and hidden-GUI count" kind="req" key="VMX-LNC-002">
+      <p><VMX-LNC-002-RULE fact="true" status="impl/work">When "Launch" / «Запуск» opens with an empty query, it MUST render a visual gallery with four sections: "Favorites" / «Избранное» (pinned icon tiles plus a + "add" / «добавить» tile), "Recent" / «Недавние» (recently launched programs/commands with where, when, and arguments), "Installed with vibe" / «Установлено через vibe» (icon tiles for `menu = true` apps with `vibe` version and update count badge when updates exist, plus a "more" / «ещё» overflow tile), and "Found on system" / «В системе» (compact chips with terminal app count and `PATH` command summary "terminal apps" / «терминальных программ» and "PATH commands — use search" / «команд в PATH — находятся поиском»). When graphical apps are filtered out, the gallery MUST display how many graphical apps are hidden and offer "show all" / «показать все». Footer hints MUST read "←→↑↓ select · Enter — open in new window · Tab — actions · Ctrl+B a or '+' on the bar" / «←→↑↓ выбор · Enter — открыть в новом окне · Tab — действия · Ctrl+B a или „+“ на панели». Today, the gallery code is linked inside Search, but it is not reachable in the running program today because the live host hardcodes the All scope with an empty launcher catalog and never opens the Launch scope or displays hidden graphical app counts.</VMX-LNC-002-RULE></p>
+      <VMX-LNC-002-S1 title="Empty-query Launch renders Favorites, Recent, Installed with vibe, Found on system, and hidden-GUI count" kind="scenario" key="VMX-LNC-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Catalog has 2 favorites, 2 recent launches, 4 installed `vibe` apps (1 with update), 3 system TUI apps, and 12 hidden GUI apps; user opens Launch with empty query at 120×36.</item>
+          <item>**THEN** Gallery shows all four section headers, the `+` tile in Favorites, the `1 update` / `1 обновление` summary on Installed, system chips in Found on system, and the 12 hidden GUI apps count with "show all" / «показать все».</item>
+        </list>
+      </VMX-LNC-002-S1>
+    </VMX-LNC-002>
+    <VMX-LNC-003 title="Grouped launcher search results with source, package-manager badges, and hidden MVP rules" kind="req" key="VMX-LNC-003">
+      <p><VMX-LNC-003-RULE fact="true" status="impl/work">Typing a query inside "Launch" / «Запуск» MUST switch from gallery cards to grouped results displaying each entry's name, source badge (`◆ vibe` with version, or "system" / «система» with where it was found such as `apt`, `Homebrew`, `PATH`, desktop entry, or Start menu), kind badge (`tui`, "command" / «команда», or `GUI`), and description. Wave 1 results MUST group into "Launch" / «Запуск» ("Installed with vibe" / «Установлено через vibe» and "Found on system" / «В системе» plus `PATH` commands) followed by matching secondary groups (windows, desktops, grids, and commands). "Can be installed" / «Можно установить» joins in Wave 2 (deferred until after the MVP) and MUST be hidden rather than greyed out in the MVP. Today, launcher result filtering tags installed and system entries with source, version, and kind badges, while the live host has no catalog entries wired into Search and does not populate secondary groups or package-manager origin badges.</VMX-LNC-003-RULE></p>
+      <VMX-LNC-003-S1 title="Typing git in Launch groups installed vibe tools ahead of system commands and hides Wave 2 installs in MVP" kind="scenario" key="VMX-LNC-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Catalog holds installed `lazygit` (`vibe`, `tui`) and system `git` (`system`, `apt`, `command`); user types `git` in Launch, while "Can be installed" / «Можно установить» is Wave 2 (deferred until after the MVP).</item>
+          <item>**THEN** Both `lazygit` (`tui`, `vibe`) and `git` ("command" / «команда», `system`) appear with their source and kind badges, followed by any matching open windows or grids, and zero disabled install rows appear in the MVP.</item>
+        </list>
+      </VMX-LNC-003-S1>
+    </VMX-LNC-003>
+    <VMX-LNC-004 title="Terminal-only default filter, SET-VIBEMUX-LAUNCH-SHOW, and Show all toggle" kind="req" key="VMX-LNC-004">
+      <p><VMX-LNC-004-RULE fact="true" status="impl/work">By default inside terminal `vibemux`, "Launch" / «Запуск» MUST filter to terminal-capable entries (`tui` and `command`) governed by setting `SET-VIBEMUX-LAUNCH-SHOW` (`terminal` or `all`, default `terminal`), displaying the filter chip " Terminal ▾ " / « Терминальные ▾ » and hint "show all" / «показать все». Toggling the filter MUST switch to " All apps ▾ " / « Все приложения ▾ » (hint "terminal only" / «только терминальные») and reveal `GUI` desktop applications when running in a local graphical session. Today, the terminal-only filter chip code is linked inside Search, but it is not reachable in the running program today because the live host hardcodes the All scope, the filter toggle helper has no production callers, and SET-VIBEMUX-LAUNCH-SHOW persistence is not yet wired.</VMX-LNC-004-RULE></p>
+      <VMX-LNC-004-S1 title="GUI apps stay hidden under Terminal filter and appear after Show all toggle" kind="scenario" key="VMX-LNC-004-S1">
+        <list ordered="false">
+          <item>**WHEN** Catalog has `htop` (`terminal = true`) and `Firefox` (`terminal = false`) in a local graphical session with `SET-VIBEMUX-LAUNCH-SHOW = terminal`; (a) render Launch initially; (b) toggle to Show all.</item>
+          <item>**THEN** (a) chip reads " Terminal ▾ " / « Терминальные ▾ » and only `htop` is listed; (b) chip reads " All apps ▾ " / « Все приложения ▾ » and both `htop` and `Firefox` (`GUI`) appear.</item>
+        </list>
+      </VMX-LNC-004-S1>
+    </VMX-LNC-004>
+    <VMX-LNC-005 title="Kind-specific opening semantics for tui, command, and gui launchers with SSH guard" kind="req" key="VMX-LNC-005">
+      <p><VMX-LNC-005-RULE fact="true" status="spec/plan">Activating a launcher entry MUST open it according to its resolved kind: (a) `tui` opens directly as a new window on the current desktop (taking the next free grid slot when the desktop has a grid), named after the launcher with its icon letter, and closes cleanly when the program exits; (b) `command` opens in a new window that stays open after exit showing the exit code and "Enter Close" / «Enter — закрыть», with `R` re-running the command inside that window; and (c) `gui` launches detached through `vibe app start` outside the terminal ONLY when `vibemux` runs in a local graphical session — over SSH, graphical launchers MUST be hidden with the notice "Graphical apps are unavailable over SSH" / «Графические приложения недоступны по SSH».</VMX-LNC-005-RULE></p>
+      <VMX-LNC-005-S1 title="Launching tui fills a grid slot, command stays open with Enter Close and R, and gui hides over SSH" kind="scenario" key="VMX-LNC-005-S1">
+        <list ordered="false">
+          <item>**WHEN** User activates (a) `htop` (`tui`) on a grid desktop; (b) `uname -a` (`command`) which exits 0; (c) opens Launch over SSH with Show all requested.</item>
+          <item>**THEN** (a) `htop` opens in the next free grid slot titled `htop`; (b) `uname -a` stays open showing exit code 0, "Enter Close" / «Enter — закрыть», and re-runs on R; (c) graphical apps remain hidden with "Graphical apps are unavailable over SSH" / «Графические приложения недоступны по SSH».</item>
+        </list>
+      </VMX-LNC-005-S1>
+    </VMX-LNC-005>
+    <VMX-LNC-006 title="Right-hand launcher action panel with letter hotkeys and hidden Wave 2 items" kind="req" key="VMX-LNC-006">
+      <p><VMX-LNC-006-RULE fact="true" status="impl/work">Pressing `Tab` or `→` on any launcher entry MUST open its action panel with a one-letter hotkey on every action, offering eight Wave 1 choices: "Open in new window" / «Открыть в новом окне» (`Enter`), "Open on new desktop" / «Открыть на новом столе» (S), "Open in grid slot" / «В слот сетки…» (G), "Open floating" / «Открыть плавающим окном» (F), "Open with arguments" / «С аргументами…» (:), "Pin to favorites" / «Закрепить» (or "Unpin from favorites" / «Убрать из избранного» when already pinned) (P), "Hide from launch" / «Скрыть из запуска» (H), and "Show files" / «Показать файлы» (O). Wave 2 adds "Update" / «Обновить» (deferred until after the MVP), "Choose version" / «Выбрать версию» for vibe alternatives (deferred until after the MVP), and "Type" / «Тип» kind override (deferred until after the MVP), all hidden rather than greyed out in the MVP. Today, the action-panel layout and choices are linked inside Search, but the action panel and its one-letter hotkeys are not reachable in the running program today because the live host hardcodes the All scope with an empty launcher catalog.</VMX-LNC-006-RULE></p>
+      <VMX-LNC-006-S1 title="Action panel toggles Pin to favorites label and hides Wave 2 actions in the MVP" kind="scenario" key="VMX-LNC-006-S1">
+        <list ordered="false">
+          <item>**WHEN** Open the action panel for (a) unpinned `htop` and (b) pinned `lazygit` in the MVP build, while Update, Choose version, and Type override are Wave 2 (deferred until after the MVP).</item>
+          <item>**THEN** (a) lists "Pin to favorites" / «Закрепить»; (b) lists "Unpin from favorites" / «Убрать из избранного»; both show per-action hotkeys and hide unbuilt Wave 2 actions rather than greying them out.</item>
+        </list>
+      </VMX-LNC-006-S1>
+    </VMX-LNC-006>
+    <VMX-LNC-007 title="Inline name: args syntax and safe argument prompt for parameterized commands" kind="req" key="VMX-LNC-007">
+      <p><VMX-LNC-007-RULE fact="true" status="spec/plan">Typing `name: args` (a colon after a launcher name in "Launch" / «Запуск») or choosing "Open with arguments" / «С аргументами…» MUST accept command arguments, parse them safely into an argv vector without shell interpolation, remember the full invocation line in "Recent" / «Недавние», and launch the command in the target window.</VMX-LNC-007-RULE></p>
+      <VMX-LNC-007-S1 title="Typing rg: FIXME passes literal argv tokens without shell expansion and records Recent" kind="scenario" key="VMX-LNC-007-S1">
+        <list ordered="false">
+          <item>**WHEN** User types `rg: FIXME $(rm -rf /)` in Launch and presses `Enter`.</item>
+          <item>**THEN** `rg` executes with literal argument tokens `FIXME` and `$(rm -rf /)` without invoking a shell, and the invocation is recorded in "Recent" / «Недавние».</item>
+        </list>
+      </VMX-LNC-007-S1>
+    </VMX-LNC-007>
+    <VMX-LNC-008 title="Install from the launcher via vibe install -g with plan, licence, and offline hiding" kind="req" key="VMX-LNC-008">
+      <p><VMX-LNC-008-RULE fact="true" status="spec/plan">When a user searches in "Launch" / «Запуск» while online, matching packages from the `vibe` registry MUST appear under "Can be installed" / «Можно установить» (deferred until after the MVP). Pressing `Enter` MUST show the ordinary `vibe install -g` plan, licence prompt, and inline progress inside the panel, then immediately start the installed program without restarting `vibemux` (deferred until after the MVP). When offline, the "Can be installed" / «Можно установить» group MUST hide cleanly (deferred until after the MVP).</VMX-LNC-008-RULE></p>
+      <VMX-LNC-008-S1 title="Selecting an available package runs vibe install -g with plan and starts it immediately" kind="scenario" key="VMX-LNC-008-S1">
+        <list ordered="false">
+          <item>**WHEN** Online user searches `btop`, selects `btop` under "Can be installed" / «Можно установить», and confirms the plan and licence prompt (deferred until after the MVP).</item>
+          <item>**THEN** `vibe install -g btop` shows progress inside the panel, adds `btop` under "Installed with vibe" / «Установлено через vibe», and launches `btop` immediately (deferred until after the MVP).</item>
+        </list>
+      </VMX-LNC-008-S1>
+    </VMX-LNC-008>
+    <VMX-LNC-009 title="Launch UI preserves query and selection across live background catalog refreshes" kind="req" key="VMX-LNC-009">
+      <p><VMX-LNC-009-RULE fact="true" status="spec/plan">Backed by the non-blocking background revision cache specified in spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core.xml#VMX-SCAT-004, when a newer catalog revision arrives while "Launch" / «Запуск» is already open, the Launch UI MUST update its displayed entries in place without resetting the user's typed query or losing their active selection.</VMX-LNC-009-RULE></p>
+      <VMX-LNC-009-S1 title="Background revision update refreshes Launch rows without clearing typed query" kind="scenario" key="VMX-LNC-009-S1">
+        <list ordered="false">
+          <item>**WHEN** User opens Launch on revision 1, types `ht`, and selects `htop`; revision 2 completes with two additional system tools.</item>
+          <item>**THEN** The Launch panel adds the new entries in place while keeping query `ht` and selection on `htop` intact.</item>
+        </list>
+      </VMX-LNC-009-S1>
+    </VMX-LNC-009>
+    <VMX-LNC-010 title="Catalog deduplication, hidden-entry filtering, and pin/recency persistence" kind="req" key="VMX-LNC-010">
+      <p><VMX-LNC-010-RULE fact="true" status="spec/plan">The launcher MUST hide every entry marked hidden in the user catalog layer, deduplicate `vibe`-managed executables so they appear once under "Installed with vibe" / «Установлено через vibe» rather than twice under `system`, and persist favorites, hidden entries, and recent launch timestamps in the user layer of `vibe-app` across `vibemux` restarts.</VMX-LNC-010-RULE></p>
+      <VMX-LNC-010-S1 title="Hidden entries stay excluded and vibe-managed binaries are not duplicated under system" kind="scenario" key="VMX-LNC-010-S1">
+        <list ordered="false">
+          <item>**WHEN** User hides `system:path:less` and installs `nvim` via `vibe` while `nvim` is also on `PATH`.</item>
+          <item>**THEN** `less` is omitted from Launch results and `nvim` appears once under "Installed with vibe" / «Установлено через vibe».</item>
+        </list>
+      </VMX-LNC-010-S1>
+    </VMX-LNC-010>
+    <VMX-LNC-011 title="Launcher right-hand preview pane showing metadata, versions, and target placement" kind="req" key="VMX-LNC-011">
+      <p><VMX-LNC-011-RULE fact="true" status="impl/work">When typing in "Launch" / «Запуск» on Regular and Wide displays, a right-hand preview pane MUST display the highlighted entry's description, version and any available update, target grid slot if applicable, command line, usage history, other installed versions, and placement line "Opens: in a new window on this desktop" / «Откроется: в новом окне на этом столе». Today, the preview pane renderer is linked inside Search, but it is not reachable in the running program today because the live host hardcodes the All scope with an empty launcher catalog.</VMX-LNC-011-RULE></p>
+      <VMX-LNC-011-S1 title="Highlighting lazygit in Launch displays version, update, usage, and target placement line" kind="scenario" key="VMX-LNC-011-S1">
+        <list ordered="false">
+          <item>**WHEN** User types `git` in Launch at 120×36 and highlights installed `lazygit` (version 0.44, update 0.45 available).</item>
+          <item>**THEN** Right-hand preview pane displays description, version 0.44 with update 0.45 badge, command, usage summary, and "Opens: in a new window on this desktop" / «Откроется: в новом окне на этом столе».</item>
+        </list>
+      </VMX-LNC-011-S1>
+    </VMX-LNC-011>
+    <VMX-LNC-012 title="Alternate-screen detection prompt for PATH commands" kind="req" key="VMX-LNC-012">
+      <p><VMX-LNC-012-RULE fact="true" status="spec/plan">When a `PATH` entry classified as `command` switches its terminal pane into the alternate screen buffer (`DECSET 1049/47/1047`), `vibemux` MUST notice and offer once "Treat as a terminal program?" / «Считать терминальной программой?» so the user can record a user-layer `tui` kind override without editing any package (deferred until after the MVP).</VMX-LNC-012-RULE></p>
+      <VMX-LNC-012-S1 title="Command entering alternate screen offers one-time terminal-program classification" kind="scenario" key="VMX-LNC-012-S1">
+        <list ordered="false">
+          <item>**WHEN** User launches custom `PATH` tool `mytop` (kind `command`) and `mytop` emits `DECSET 1049` (deferred until after the MVP).</item>
+          <item>**THEN** `vibemux` offers "Treat as a terminal program?" / «Считать терминальной программой?» once and, if accepted, records kind `tui` in the user catalog layer (deferred until after the MVP).</item>
+        </list>
+      </VMX-LNC-012-S1>
+    </VMX-LNC-012>
+  </VMX-LNC-SEC>
+</spec>

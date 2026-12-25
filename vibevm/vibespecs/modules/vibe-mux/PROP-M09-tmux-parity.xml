@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">PROP-M09 — Full tmux parity and compatibility</title>
+  <status stage="impl" state="work"/>
+  <VMX-TMX-SEC title="Full tmux parity and compatibility">
+    <p><VMX-TMX-SEC-RULE fact="true" status="impl/work">Defines the full 92-command tmux parity contract (VISION §5) referenced against the tmux manual at revision `0731f0dc`: dual-layer CLI/UI conflict resolution, differential verification against real `tmux`, grouped coverage of all 92 documented commands with their official aliases and explicit Wave 1–4 assignment, command language grammar and queue semantics, all 4 key tables and key/mouse grammar, extended options/formats and `customize-mode`, terminal features and tmux pain-point fixes, `~/.config/vibemux/vibemux.conf` and `~/.tmux.conf` import, hooks/jobs/`tpm`, control mode (`-C`/`-CC`) with flow control, and Wave 4 access/locking commands. Today, the Wave 1 core tmux command surface, target grammar, core formats, and differential tmux test suite run in production, while Wave 2-4 parity features (remaining documented commands, command-language braces and queue, key tables, extended options and formats, terminal extensions, pain-point diagnostics, config import, hooks, control mode, and locking) are deferred until after the MVP.</VMX-TMX-SEC-RULE></p>
+    <VMX-TMX-001 title="Dual-layer tmux CLI versus Mac-like UI conflict resolution rule" kind="req" key="VMX-TMX-001">
+      <p><VMX-TMX-001-RULE fact="true" status="impl/done">Whenever tmux conventions and the Mac-like desktop interface conflict, `vibemux` MUST resolve the conflict by keeping tmux behavior in the command line, scripts, and configuration language while following the Mac-like design in the interactive interface. Both behaviors MUST remain reachable, every conflict and its resolution MUST be explicitly documented, and on key collisions tmux's meaning MUST stay while the `vibemux` action moves to the ribbon and a collision-free key.</VMX-TMX-001-RULE></p>
+      <VMX-TMX-001-S1 title="CLI scripts see tmux base-index 0 while interactive attach uses Mac-style Desktop 1" kind="scenario" key="VMX-TMX-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Headless script runs `new-session -d -s ci ; list-windows -t ci -F '#{window_index}'` while interactive user starts `vibemux`.</item>
+          <item>**THEN** The headless script observes index 0 with `pane-border-status off`; the interactive user sees "Desktop 1" / «Стол 1» with `pane-border-status top`.</item>
+        </list>
+      </VMX-TMX-001-S1>
+    </VMX-TMX-001>
+    <VMX-TMX-002 title="Differential verification against real tmux for every supported command" kind="req" key="VMX-TMX-002">
+      <p><VMX-TMX-002-RULE fact="true" status="impl/work">Every supported tmux command, flag, exit code, target selector, and format expression MUST be checked by an automated differential parity suite comparing `vibemux` output (`capture-pane`, `list-*`, and `-F` format output) against real `tmux` on Linux/macOS and verifying the same contract on native Windows. Today, automated differential checks cover core Wave 1 commands against real tmux on Unix, while full command-matrix coverage and Windows parity sign-off remain unfinished.</VMX-TMX-002-RULE></p>
+      <VMX-TMX-002-S1 title="Differential parity suite matches tmux outputs for Wave 1 commands" kind="scenario" key="VMX-TMX-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Run the Wave 1 command sequence (`new-session`, `split-window`, `list-panes -F`, `set-option`, `show-options`, `capture-pane -p`, `set-buffer`, `show-buffer`) against both `tmux` and `vibemux`.</item>
+          <item>**THEN** Exit codes, formatted pane counts, option values, and buffer outputs match identically.</item>
+        </list>
+      </VMX-TMX-002-S1>
+    </VMX-TMX-002>
+    <VMX-TMX-003 title="Wave 2 full copy mode with vi/emacs keys, selection, and scrollback search" kind="req" key="VMX-TMX-003">
+      <p><VMX-TMX-003-RULE fact="true" status="spec/plan">Building on the Wave 1 minimal per-client scroll view (`Ctrl+B [` and mouse wheel, spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M02-keys-and-ribbon.xml#VMX-KEY-008), `vibemux` MUST provide full Wave 2 `copy-mode` with `vi` and `emacs` key styles, character/line/rectangular selection, incremental forward/backward search inside scrollback, and copying the selection into tmux paste buffers (`Enter` / `copy-selection-and-cancel` by default in `copy-mode-vi`, `M-w` in `copy-mode`) and the system clipboard via OSC 52 (deferred until after the MVP).</VMX-TMX-003-RULE></p>
+      <VMX-TMX-003-S1 title="Vi copy mode searches scrollback and copies selection with default Enter binding" kind="scenario" key="VMX-TMX-003-S1">
+        <list ordered="false">
+          <item>**WHEN** With `mode-keys vi`, user enters `copy-mode`, searches `/ERROR`, selects a line with V, and presses `Enter` (deferred until after the MVP).</item>
+          <item>**THEN** Matching line is copied into the top paste buffer via `copy-selection-and-cancel` and forwarded via OSC 52 when enabled (deferred until after the MVP).</item>
+        </list>
+      </VMX-TMX-003-S1>
+    </VMX-TMX-003>
+    <VMX-TMX-004 title="Wave 2 complete buffer command group and clipboard shelf integration" kind="req" key="VMX-TMX-004">
+      <p><VMX-TMX-004-RULE fact="true" status="spec/plan">Completing all 9 tmux buffer commands with official aliases from the tmux manual at revision `0731f0dc` — Wave 1 `set-buffer`/`setb`, `list-buffers`/`lsb`, `show-buffer`/`showb`, `paste-buffer`/`pasteb`, `delete-buffer`/`deleteb`, plus Wave 2 `load-buffer`/`loadb`, `save-buffer`/`saveb`, `choose-buffer`, and `clear-history`/`clearhist` — `vibemux` MUST expose interactive "Clipboard shelf" / «Полка» browsing inside the ribbon and Search everywhere (deferred until after the MVP).</VMX-TMX-004-RULE></p>
+      <VMX-TMX-004-S1 title="load-buffer and save-buffer round-trip paste buffer contents to disk" kind="scenario" key="VMX-TMX-004-S1">
+        <list ordered="false">
+          <item>**WHEN** Run `load-buffer -b b1 /tmp/in.buf` and `save-buffer -b b1 /tmp/saved.buf` (deferred until after the MVP).</item>
+          <item>**THEN** `/tmp/saved.buf` matches `/tmp/in.buf` and `b1` appears on the "Clipboard shelf" / «Полка» (deferred until after the MVP).</item>
+        </list>
+      </VMX-TMX-004-S1>
+    </VMX-TMX-004>
+    <VMX-TMX-005 title="Wave 2 four key tables, bind-key flags, key/mouse grammar, and extended keys" kind="req" key="VMX-TMX-005">
+      <p><VMX-TMX-005-RULE fact="true" status="spec/plan">In Wave 2, `vibemux` MUST implement all 4 standard key tables from the tmux manual at revision `0731f0dc` (`root` active without leader, `prefix` active after leader, `copy-mode`, and `copy-mode-vi`) with every default binding (including `root` mouse bindings, `prefix` `c`/`d`/`[`/`z`/`Tab` (where `prefix Tab` opens `switch-mode` fuzzy switching), `copy-mode` `M-w`/`C-s`, and `copy-mode-vi` `Enter`/`v`/`/`), custom key tables via `switch-client -T`, and all 5 key commands with official aliases (`bind-key`/`bind` supporting `-T &lt;key-table&gt;`, `-n` for `root`, `-r` repeatable, and `-N &lt;note&gt;`, `unbind-key`/`unbind`, `list-keys`/`lsk`, `send-keys`/`send`, `send-prefix`) (deferred until after the MVP). Key and mouse grammar MUST support `C-`/`M-`/`S-` modifier prefixes, named special keys (`Up`/`Down`/`Left`/`Right`/`BTab`/`Home`/`End`/`PPage`/`NPage`/`F1`–`F12`), and `&lt;Event&gt;&lt;Button&gt;&lt;Region&gt;` mouse tokens (`MouseDown1Pane`, `MouseUp1Status`, `MouseDrag1Border`, `DoubleClick1Pane`, `WheelUpPane`, etc.) (deferred until after the MVP). Extended keyboard reporting MUST support `extended-keys` (`off` default, `on` honoring application mode 1/2 requests, `always` forcing mode 1) and `extended-keys-format` (`xterm` default or `csi-u`), while auditing user bindings through the collision checker so reserved OS chords appear in Settings (deferred until after the MVP).</VMX-TMX-005-RULE></p>
+      <VMX-TMX-005-S1 title="bind-key flags, mouse grammar, and extended-keys options behave per tmux manual" kind="scenario" key="VMX-TMX-005-S1">
+        <list ordered="false">
+          <item>**WHEN** User runs `bind-key -T prefix -r -N 'reload' r source-file ~/.config/vibemux/vibemux.conf`, `bind-key -n MouseDown1Pane select-pane -t =`, `bind-key -n C-Left previous-window`, `set-option -s extended-keys on`, and `set-option -s extended-keys-format csi-u` (deferred until after the MVP).</item>
+          <item>**THEN** Prefix r binds with repeat flag and note, `MouseDown1Pane` binds in `root`, `C-Left` triggers a Settings collision advisory, and modified keys report in `csi-u` format when requested (deferred until after the MVP).</item>
+        </list>
+      </VMX-TMX-005-S1>
+    </VMX-TMX-005>
+    <VMX-TMX-006 title="Wave 2 option commands, customize-mode, lifecycle options, and full format catalog" kind="req" key="VMX-TMX-006">
+      <p><VMX-TMX-006-RULE fact="true" status="spec/plan">In Wave 2, `vibemux` MUST complete all 7 option/environment commands with official aliases from the tmux manual at revision `0731f0dc`: `set-option`/`set`, `set-window-option`/`setw`, `show-options`/`show`, `show-window-options`/`showw`, `set-environment`/`setenv`, `show-environment`/`showenv`, and `customize-mode` (supporting `-k` to kill the pane when the mode is exited, `-N` to start without option information, `-y` to disable confirmation prompts, `-Z` to zoom the pane, `-F &lt;format&gt;`, `-f &lt;filter&gt;`, and `-t &lt;target-pane&gt;`, browsing and editing pane/window/session/global options with `Enter` and resetting with d) (deferred until after the MVP). Lifecycle, alert, and switcher-style options MUST honor defaults and values from the tmux manual at revision `0731f0dc`: `exit-empty` (`on` default: server exits when no sessions remain; `off` keeps server alive), `exit-unattached` (`off` default; `on` exits server when no clients remain attached), `automatic-rename` (`on`), `remain-on-exit` (`off` default, `on`, `failed`, `key`, `failed-key`), `monitor-activity` (`off`), `monitor-silence` (`0` seconds), and `switch-mode-match-style` (style of characters matched by the filter in `switch-mode`), alongside the full `#{...}` format catalog, shorthand fields (`#S`, `#I`, `#P`), shell format jobs `#(...)`, and style directives `#[...]` (deferred until after the MVP).</VMX-TMX-006-RULE></p>
+      <VMX-TMX-006-S1 title="exit-empty, exit-unattached, monitor-silence, and customize-mode follow tmux defaults" kind="scenario" key="VMX-TMX-006-S1">
+        <list ordered="false">
+          <item>**WHEN** Run `setw -g monitor-silence 30`, `set-option -s exit-empty off`, `set-option -s exit-unattached on`, and open `customize-mode -Z -f '#{==:#{option_name},mouse}'` (deferred until after the MVP).</item>
+          <item>**THEN** With `exit-empty off` the server survives closing the last session while `exit-unattached on` exits when the last client detaches, `#{window_silence_flag}` reports `1` after 30 s, and zoomed `customize-mode` lists `mouse` for interactive edit with `Enter` (deferred until after the MVP).</item>
+        </list>
+      </VMX-TMX-006-S1>
+    </VMX-TMX-006>
+    <VMX-TMX-007 title="Wave 2 and Wave 4 terminal protocol extensions (alt-screen, focus, paste, OSC 8, sixel)" kind="req" key="VMX-TMX-007">
+      <p><VMX-TMX-007-RULE fact="true" status="spec/plan">`vibemux` MUST implement terminal protocol parity beyond Wave 1 `DECSET 2026` synchronized output (spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core.xml#VMX-DESK-008): (a) Wave 2 alternate-screen detection (`DECSET 1049`/`47`/`1047`) routing wheel scroll to scrollback in normal screen and to the application in alternate screen (deferred until after the MVP); (b) Wave 2 `focus-events` (`off` default; when `on`, requests `DECSET 1004` from the outer terminal and forwards `CSI I` focus-in / `CSI O` focus-out sequences to focused panes) (deferred until after the MVP); (c) Wave 2 bracketed paste (`DECSET 2004`, wrapping pasted bytes in `ESC [200~` and `ESC [201~`) and OSC 8 hyperlinks (`ESC ]8;params;uri ST`, preserving URI/id metadata per cell and emitting links when supported) (deferred until after the MVP); and (d) Wave 4 sixel graphics (`DCS P1;P2;P3 q ... ST`, decoding or passing sixel payloads clipped to pane bounds according to outer terminal capability) (deferred until after the MVP).</VMX-TMX-007-RULE></p>
+      <VMX-TMX-007-S1 title="Focus events, bracketed paste, OSC 8 hyperlinks, and sixel graphics behave per protocol" kind="scenario" key="VMX-TMX-007-S1">
+        <list ordered="false">
+          <item>**WHEN** Enable `set-option -s focus-events on` and switch pane focus, paste text into a `DECSET 2004` pane, emit an OSC 8 hyperlink `ESC ]8;;https://example.com ST`, and render a sixel image inside a clipped pane (deferred until after the MVP).</item>
+          <item>**THEN** Switching focus emits `CSI O` to the old pane and `CSI I` to the new pane, paste wraps in `ESC [200~` / `ESC [201~`, the OSC 8 URI persists on its cells, and the sixel image clips to pane bounds (deferred until after the MVP).</item>
+        </list>
+      </VMX-TMX-007-S1>
+    </VMX-TMX-007>
+    <VMX-TMX-008 title="Wave 2 layout presets, spread-panes, respawn-window, synchronize-panes, and Wave 4 pane commands" kind="req" key="VMX-TMX-008">
+      <p><VMX-TMX-008-RULE fact="true" status="spec/plan">Completing layout and pane commands from the tmux manual at revision `0731f0dc` with explicit wave assignments: (a) **Wave 2:** all 3 layout commands (`select-layout`/`selectl` with `-n`/`-p`/`-o`/`-E`, `next-layout`/`nextl`, `previous-layout`/`prevl`) supporting all 7 presets (`even-horizontal`, `even-vertical`, `main-horizontal`, `main-horizontal-mirrored`, `main-vertical`, `main-vertical-mirrored`, `tiled`) with `main-pane-width`/`main-pane-height`, non-topology-changing sibling equalization (`select-layout -E` / `Ctrl+B E` spreading sibling panes evenly without altering split structure), `respawn-window`/`respawnw`, and `synchronize-panes` (`off` default; when `on`, broadcasts input to all panes paired with the visual broadcast banner) (deferred until after the MVP); and (b) **Wave 4:** `new-pane`/`newp` (floating/modal pane creation with `-x`/`-y`/`-X`/`-Y`/`-T`/`-B`), `move-pane`/`movep`, and `clock-mode` (deferred until after the MVP).</VMX-TMX-008-RULE></p>
+      <VMX-TMX-008-S1 title="select-layout -E equalizes sibling panes, mirrored presets apply, and synchronize-panes broadcasts" kind="scenario" key="VMX-TMX-008-S1">
+        <list ordered="false">
+          <item>**WHEN** Run `select-layout main-vertical-mirrored`, resize a pane unevenly then run `select-layout -E`, and run `set-window-option synchronize-panes on` and type `uname` (deferred until after the MVP).</item>
+          <item>**THEN** Main pane aligns right under `main-vertical-mirrored`, `select-layout -E` equalizes sibling sizes without changing split topology, and `synchronize-panes` sends `uname` to every pane with the broadcast banner visible (deferred until after the MVP).</item>
+        </list>
+      </VMX-TMX-008-S1>
+    </VMX-TMX-008>
+    <VMX-TMX-009 title="Wave 3 configuration file (~/.config/vibemux/vibemux.conf), directives, and ~/.tmux.conf import" kind="req" key="VMX-TMX-009">
+      <p><VMX-TMX-009-RULE fact="true" status="spec/plan">In Wave 3, `vibemux` MUST read its canonical user configuration file `~/.config/vibemux/vibemux.conf` in the tmux command language supporting `source-file`/`source`, parse-time `%if`/`%elif`/`%else`/`%endif` conditionals, `NAME=value`, and `%hidden NAME=value` (deferred until after the MVP). On user request, `vibemux` MUST import `~/.tmux.conf` non-destructively into `~/.config/vibemux/vibemux.conf`, previewing mapped options and highlighting any conflicts with `vibemux` keys or defaults before applying (deferred until after the MVP).</VMX-TMX-009-RULE></p>
+      <VMX-TMX-009-S1 title="Importing ~/.tmux.conf previews mapped options and writes ~/.config/vibemux/vibemux.conf without altering ~/.tmux.conf" kind="scenario" key="VMX-TMX-009-S1">
+        <list ordered="false">
+          <item>**WHEN** User requests importing `~/.tmux.conf` containing `set -g prefix C-a` and `set -g mouse on` (deferred until after the MVP).</item>
+          <item>**THEN** Import previews the mapped directives and highlights the leader conflict before writing `~/.config/vibemux/vibemux.conf`, leaving `~/.tmux.conf` unmodified (deferred until after the MVP).</item>
+        </list>
+      </VMX-TMX-009-S1>
+    </VMX-TMX-009>
+    <VMX-TMX-010 title="Wave 3 hooks, shell jobs (run-shell, if-shell, wait-for), and tpm plugin compatibility" kind="req" key="VMX-TMX-010">
+      <p><VMX-TMX-010-RULE fact="true" status="spec/plan">In Wave 3, `vibemux` MUST implement both tmux hook commands (`set-hook`, `show-hooks`) across standard lifecycle and resize events (`after-new-session`, `after-new-window`, `after-split-window`, `client-attached`, `client-detached`, `client-resized`, `window-resized`, `pane-resized`, `pane-exited`, `window-renamed`) and the 3 shell/job synchronization commands with official aliases from the tmux manual at revision `0731f0dc`: (a) `run-shell`/`run` (`-b` background, `-C` tmux command, `-E` redirecting stderr to stdout instead of ignoring stderr, `-c &lt;dir&gt;`, `-d &lt;delay&gt;`, `-t &lt;target&gt;`, capturing stdout and surfacing non-zero exit codes); (b) `if-shell`/`if` (`-b` background, `-F` format condition rather than `/bin/sh`, executing the first command on zero/truthy status and optional second false-branch command on non-zero/falsy status); and (c) `wait-for`/`wait` (bare channel wait woken by `-S` signal, and mutual-exclusion `-L` lock blocking concurrent lockers until `-U` unlock), running background jobs so standard `tpm` plugins work unmodified (deferred until after the MVP).</VMX-TMX-010-RULE></p>
+      <VMX-TMX-010-S1 title="if-shell false branch, wait-for lock/signal, run-shell exit code, and set-hook execute cleanly" kind="scenario" key="VMX-TMX-010-S1">
+        <list ordered="false">
+          <item>**WHEN** Register `set-hook -g after-new-window 'display-message created'`, run `if-shell -F '#{==:1,2}' 'display-message yes' 'display-message no'`, lock channel `ch` with `wait-for -L ch` then unlock with `wait-for -U ch`, and run `run-shell 'exit 7'` (deferred until after the MVP).</item>
+          <item>**THEN** Hook displays `created`, `if-shell` executes the false branch (`no`), `wait-for -L` blocks a second locker until `-U` unlocks `ch`, and `run-shell` reports exit status 7 (deferred until after the MVP).</item>
+        </list>
+      </VMX-TMX-010-S1>
+    </VMX-TMX-010>
+    <VMX-TMX-011 title="Wave 3 tmux control mode (-C and -CC) with full record set and flow control" kind="req" key="VMX-TMX-011">
+      <p><VMX-TMX-011-RULE fact="true" status="spec/plan">In Wave 3, `vibemux` MUST support tmux control mode (`vibemux -C` and `vibemux -CC` with `attach-session` / `new-session`), emitting the complete control-mode record set (`%begin`/`%end`/`%error`, `%output`, `%extended-output`, `%window-add`, `%window-close`, `%session-changed`, `%layout-change`, `%pause`, `%continue`, `%exit`) and supporting `refresh-client -A/-B/-C/-r` flow control so iTerm2-style external integrations work cleanly (deferred until after the MVP).</VMX-TMX-011-RULE></p>
+      <VMX-TMX-011-S1 title="Control mode client receives structured %begin/%end responses and respects flow control" kind="scenario" key="VMX-TMX-011-S1">
+        <list ordered="false">
+          <item>**WHEN** Attach with `vibemux -CC attach-session -t app`, enable pause-after flow control via `refresh-client -f pause-after=5`, and send `list-windows` (deferred until after the MVP).</item>
+          <item>**THEN** Server responds wrapped in `%begin` and `%end` control-mode markers and emits `%pause`/`%continue` when a pane outruns the client (deferred until after the MVP).</item>
+        </list>
+      </VMX-TMX-011-S1>
+    </VMX-TMX-011>
+    <VMX-TMX-012 title="Wave 2 and Wave 3 session groups, marked pane, linked windows, modals, prompts, and pipe-pane" kind="req" key="VMX-TMX-012">
+      <p><VMX-TMX-012-RULE fact="true" status="spec/plan">Completing documented interactive and multi-session commands from the tmux manual at revision `0731f0dc` with explicit wave assignments: (a) **Wave 2:** session groups (`new-session -t &lt;group&gt;` sharing the window list while keeping an independent active window per session, reporting `#{session_group}` and `#{session_grouped}`), linked windows (`link-window`/`linkw`, `unlink-window`/`unlinkw`), single server-wide marked pane (`select-pane -m` sets the mark, `select-pane -M` clears it, exposing `#{pane_marked}`/`#{pane_marked_set}` and acting as the default source pane for `swap-pane` and `join-pane`), `find-window`/`findw`, `command-prompt`, `confirm-before`/`confirm`, `list-commands`/`lscm`, and `show-messages`/`showmsgs` (deferred until after the MVP); and (b) **Wave 3:** `pipe-pane`/`pipep`, `choose-tree`, `choose-client`, `switch-mode` (fuzzy interactive session/window/file chooser supporting `-s` sessions default, `-w` windows, `-f &lt;path&gt;` file choices, `-F &lt;format&gt;`, `-O &lt;order&gt;` (`index`/`name`/`activity`), `-r` reverse sort, `-k` kill pane on exit, `-Z` zoom, `-t &lt;target-pane&gt;`, and optional `[command]` defaulting to `switch-client -Zt '%%'`, styled via `switch-mode-match-style`), `display-menu`/`menu`, `display-popup`/`popup`, `show-prompt-history`/`showphist`, and `clear-prompt-history`/`clearphist` (deferred until after the MVP).</VMX-TMX-012-RULE></p>
+      <VMX-TMX-012-S1 title="Session groups share windows independently, marked pane drives swap-pane, and pipe-pane streams output" kind="scenario" key="VMX-TMX-012-S1">
+        <list ordered="false">
+          <item>**WHEN** Create grouped session `new-session -d -t app -s peer`, mark `%1` with `select-pane -m` then run `swap-pane` from `%2` and clear with `select-pane -M`, link a window with `link-window`, and run `pipe-pane -t %1 'cat &gt;&gt; /tmp/session.capture'` (deferred until after the MVP).</item>
+          <item>**THEN** `app` and `peer` report `#{session_grouped} == 1` and `#{session_group} == app` with independent active windows, `swap-pane` uses marked `%1` as default source while `select-pane -M` clears `#{pane_marked}`, and `/tmp/session.capture` receives `%1` output cleanly (deferred until after the MVP).</item>
+        </list>
+      </VMX-TMX-012-S1>
+    </VMX-TMX-012>
+    <VMX-TMX-013 title="Wave 3 tmux command language grammar, quoting, brace blocks, and command queue" kind="req" key="VMX-TMX-013">
+      <p><VMX-TMX-013-RULE fact="true" status="spec/plan">In Wave 3, the tmux command parser and execution engine MUST support the full command language of the tmux manual at revision `0731f0dc`: `;`-separated command sequences, `{ ... }` nested brace command blocks, single-quoted literal strings, double-quoted strings with `$NAME`/`${NAME}` environment, `~`/`~user` tilde, and backslash/octal/Unicode (`\e`, `\n`, `\r`, `\t`, `\ooo`, `\uXXXX`, `\uXXXXXXXX`) escapes, line continuations, `#` comments, full target selectors (`{start}`, `{end}`, `{last}`, `{current}`, `{active}`, `{mouse}`, `{marked}`, `{top-left}`, `{up-of}`/`{down-of}`/`{left-of}`/`{right-of}`), and FIFO per-client command-queue semantics with deferred waits for interactive prompts, popups, and shell jobs (deferred until after the MVP).</VMX-TMX-013-RULE></p>
+      <VMX-TMX-013-S1 title="Nested brace block, lowercase Unicode escape, and deferred command queue execute in order" kind="scenario" key="VMX-TMX-013-S1">
+        <list ordered="false">
+          <item>**WHEN** Execute `if-shell -F '#{==:1,1}' { new-window -n next ; display-message "\u2713 ready" }` on a client command queue (deferred until after the MVP).</item>
+          <item>**THEN** The brace block parses without double-escaping quotes, `\u2713` decodes to the checkmark glyph, and `new-window` followed by `display-message` runs in strict FIFO queue order (deferred until after the MVP).</item>
+        </list>
+      </VMX-TMX-013-S1>
+    </VMX-TMX-013>
+    <VMX-TMX-014 title="Wave 2 tmux pain-point solutions: Escape latency, true-color diagnostics, and SSH clipboard" kind="req" key="VMX-TMX-014">
+      <p><VMX-TMX-014-RULE fact="true" status="spec/plan">Beyond tmux defaults, `vibemux` MUST solve three recurring tmux pain points (VISION §5): (a) **Wave 2 Escape latency:** default server `escape-time` MUST be `10` ms (overridable via `set-option -s escape-time &lt;ms&gt;`, eliminating tmux's legacy 500 ms `Esc` delay in modal editors) (deferred until after the MVP); (b) **Wave 2 true-color diagnostics:** provide built-in capability diagnostics inspecting outer `TERM`, `COLORTERM`, terminfo RGB/Tc support, and resolved visual tier (`T3`/`T0`) with actionable remediation hints when true color is degraded (deferred until after the MVP); and (c) **Wave 2 clipboard over SSH:** support `set-clipboard` (`on`, `external` default, `off`) and explicit local/remote OSC 52 clipboard routing with visible capability feedback when the outer terminal blocks clipboard writes (deferred until after the MVP).</VMX-TMX-014-RULE></p>
+      <VMX-TMX-014-S1 title="Default escape-time is 10 ms, diagnostics report true-color status, and SSH OSC 52 sets local clipboard" kind="scenario" key="VMX-TMX-014-S1">
+        <list ordered="false">
+          <item>**WHEN** Query `show-options -s escape-time`, run true-color capability diagnostics under `TERM=xterm` without `COLORTERM`, and copy text over SSH with `set-clipboard external` (deferred until after the MVP).</item>
+          <item>**THEN** `escape-time` defaults to `10` ms, diagnostics report degraded tier with `COLORTERM=truecolor` remediation hint, and SSH copy emits OSC 52 to the local outer terminal with feedback if blocked (deferred until after the MVP).</item>
+        </list>
+      </VMX-TMX-014-S1>
+    </VMX-TMX-014>
+    <VMX-TMX-015 title="Wave 4 server access control, locking, and client suspension commands" kind="req" key="VMX-TMX-015">
+      <p><VMX-TMX-015-RULE fact="true" status="spec/plan">In Wave 4, `vibemux` MUST complete the remaining server access and locking commands with official aliases from the tmux manual at revision `0731f0dc`: `server-access` (`-a`/`-d`/`-g`/`-l`/`-r`/`-w` multi-user and group socket access control), `lock-server`/`lock`, `lock-session`/`locks`, `lock-client`/`lockc`, and `suspend-client`/`suspendc` (deferred until after the MVP).</VMX-TMX-015-RULE></p>
+      <VMX-TMX-015-S1 title="lock-client invokes lock command and server-access lists permitted users" kind="scenario" key="VMX-TMX-015-S1">
+        <list ordered="false">
+          <item>**WHEN** Run `server-access -l` and `lock-client` with `lock-command` configured (deferred until after the MVP).</item>
+          <item>**THEN** `server-access -l` prints the socket access list and `lock-client` locks the attached client until authentication succeeds (deferred until after the MVP).</item>
+        </list>
+      </VMX-TMX-015-S1>
+    </VMX-TMX-015>
+  </VMX-TMX-SEC>
+</spec>

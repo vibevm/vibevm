@@ -13,4 +13,409 @@
   <NESTING title="Nesting">
     <p>Increment VIBE_MUX_DEPTH and pass VIBE_MUX_PARENT_ID and VIBE_MUX_PANE to children. Reject cyclic_attach before binding an ancestor. F12 toggles pass-through; only the unlock key stays local. The one-shot exit chord writes byte 0x1d. Encode SGR coordinates from the pane origin, one-based, with Shift 4, Alt 8 and Control 16; report free motion in mode 1003. Reply to terminal queries only on the originating PTY. Keep separate keyboard stacks for each grid and skip duplicate resizes. Cap outbound OSC 52 at 64 KiB raw and inbound at 128 KiB encoded; refuse reads. A nested alternate-screen OSC 133 completion must not complete the outer command.</p>
   </NESTING>
+  <DESKTOP title="Desktop layers">
+    <p><VMX-DESK-SEC-RULE fact="true" status="impl/work">Defines the eight-layer terminal desktop-environment architecture of `vibemux` with strict downward-only dependencies across `vibe-mux`, `vibe-tui-kit`, `vibe-app`, and `vibemux`, compositor layer ordering and exclusive zones, shell panic isolation, shared split-tree geometry, swappable window-manager policy, native Windows host parity, shared UI library extraction, per-layer verification gates, and companion binary distribution. Today, all eight layers, downward-only Cargo and AST boundaries, compositor layer ordering, exclusive zones, row/cell diff encoding with DECSET 2026 synchronized output, shell panic restart, merged split tree, and companion packaging run in production, while GUI and remote client compositors, control-mode server event subscriptions, snap-preview composition, and full shared search/stage/rail extraction remain unfinished.</VMX-DESK-SEC-RULE></p>
+    <VMX-DESK-001 title="Eight-layer desktop stack with downward-only dependencies" kind="req" key="VMX-DESK-001">
+      <p><VMX-DESK-001-RULE fact="true" status="impl/done">`vibemux` MUST separate responsibilities into eight strictly ordered layers whose imports point downward only: (1) applications and surfaces in UI-free `vibe-mux` owning PTY or ConPTY handles, terminal emulator grids, and snapshots; (2) display server and protocol in `vibe-mux` owning the authoritative model of sessions, desktops, windows, clients, options, and the command bus; (3) pure zero-I/O window manager in `vibe-mux` computing policy geometry; (4) compositor library in `vibemux` composing per-client frames without mutating server or window-manager state; (5) graphical shell in `vibemux` rendering over immutable snapshots using `vibe-tui-kit` primitives exclusively and mutating model state only through emitted commands; (6) input routing in `vibemux` translating keyboard and pointer events into shell actions, bus commands, or pane bytes; (7) services in `vibemux` and `vibe-app` providing settings, session history, alerts, clipboard shelf, and launcher catalog without direct PTY or compositor access; and (8) outputs and clients in `vibemux` wiring terminal drivers, CLI transport, and in-server host composition without layout logic. Automated Cargo crate boundaries and AST import checks MUST reject any upward or forbidden cross-layer dependency and keep every source file under 600 lines with `#![deny(unsafe_code)]`.</VMX-DESK-001-RULE></p>
+      <VMX-DESK-001-S1 title="Downward-only boundary rejects upward imports between layers" kind="scenario" key="VMX-DESK-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Layer-architecture verification scans all source modules of `vibe-mux`, `vibe-tui-kit`, and `vibemux`, checking the window-manager module for I/O or server imports and the graphical shell for direct server mutation or raw UI styling outside `vibe-tui-kit`.</item>
+          <item>**THEN** Zero upward or forbidden side imports exist, the window manager has zero filesystem, network, process, or I/O imports, the graphical shell has zero raw-UI exemptions, and every module file is under 600 lines.</item>
+        </list>
+      </VMX-DESK-001-S1>
+    </VMX-DESK-001>
+    <VMX-DESK-002 title="Authoritative server with distinct object identities and operation separation" kind="req" key="VMX-DESK-002">
+      <p><VMX-DESK-002-RULE fact="true" status="impl/done">The display server MUST be the single authoritative owner of every session (`$N`), desktop (`@N`, tmux window), window (`%N`, tmux pane), window link, client, paste buffer, and terminal surface, while each client owns its presentation state (ribbon visibility, overviews, search panel, viewport). Viewing, focusing, attaching, resizing, and sending input MUST be distinct operations so inspecting or previewing any window never resizes a PTY, never changes focus, and never clears activity state.</VMX-DESK-002-RULE></p>
+      <VMX-DESK-002-S1 title="Distinct server identities and read-only snapshot isolation" kind="scenario" key="VMX-DESK-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Server holds session `$1` with desktop `@1` and windows `%1` and `%2`; client 1 requests a model snapshot and overview preview while client 2 holds active focus on `%1`.</item>
+          <item>**THEN** Snapshot returns detached immutable copies of `$1`, `@1`, `%1`, and `%2`; neither `%1` nor `%2` receives a PTY resize, focus change, or input bytes.</item>
+        </list>
+      </VMX-DESK-002-S1>
+    </VMX-DESK-002>
+    <VMX-DESK-003 title="Compositor layer ordering and exclusive-zone reservation" kind="req" key="VMX-DESK-003">
+      <p><VMX-DESK-003-RULE fact="true" status="impl/work">The compositor MUST render layers in strict back-to-front order: `Background` (wallpaper), visible windows sorted by ascending `z_order` (with optional snap preview behind the dragged window), `Bottom` (Dock), `Top` (slim bar and pinned ribbon), and `Overlay` (auto-hide ribbon, menus, overviews, switcher, search, HUD). Shell surfaces MUST declare `ExclusiveZones` (top, bottom, left, right), and the window manager MUST compute the desktop work area by subtracting those zones from the outer display rectangle before placing windows. In T3, an overlay with `opacity_dim` enabled MUST dim the scene beneath it; in T0, the compositor MUST strip all color attributes so zero 24-bit RGB escapes are emitted. Today, five-layer composition, ExclusiveZones subtraction, T3 overlay dimming, and T0 zero-RGB rendering run in production, while snap-preview rendering behind a dragged window is not yet wired in the live host.</VMX-DESK-003-RULE></p>
+      <VMX-DESK-003-S1 title="Exclusive zones shrink work area while overlays preserve it" kind="scenario" key="VMX-DESK-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Outer terminal is 120×36; slim bar declares `top = 1` on `Top`, tiled Dock declares `bottom = 1` on `Bottom`, and auto-hide ribbon opens on `Overlay` with `exclusive_zone = 0`.</item>
+          <item>**THEN** Window-manager work area is `x=0, y=1, width=120, height=34`; the auto-hide ribbon overlays rows 0..7 without changing the work area, and T0 frame encoding emits zero RGB color sequences.</item>
+        </list>
+      </VMX-DESK-003-S1>
+    </VMX-DESK-003>
+    <VMX-DESK-004 title="Shell panic isolation and clean restart without dropping sessions" kind="req" key="VMX-DESK-004">
+      <p><VMX-DESK-004-RULE fact="true" status="impl/done">The graphical shell MUST execute event handling and frame rendering over a cloned immutable model snapshot inside an unwind boundary with isolated shell state. If any shell component panics during a frame tick, the host MUST discard the damaged shell state, increment the restart counter, reset shell and input state to defaults, emit zero partial bus commands from the failed tick, display the notice "Shell restarted · Ctrl+B" / «Оболочка перезапущена · Ctrl+B», and keep the server, all sessions, and every child PTY running uninterrupted.</VMX-DESK-004-RULE></p>
+      <VMX-DESK-004-S1 title="Shell panic recovers with restart notice and live PTYs intact" kind="scenario" key="VMX-DESK-004-S1">
+        <list ordered="false">
+          <item>**WHEN** Interactive client renders a frame during which a shell component panics after pushing a draft bus command into the frame outbox.</item>
+          <item>**THEN** The panic is caught, zero bus commands from the failed tick are dispatched, shell restart count increments by 1, the top bar displays "Shell restarted · Ctrl+B" / «Оболочка перезапущена · Ctrl+B», and all running PTYs remain attached and responsive.</item>
+        </list>
+      </VMX-DESK-004-S1>
+    </VMX-DESK-004>
+    <VMX-DESK-005 title="Single merged split tree shared across vibemux and vibevm Desk" kind="req" key="VMX-DESK-005">
+      <p><VMX-DESK-005-RULE fact="true" status="impl/work">Tiled split layout MUST use the single merged binary split tree (`SplitNode`) in `vibe-mux` supporting configurable `divider_cells` (1 cell in tiled `vibemux` mode, 0 cells in borderless `vibe-cli` stage panes), directional focus, ratio dragging, equalization, zoom stack, and bounded undo/redo history, with no duplicate split-tree implementation elsewhere in the workspace. Today, the merged SplitNode tree and divider_cells geometry run in both vibemux and vibe-cli, while the shared split undo/redo Layout wrapper in vibe-mux has no production callers (vibe-cli keeps its own undo/redo stack).</VMX-DESK-005-RULE></p>
+      <VMX-DESK-005-S1 title="Shared SplitNode computes tiled vs borderless geometry deterministically" kind="scenario" key="VMX-DESK-005-S1">
+        <list ordered="false">
+          <item>**WHEN** A horizontal 50/50 split tree of leaves 1 and 2 is laid out in a 100×30 rectangle with (a) tiled 1-cell divider mode and (b) borderless 0-cell divider mode.</item>
+          <item>**THEN** (a) emits two panes of width 50 and 49 separated by a 1-column divider at x=50; (b) emits two contiguous panes of width 50 and 50 with zero divider gap.</item>
+        </list>
+      </VMX-DESK-005-S1>
+    </VMX-DESK-005>
+    <VMX-DESK-006 title="Shared terminal UI kit and swappable window-manager policy" kind="req" key="VMX-DESK-006">
+      <p><VMX-DESK-006-RULE fact="true" status="impl/work">Shared terminal UI primitives (T3/T0 semantic theme tokens, 1-cell glyphs, ribbon, slim bar, window frame, modal scrim, HUD toast, physical keymap bridge, shortcut collision auditor, plus shared action catalogue, search everywhere, stage, and rail extracted from `vibevm` Desk) MUST live in `vibe-tui-kit`, free of `vibe-core` and `vibe-agents`, and be consumed by both `vibemux` and `vibe-cli`. Window-manager policies (tiled, grid, and floating) MUST implement one swappable `WmPolicy` interface, and the compositor library MUST remain reusable by in-server terminal hosts now and by separate GUI or remote clients (deferred until after the MVP). Today, theme tokens, glyphs, ribbon, slim bar, window frame, modal scrim, HUD toast, keymap bridge, collision auditor, and the swappable WmPolicy interface run in production, while shared action catalogue, search everywhere, stage, and rail extraction into vibe-tui-kit and external GUI or remote compositors are not yet built.</VMX-DESK-006-RULE></p>
+      <VMX-DESK-006-S1 title="Swappable window-manager policies arrange the same work area without I/O" kind="scenario" key="VMX-DESK-006-S1">
+        <list ordered="false">
+          <item>**WHEN** Work area 120×34 is arranged through the tiled, grid, and floating window-manager policies for windows 1 and 2.</item>
+          <item>**THEN** Each policy reports its own desktop mode (`Tiled`, `Grid`, `Floating`) and returns valid back-to-front window placements inside 120×34 without performing any I/O.</item>
+        </list>
+      </VMX-DESK-006-S1>
+    </VMX-DESK-006>
+    <VMX-DESK-007 title="Independent companion binary shipped through the vibevm installer" kind="req" key="VMX-DESK-007">
+      <p><VMX-DESK-007-RULE fact="true" status="impl/done">`vibemux` MUST ship as its own standalone application binary (`vibemux` on Unix, `vibemux.exe` on Windows) through the `vibevm` distribution manifest, installer, and `vvm` instance manager, while `vibevm` MUST remain runnable without `vibemux` installed and `vibemux` MUST run independently without requiring a live `vibe` daemon.</VMX-DESK-007-RULE></p>
+      <VMX-DESK-007-S1 title="Companion binary builds and runs standalone without vibe runtime" kind="scenario" key="VMX-DESK-007-S1">
+        <list ordered="false">
+          <item>**WHEN** Invoke `vibemux -L test-iso -f /dev/null new-session -d -s solo` in an environment with no running `vibe` server and check `vvm` companion lookup for `vibemux`.</item>
+          <item>**THEN** `vibemux` starts its own isolated multiplexer server and creates session `solo` with exit code 0, and `vvm` resolves the companion `vibemux` executable path.</item>
+        </list>
+      </VMX-DESK-007-S1>
+    </VMX-DESK-007>
+    <VMX-DESK-008 title="Native Windows ConPTY host, compositor damage tracking, events, and per-client capabilities" kind="req" key="VMX-DESK-008">
+      <p><VMX-DESK-008-RULE fact="true" status="impl/work">`vibemux` MUST run natively on Windows through ConPTY with identical server semantics and without requiring WSL or Cygwin. Every attached terminal MUST act as an output with its own size, visual tier (`T3`/`T0`), and capabilities; the display server protocol MUST carry command execution and shared framing for interactive clients and CLI invocations, extending to server event subscriptions and control-mode framing (deferred until after the MVP). The compositor MUST perform damage tracking by comparing each new frame against the previously encoded buffer, skipping unchanged rows and cells and repainting the full screen on size or capability changes, and MUST wrap emitted frames in synchronized output (`DECSET 2026`, `ESC [?2026h` / `ESC [?2026l`). Today, native Windows ConPTY server execution, per-client size/tier tracking, shared interactive and CLI protocol framing, row/cell diff damage tracking, and DECSET 2026 synchronized output wrapping run in production, while server event subscriptions for control mode are not yet implemented.</VMX-DESK-008-RULE></p>
+      <VMX-DESK-008-S1 title="Windows host runs native ConPTY sessions with damage tracking and DECSET 2026 wrapping" kind="scenario" key="VMX-DESK-008-S1">
+        <list ordered="false">
+          <item>**WHEN** On native Windows without WSL or Cygwin, two clients attach to the same session — client 1 in T3 at 120×36 and client 2 in T0 at 80×24 — while pane `%1` runs `cmd.exe` and updates only one row; control-mode event subscriptions are evaluated once built (deferred until after the MVP).</item>
+          <item>**THEN** Both clients attach to the same ConPTY pane with independent T3/T0 encoding and zero WSL or Cygwin dependency, and incremental frames emit only the dirty row wrapped in `ESC [?2026h` and `ESC [?2026l`.</item>
+        </list>
+      </VMX-DESK-008-S1>
+    </VMX-DESK-008>
+    <VMX-DESK-009 title="Per-layer verification gates across WM, compositor, shell, and server" kind="req" key="VMX-DESK-009">
+      <p><VMX-DESK-009-RULE fact="true" status="impl/work">Each architectural layer MUST be verified by its own dedicated automated test gate: (a) pure window-manager property tests running the resize storm and lossless round trips without opening a terminal; (b) compositor golden-frame tests checking layer order, dimming, letterboxing, and T0 zero-RGB; (c) graphical shell frame captures compared against mockups 01–22; and (d) display-server differential runs against real `tmux`. Today, pure WM property tests, compositor golden frames, automated shell captures, and Wave 1 Unix differential checks run in the repository, while visual sign-off against mockups 01-22 and full multi-OS tmux differential parity are not yet complete.</VMX-DESK-009-RULE></p>
+      <VMX-DESK-009-S1 title="All four layer test suites run independently against their layer boundaries" kind="scenario" key="VMX-DESK-009-S1">
+        <list ordered="false">
+          <item>**WHEN** Execute the WM property suite, compositor golden-frame suite, shell mockup frame-capture suite, and server tmux differential suite.</item>
+          <item>**THEN** WM tests run with zero PTY or terminal dependency, compositor tests lock exact cell grids and T0 zero-RGB, shell captures render mockups 01–22, and server differential tests match real `tmux`.</item>
+        </list>
+      </VMX-DESK-009-S1>
+    </VMX-DESK-009>
+  </DESKTOP>
+  <RESIZE title="Projection and terminal size">
+    <p><VMX-RSZ-SEC-RULE fact="true" status="impl/work">Defines the lossless intention-to-projection resize architecture of `vibemux`: outer-dimension size classes and responsive chrome, per-size-class arrangement memory, `20×4` tile minimums with progressive stack folding and Tiny mode, calm outer-terminal PTY resize pacing (`100 ms` quiet / `250 ms` max), width-aware scrollback reflow including Windows ConPTY history, pixel-dimension reporting (`CSI 14/16/18 t`), per-window fixed size, multi-client desktop sizing and 2-second hand-over, resize HUD feedback, tmux resize compatibility options and hooks, and resize acceptance budgets. Today, lossless projection, outer-dimension size classes, stacks, calm outer-terminal PTY pacing, width-aware reflow including ConPTY history, pixel reporting, multi-client 2-second hand-over, letterboxing, and synchronous Ctrl+B r take run in production, while per-size-class ArrangementMemory save and recall, the transient resize HUD overlay, interactive Lock desktop size, Fixed size menu toggle, and default-size option are not yet wired.</VMX-RSZ-SEC-RULE></p>
+    <VMX-RSZ-001 title="Lossless arrangement intention projected deterministically to cells" kind="req" key="VMX-RSZ-001">
+      <p><VMX-RSZ-001-RULE fact="true" status="impl/done">Each desktop MUST store its layout as a lossless `ArrangementIntention` (split-tree ratios, grid slots in rational grid units, or edge/center floating anchors) and compute terminal cell geometry into a pure `FrameProjection` on every frame using deterministic rounding. An outer terminal resize MUST NEVER write rounded or clamped cell coordinates back into the stored intention; only an explicit user edit (border drag, move, resize, layout change) may mutate the stored intention, so any round trip such as `200×60 → 60×20 → 200×60` and any sequence of intermediate resizes MUST produce a byte-identical final projection.</VMX-RSZ-001-RULE></p>
+      <VMX-RSZ-001-S1 title="Round trip across Compact and back restores exact geometry" kind="scenario" key="VMX-RSZ-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Tiled desktop with three panes (ratio 0.6 horizontal, 0.5 vertical on the right) is projected at 200×60, resized through 100 intermediate sizes down to 60×20, and returned to 200×60.</item>
+          <item>**THEN** The final `FrameProjection` at 200×60 matches the initial projection byte for byte and the stored split ratios remain unchanged.</item>
+        </list>
+      </VMX-RSZ-001-S1>
+    </VMX-RSZ-001>
+    <VMX-RSZ-002 title="Size classes from outer display dimensions and responsive chrome" kind="req" key="VMX-RSZ-002">
+      <p><VMX-RSZ-002-RULE fact="true" status="impl/work">The window manager MUST classify the outer display size before subtracting `ExclusiveZones` (preventing Dock oscillation at the 16-row boundary) into four size classes: "Wide" / «Широкий» (`cols &gt;= 160` and `rows &gt;= 16`), "Regular" / «Обычный» (`100 &lt;= cols &lt;= 159` and `rows &gt;= 16`), "Compact" / «Компактный» (`60 &lt;= cols &lt;= 99` and `rows &gt;= 16`), and "Tiny" / «Крошечный» (`cols &lt; 60` or `rows &lt; 16`). Chrome MUST adapt per class without altering the stored layout: the slim bar shortens desktop names to numbers then dots; the ribbon collapses to a single row of icons retaining KeyTips in Compact and Tiny; the Dock shows icons only in Compact and hides in Tiny; overviews reflow their card grids; and the search panel expands up to full width. Today, SizeClass classification and Dock Compact/Tiny collapse run in production, while the slim bar classifies widths via width-only BarWidth thresholds (110/80/48, ignoring rows &lt; 16) instead of outer SizeClass and the ribbon still draws full command titles rather than an icon-only row in Compact and Tiny.</VMX-RSZ-002-RULE></p>
+      <VMX-RSZ-002-S1 title="Outer dimensions classify boundaries cleanly before exclusive zones" kind="scenario" key="VMX-RSZ-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Classify outer sizes 160×40, 120×36, 66×20, 60×16, 59×20, and 100×15 with a 1-row top bar and 1-row bottom Dock.</item>
+          <item>**THEN** 160×40 is "Wide" / «Широкий», 120×36 is "Regular" / «Обычный», 66×20 and 60×16 are "Compact" / «Компактный» (single-row ribbon retaining KeyTips, icon-only Dock), and 59×20 and 100×15 are "Tiny" / «Крошечный» (Dock hidden).</item>
+        </list>
+      </VMX-RSZ-002-S1>
+    </VMX-RSZ-002>
+    <VMX-RSZ-003 title="Per-size-class arrangement memory with deterministic PaneId reconciliation" kind="req" key="VMX-RSZ-003">
+      <p><VMX-RSZ-003-RULE fact="true" status="spec/plan">Each desktop MUST maintain an `ArrangementMemory` keyed by `SizeClass` that saves the user's manual layout adjustments for that size class and recalls them when the display returns to that class, reconciling added, closed, or minimized windows deterministically by `PaneId` (preserving current membership and minimization over stale snapshots, and falling back to the live layout if a fixed grid cannot absorb newly added windows). When `window-size` is `manual` or after an explicit `resize-window`, arrangement memory MUST be disabled (`manual_size_lock = true`) for that desktop.</VMX-RSZ-003-RULE></p>
+      <VMX-RSZ-003-S1 title="Arrangement memory recalls monitor layout and reconciles new pane" kind="scenario" key="VMX-RSZ-003-S1">
+        <list ordered="false">
+          <item>**WHEN** User manually adjusts a 3-pane split on a `Wide` 200×60 display, shrinks to `Compact` 66×20, opens a fourth pane `%4`, then returns to `Wide` 200×60; separately sets `window-size manual` and resizes.</item>
+          <item>**THEN** Returning to `Wide` recalls the saved `Wide` ratios and splits in `%4` deterministically while keeping current minimized state; under `window-size manual`, saved arrangements are neither overwritten nor recalled.</item>
+        </list>
+      </VMX-RSZ-003-S1>
+    </VMX-RSZ-003>
+    <VMX-RSZ-004 title="Minimum tile size, progressive stack folding, floating clamp, and Tiny strip" kind="req" key="VMX-RSZ-004">
+      <p><VMX-RSZ-004-RULE fact="true" status="impl/work">Every tiled window MUST enforce a minimum size of 20 columns by 4 rows (`DEFAULT_MIN_TILE`). When a desktop narrows so a tile would fall below 20×4, the window manager MUST progressively fold tiles farthest in split-tree distance from the focused window into a "Stack" / «Стопка» tile displaying a tab strip and footer ("Stack · 2 windows" / «Стопка · 2 окна» for two stacked windows) while keeping the focused tile's space intact. Floating windows that would extend past the work area MUST slide back inside without altering their stored anchors. In "Tiny" / «Крошечный» mode (such as 40×11), only the focused window MUST render full-area above a single bottom status strip showing the active window title, dimensions, hidden window count (such as "2 more" / «ещё 2»), and `Ctrl+B ↓`. Today, minimum tile folding, stack headers and footers, floating clamp, and Tiny mode projection run in production, while Tiny strip rendering passes the desktop name rather than the active window title and paints over the bottom row of the active pane.</VMX-RSZ-004-RULE></p>
+      <VMX-RSZ-004-S1 title="Compact 66×20 folds non-focused panes into a stack and Tiny 40×11 shows one strip" kind="scenario" key="VMX-RSZ-004-S1">
+        <list ordered="false">
+          <item>**WHEN** Desktop with three tiled panes (focused pane 1 titled `nvim`) is projected at 66×20 and then at 40×11.</item>
+          <item>**THEN** At 66×20, pane 1 keeps its independent tile (&gt;= 20×4) and the other two panes fold into a `Stack` tile with a tab strip and footer; at 40×11, only pane 1 renders in rows 0..10 and row 10 shows the Tiny strip with `nvim`, `40×11`, hidden count 2 ("2 more" / «ещё 2»), and `Ctrl+B ↓`.</item>
+        </list>
+      </VMX-RSZ-004-S1>
+    </VMX-RSZ-004>
+    <VMX-RSZ-005 title="Calm outer-terminal PTY resize pacing, live content clipping/padding, and CLI flush" kind="req" key="VMX-RSZ-005">
+      <p><VMX-RSZ-005-RULE fact="true" status="impl/work">When the outer terminal changes size (OS window drag, snap animation, or font zoom — distinct from in-app window drag release-only resizing specified in spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M06-windows-dock-and-floating.xml#VMX-FLT-003), `vibemux` MUST redraw its chrome immediately and display each window's last rendered content clipped or padded with the window background while pacing PTY resize signals so each program receives its new size only after 100 ms of quiet, and at least once every 250 ms during a prolonged outer drag. Only windows whose cell size actually changed MUST receive a resize; hidden desktops MUST defer PTY resizes until shown; ribbon overlays and overview previews MUST emit zero PTY resizes; and explicit CLI resize or layout commands MUST flush pending PTY resizes synchronously without bypassing fixed-size locks or visibility rules. Today, calm outer-terminal 100 ms quiet / 250 ms max PTY resize pacing, live content clipping/padding, and synchronous CLI flush run in production, while the scheduler's visibility toggle has no production callers so hidden desktops do not defer PTY resizes.</VMX-RSZ-005-RULE></p>
+      <VMX-RSZ-005-S1 title="Outer-terminal resize burst paces PTY updates to 100 ms quiet or 250 ms max while CLI flushes immediately" kind="scenario" key="VMX-RSZ-005-S1">
+        <list ordered="false">
+          <item>**WHEN** Outer terminal resizes pane `%1` through 20 size updates 15 ms apart over 300 ms, then stays idle for 120 ms; separately a CLI `resize-pane -t %1 -x 50` executes.</item>
+          <item>**THEN** During the outer drag, the frame clips or pads last pane content immediately, at most one PTY resize fires at the 250 ms deadline, and one final resize fires 100 ms after the last update; the CLI `resize-pane` flushes immediately on the same turn.</item>
+        </list>
+      </VMX-RSZ-005-S1>
+    </VMX-RSZ-005>
+    <VMX-RSZ-006 title="Width-aware scrollback reflow, ConPTY history preservation, and mark integrity" kind="req" key="VMX-RSZ-006">
+      <p><VMX-RSZ-006-RULE fact="true" status="impl/done">Terminal grid resize MUST reflow soft-wrapped lines across width changes while keeping hard newlines intact, never splitting wide CJK or multi-column emoji glyphs (including VS16 sequences at the right margin), and relocating the active cursor, saved cursor, inline image row anchors, and column-anchored OSC 133 prompt marks (`A/B/C/D` with `;k=v` parameters) to their new coordinates. On Windows ConPTY (`pull = false` for live rows, leaving live-row redraw to ConPTY), `vibe-mux` MUST still preserve and width-reflow scrollback history. Alternate-screen applications MUST redraw on resize rather than reflowing scrollback.</VMX-RSZ-006-RULE></p>
+      <VMX-RSZ-006-S1 title="Ten width changes preserve CJK, emoji, and OSC 133 marks including ConPTY history" kind="scenario" key="VMX-RSZ-006-S1">
+        <list ordered="false">
+          <item>**WHEN** A pane buffer contains long ASCII lines, CJK text, VS16 emoji, and four OSC 133 marks; the grid resizes through 10 different widths and returns to the starting width (both POSIX `pull = true` and ConPTY `pull = false` scrollback mode).</item>
+          <item>**THEN** All soft-wrapped lines rejoin cleanly, zero wide glyphs are split, all four OSC 133 marks remain anchored to their original columns, and ConPTY scrollback history survives without truncation.</item>
+        </list>
+      </VMX-RSZ-006-S1>
+    </VMX-RSZ-006>
+    <VMX-RSZ-007 title="Pixel dimensions in TermSize and CSI 14/16/18 t replies" kind="req" key="VMX-RSZ-007">
+      <p><VMX-RSZ-007-RULE fact="true" status="impl/done">Every client viewport and child PTY size MUST carry whole-area pixel dimensions (`xpixel`, `ypixel`) in `TermSize`, probed from the outer terminal on attach (via `TIOCGWINSZ` or `CSI 16 t` on Unix and console font metrics on Windows) and updated on resize or font zoom, proportionally scaled to each pane's cell rect. The terminal emulator MUST answer `CSI 14 t` with window pixel height and width (`CSI 4 ; y ; x t`), `CSI 16 t` with cell pixel height and width (`CSI 6 ; ch ; cw t`), and `CSI 18 t` with character rows and columns (`CSI 8 ; rows ; cols t`).</VMX-RSZ-007-RULE></p>
+      <VMX-RSZ-007-S1 title="Terminal answers CSI 14 t, 16 t, and 18 t with scaled pane pixel metrics" kind="scenario" key="VMX-RSZ-007-S1">
+        <list ordered="false">
+          <item>**WHEN** Pane of size 80×24 has pixel area `xpixel = 640, ypixel = 384` (8×16 cell pixels) and receives `\x1b[14t`, `\x1b[16t`, and `\x1b[18t`.</item>
+          <item>**THEN** The emulator emits `\x1b[4;384;640t`, `\x1b[6;16;8t`, and `\x1b[8;24;80t` on that pane's PTY.</item>
+        </list>
+      </VMX-RSZ-007-S1>
+    </VMX-RSZ-007>
+    <VMX-RSZ-008 title="Per-window Fixed size lock with scroll or letterbox viewport" kind="req" key="VMX-RSZ-008">
+      <p><VMX-RSZ-008-RULE fact="true" status="impl/work">Each window MUST support a per-window "Fixed size" / «Фиксированный размер» option toggled from the green window menu. While fixed size is active, the calm resize scheduler MUST skip PTY resizes for that pane, the compositor MUST center and letterbox the frozen surface when the frame is larger or allow scrolling the frozen surface when the frame is smaller, and the window title bar MUST display a lock indicator (`🔒` in T3, `[!]` in T0) with "Fixed size" / «Фиксированный размер» (collapsing to `[!]` when narrow). The format variable `#{vibemux_pane_fixed_size}` MUST report `1` while active and `0` otherwise. Today, fixed-size PTY resize suppression and the format variable run in production, while the Fixed size menu item is omitted from the green window menu, the live surface host passes fixed_size false, and scrolling a smaller viewport over a fixed-size surface is not yet wired.</VMX-RSZ-008-RULE></p>
+      <VMX-RSZ-008-S1 title="Fixed-size window ignores outer resize, letterboxes when wider, and scrolls when narrower" kind="scenario" key="VMX-RSZ-008-S1">
+        <list ordered="false">
+          <item>**WHEN** Pane `%1` has fixed size 80×24 while the outer terminal changes (a) to 120×36 and (b) to 60×18.</item>
+          <item>**THEN** The scheduler emits zero PTY resizes for `%1`, `#{vibemux_pane_fixed_size}` evaluates to `1`, the title bar displays the lock badge with "Fixed size" / «Фиксированный размер», (a) letterboxes 80×24 inside 120×36, and (b) scrolls over the 80×24 surface inside 60×18.</item>
+        </list>
+      </VMX-RSZ-008-S1>
+    </VMX-RSZ-008>
+    <VMX-RSZ-009 title="Multi-client desktop sizing policy, 2-second hand-over, and size lock" kind="req" key="VMX-RSZ-009">
+      <p><VMX-RSZ-009-RULE fact="true" status="impl/work">Every attached client MUST act as an independent display: clients viewing different desktops MUST NEVER contend for size, with each desktop taking the size of the client showing it. When multiple eligible clients view the same desktop under `window-size latest`, the active client MUST own desktop size and ownership MUST NOT transfer to another client until the current owner has been idle for at least 2 seconds (a vibemux stability extension over immediate tmux transfer, recorded in the parity table); pressing `Ctrl+B r` (or running `refresh-client`) MUST transfer ownership and flush the PTY resize synchronously. View-only (`-r`) and `ignore-size` clients MUST NEVER take desktop size. Non-owner letterboxing and the amber owner banner follow spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M08-sessions-and-return.xml#VMX-MC-003. Locking a desktop's size ("Lock desktop size" / «Зафиксировать размер стола», `window-size manual`, or `resize-window`) MUST pin the size and show the lock mark (`🔒` or `[!]`) in the slim bar. Today, desktop-scoped 2-second hand-over, synchronous Ctrl+B r take, view-only and ignore-size exclusion, manual size locks, and slim-bar lock indicators run in production, while the interactive Lock desktop size menu action is not yet wired.</VMX-RSZ-009-RULE></p>
+      <VMX-RSZ-009-S1 title="Different desktops never contend while shared desktop holds size for 2 seconds until Ctrl+B r" kind="scenario" key="VMX-RSZ-009-S1">
+        <list ordered="false">
+          <item>**WHEN** Client A (100×30) views desktop `@1` while client C (160×45) views desktop `@2`; separately client B (120×36) joins `@1`, types 500 ms after client A, and presses `Ctrl+B r` at 600 ms.</item>
+          <item>**THEN** `@2` stays 160×45 independently of `@1`; at 500 ms `@1` stays 100×30 owned by client A; at 600 ms `Ctrl+B r` transfers `@1` to client B at 120×36 synchronously.</item>
+        </list>
+      </VMX-RSZ-009-S1>
+    </VMX-RSZ-009>
+    <VMX-RSZ-010 title="Resize HUD feedback, resize acceptance budgets, and platform matrix" kind="req" key="VMX-RSZ-010">
+      <p><VMX-RSZ-010-RULE fact="true" status="impl/work">Whenever an outer resize changes the `SizeClass` or triggers stack folding or floating-window clamping, `vibemux` MUST display a transient centered HUD for 1 second showing old and new dimensions with the class name and the change summary (such as "2 windows stacked — they come back when there is room" / «2 окна в стопке — вернутся, когда станет шире» or "floating window moved inside" / «плавающее окно сдвинуто внутрь»); a resize within the same class without arrangement change shows only the new size in the corner. The resize pipeline MUST meet all five acceptance checks across Linux, macOS (Terminal.app, iTerm2, Ghostty), and Windows (Windows Terminal, ConPTY): (1) 200 random resizes in 5 seconds across 20 windows with zero lost output and at most 1 PTY resize per 100 ms; (2) byte-identical `200×60 → 60×20 → 200×60` round trip; (3) drag frames under 16 ms p95; (4) 10-width reflow corpus integrity; and (5) 2-second multi-client hand-over stability. Today, projection summaries and all five automated resize checks pass, while the transient resize HUD overlay and full 3-OS terminal matrix verification across macOS Terminal.app, iTerm2, Ghostty, and Windows Terminal remain unfinished.</VMX-RSZ-010-RULE></p>
+      <VMX-RSZ-010-S1 title="Class transition shows Compact stack HUD and resize storm meets budget" kind="scenario" key="VMX-RSZ-010-S1">
+        <list ordered="false">
+          <item>**WHEN** Terminal narrows from 120×36 to 66×20 with 2 windows folded into a stack; separately 200 random resizes run over 5 seconds across 20 windows.</item>
+          <item>**THEN** The HUD formats `120×36 → 66×20 · Compact` / `120×36 → 66×20 · Компактный` with "2 windows stacked — they come back when there is room" / «2 окна в стопке — вернутся, когда станет шире»; the storm loses 0 bytes, renders drag frames under 16 ms p95, and finishes identical to a single direct resize.</item>
+        </list>
+      </VMX-RSZ-010-S1>
+    </VMX-RSZ-010>
+    <VMX-RSZ-011 title="tmux resize compatibility options, refresh-client -C, and resize hooks" kind="req" key="VMX-RSZ-011">
+      <p><VMX-RSZ-011-RULE fact="true" status="impl/work">In the command line and configuration language, `vibemux` MUST keep semantics from the tmux manual at revision `0731f0dc` for: `window-size` (`latest` default using the most recently active client, `largest` using the largest attached session, `smallest` using the smallest attached session, and `manual` keeping user-set or `default-size` dimensions), `aggressive-resize` (`off` default; when `on`, sizes the window to the smallest or largest session actively viewing it rather than all attached sessions), `default-size` (`WxH`, default `80x24`, applied to new windows under `window-size manual` or `new-session -d`), `resize-window`, `refresh-client -C`, and the `ignore-size` client flag, plus tmux resize hooks `client-resized`, `window-resized`, and `pane-resized` (deferred until after the MVP). Stacks, arrangement memory, the 2-second hand-over, and the resize HUD are documented `vibemux` parity extensions, and `window-size manual` or explicit `resize-window` MUST disable arrangement memory for that desktop. Today, window-size latest/largest/smallest/manual, resize-window, refresh-client -C, and ignore-size run in production, while default-size, aggressive-resize, and resize hooks are not yet implemented.</VMX-RSZ-011-RULE></p>
+      <VMX-RSZ-011-S1 title="refresh-client -C, default-size, aggressive-resize, and manual resize follow tmux semantics" kind="scenario" key="VMX-RSZ-011-S1">
+        <list ordered="false">
+          <item>**WHEN** Configure `default-size 100x30` for a detached session, switch `window-size` between `largest` and `smallest` with `aggressive-resize on`, send `refresh-client -C 140x42`, then set `window-size manual` and run `resize-window -x 100 -y 30`, firing `client-resized`, `window-resized`, and `pane-resized` hooks (deferred until after the MVP).</item>
+          <item>**THEN** Detached windows initialize to 100×30 (default `80x24` when unset), `aggressive-resize on` tracks only sessions actively viewing that window, `refresh-client -C` updates client dimensions to 140×42, and `window-size manual` locks the desktop at 100×30 with arrangement memory disabled.</item>
+        </list>
+      </VMX-RSZ-011-S1>
+    </VMX-RSZ-011>
+  </RESIZE>
+  <GRIDS title="Free grids and visual grid editor">
+    <p><VMX-GRID-SEC-RULE fact="true" status="impl/work">Defines the `vibemux` free-rectangle grid layout system (`1..=12 × 1..=8`): arbitrary rectangles with wallpaper gaps and overlap z-order, `vmx1:` wire serialization and recursively-cuttable tmux layout export, grid application and overflow rules, L2 trust-gated repository `start_cmd`, the Grids gallery with built-in tmux layouts, the mouse-and-keyboard Grid Editor, and the move-to-slot picker. Today, free grids, vmx1 round-trip, cuttable tmux export, L2 trust gating in settings resolution, the Grids gallery with aligned 07a thumbnails and tag ellipsis, keyboard Grid Editor, and slot overlay run in production, while grid overflow to a new desktop, mouse-driven Grid Editor wiring, fill-order and layer drag-reordering, live non-committing preview, disk persistence of edited grids, default-grid persistence, and slot-swap mutation in the live host are incomplete.</VMX-GRID-SEC-RULE></p>
+    <VMX-GRID-001 title="Free-rectangle grid geometry with wallpaper gaps and overlap stacking" kind="req" key="VMX-GRID-001">
+      <p><VMX-GRID-001-RULE fact="true" status="impl/done">A grid layout MUST define arbitrary rectangular slots on a rational grid of `1..=12` columns by `1..=8` rows (`col_span &gt;= 1`, `row_span &gt;= 1`, fitting within `cols × rows`). Uncovered cells MUST remain empty and reveal the desktop wallpaper without placeholder tiles. Overlapping slots MUST be permitted and stack by ascending `z_order` (later slots above earlier ones), with the focused window raised on top. Shared slot boundaries MUST round consistently so adjacent slots meet without gaps.</VMX-GRID-001-RULE></p>
+      <VMX-GRID-001-S1 title="Overlapping and gapped 12×6 grid validates and raises focused window" kind="scenario" key="VMX-GRID-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Grid `12×6` has slot 1 `(0,0,7,4,z=0)`, slot 2 `(7,0,5,3,z=1)`, slot 3 `(7,3,5,2,z=2)`, and overlapping slot 4 `(3,2,4,3,z=3)` leaving cells `(0..3,4..6)` and `(7..12,5..6)` uncovered; focus moves from window 4 to window 1.</item>
+          <item>**THEN** The grid validates cleanly, uncovered cells produce no tile (showing desktop wallpaper), and focusing window 1 places it above slot 4 in back-to-front output order.</item>
+        </list>
+      </VMX-GRID-001-S1>
+    </VMX-GRID-001>
+    <VMX-GRID-002 title="vmx1: wire round trip, cuttable tmux export, and tiled fallback notice" kind="req" key="VMX-GRID-002">
+      <p><VMX-GRID-002-RULE fact="true" status="impl/work">Grid layouts MUST serialize and parse losslessly through the `vmx1:` wire string format, preserving grid dimensions, slot rectangles, gaps, `z_order`, `fill_order`, `cwd`, `start_cmd`, and `color`, and MUST reject invalid dimensions or out-of-bounds slots. Commands that query a layout (`list-windows`, `#{window_layout}`) MUST return the `vmx1:` string for grid desktops, and `select-layout` MUST accept `vmx1:` strings directly. Exporting a plain checksummed tmux layout string MUST succeed ONLY when the grid is a recursively cuttable exact cover with zero holes and zero overlaps. Running a plain tmux layout command (`select-layout` preset, `next-layout`, or a tmux layout string) on a grid desktop MUST switch the desktop back to tiled mode and display a notice offering to return to the grid. Today, vmx1 serialization, select-layout vmx1 application, and cuttable exact-cover tmux export run in production, while #{window_layout} emission, next-layout switching from grid to tiled, and the return-to-grid notice are not yet wired.</VMX-GRID-002-RULE></p>
+      <VMX-GRID-002-S1 title="vmx1: round-trips gapped/overlapping grid while tmux export refuses it" kind="scenario" key="VMX-GRID-002-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Grid with 4 overlapping/gapped slots on `12×6` is encoded to `vmx1:` and decoded back; (b) the same grid and a 2×2 exact-cover grid are exported as tmux layout strings at 120×80.</item>
+          <item>**THEN** (a) decoded grid equals the original exactly; (b) plain tmux export returns no layout for the gapped/overlapping grid and returns a valid checksummed tmux layout string such as `bb62,120x80,0,0[120x40,0,0{60x40,0,0,0,59x40,61,0,1},120x39,0,41{60x39,0,41,2,59x39,61,41,3}]` for the 2×2 exact cover.</item>
+        </list>
+      </VMX-GRID-002-S1>
+    </VMX-GRID-002>
+    <VMX-GRID-003 title="Grid settings persistence and L2 repository trust gating for start_cmd" kind="req" key="VMX-GRID-003">
+      <p><VMX-GRID-003-RULE fact="true" status="impl/work">Named grids MUST persist under `vibemux.grids.&lt;id&gt;` in user settings (`L1`) and may also be declared in repository-shared settings (`L2`). Because a grid slot may specify a startup command (`start_cmd`), `vibemux.grids` MUST be a restricted setting whose `L2` `start_cmd` entries take effect ONLY when the host-supplied canonical repository identity appears in the machine-only (`L1`) `vibemux.trusted_repos` list; untrusted `L2` or `L3` layers MUST NEVER grant trust or supply executable `start_cmd` values. Today, layered vibemux.grids resolution and L2 start_cmd trust gating run in vibe-settings and VibemuxSettings, while the live host initializes VibemuxSettings in memory without reading or saving the user settings file on disk.</VMX-GRID-003-RULE></p>
+      <VMX-GRID-003-S1 title="Untrusted L2 repository cannot inject grid start_cmd or self-trust" kind="scenario" key="VMX-GRID-003-S1">
+        <list ordered="false">
+          <item>**WHEN** `L1` sets `vibemux.trusted_repos = ['acme/alpha']` and defines `vibemux.grids.one`; `L2` attempts to set `vibemux.trusted_repos = ['acme/beta']` and adds `start_cmd = 'run'` to `vibemux.grids.one`; resolve for (a) `acme/beta` and (b) `acme/alpha`.</item>
+          <item>**THEN** (a) `trusted_repos` remains `['acme/alpha']` and `grids['one'].start_cmd` is `None`; (b) `grids['one'].start_cmd` resolves to `Some('run')`.</item>
+        </list>
+      </VMX-GRID-003-S1>
+    </VMX-GRID-003>
+    <VMX-GRID-004 title="Grids library gallery with thumbnails and built-in tmux layouts" kind="req" key="VMX-GRID-004">
+      <p><VMX-GRID-004-RULE fact="true" status="impl/work">"Grids" / «Сетки» MUST open a gallery displaying saved user grids, project grids, and all five built-in tmux presets (`even-horizontal`, `even-vertical`, `main-horizontal`, `main-vertical`, `tiled`) as live miniature thumbnails with aligned shared edges and truncated long tag labels (`…` past 24 chars), alongside a right-hand preview showing slot counts, overlap counts, slot list, and actions: `Enter` ("Apply to desktop" / «Применить к столу»), `E` ("Edit" / «Изменить»), `D` ("Duplicate" / «Дублировать»), `*` ("Default for desktops" / «По умолчанию для столов»), `Del` ("Delete" / «Удалить»), `N` or "+ New grid" / «+ Новая сетка», `/` ("⌕ Find grid" / «⌕ Найти сетку»), and `Esc` ("back" / «назад»). Today, the Grids gallery renders aligned 07a thumbnails, tag ellipsis, preview, filter, duplicate, edit, delete, and apply actions in the live host, while only three of the five built-in tmux presets (tiled, main-vertical, even-horizontal) are populated on load and setting a default grid (*) is not yet wired.</VMX-GRID-004-RULE></p>
+      <VMX-GRID-004-S1 title="Selecting a grid and pressing Enter applies it while D duplicates into editor" kind="scenario" key="VMX-GRID-004-S1">
+        <list ordered="false">
+          <item>**WHEN** User opens "Grids" / «Сетки» with saved grid `code-tests` selected; (a) presses `Enter`; (b) reopens and presses D.</item>
+          <item>**THEN** (a) emits `select-layout` with the grid's `vmx1:` string and closes the gallery; (b) opens the Grid Editor with a copy named `code-tests · copy` / `code-tests · копия`.</item>
+        </list>
+      </VMX-GRID-004-S1>
+    </VMX-GRID-004>
+    <VMX-GRID-005 title="Applying a grid, fill order, overflow desktop, empty slots, and default grid" kind="req" key="VMX-GRID-005">
+      <p><VMX-GRID-005-RULE fact="true" status="impl/work">A grid MUST be applicable to a desktop from the Grids gallery, the "Layout" / «Раскладка» ribbon tab, "Search everywhere" / «Поиск везде», or the command line. Applying a grid MUST place existing windows into slots in ascending `fill_order` (which the user can reorder by dragging in the Grid Editor) with a 150 ms ease-out animation in T3 (instant in T0 and with "Reduce motion" / «Меньше движения»). Any windows beyond the last slot MUST move onto a newly created desktop carrying the same grid, accompanied by a notice ("Windows fill slots in order; extras go to a new desktop." / «Окна встанут в слоты по номерам; лишние — на новый стол.»). On a grid desktop, creating a new window MUST occupy the next free slot (or let the user pick via "Open in slot…" / «Открыть в слот…»); clicking an empty slot opens a new window there. Dragging a border on a grid desktop adjusts only that desktop, while "Save as grid" / «Сохранить как сетку» saves the modified layout; a grid MAY be chosen as the default for new desktops globally or per session. Today, select-layout applies a grid whose slot count covers existing windows in fill order, while applying from the Layout ribbon, drag-reordering fill order, overflow to a new desktop with notice, clicking an empty slot, Open in slot, Save as grid, and default grid inheritance are not yet wired.</VMX-GRID-005-RULE></p>
+      <VMX-GRID-005-S1 title="Grid with fewer slots than windows overflows extras to a new desktop" kind="scenario" key="VMX-GRID-005-S1">
+        <list ordered="false">
+          <item>**WHEN** Desktop 2 has 4 windows and the user applies a 3-slot grid (`fill_order` 0, 1, 2).</item>
+          <item>**THEN** Windows 1–3 occupy slots 1–3 in fill order, window 4 moves to a new desktop 3 using the same 3-slot grid, and a notice informs the user that the extra window moved to a new desktop.</item>
+        </list>
+      </VMX-GRID-005-S1>
+    </VMX-GRID-005>
+    <VMX-GRID-006 title="Full-screen Grid Editor canvas, rulers, mouse drawing, snapping, and handles" kind="req" key="VMX-GRID-006">
+      <p><VMX-GRID-006-RULE fact="true" status="impl/work">"New grid…" / «Новая сетка…» or editing a grid MUST open a full-screen Grid Editor displaying column and row rulers (`1..=12` columns, `1..=8` rows), wallpaper background with "empty — desktop background" / «пусто — фон стола» in uncovered areas, and a top bar with grid name, "Columns" / «Колонки» and "Rows" / «Строки» steppers, undo/redo (`↶`/`↷`), "Preview on desktop" / «Примерить на столе», "Cancel" / «Отмена», and "Done" / «Готово». Dragging on empty cells MUST draw a dashed preview labeled "New slot" / «Новый слот» with the live cell span and "release mouse" / «отпустите кнопку»; dragging a selected slot moves it and snaps edges to cells and sibling slot edges with dashed guide lines (`┆`/`╌`) unless `Alt` is held (`Alt+drag` / `Alt+тянуть`). The selected slot MUST display eight resize handles (`◈`) and cast a drop shadow when above other slots. Today, the Grid Editor renders rulers, slots, overlap shadows, eight resize handles, snap guides, and draft previews and handles keyboard input in the live host, while mouse click and drag events are not yet forwarded from the terminal driver.</VMX-GRID-006-RULE></p>
+      <VMX-GRID-006-S1 title="Mouse drag draws a 3×2 slot and Alt disables edge snapping" kind="scenario" key="VMX-GRID-006-S1">
+        <list ordered="false">
+          <item>**WHEN** In the 12×6 Grid Editor, user drags across columns 1..3 and rows 5..6 and releases; then drags slot 4 near slot 1's edge (a) without Alt and (b) with Alt held.</item>
+          <item>**THEN** The drag shows dashed "New slot · 3×2" / «Новый слот · 3×2» and inserts a 3×2 slot on release; (a) snaps to slot 1's boundary with dashed guides; (b) moves without snapping.</item>
+        </list>
+      </VMX-GRID-006-S1>
+    </VMX-GRID-006>
+    <VMX-GRID-007 title="Grid Editor tool strip, Split/Fill/live preview, unlimited undo/redo, and modal keyboard scope" kind="req" key="VMX-GRID-007">
+      <p><VMX-GRID-007-RULE fact="true" status="impl/work">The Grid Editor MUST provide a tool strip with seven tools and shortcuts — "Draw" / «Рисовать» (R), "Move" / «Двигать» (M), "Split" / «Разрезать» (S, splitting the selected slot into two equal halves), "Fill" / «Заполнить» (F, filling uncovered empty areas on the canvas with new slots), "Flip" / «Отразить» (X, horizontal mirror), "Bring forward" / «Наверх» (]), and "Delete" / «Удалить» (`Del`) — plus unlimited undo (`Ctrl+Z`), redo (`Ctrl+Y`, plus `Ctrl+Shift+Z` when enhanced keyboard reporting is active), live non-committing preview (P, "Preview on desktop" / «Примерить на столе», showing the grid live on the current desktop with its real windows without committing until "Done" / «Готово»), save (`Ctrl+S`), and cancel (`Esc`). Because the terminal runs in raw mode with job-control `SIGTSTP` and software flow-control `IXON` disabled, modal `Ctrl+Z` and `Ctrl+S` are scoped strictly to the Grid Editor modal with `Ctrl+Y` as the plain-terminal redo key alongside `Ctrl+Shift+Z`. Every editing action MUST be reachable from the keyboard via a cell cursor: arrows move the cursor, `Shift+arrows` extend the draft rectangle, `Enter` places a slot, `Tab` cycles selected slots, arrows / `Shift+arrows` in Move mode move or resize the selected slot, and [ / ] lower or raise its layer. Today, keyboard tools, unlimited undo and redo, cell cursor, and layer reorder run in production; Fill (F) expands the selected slot to full grid bounds rather than tiling empty areas with new slots, and Preview on desktop opens the slot overlay rather than applying a reversible live preview without committing.</VMX-GRID-007-RULE></p>
+      <VMX-GRID-007-S1 title="Keyboard cell cursor draws, splits, fills empty areas, mirrors, previews without committing, and undoes" kind="scenario" key="VMX-GRID-007-S1">
+        <list ordered="false">
+          <item>**WHEN** In the 12×6 Grid Editor, user moves cursor to (8,5), presses `Shift+Right` three times, presses `Enter`, presses S to split, presses F to fill remaining empty area, presses X to mirror, presses P to preview then `Esc` to return, and presses `Ctrl+Z` three times.</item>
+          <item>**THEN** `Enter` inserts a 4×1 slot, S splits it into two 2×1 slots, F adds slots covering empty cells, P previews the draft live without committing, and three `Ctrl+Z` strokes undo back to the single 4×1 slot.</item>
+        </list>
+      </VMX-GRID-007-S1>
+    </VMX-GRID-007>
+    <VMX-GRID-008 title="Grid Editor inspector, draggable layers list, and real-desktop cell size readout" kind="req" key="VMX-GRID-008">
+      <p><VMX-GRID-008-RULE fact="true" status="impl/work">The Grid Editor's right-hand inspector MUST show tabs "Slot" / «Слот», "Grid" / «Сетка», and "Layers" / «Слои», displaying the selected slot's name, "Position" / «Место» (1-based column and row ranges), "Size" / «Размер» (cells and percentages), "Order" / «Порядок» (`‹ K › of N` / `‹ K › из N` fill order, reorderable by dragging), "Folder" / «Каталог», "Command" / «Команда», "Layer" / «Слой» ("▲ up" / «▲ выше», "▼ down" / «▼ ниже»), 6-color "Color" / «Цвет» selector, "On top" / «Поверх других» indicator, a "LAYERS" / «СЛОИ» list whose entries can be reordered by dragging, and the real-desktop cell size calculation ("On desktop 120×35: slot 4 = 40×17 cells" / «На столе 120×35: слот 4 = 40×17 клеток»). Today, the inspector renders all slot fields, layers list, and real-desktop cell size calculation in production, while inline text editing of slot name, folder, and command and drag-reordering of fill order and the layers list are not yet wired.</VMX-GRID-008-RULE></p>
+      <VMX-GRID-008-S1 title="Inspector computes real-desktop cell dimensions for selected slot" kind="scenario" key="VMX-GRID-008-S1">
+        <list ordered="false">
+          <item>**WHEN** Slot 4 of a 12×6 grid spans `4×3` on a desktop whose work area is 120×35 cells.</item>
+          <item>**THEN** Inspector displays `4×3 · 33% × 50%` and "On desktop 120×35: slot 4 = 40×17 cells" / «На столе 120×35: слот 4 = 40×17 клеток».</item>
+        </list>
+      </VMX-GRID-008-S1>
+    </VMX-GRID-008>
+    <VMX-GRID-009 title="Move-to-slot picker and move-table key resolution" kind="req" key="VMX-GRID-009">
+      <p><VMX-GRID-009-RULE fact="true" status="impl/work">To resolve the collision with tmux's `move` table, `Ctrl+B g` MUST retain tmux's `move` table (where `1..9` moves to a desktop, arrows move directionally, and `a..z` selects a grid slot), while `Ctrl+B G` (plus the Layout ribbon tab and green window menu) opens the grid/slot picker directly. Displaying the slot picker overlay MUST render a large centered localized hint letter over every slot (Russian letters `а–э` in RU, `A–Z` in EN, matching the displayed hint letter per spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M02-keys-and-ribbon.xml#VMX-KEY-004) and a footer "To slot: letter — move · occupied slot — swap · Esc — cancel" / «В слот: буква — переместить · занятый слот — поменять местами · Esc — отмена». Pressing a slot's hint letter MUST move the active window into that slot or swap it with the occupying window; dragging a window title bar onto a slot MUST perform the same move or swap. Today, Ctrl+B g enters the move table, Ctrl+B G opens the Grids gallery, and the slot picker renders centered RU and EN hint letters over tiles on Ctrl+B q, while the live host selects panes by digits 1-9 rather than swapping grid slots by hint letter or title-bar drag.</VMX-GRID-009-RULE></p>
+      <VMX-GRID-009-S1 title="Pressing an occupied slot&apos;s localized hint letter swaps the two windows" kind="scenario" key="VMX-GRID-009-S1">
+        <list ordered="false">
+          <item>**WHEN** Grid desktop has window 1 in slot 1 (hint A in EN / а in RU) and window 2 in slot 2 (hint B in EN / б in RU); window 1 is active and user invokes slot move and presses B in EN (or б in RU).</item>
+          <item>**THEN** Window 1 moves to slot 2 and window 2 moves to slot 1 without resizing any PTY until placement settles.</item>
+        </list>
+      </VMX-GRID-009-S1>
+    </VMX-GRID-009>
+  </GRIDS>
+  <PASSTHROUGH title="Nested terminal passthrough">
+    <p><VMX-PASS-SEC-RULE fact="true" status="impl/work">Defines environment export (`VIBEMUX`/`VIBEMUX_PANE` alongside `TMUX`/`TMUX_PANE`), tmux DCS passthrough unwrapping with `allow-passthrough` semantics for images, OSC 52, and cursor shape, preservation of clipboard limits and read refusal, and the Wave 2 child-PATH `tmux` command shim. Today, environment export, tmux DCS passthrough unwrapping under allow-passthrough, and OSC 52 size and read-refusal enforcement run in production, while the child-PATH tmux shim is deferred until after the MVP.</VMX-PASS-SEC-RULE></p>
+    <VMX-PASS-001 title="Dual VIBEMUX and TMUX pane environment export" kind="req" key="VMX-PASS-001">
+      <p><VMX-PASS-001-RULE fact="true" status="impl/done">When spawning any child process in a window, the server MUST export both `VIBEMUX` and `TMUX` set to `&lt;socket_path&gt;,&lt;server_pid&gt;,&lt;session_id&gt;` and both `VIBEMUX_PANE` and `TMUX_PANE` set to `%&lt;pane_id&gt;`, alongside `VIBE_MUX_DEPTH`, `VIBE_MUX_PARENT_ID`, and `VIBE_MUX_PANE` as specified in spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core.xml#NESTING. Programs MUST be able to distinguish `vibemux` via `VIBEMUX`, `VIBEMUX_PANE`, and `#{vibemux_*}` format variables while tmux-aware tools detect `$TMUX`.</VMX-PASS-001-RULE></p>
+      <VMX-PASS-001-S1 title="Spawned pane receives both VIBEMUX and TMUX variables with matching identity" kind="scenario" key="VMX-PASS-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Server at socket `/tmp/mux.sock` (PID 4200) spawns pane `%3` in session `$1`.</item>
+          <item>**THEN** Child environment contains `VIBEMUX=/tmp/mux.sock,4200,1`, `TMUX=/tmp/mux.sock,4200,1`, `VIBEMUX_PANE=%3`, and `TMUX_PANE=%3`.</item>
+        </list>
+      </VMX-PASS-001-S1>
+    </VMX-PASS-001>
+    <VMX-PASS-002 title="tmux DCS passthrough unwrapping with allow-passthrough and OSC 52 guards" kind="req" key="VMX-PASS-002">
+      <p><VMX-PASS-002-RULE fact="true" status="impl/done">For windows it owns, the terminal emulator MUST apply tmux's `allow-passthrough` pane option (inheriting from window scope: `off` default, `on`, or `all`) before unwrapping `ESC P tmux ; ... ESC \` DCS frames: when `off`, the frame is discarded; when `on` or `all`, doubled `ESC` (`0x1b 0x1b`) bytes inside the payload are decoded to single `ESC` bytes across arbitrary PTY read chunk boundaries up to a 16 MiB payload limit (discarding malformed or oversized frames and releasing nothing until the terminating `ESC \`) and fed into the emulator for images, OSC 52 clipboard writes, and cursor-shape (`DECSCUSR`) sequences. Unwrapped OSC 52 sequences MUST still enforce clipboard payload limits and refuse OSC 52 read queries (`?`) per spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core.xml#NESTING.</VMX-PASS-002-RULE></p>
+      <VMX-PASS-002-S1 title="DCS passthrough decodes cursor shape and OSC 52 when on and drops when off" kind="scenario" key="VMX-PASS-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Pane receives `\x1bPtmux;\x1b\x1b[5 q\x1b\\` (cursor bar) and `\x1bPtmux;\x1b\x1b]52;c;?\x1b\x07\x1b\\` (clipboard read) split across two read chunks with (a) `allow-passthrough off` and (b) `allow-passthrough on`.</item>
+          <item>**THEN** (a) both sequences are discarded and cursor shape stays unchanged; (b) cursor shape changes to `5` while the unwrapped OSC 52 `?` read query is still refused.</item>
+        </list>
+      </VMX-PASS-002-S1>
+    </VMX-PASS-002>
+    <VMX-PASS-003 title="Child-PATH tmux command shim inside vibemux windows" kind="req" key="VMX-PASS-003">
+      <p><VMX-PASS-003-RULE fact="true" status="spec/plan">`vibemux` MUST provide an opt-out `tmux` command shim placed solely on the child `PATH` of `vibemux` windows (enabled by default, with a setting to disable it) so nested tools invoking `tmux` route to the hosting `vibemux` server without ever modifying the user's system `PATH` (deferred until after the MVP).</VMX-PASS-003-RULE></p>
+      <VMX-PASS-003-S1 title="Child PATH shim routes tmux invocations inside windows without altering system PATH" kind="scenario" key="VMX-PASS-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Inside a `vibemux` pane with the child-PATH shim enabled (deferred until after the MVP), a script runs `tmux list-windows`; outside `vibemux`, a shell runs `which tmux`.</item>
+          <item>**THEN** Inside the pane, `tmux` resolves to the `vibemux` shim directory prepended to child `PATH` and queries the hosting server; outside `vibemux`, system `PATH` is untouched (deferred until after the MVP).</item>
+        </list>
+      </VMX-PASS-003-S1>
+    </VMX-PASS-003>
+  </PASSTHROUGH>
+  <CLI title="Core tmux command surface">
+    <p><VMX-CLI-SEC-RULE fact="true" status="impl/work">Defines the `vibemux` command-line interface (`-L`, `-S`, `-f`), socket isolation, Wave 1 core tmux commands with official `man tmux` aliases, target selector syntax, format expansion language and `#{vibemux_*}` variables, `base-index` and `pane-border-status` headless-versus-UI defaults, view-only command-bus restrictions, and the interactive command prompt. Today, the drop-in CLI, private socket directories, 54 commands (50 Wave 1 core tmux commands plus copy-mode, toggle-floating, minimize-window, and restore-window), target syntax, core format expansion, base-index and pane-border-status UI-attach rules, and view-only command gating run in production, while the interactive Ctrl+B : command prompt overlay is not yet wired.</VMX-CLI-SEC-RULE></p>
+    <VMX-CLI-001 title="Drop-in CLI flags, private socket directory, and server auto-start" kind="req" key="VMX-CLI-001">
+      <p><VMX-CLI-001-RULE fact="true" status="impl/done">`vibemux` MUST accept global options `-L &lt;socket&gt;` (socket name), `-S &lt;path&gt;` (socket path), and `-f &lt;file&gt;` (config file) before a tmux command sequence (separated by `;`). Named sockets MUST validate that `&lt;socket&gt;` is non-empty ASCII `[A-Za-z0-9._-]` and live under `$XDG_RUNTIME_DIR/vibemux/&lt;socket&gt;.sock` (falling back to `&lt;temp&gt;/vibemux-&lt;user&gt;/vibemux/&lt;socket&gt;.sock`) inside a private directory created with mode `0700` owned by the current user, rejecting symlinks or parent-directory traversal. Running `new-session`, `start-server`, or no-argument `vibemux` MUST auto-start the background server if absent and wait up to 5 seconds for readiness; `kill-server` MUST stop the server and remove its published socket within 5 seconds.</VMX-CLI-001-RULE></p>
+      <VMX-CLI-001-S1 title="Isolated socket auto-starts on new-session and cleans up on kill-server" kind="scenario" key="VMX-CLI-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Run `vibemux -L demo-1 -f /dev/null new-session -d -s work`, then `vibemux -L demo-1 kill-server`, and attempt `vibemux -L '../bad' list-sessions`.</item>
+          <item>**THEN** The first command starts the server in a `0700` directory and creates session `work`; `kill-server` exits 0 and removes the socket; `-L '../bad'` fails with `invalid socket name`.</item>
+        </list>
+      </VMX-CLI-001-S1>
+    </VMX-CLI-001>
+    <VMX-CLI-002 title="Wave 1 core tmux command set with official tmux aliases" kind="req" key="VMX-CLI-002">
+      <p><VMX-CLI-002-RULE fact="true" status="impl/work">The command parser and server actor MUST support the Wave 1 core tmux command surface across all four groups with ONLY their official aliases from the tmux manual at revision `0731f0dc` and per-command flag arities (never inventing non-standard aliases such as `n`, `p`, or `l`): server and session (`new-session`/`new`, `attach-session`/`attach`, `detach-client`/`detach`, `kill-session`, `kill-server`, `has-session`/`has`, `list-sessions`/`ls`, `rename-session`/`rename`, `switch-client`/`switchc`, `list-clients`/`lsc`, `refresh-client`/`refresh`, `start-server`/`start`); desktop/window (`new-window`/`neww`, `kill-window`/`killw`, `list-windows`/`lsw`, `select-window`/`selectw`, `next-window`/`next`, `previous-window`/`prev`, `last-window`/`last`, `rename-window`/`renamew`, `move-window`/`movew`, `swap-window`/`swapw`, `resize-window`/`resizew`, `select-layout`/`selectl`); pane/window (`split-window`/`splitw`, `kill-pane`/`killp`, `list-panes`/`lsp`, `select-pane`/`selectp`, `last-pane`/`lastp`, `resize-pane`/`resizep`, `swap-pane`/`swapp`, `break-pane`/`breakp`, `join-pane`/`joinp`, `rotate-window`/`rotatew`, `capture-pane`/`capturep`, `send-keys`/`send`, `send-prefix`, `display-panes`/`displayp`, `respawn-pane`/`respawnp`, `copy-mode`); and options, formats, buffers, and environment (`set-option`/`set`, `show-options`/`show`, `display-message`/`display`, `list-keys`/`lsk`, `set-buffer`/`setb`, `list-buffers`/`lsb`, `show-buffer`/`showb`, `paste-buffer`/`pasteb`, `delete-buffer`/`deleteb`, `show-environment`/`showenv`, `set-environment`/`setenv`). Commands MUST execute without shell interpolation of arguments. Today, all 51 listed Wave 1 tmux commands and detach-client -a run in production, while the command table also accepts non-standard aliases n, p, l, and hardcoded a alongside official tmux aliases.</VMX-CLI-002-RULE></p>
+      <VMX-CLI-002-S1 title="Chained tmux commands run in order and reject unknown flags" kind="scenario" key="VMX-CLI-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Run `vibemux -L demo-2 new-session -d -s s1 ; split-window -h -t s1 ; list-panes -t s1 -F '#{pane_id}'` and separately `vibemux -L demo-2 list-panes -Z`.</item>
+          <item>**THEN** The chained sequence creates session `s1`, splits horizontally, and prints two pane IDs (`%0` and `%1`); `list-panes -Z` refuses with an unknown-option error.</item>
+        </list>
+      </VMX-CLI-002-S1>
+    </VMX-CLI-002>
+    <VMX-CLI-003 title="Target selector grammar across sessions, desktops, and windows" kind="req" key="VMX-CLI-003">
+      <p><VMX-CLI-003-RULE fact="true" status="impl/work">Target-bearing flags (`-t`, `-s`) MUST parse bare and qualified `session:window.pane` targets supporting object IDs (`$N`, `@N`, `%N`), numeric indices, names, exact matches (`=name`), and positional tokens (`{top}`, `{bottom}`, `{left}`, `{right}`, `{last}`, `{next}`, `{previous}`, `{marked}`), rejecting empty selectors, unknown brace tokens, and mismatched sigils at the wrong hierarchy level. Today, session:window.pane grammar parsing and resolution for IDs, names, indices, and directional positional tokens run in production, while the {marked} pane selector parses cleanly yet returns unknown pane during server dispatch.</VMX-CLI-003-RULE></p>
+      <VMX-CLI-003-S1 title="Qualified target resolves session, window index, and pane token while rejecting mismatched sigil" kind="scenario" key="VMX-CLI-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Parse targets `work:1.{right}`, `%2`, and `work:@1.$0`.</item>
+          <item>**THEN** `work:1.{right}` resolves session `work`, window index `1`, and the rightmost pane; `%2` resolves pane `%2` directly; `work:@1.$0` fails with `invalid qualified target`.</item>
+        </list>
+      </VMX-CLI-003-S1>
+    </VMX-CLI-003>
+    <VMX-CLI-004 title="Core format expansion language and vibemux self-detection variables" kind="req" key="VMX-CLI-004">
+      <p><VMX-CLI-004-RULE fact="true" status="impl/work">Format expansion (`-F` and `display-message`) MUST expand `#{var}`, escape sequences (`##`, `#,`, `#}`), conditionals (`#{?cond,yes,no}`), comparisons and boolean operators (`==`, `!=`, `&amp;&amp;`, `||`), literal string substitution (`s/pat/rep/`), width truncation (`=N`/`=-N`), and padding (`pN`/`p-N`) with recursion capped at depth 32 and without re-evaluating expanded data as templates or shell commands. Core variables MUST include `#{session_id}`, `#{session_name}`, `#{session_windows}`, `#{session_attached}`, `#{window_id}`, `#{window_index}`, `#{window_name}`, `#{window_active}`, `#{window_panes}`, `#{window_width}`, `#{window_height}`, `#{window_zoomed_flag}`, `#{pane_id}`, `#{pane_index}`, `#{pane_active}`, `#{pane_title}`, `#{pane_current_path}`, `#{pane_pid}`, `#{pane_dead}`, `#{pane_width}`, `#{pane_height}`, `#{pane_left}`, `#{pane_top}`, `#{pane_right}`, `#{pane_bottom}`, `#{pane_start_command}`, `#{pane_current_command}`, `#{client_name}`, `#{client_width}`, `#{client_height}`, `#{client_readonly}`, `#{client_session}`, `@user_options`, and vibemux variables `#{vibemux_pane_minimized}`, `#{vibemux_pane_floating}`, and `#{vibemux_pane_fixed_size}`. Today, format expansion, recursion cap, core tmux variables, #{vibemux_pane_minimized}, and #{vibemux_pane_fixed_size} run in production, while toggle-floating updates the window overlay without toggling the pane floating flag read by #{vibemux_pane_floating}.</VMX-CLI-004-RULE></p>
+      <VMX-CLI-004-S1 title="Format expansion evaluates conditionals and vibemux variables without double-expanding data" kind="scenario" key="VMX-CLI-004-S1">
+        <list ordered="false">
+          <item>**WHEN** Pane `%1` has title `#{pane_id}`, `floating = true`, `minimized = false`, and receives `display-message -p '#{pane_title}|#{?vibemux_pane_floating,F,T}|#{==:#{vibemux_pane_minimized},0}'`.</item>
+          <item>**THEN** Prints literal `#{pane_id}|F|1` without recursively expanding the title string.</item>
+        </list>
+      </VMX-CLI-004-S1>
+    </VMX-CLI-004>
+    <VMX-CLI-005 title="Headless versus interactive UI defaults for base-index and pane-border-status" kind="req" key="VMX-CLI-005">
+      <p><VMX-CLI-005-RULE fact="true" status="impl/done">For exact headless tmux parity, server `base-index` MUST default to `0` and headless/CLI-created sessions MUST start with `pane-border-status` unset (effective `off`). When an interactive read-write `vibemux` UI client attaches to a session: (a) if `base-index` was never set explicitly, interactive UI sessions MUST initialize `base-index` to `1` (moving a freshly created desktop to `:1`); and (b) if `pane-border-status` was never set explicitly, the session MUST switch `pane-border-status` to `top` so Mac-style window chrome appears. An explicit `set-option` value (including explicit `pane-border-status off` or `base-index 0`) MUST always win.</VMX-CLI-005-RULE></p>
+      <VMX-CLI-005-S1 title="Interactive attach promotes unset pane-border-status to top while explicit off wins" kind="scenario" key="VMX-CLI-005-S1">
+        <list ordered="false">
+          <item>**WHEN** Headless script creates sessions `s1` (leaving `pane-border-status` unset) and `s2` (running `set-option -t s2 pane-border-status off`), then an interactive read-write UI client attaches to `s1` and then to `s2`.</item>
+          <item>**THEN** Before attach, both `s1` and `s2` report `pane-border-status off` and `base-index 0`; after UI attach, `s1` switches `pane-border-status` to `top` and `base-index` to `1`, while `s2` keeps `pane-border-status off`.</item>
+        </list>
+      </VMX-CLI-005-S1>
+    </VMX-CLI-005>
+    <VMX-CLI-006 title="Command-bus read-only restriction and interactive command prompt" kind="req" key="VMX-CLI-006">
+      <p><VMX-CLI-006-RULE fact="true" status="impl/work">On the command bus, a read-only (`-r`) client MUST be restricted to inspection, `copy-mode`, no-op `refresh-client`, and self-only `detach-client` (with no `-a`, `-s`, or `-t`) and MUST be refused with `view only` on any mutating command; interactive view-only key handling follows spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M08-sessions-and-return.xml#VMX-MC-004. Pressing `Ctrl+B :` in a read-write interactive session MUST open the tmux command prompt executing commands against the same command bus. Today, read-only command-bus restriction (allowing list-*, show-*, display-message, has-session, copy-mode, no-op refresh-client, and self detach-client) runs in production, while the interactive Ctrl+B : command-prompt overlay is not yet rendered in the live host.</VMX-CLI-006-RULE></p>
+      <VMX-CLI-006-S1 title="Read-only client can list windows and copy-mode but is refused on kill-pane" kind="scenario" key="VMX-CLI-006-S1">
+        <list ordered="false">
+          <item>**WHEN** Client attached with `attach-session -r` executes `list-windows`, `copy-mode`, and `kill-pane` on the command bus.</item>
+          <item>**THEN** `list-windows` and `copy-mode` succeed; `kill-pane` fails with `view only`.</item>
+        </list>
+      </VMX-CLI-006-S1>
+    </VMX-CLI-006>
+  </CLI>
+  <SYSTEM-CATALOG title="Optional system launchers extending PROP-059#launch-points">
+    <p><VMX-SCAT-SEC-RULE fact="true" status="impl/work">Defines the read-only `system` launcher catalog source in `vibe-app` extending spec://org.vibevm.core/vibevm/common/PROP-059-user-applications.xml#launch-points and spec://org.vibevm.core/vibevm/common/PROP-059-user-applications.xml#launcher-catalog: zero-ambient-env injected discovery across XDG `.desktop`, macOS `.app`, Windows `.lnk` and App Paths, and `PATH` with package-manager ownership, the curated Known-TUI table, user-layer `system:*` pin/hide/usage keys, opt-in JTD `optionalProperties` `vibe-app-launchers-all/2` serialization, revision-cached non-blocking background refresh, and the Wave 2 user kind override. Today, system launcher key parsing and user-layer pin and hide support run in vibe app commands and vibe-app-launchers-all/2 omits the optional system array by default, while system discovery, opt-in listing, background cache, and LauncherService are not yet wired into production.</VMX-SCAT-SEC-RULE></p>
+    <VMX-SCAT-001 title="Read-only system source with injected probes, Windows App Paths, and package ownership" kind="req" key="VMX-SCAT-001">
+      <p><VMX-SCAT-001-RULE fact="true" status="spec/plan">Extending spec://org.vibevm.core/vibevm/common/PROP-059-user-applications.xml#launch-points, `vibe-app` MUST provide a read-only `system` launcher source beside installed launchers without installing, updating, or removing host software and without keeping a second inventory. All discovery inputs (`path_dirs`, `xdg_application_dirs`, `macos_app_dirs`, `windows_start_menu_dirs`, Windows App Paths entries, `vibe_managed_exes`, `pathext`) MUST be injected explicitly via `SystemScanEnv` so `vibe-app` performs zero ambient environment reads. Discovery MUST parse XDG `.desktop` entries (`Type=Application`, skipping `Hidden`/`NoDisplay`, mapping `Terminal=true` to terminal `tui`, else `gui`), macOS `.app` `Info.plist` bundles (`gui`), Windows Start Menu `.lnk` shortcuts and Windows App Paths (`gui`), and `PATH` executables (`command`, deduplicated against represented menu entries and `vibe`-managed binaries, recording the owning package manager such as `dpkg`, `rpm`, `Homebrew`, `winget`, or `scoop` where detectable).</VMX-SCAT-001-RULE></p>
+      <VMX-SCAT-001-S1 title="Empty scan environment returns zero entries and injected probes classify DesktopEntry, App Paths, and PathCommand" kind="scenario" key="VMX-SCAT-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Run system discovery on (a) an empty injected scan environment and (b) an injected environment with XDG `htop.desktop` (`Terminal=true`), GUI `browser.desktop` (`Terminal=false`), a Windows App Paths entry `editor.exe`, and a `PATH` directory containing `git` and a `vibe`-managed `nvim`.</item>
+          <item>**THEN** (a) returns an empty list regardless of host `PATH`; (b) returns `system:desktop:htop` (`terminal=true`), `system:desktop:browser` (`terminal=false`), `system:windows:editor` (`terminal=false`), and `system:path:git` (`command`), excluding the `vibe`-managed `nvim`.</item>
+        </list>
+      </VMX-SCAT-001-S1>
+    </VMX-SCAT-001>
+    <VMX-SCAT-002 title="Curated Known-TUI table for PATH commands without overriding packages" kind="req" key="VMX-SCAT-002">
+      <p><VMX-SCAT-002-RULE fact="true" status="spec/plan">A curated Known-TUI table in `vibe-app` MUST classify well-known full-screen terminal programs discovered on `PATH` (including `vim`, `nvim`, `htop`, `btop`, `top`, `lazygit`, `tig`, `gitui`, `k9s`, `mc`, `ranger`, `yazi`, `ncdu`, `less`, `mutt`, and `w3m`) as terminal `tui` entries while leaving ordinary `PATH` executables as `command`. This table MUST NEVER override an app package's explicit `kind` declaration in spec://org.vibevm.core/vibevm/common/PROP-059-user-applications.xml#launch-points.</VMX-SCAT-002-RULE></p>
+      <VMX-SCAT-002-S1 title="Known-TUI table marks htop as tui and leaves ripgrep as command" kind="scenario" key="VMX-SCAT-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Injected `PATH` directory contains executables `htop` and `rg`, and an installed vibe app explicitly declares `kind = "command"` for `htop`.</item>
+          <item>**THEN** System discovery marks `system:path:htop` with `terminal = true` (`tui`) and `system:path:rg` with `terminal = false` (`command`), while the installed package keeps its authored `kind = "command"`.</item>
+        </list>
+      </VMX-SCAT-002-S1>
+    </VMX-SCAT-002>
+    <VMX-SCAT-003 title="User-layer pin, hide, and usage records for system:* keys" kind="req" key="VMX-SCAT-003">
+      <p><VMX-SCAT-003-RULE fact="true" status="impl/work">System launchers MUST use canonical keys `system:&lt;origin&gt;:&lt;slug&gt;` (where `origin` is strictly one of `desktop`, `mac`, `windows`, or `path`, rejecting unknown origins, empty components, extra colons, `#` characters, whitespace, or control characters). Pin (`vibe app pin`), unpin, hide/show visibility, and usage records MUST accept `system:&lt;origin&gt;:&lt;slug&gt;` keys and store them strictly in the user layer (`launchers.toml`, `usage.json`) without mutating host files or creating installation rows. Today, user-layer pin, unpin, hide, and usage records for system keys run in production, while launcher key parsing accepts arbitrary origin strings instead of restricting origin to desktop, mac, windows, or path.</VMX-SCAT-003-RULE></p>
+      <VMX-SCAT-003-S1 title="Pinning system:path:htop writes user layer while malformed or unknown origin refuses" kind="scenario" key="VMX-SCAT-003-S1">
+        <list ordered="false">
+          <item>**WHEN** User parses and pins (a) `system:path:htop`, (b) `system:path:` (empty slug), and (c) `system:bogus:htop`.</item>
+          <item>**THEN** (a) succeeds and records `system:path:htop` in user favorites without requiring an installed package; (b) and (c) refuse as invalid.</item>
+        </list>
+      </VMX-SCAT-003-S1>
+    </VMX-SCAT-003>
+    <VMX-SCAT-004 title="Opt-in JTD optionalProperties system array and non-blocking background cache" kind="req" key="VMX-SCAT-004">
+      <p><VMX-SCAT-004-RULE fact="true" status="impl/work">In the `vibe-app-launchers-all/2` listing contract, `include_system` MUST default to `false`, skipping system discovery and omitting the JTD `optionalProperties` `system` JSON property when absent so existing callers see unchanged JSON; opted-in callers receive the `system` array joined with user pins, hide flags, and usage counts. `vibemux` MUST cache system scans by monotonic revision and refresh in a background thread so opening "Launch" / «Запуск» NEVER blocks on filesystem discovery (completing in under 100 ms even on a cold scan), displays any stale cached snapshot immediately, drops out-of-order older scan completions, and updates the open panel in place when a newer revision publishes. Today, vibe-app-launchers-all/2 omits the optional system array by default in vibe app launchers, while opt-in system listing, background revision cache, and live Launch refresh are not yet wired into production.</VMX-SCAT-004-RULE></p>
+      <VMX-SCAT-004-S1 title="Default listing omits system field while background cache serves Launch under 100 ms" kind="scenario" key="VMX-SCAT-004-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Existing caller invokes default launcher listing; (b) a delayed 500 ms background scan is triggered as the user opens "Launch" / «Запуск» with a revision-1 stale cache.</item>
+          <item>**THEN** (a) serialized JSON omits the `system` key; (b) Launch opens in under 100 ms showing revision-1 entries immediately and refreshes in place to revision 2 once the background thread publishes.</item>
+        </list>
+      </VMX-SCAT-004-S1>
+    </VMX-SCAT-004>
+    <VMX-SCAT-005 title="User-layer launcher kind override" kind="req" key="VMX-SCAT-005">
+      <p><VMX-SCAT-005-RULE fact="true" status="spec/plan">`vibe app launcher &lt;key&gt; --kind tui|command|gui` MUST allow the user to override a launcher's kind in the catalog's user layer alongside name and icon overrides without editing any installed package or host entry, surfaced as "Type" / «Тип» in the launcher action panel (deferred until after the MVP).</VMX-SCAT-005-RULE></p>
+      <VMX-SCAT-005-S1 title="User overrides a PATH command&apos;s kind to tui in user layer only" kind="scenario" key="VMX-SCAT-005-S1">
+        <list ordered="false">
+          <item>**WHEN** User runs `vibe app launcher system:path:mytool --kind tui` (deferred until after the MVP).</item>
+          <item>**THEN** Subsequent catalog listings report `kind = "tui"` for `system:path:mytool` from the user layer without modifying the executable or any package manifest (deferred until after the MVP).</item>
+        </list>
+      </VMX-SCAT-005-S1>
+    </VMX-SCAT-005>
+  </SYSTEM-CATALOG>
 </spec>

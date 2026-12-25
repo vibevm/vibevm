@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">PROP-M10 — Scope boundaries, non-goals, and acceptance gates</title>
+  <status stage="impl" state="work"/>
+  <VMX-NONG-SEC title="Non-goals and scope boundaries">
+    <p><VMX-NONG-SEC-RULE fact="true" status="impl/done">Defines the four explicit product boundaries of `vibemux` (VISION §7): not a standalone GUI terminal emulator window, no network sharing beyond local/forwarded multiplexer sockets, no reproduction of tmux defects or presentation limits, and no agent features in `vibemux` in this node.</VMX-NONG-SEC-RULE></p>
+    <VMX-NONG-001 title="Not a GUI terminal emulator window" kind="req" key="VMX-NONG-001">
+      <p><VMX-NONG-001-RULE fact="true" status="impl/done">`vibemux` MUST NOT create or ship its own OS graphical terminal emulator window; it MUST run inside any outer terminal emulator (Linux, macOS, or Windows) over standard terminal I/O.</VMX-NONG-001-RULE></p>
+      <VMX-NONG-001-S1 title="vibemux runs purely inside an outer TTY without spawning OS GUI windows" kind="scenario" key="VMX-NONG-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Launch `vibemux` inside an outer terminal emulator on Linux, macOS, or Windows with no GUI display server (`DISPLAY` unset).</item>
+          <item>**THEN** `vibemux` renders directly inside the outer terminal's alternate screen and creates zero OS GUI windows.</item>
+        </list>
+      </VMX-NONG-001-S1>
+    </VMX-NONG-001>
+    <VMX-NONG-002 title="No network sharing beyond standard multiplexer sockets" kind="req" key="VMX-NONG-002">
+      <p><VMX-NONG-002-RULE fact="true" status="impl/done">`vibemux` MUST NOT open network listeners, relay servers, or remote screen-sharing protocols beyond standard local Unix domain sockets (or Windows local IPC endpoints) matching tmux's socket model; remote sessions rely on SSH or external socket forwarding.</VMX-NONG-002-RULE></p>
+      <VMX-NONG-002-S1 title="Starting vibemux binds only a private local socket and zero TCP/UDP ports" kind="scenario" key="VMX-NONG-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Start a `vibemux -L net-check new-session -d -s solo` server and inspect its open descriptors.</item>
+          <item>**THEN** Only the private `0700` local socket under the runtime directory is bound and zero TCP or UDP sockets are opened.</item>
+        </list>
+      </VMX-NONG-002-S1>
+    </VMX-NONG-002>
+    <VMX-NONG-003 title="No reproduction of tmux defects or presentation limits" kind="req" key="VMX-NONG-003">
+      <p><VMX-NONG-003-RULE fact="true" status="impl/done">`vibemux` MUST NOT reproduce tmux defects or presentation limits (such as single-pixel border constraints, lack of native visual overviews, or destructive resize thrashing on overlay reveal) when providing tmux behavioral compatibility.</VMX-NONG-003-RULE></p>
+      <VMX-NONG-003-S1 title="Opening an overlay ribbon never replicates tmux status-height shrinkage" kind="scenario" key="VMX-NONG-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Open the 7-row auto-hide ribbon over an active 120×35 pane.</item>
+          <item>**THEN** The ribbon renders as a visual overlay while the child PTY stays at 120×35 with zero resize events.</item>
+        </list>
+      </VMX-NONG-003-S1>
+    </VMX-NONG-003>
+    <VMX-NONG-004 title="No agent features in vibemux in this node" kind="req" key="VMX-NONG-004">
+      <p><VMX-NONG-004-RULE fact="true" status="impl/done">`vibemux` MUST NOT embed `vibevm` agent orchestration, chat, or Desk stage features in this node; `vibe-mux`, `vibe-tui-kit`, and `vibemux` MUST stay free of `vibe-agents` dependencies while `vibevm` Desk remains separate.</VMX-NONG-004-RULE></p>
+      <VMX-NONG-004-S1 title="Dependency graph of vibemux contains zero vibe-agents crates" kind="scenario" key="VMX-NONG-004-S1">
+        <list ordered="false">
+          <item>**WHEN** Inspect Cargo dependency graphs of `vibe-mux`, `vibe-tui-kit`, and `vibemux`.</item>
+          <item>**THEN** None of the three crates depends directly or transitively on `vibe-agents`.</item>
+        </list>
+      </VMX-NONG-004-S1>
+    </VMX-NONG-004>
+  </VMX-NONG-SEC>
+  <VMX-ACC-SEC title="Acceptance gates and clean-room verification">
+    <p><VMX-ACC-SEC-RULE fact="true" status="impl/work">Defines the VISION §8 acceptance gates for `vibemux`: the 4-variant RU/EN T3/T0 frame capture matrix at 120×36 (plus 80×24 for switcher and overviews) compared against mockups 01–22, the 174-line differential tmux parity checklist and clean-room ISC boundary, and the 3-OS wave-head verification gate across Linux, macOS, and Windows. Today, the 4-variant RU/EN T3/T0 frame capture harness (covering both 120×36 and 80×24 switcher/overview captures) and Wave 1 differential tests run in the repository, while visual sign-off against mockups 01-22, full 174-line parity checklist accounting, and 3-OS wave-head verification across flash (macOS) and base (Windows) remain in progress.</VMX-ACC-SEC-RULE></p>
+    <VMX-ACC-001 title="Four-variant RU/EN T3/T0 frame capture matrix at 120×36 and 80×24 against mockups 01-22" kind="req" key="VMX-ACC-001">
+      <p><VMX-ACC-001-RULE fact="true" status="impl/work">Every experience pillar of `VISION §3` MUST be captured automatically from the real build in all four variants — Russian T3, Russian T0, English T3, and English T0 — at `120×36` (and additionally at `80×24` for "Switcher" / «Переключатель», "All windows" / «Все окна», and "All desktops" / «Все столы») and visually compared against hand-drawn target mockups 01–22 before wave acceptance. Today, the automated capture harness exports 22 scenes at 120×36, compact-stack at 66×20, tiny at 40×11, and All desktops, All windows, and Switcher at 80×24 across all four RU/EN T3/T0 variants, while final visual comparison sign-off against mockups 01-22 is not yet complete.</VMX-ACC-001-RULE></p>
+      <VMX-ACC-001-S1 title="Frame capture matrix produces RU/EN T3/T0 outputs at 120×36 and 80×24 for overviews" kind="scenario" key="VMX-ACC-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Run the automated frame-capture suite across all §3 pillars in RU/EN and T3/T0 at 120×36 and at 80×24 for Switcher, All windows, and All desktops.</item>
+          <item>**THEN** Every pillar renders cleanly without overlapping labels or clipped chrome, T0 frames contain zero 24-bit RGB escapes, and RU T3 frames match target mockups 01–22.</item>
+        </list>
+      </VMX-ACC-001-S1>
+    </VMX-ACC-001>
+    <VMX-ACC-002 title="174-line differential tmux parity checklist and ISC clean-room rules" kind="req" key="VMX-ACC-002">
+      <p><VMX-ACC-002-RULE fact="true" status="impl/work">Differential testing comparing `capture-pane`, `list-*`, and format output between real `tmux` and `vibemux` MUST account for 100% of the 174-line parity checklist (`s1`–`s4`), recording a written reason for any intentional exception. External `tmux` regression scripts stored in the campaign directory MAY be used strictly as a black-box behavioral oracle, MUST NEVER be committed into the `vibevm` repository, and ZERO ISC-licensed `tmux` source code may be copied into `vibevm`. Today, clean-room differential checks run for Wave 1 commands with zero committed tmux scripts or ISC code, while the full 174-line checklist across Waves 2-4 awaits later waves.</VMX-ACC-002-RULE></p>
+      <VMX-ACC-002-S1 title="Differential oracle verifies parity without committing external tmux scripts or ISC code" kind="scenario" key="VMX-ACC-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Audit `crates/vibe-mux` and `crates/vibemux` plus the 174-line parity matrix against external `tmux` oracle runs.</item>
+          <item>**THEN** Zero `tmux` regression scripts or ISC-licensed source files exist inside the `vibevm` repository, and every matrix row either passes differential comparison or carries a written exception reason.</item>
+        </list>
+      </VMX-ACC-002-S1>
+    </VMX-ACC-002>
+    <VMX-ACC-003 title="Three-OS wave-head verification gate on Linux, macOS, and Windows" kind="req" key="VMX-ACC-003">
+      <p><VMX-ACC-003-RULE fact="true" status="impl/work">Every wave head MUST pass full acceptance verification on all three target operating systems — Linux (GNOME Terminal, Konsole per fallback, kitty), macOS (`flash`: Terminal.app, iTerm2, Ghostty), and native Windows (`base`: Windows Terminal, conhost/ConPTY) — executing in temporary directories only without polluting user home directories. Today, Linux, macOS, and Windows ConPTY code compiles and passes automated tests, while full 3-OS wave-head verification on flash and base across all named terminals awaits wave completion.</VMX-ACC-003-RULE></p>
+      <VMX-ACC-003-S1 title="Wave head passes key matrix, resize suite, and CLI tests in temp dirs across Linux, macOS, and Windows" kind="scenario" key="VMX-ACC-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Run `vibemux` verification at a wave head on Linux, macOS (`flash`), and Windows (`base`) using isolated temporary socket and config directories.</item>
+          <item>**THEN** All tests pass on all three OSes and zero files are created outside the temporary directories.</item>
+        </list>
+      </VMX-ACC-003-S1>
+    </VMX-ACC-003>
+  </VMX-ACC-SEC>
+</spec>
