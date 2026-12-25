@@ -452,6 +452,8 @@ impl Stage {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod vis1b_m4_m9_frames;
 
 pub(super) fn sentence(error: &str, ru: bool) -> String {
     let (r, e) = match error {

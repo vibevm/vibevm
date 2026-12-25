@@ -311,6 +311,102 @@ impl Stage {
     }
 }
 
+use crate::commands::tree::tui::{
+    theme::{Role, Theme, Tier},
+    ui::system::wrap::truncate_tail,
+};
+use ratatui_core::buffer::Buffer;
+use unicode_width::UnicodeWidthStr;
+impl Stage {
+    pub fn draw_link_overlay(&self, b: &mut Buffer, area: Rect, t: &Theme) {
+        let Some(h) = &self.link else { return };
+        let pane = self
+            .sizes
+            .get(&h.target.0)
+            .copied()
+            .unwrap_or(area)
+            .intersection(area)
+            .intersection(b.area);
+        if !pane.contains((h.x, h.y).into()) {
+            return;
+        }
+        let iris = t.section_badge(Role::Iris);
+        b.set_style(
+            Rect::new(
+                h.x,
+                h.y,
+                (h.raw.width().min((pane.right() - h.x) as usize)) as u16,
+                1,
+            ),
+            iris,
+        );
+        if !self.link_popup || self.unc || pane.width < 8 {
+            return;
+        }
+        let mut rows = self.link_popup_rows();
+        let w = pane.width.min((h.raw.width() + 4).clamp(42, 80) as u16);
+        let below = pane.bottom() - h.y - 1;
+        let above = h.y - pane.y;
+        // Tab/Esc are also available on the status bar. Prefer keeping the source visible.
+        if below.max(above) == rows.len() as u16 + 2 {
+            rows.pop();
+        }
+        let height = (rows.len() as u16 + 3).min(pane.height);
+        let x = h.x.min(pane.right() - w);
+        let y = if pane.bottom() - h.y > height {
+            h.y + 1
+        } else {
+            h.y.saturating_sub(height).max(pane.y)
+        };
+        let ascii = t.tier() == Tier::T0;
+        let (top, side, bottom) = if ascii {
+            (("+", "-", "+"), "|", ("+", "-", "+"))
+        } else {
+            (("╭", "─", "╮"), "│", ("╰", "─", "╯"))
+        };
+        for dy in 0..height {
+            let edge = if dy == 0 {
+                top
+            } else if dy + 1 == height {
+                bottom
+            } else {
+                (side, " ", side)
+            };
+            let line = format!("{}{}{}", edge.0, edge.1.repeat(w as usize - 2), edge.2);
+            b.set_string(
+                x,
+                y + dy,
+                line,
+                ratatui_core::style::Style::reset()
+                    .patch(t.modal_surface())
+                    .patch(t.role_fg(Role::Iris)),
+            );
+        }
+        if height < 3 {
+            return;
+        }
+        let width = usize::from(w - 4);
+        b.set_string(x + 2, y + 1, truncate_tail(&h.raw, width, t.tier()), iris);
+        for (i, (_, accent, text)) in rows
+            .into_iter()
+            .take(height.saturating_sub(3) as usize)
+            .enumerate()
+        {
+            let yy = y + 2 + i as u16;
+            if accent {
+                b.set_style(Rect::new(x + 1, yy, w - 2, 1), t.section_tint(Role::Iris));
+            }
+            let text = truncate_tail(&text, width, t.tier());
+            b.set_string(x + 2, yy, &text, t.role_fg(Role::Text));
+            if let Some((key, _)) = text.split_once(' ')
+                && (matches!(key, "Enter" | "Alt+Enter" | "Tab") || key.width() == 1)
+            {
+                b.set_string(x + 2, yy, key, t.role_fg_bold(Role::Gold));
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod panel_tests {
     use super::super::super::agents_pult::Pult;
@@ -478,74 +574,6 @@ mod panel_tests {
     }
     #[test]
     fn fold21_frames() {
-        let Some(dir) = std::env::var_os("FOLD21_C1_FRAMES_DIR").map(std::path::PathBuf::from)
-        else {
-            return;
-        };
-        std::fs::create_dir_all(&dir).unwrap();
-        let save = |p: &mut Pult, name: &str| {
-            let r = Rect::new(0, 0, 120, 36);
-            let mut buf = Buffer::empty(r);
-            p.render(
-                &mut buf,
-                r,
-                &Theme::new(PaletteName::RosePine, Tier::T3),
-                UiLang::Ru,
-                &[],
-            );
-            use ratatui_core::style::{Color, Modifier};
-            use std::fmt::Write;
-            let mut ansi = String::new();
-            for row in buf.content.chunks(120) {
-                let mut last = None;
-                for cell in row {
-                    if last != Some(cell.style()) {
-                        last = Some(cell.style());
-                        ansi.push_str("\x1b[0m");
-                        for (code, color) in [(38, cell.fg), (48, cell.bg)] {
-                            match color {
-                                Color::Rgb(r, g, b) => {
-                                    write!(ansi, "\x1b[{code};2;{r};{g};{b}m").unwrap()
-                                }
-                                Color::Indexed(i) => write!(ansi, "\x1b[{code};5;{i}m").unwrap(),
-                                _ => (),
-                            }
-                        }
-                        for (flag, code) in [
-                            (Modifier::BOLD, 1),
-                            (Modifier::UNDERLINED, 4),
-                            (Modifier::REVERSED, 7),
-                        ] {
-                            if cell.modifier.contains(flag) {
-                                write!(ansi, "\x1b[{code}m").unwrap();
-                            }
-                        }
-                    }
-                    ansi.push_str(cell.symbol());
-                }
-                ansi.push_str("\x1b[0m\n");
-            }
-            std::fs::write(dir.join(name), ansi).unwrap();
-        };
-        let mut p = fixture();
-        p.stage.ru = true;
-        p.stage.link = Some(p.stage.hits(false)[1].clone());
-        p.stage.settings.load_link_preview = false;
-        p.stage.menu_link();
-        save(&mut p, "01-link-menu-ru-T3.ansi");
-        let mut p = fixture();
-        p.stage.ru = true;
-        p.stage
-            .settings
-            .grants
-            .extend(["claude".into(), "codex".into()]);
-        let mut page = settings::Page {
-            tab: 5,
-            row: 5,
-            ..Default::default()
-        };
-        page.key(K::Enter, &mut p.stage.settings);
-        p.stage.page = Some(page);
-        save(&mut p, "02-grants-reset-prompt-ru-T3.ansi");
+        super::super::vis1b_m4_m9_frames::fold21(fixture);
     }
 }

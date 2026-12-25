@@ -213,22 +213,97 @@ impl WorkspaceApp {
         let Some(id) = st.layout.view.slots.get(slot) else {
             return;
         };
-        let Some(s) = st.sessions.get(id) else { return };
-        let name = st.title(id);
-        let branch = &s.branch;
-        let ascii = self.theme.tier() == crate::commands::tree::tui::theme::Tier::T0;
-        let line = match (ascii, st.ru) {
-            (true, true) => format!("! {name} | дерево агента {branch} | Alt+Left к агенту"),
-            (true, false) => format!("! {name} | agent tree {branch} | Alt+Left to agent"),
-            (false, true) => format!("◆ {name} · дерево агента ⎇ {branch} | Alt+← к агенту"),
-            (false, false) => format!("◆ {name} · agent tree ⎇ {branch} | Alt+← to agent"),
+
+        let elapsed = self
+            .roster
+            .snapshot
+            .rows
+            .iter()
+            .find(|r| Id::agent(r) == *id)
+            .map(|r| self.roster.pult.now_ms.saturating_sub(r.state_started_ms) / 1000);
+        st.origin_bar(area, b, &self.theme, id, elapsed);
+    }
+}
+use crate::commands::tree::tui::{
+    theme::{Role, Theme, Tier},
+    ui::system::wrap::truncate_tail,
+};
+use ratatui_core::buffer::Buffer;
+impl Stage {
+    pub fn origin_bar(&self, area: Rect, b: &mut Buffer, t: &Theme, id: &Id, elapsed: Option<u64>) {
+        use vibe_agents::AttentionState as A;
+        let Some(s) = self.sessions.get(id) else {
+            return;
         };
-        b.set_stringn(
-            area.x,
-            area.y + 1,
-            format!("{line:<width$}", width = area.width as usize),
-            area.width as usize,
-            self.theme.panel(),
+        if area.height < 2 || area.width == 0 {
+            return;
+        }
+        let y = area.y + 1;
+        let tr = |en: &'static str, ru: &'static str| if self.ru { ru } else { en };
+        let ascii = t.tier() == Tier::T0;
+        let sep = if ascii { " | " } else { " · " };
+        let (status, role) = if s.ended {
+            (tr("ended", "завершён"), Role::Muted)
+        } else {
+            match s.attention {
+                Some(A::Asking) => (tr("waiting for you", "ждёт вас"), Role::Love),
+                Some(A::Working) => (tr("working", "работает"), Role::Foam),
+                Some(A::Idle) => (tr("idle", "свободен"), Role::Success),
+                _ => (tr("unknown", "неизвестно"), Role::Muted),
+            }
+        };
+        let timer = elapsed
+            .map(|n| format!(" {}:{:02}", n / 60, n % 60))
+            .unwrap_or_default();
+        let compact = area.width < 90;
+        let agent = if compact {
+            ""
+        } else {
+            tr("agent ", "агент ")
+        };
+        let state = format!("{sep}{agent}{status}{timer}");
+        let back = format!(
+            " Alt+{} {} ",
+            if ascii { "Left" } else { "←" },
+            tr("to agent", "к агенту")
         );
+        let tree = if compact {
+            format!("{sep}{}", s.branch)
+        } else {
+            format!(
+                "{sep}{} {}{}",
+                tr("agent tree", "дерево агента"),
+                if ascii { "" } else { "⎇ " },
+                s.branch
+            )
+        };
+        let tint = t.section_tint(Role::Iris);
+        let width = usize::from(area.width);
+        for x in area.x..area.right() {
+            b[(x, y)].reset();
+            b[(x, y)].set_style(tint);
+        }
+        if back.width() > width {
+            return;
+        }
+        let mut left = width - back.width();
+        b.set_string(area.x + left as u16, y, back, t.role_fg(Role::Iris));
+        let tree_width = left.saturating_sub(3 + self.title(id).width() + state.width());
+        let tree = truncate_tail(&tree, tree_width, t.tier());
+        let mut x = area.x;
+        for (text, ink) in [
+            (if ascii { " ! " } else { " ◆ " }, t.role_fg(Role::Love)),
+            (self.title(id), t.role_fg_bold(Role::Text)),
+            (tree.as_str(), t.role_fg(Role::Subtext)),
+            (state.as_str(), t.role_fg(role)),
+        ] {
+            if left == 0 {
+                break;
+            }
+            let text = truncate_tail(text, left, t.tier());
+            left -= text.width();
+            b.set_string(x, y, &text, ink);
+            x += text.width() as u16;
+        }
     }
 }
