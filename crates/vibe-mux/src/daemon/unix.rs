@@ -1,5 +1,5 @@
 #![deny(unsafe_code)]
-use super::Session;
+use super::{Session, TermSize};
 use crate::term::Terminal;
 use nix::{
     fcntl::{FcntlArg, FdFlag, OFlag, fcntl},
@@ -20,15 +20,21 @@ use std::{
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
-fn size(cols: u16, rows: u16) -> io::Result<Winsize> {
+fn winsize(size: TermSize) -> io::Result<Winsize> {
+    let TermSize {
+        cols,
+        rows,
+        xpixel,
+        ypixel,
+    } = size;
     if !(2..=4096).contains(&cols) || !(1..=4096).contains(&rows) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     Ok(Winsize {
         ws_row: rows,
         ws_col: cols,
-        ws_xpixel: 0,
-        ws_ypixel: 0,
+        ws_xpixel: xpixel,
+        ws_ypixel: ypixel,
     })
 }
 #[specmark::spec(
@@ -72,7 +78,7 @@ impl ChildHandle {
     }
 }
 pub struct Pty {
-    last_size: (u16, u16),
+    last_size: TermSize,
     master: File,
     sink: Option<super::record::Sink>,
     child: ChildHandle,
@@ -102,7 +108,7 @@ impl Pty {
         config: crate::term::TerminalConfig,
     ) -> io::Result<Self> {
         let output = sink.clone();
-        let pair = openpty(Some(&size(cols, rows)?), None)?;
+        let pair = openpty(Some(&winsize(TermSize::cells(cols, rows))?), None)?;
         for fd in [&pair.master, &pair.slave] {
             fcntl(fd, FcntlArg::F_SETFD(FdFlag::FD_CLOEXEC))?;
         }
@@ -182,7 +188,7 @@ impl Pty {
             Ok(reader) => Ok(Self {
                 master,
                 sink,
-                last_size: (cols, rows),
+                last_size: TermSize::cells(cols, rows),
                 child: ChildHandle::Direct(child),
                 terminal,
                 done,
@@ -255,14 +261,20 @@ impl Session for Pty {
         self.master.write(data)
     }
     fn resize(&mut self, cols: u16, rows: u16) -> io::Result<()> {
-        if self.last_size == (cols, rows) {
+        self.resize_size(TermSize::cells(cols, rows))
+    }
+    fn resize_size(&mut self, size: TermSize) -> io::Result<()> {
+        if self.last_size == size {
             return Ok(());
         }
         let mut grid = self.terminal.lock().map_err(|_| io::ErrorKind::Other)?;
-        resize(&self.master, size(cols, rows)?)?;
-        self.last_size = (cols, rows);
-        grid.resize(cols.into(), rows.into(), false);
-        if let Some(log) = &self.sink {
+        resize(&self.master, winsize(size)?)?;
+        let previous = std::mem::replace(&mut self.last_size, size);
+        grid.resize_size(size, false);
+        let (cols, rows) = (size.cols, size.rows);
+        if (cols, rows) != (previous.cols, previous.rows)
+            && let Some(log) = &self.sink
+        {
             log.submit(super::history::Frame::Resize(cols, rows))
         }
         Ok(())

@@ -53,14 +53,14 @@ pub fn decode(bytes: &[u8]) -> io::Result<Replay> {
         return Err(BAD.into());
     }
     let mut replay = Replay {
-        generation: u32::from_be_bytes(bytes[12..16].try_into().unwrap()),
+        generation: u32::from_be_bytes(bytes[12..16].try_into().map_err(|_| BAD)?),
         frames: vec![],
     };
     let mut rest = &bytes[16..];
     while !rest.is_empty() {
         let (record, body) = rest.split_at_checked(12).ok_or(BAD)?;
-        let seq = u32::from_be_bytes(record[..4].try_into().unwrap());
-        let len = u32::from_be_bytes(record[4..8].try_into().unwrap()) as usize;
+        let seq = u32::from_be_bytes(record[..4].try_into().map_err(|_| BAD)?);
+        let len = u32::from_be_bytes(record[4..8].try_into().map_err(|_| BAD)?) as usize;
         if seq as usize != replay.frames.len() || record[9..] != [0, 0, 0] {
             return Err(BAD.into());
         }
@@ -76,7 +76,7 @@ pub fn decode(bytes: &[u8]) -> io::Result<Replay> {
                 Frame::Resize(c, r)
             }
             (b'C', 0) => Frame::Clear,
-            (b'K', 32) if seq == 0 => Frame::Checkpoint(data.try_into().unwrap()),
+            (b'K', 32) if seq == 0 => Frame::Checkpoint(data.try_into().map_err(|_| BAD)?),
             _ => return Err(BAD.into()),
         };
         replay.frames.push(frame);
@@ -199,6 +199,21 @@ pub fn restore(dir: &Path) -> io::Result<(Vec<u8>, Replay)> {
         _ => return Err(BAD.into()),
     };
     Ok((seed, r))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decode_corrupt_header_returns_error() {
+        let mut bytes = header(1);
+        bytes.extend(encode(0, &Frame::Checkpoint([0; 32])).unwrap());
+        for end in (0..bytes.len()).filter(|&n| n != 16) {
+            assert_eq!(decode(&bytes[..end]).unwrap_err().kind(), BAD);
+        }
+        bytes[0] ^= 1;
+        assert_eq!(decode(&bytes).unwrap_err().kind(), BAD);
+    }
 }
 #[test]
 fn freeze_prefix() {

@@ -8,7 +8,29 @@ pub mod images;
 mod osc;
 pub mod osc133;
 pub mod osc52;
+mod passthrough;
 mod reflow;
+pub use passthrough::AllowPassthrough;
+
+/// Pixel dimensions describe the whole text area; zero means unknown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TermSize {
+    pub cols: u16,
+    pub rows: u16,
+    pub xpixel: u16,
+    pub ypixel: u16,
+}
+impl TermSize {
+    pub const fn cells(cols: u16, rows: u16) -> Self {
+        Self {
+            cols,
+            rows,
+            xpixel: 0,
+            ypixel: 0,
+        }
+    }
+}
+
 pub use osc52::Osc52Write;
 pub use osc133::ShellMark;
 #[derive(Default, Copy, Clone, Debug, PartialEq, Eq)]
@@ -28,6 +50,7 @@ pub enum OscAction {
     ReplyAndEvent(Vec<u8>, Event),
 }
 pub struct TerminalConfig {
+    pub allow_passthrough: AllowPassthrough,
     pub query_policy: QueryPolicy,
     pub da1_override: Option<&'static str>,
     pub extension: Option<Box<dyn OscExtension>>,
@@ -37,6 +60,7 @@ impl Default for TerminalConfig {
     fn default() -> Self {
         Self {
             extension: None,
+            allow_passthrough: AllowPassthrough::Off,
             query_policy: QueryPolicy::Reply,
             da1_override: None,
             xtversion: "vibe(1)".into(),
@@ -99,10 +123,12 @@ pub struct Terminal {
     pub(crate) output_seq: u64,
     pub(crate) last_output_at: Option<Instant>,
     parser: Parser,
+    passthrough: passthrough::Decoder,
     state: State,
 }
 struct State {
     config: TerminalConfig,
+    pixels: (u16, u16),
     line_count: u64,
     images: crate::term::images::Decoder,
     image_id: u64,
@@ -133,8 +159,10 @@ impl Terminal {
             output_seq: 0,
             last_output_at: None,
             parser: Parser::new(),
+            passthrough: Default::default(),
             state: State {
                 config,
+                pixels: (0, 0),
                 line_count: 0,
                 images: Default::default(),
                 image_id: 0,
@@ -212,7 +240,18 @@ impl Terminal {
         self.state.colors = [fg, bg]
     }
     pub fn resize(&mut self, cols: usize, rows: usize, conpty: bool) {
-        let (w, h) = (cols.clamp(2, 4096), rows.clamp(1, 4096));
+        self.resize_size(
+            TermSize::cells(cols.min(4096) as u16, rows.min(4096) as u16),
+            conpty,
+        )
+    }
+    pub fn resize_size(&mut self, size: TermSize, conpty: bool) {
+        let w = usize::from(size.cols.clamp(2, 4096));
+        let h = usize::from(size.rows.clamp(1, 4096));
+        self.state.pixels = (size.xpixel, size.ypixel);
+        if (w, h) == (self.state.grid.cols, self.state.grid.rows.len()) {
+            return;
+        }
         self.state.grid.resize(w, h, !conpty && !self.state.alt);
         self.state.other.resize(w, h, !conpty && self.state.alt)
     }
@@ -230,7 +269,12 @@ impl Terminal {
             self.last_output_at = Some(Instant::now());
         }
         for chunk in bytes.chunks(4096) {
-            self.advance_chunk(chunk);
+            let decoded = self
+                .passthrough
+                .decode(chunk, self.state.config.allow_passthrough);
+            for part in decoded.chunks(4096) {
+                self.advance_chunk(part);
+            }
             if let Some((_, n)) = &mut self.state.sync {
                 *n += chunk.len();
                 if !self.synchronized(Instant::now()) {

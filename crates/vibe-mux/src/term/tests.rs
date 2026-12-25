@@ -110,6 +110,71 @@ fn reflow_corpus_preserves_marks_images_vs16_and_conpty_history() {
 }
 
 #[test]
+fn pixel_size_csi_t_and_dcs_passthrough() {
+    let mut t = Terminal::new(80, 24, 0);
+    let queries = b"\x1b[14t\x1b[16t\x1b[18t";
+    t.feed(b"live");
+    let size = TermSize {
+        xpixel: 640,
+        ypixel: 384,
+        ..TermSize::cells(80, 24)
+    };
+    t.resize_size(size, false);
+    assert_eq!(t.feed(queries), b"\x1b[4;384;640t\x1b[6;16;8t\x1b[8;24;80t");
+    t.resize_size(
+        TermSize {
+            xpixel: 800,
+            ypixel: 480,
+            ..size
+        },
+        true,
+    );
+    assert_eq!(
+        t.feed(queries),
+        b"\x1b[4;480;800t\x1b[6;20;10t\x1b[8;24;80t"
+    );
+    assert_eq!(t.grid().clean_copy(), "live");
+    t.resize(40, 12, false);
+    assert_eq!(t.feed(queries), b"\x1b[4;0;0t\x1b[6;0;0t\x1b[8;12;40t");
+
+    use AllowPassthrough::*;
+    for allow_passthrough in [Off, On, All] {
+        let mut t = Terminal::configured(
+            80,
+            24,
+            0,
+            TerminalConfig {
+                allow_passthrough,
+                ..Default::default()
+            },
+        );
+        let clipboard = b"\x1bPtmux;\x1b\x1b]52;c;aGVsbG8=\x07\x1b\\";
+        t.replay(clipboard);
+        assert_eq!(t.events().count(), 0);
+        for byte in clipboard {
+            t.feed(std::slice::from_ref(byte));
+        }
+        t.feed(b"a\x1bPtmux;\x1b\x1b[5 q\x1b\x1b]2;wrapped\x1b\x1b\\\x1b\\b");
+        assert_eq!(t.grid().clean_copy(), "ab");
+        if allow_passthrough == Off {
+            assert_eq!(t.modes().cursor_shape, 0);
+            assert_eq!(t.title(), "");
+            assert_eq!(t.events().count(), 0);
+        } else {
+            assert_eq!(t.modes().cursor_shape, 5);
+            assert_eq!(t.title(), "wrapped");
+            assert_eq!(
+                t.events().collect::<Vec<_>>(),
+                [Event::Osc52(Osc52Write {
+                    selections: "c".into(),
+                    text: "hello".into()
+                })]
+            );
+        }
+    }
+}
+
+#[test]
 fn modes() {
     let mut t = Terminal::new(10, 4, 0);
     assert_eq!(

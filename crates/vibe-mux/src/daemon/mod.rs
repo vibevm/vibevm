@@ -2,6 +2,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A13-daemon-pty#sessions");
 pub mod history;
 
+pub use crate::term::TermSize;
 use crate::term::Terminal;
 use std::{
     io,
@@ -59,6 +60,9 @@ pub trait Session: Send {
     }
     fn write(&mut self, data: &[u8]) -> io::Result<usize>;
     fn resize(&mut self, cols: u16, rows: u16) -> io::Result<()>;
+    fn resize_size(&mut self, size: TermSize) -> io::Result<()> {
+        self.resize(size.cols, size.rows)
+    }
     fn exited(&mut self) -> io::Result<bool>;
     fn screen(&self) -> Arc<Mutex<Terminal>>;
 }

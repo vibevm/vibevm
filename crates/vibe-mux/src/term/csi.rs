@@ -39,6 +39,16 @@ impl State {
         let h = g.rows.len();
         let col = args.get(1).copied().unwrap_or(0).max(1) as usize;
         match (i, c) {
+            (b"", 't') => {
+                let (x, y) = self.pixels;
+                let (code, rows, cols) = match n {
+                    14 => (4, usize::from(y), usize::from(x)),
+                    16 => (6, usize::from(y) / h, usize::from(x) / g.cols),
+                    18 => (8, h, g.cols),
+                    _ => return,
+                };
+                self.send(&format!("\x1b[{code};{rows};{cols}t"));
+            }
             (b">", 'q') if n == 0 => self.send(&format!("\x1bP>|{}\x1b\\", self.config.xtversion)),
             (b"", 'c') if n == 0 => self.send(self.config.da1_override.unwrap_or("\x1b[?1;2c")),
             (b"?", 'u') if self.query_suffix == b'?' => {
