@@ -488,9 +488,6 @@ pub(super) fn draw(r: Rect, b: &mut Buffer, app: &mut PrefsApp, page: usize, hit
         t,
     );
     super::render::agent_footer(r, b, app, title);
-    if let Some(state) = &app.agents.host_confirm {
-        super::render::confirm(app, frame, b, state, hits);
-    }
     if let Some(state) = &app.agents.reset_confirm {
         let rows = app
             .agents

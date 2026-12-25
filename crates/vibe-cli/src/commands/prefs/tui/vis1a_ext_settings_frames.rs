@@ -94,19 +94,26 @@ fn sample(page: usize, l: UiLang, t: Tier) -> PrefsApp {
             address,
             key,
             trusted: name != "gpu-box",
-            fingerprint: (name == "gpu-box")
-                .then_some(["SHA256:7kQz Fh2r 9Lx0 aV3m pE5w", "u1Nc Yt6s Bq4d Rj8o"]),
+            public_key: (name == "gpu-box").then_some(KEY),
         },
     )
     .collect();
     a.agents.host_index = 1;
     a
 }
+pub(super) const KEY: &str = "AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f";
+const FP: &str = "SHA256:ZkAslGjFiUHdGf/WUL8rQvkib4PTvQatUV0OUQSncCA";
 #[test]
-fn host_confirmation_is_modal() {
+fn host_confirmation_is_docked() {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = tmp.path().join("state");
+    let canary = tmp.path().join(".ssh/known_hosts");
+    std::fs::create_dir(canary.parent().unwrap()).unwrap();
+    std::fs::write(&canary, "unchanged").unwrap();
     let mut a = sample(8, Ru, Tier::T3);
+    a.agents.test_state = Some(state.clone());
     key(&mut a, K::End);
-    for cancel in [K::Enter, K::Esc] {
+    for cancel in [K::Enter, K::Esc, K::Char('3')] {
         key(&mut a, K::Char('П'));
         assert!(a.agent_captures());
         key(&mut a, K::Home);
@@ -114,9 +121,33 @@ fn host_confirmation_is_modal() {
         assert!(!a.agent_captures());
         assert!(!a.agents.hosts[4].trusted);
     }
-    for k in [K::Enter, K::Tab, K::Enter] {
-        key(&mut a, k)
+    assert!(!state.exists());
+    key(&mut a, K::Enter);
+    for c in ['c', 'C', 'с', 'С'] {
+        super::agents_host_key::handle(&mut a, K::Char(c), |s| s == FP);
+        assert_eq!(a.flash.as_deref(), Some("Отпечаток скопирован"));
     }
+    let strip = text(&mut a, 120, 36);
+    for label in [
+        "Новый хост gpu-box",
+        "ключ ED25519",
+        "1 Доверять · 3 Отмена · С Копировать",
+        "Ввод — отмена",
+        "Отпечаток скопирован",
+    ] {
+        assert!(strip.contains(label), "{strip}");
+    }
+    assert!(!strip.contains("known_hosts") && !strip.contains("Trust"));
+    a.agents.test_state = Some(canary.parent().unwrap().into());
+    key(&mut a, K::Char('1'));
+    assert!(!a.agents.hosts[4].trusted && a.agent_captures());
+    a.agents.test_state = Some(state.clone());
+    key(&mut a, K::Char('1'));
+    assert_eq!(
+        std::fs::read_to_string(state.join("known_hosts")).unwrap(),
+        format!("gpu-box ssh-ed25519 {KEY}\n")
+    );
+    assert_eq!(std::fs::read_to_string(canary).unwrap(), "unchanged");
     assert!(a.agents.hosts[4].trusted);
     assert!(!a.agent_captures());
     key(&mut a, K::Home);
@@ -147,11 +178,7 @@ fn export_extended_frames() {
             let b = frame(&mut a, w, h);
             let contents = b.content().iter().map(|c| c.symbol()).collect::<String>();
             if name.starts_with("24") {
-                for part in [
-                    "ml@gpu-box.example.org:2222",
-                    "SHA256:7kQz Fh2r 9Lx0 aV3m pE5w",
-                    "u1Nc Yt6s Bq4d Rj8o",
-                ] {
+                for part in ["ml@gpu-box.example.org:2222", "SHA256:"] {
                     assert!(contents.contains(part), "{contents}")
                 }
             } else if page == 6 {

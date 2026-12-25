@@ -24,7 +24,7 @@ pub(super) struct Host {
     pub path: &'static str,
     pub address: &'static str,
     pub key: &'static str,
-    pub fingerprint: Option<[&'static str; 2]>,
+    pub public_key: Option<&'static str>,
     pub trusted: bool,
 }
 #[derive(Default)]
@@ -38,7 +38,9 @@ pub(crate) struct AgentsPagesState {
     pub(super) hosts: Vec<Host>,
     pub(super) host_index: usize,
     pub(super) local_shells: bool,
-    pub(super) host_confirm: Option<DangerModalState>,
+    pub(super) host_confirm: Option<super::agents_host_key::Contact>,
+    #[cfg(test)]
+    pub(super) test_state: Option<std::path::PathBuf>,
     pub(super) usage: Option<[usize; 3]>,
     pub(super) awake_by: Option<String>,
     pub(super) reset_confirm: Option<DangerModalState>,
@@ -219,7 +221,8 @@ impl AgentsPagesState {
             self.dirty = 0;
         }
     }
-    pub(crate) fn flush(&mut self, live: &mut Settings) {
+    pub(crate) fn flush(&mut self, live: &mut Settings) -> bool {
+        let changed = self.commit || self.revoke;
         if std::mem::take(&mut self.revoke) {
             live.grants.retain(|g| !self.saved.grants.contains(g));
             self.saved.grants = live.grants.clone();
@@ -232,6 +235,7 @@ impl AgentsPagesState {
             *live = self.draft.clone();
             self.saved = self.draft.clone();
         }
+        changed
     }
     fn recount(&mut self) {
         let mut seen = Vec::new();
@@ -264,17 +268,10 @@ impl PrefsApp {
             return Some(Control::Unchanged);
         }
         let a = &mut self.agents;
-        if let Some(m) = &mut a.host_confirm {
-            match m.handle_key(*k) {
-                DangerOutcome::Cancelled => a.host_confirm = None,
-                DangerOutcome::Confirmed => {
-                    if let Some(host) = a.hosts.get_mut(a.host_index) {
-                        host.trusted = true;
-                    }
-                    a.host_confirm = None;
-                }
-                _ => {}
-            }
+        if a.host_confirm.is_some() {
+            super::agents_host_key::handle(self, k.code, |s| {
+                crate::commands::workspace_tui::clipboard::write(s).is_ok()
+            });
             return Some(Control::Changed);
         }
         if let Some(m) = &mut a.reset_confirm {
@@ -342,12 +339,10 @@ impl PrefsApp {
                     K::End | K::PageDown => a.host_index = last,
                     K::Enter if a.host_index == 0 => a.local_shells = true,
                     K::Enter | K::Char('p' | 'P' | 'п' | 'П') => {
-                        if let Some(host) = a.hosts.get(a.host_index)
-                            && !host.trusted
-                            && host.fingerprint.is_some()
-                        {
-                            a.host_confirm = Some(DangerModalState::new())
-                        }
+                        a.host_confirm = a
+                            .hosts
+                            .get(a.host_index)
+                            .and_then(super::agents_host_key::Contact::new);
                     }
                     K::Char('n' | 'N') | K::Delete => {
                         self.flash = Some(

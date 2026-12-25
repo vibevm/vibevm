@@ -3,6 +3,7 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::io::{IsTerminal, Write};
 
+pub(crate) const WINDOWS_CRLF_MAX_CHARS: usize = 262_144;
 pub(crate) const MAX_COPY_BYTES: usize = 16 * 1024 * 1024;
 const OSC_LIMIT: usize = 65536;
 
@@ -185,14 +186,21 @@ fn write_with_mode(
     pocket: Option<&mut vibe_agents::transfer::KarmanStore>,
     lang: super::UiLang,
 ) -> Result<ClipboardRoute, ()> {
+    if text.len() > MAX_COPY_BYTES {
+        return Err(());
+    }
     let clean = lf(text);
-    if text.len() > MAX_COPY_BYTES || !sanitized(&clean) {
+    if !sanitized(&clean) {
         return Err(());
     }
     let text = clean.as_str();
     match mode {
         ClipboardMode::Unavailable => Err(()),
-        ClipboardMode::Local if local(text, false).is_ok() => Ok(ClipboardRoute::System),
+        ClipboardMode::Local
+            if local(&os_clipboard_payload(text, cfg!(windows)), false).is_ok() =>
+        {
+            Ok(ClipboardRoute::System)
+        }
         _ if text.len() > OSC_LIMIT => {
             let mut file = tempfile::Builder::new()
                 .prefix("vibe-clip-")
@@ -368,4 +376,24 @@ mod tests {
             assert_ne!(primary_label(lang), "PRIMARY");
         }
     }
+}
+
+fn os_clipboard_payload(clean: &str, windows: bool) -> std::borrow::Cow<'_, str> {
+    if windows && clean.chars().count() <= WINDOWS_CRLF_MAX_CHARS {
+        clean.replace("\n", "\r\n").into()
+    } else {
+        clean.into()
+    }
+}
+#[test]
+fn windows_line_endings_use_normalized_character_count() {
+    for input in ["a\nb", "a\r\nb", "a\rb"] {
+        assert_eq!(os_clipboard_payload(&lf(input), false), "a\nb");
+        assert_eq!(os_clipboard_payload(&lf(input), true), "a\r\nb");
+    }
+    let prefix = "я".repeat(WINDOWS_CRLF_MAX_CHARS - 1);
+    let at = format!("{prefix}\n");
+    assert_eq!(os_clipboard_payload(&at, true), format!("{prefix}\r\n"));
+    let over = format!("{at}x");
+    assert_eq!(os_clipboard_payload(&over, true), over);
 }

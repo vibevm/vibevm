@@ -123,7 +123,12 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
     let previous_mode = git_mode(settings);
     let dirty = settings.has_unsaved_changes();
     let result = tui::input::handle(event, settings)?;
-    settings.agents.flush(&mut app.roster.pult.stage.settings);
+    let stage = &mut app.roster.pult.stage;
+    if settings.agents.flush(&mut stage.settings) {
+        stage
+            .requests
+            .push_back(super::agents_stage::Request::SaveSettings);
+    }
     let saved = dirty && !settings.has_unsaved_changes();
     // Clearing a repository override applies immediately, without a dirty draft.
     if previous_mode.is_some() && (saved || previous_mode != git_mode(settings)) {
@@ -206,6 +211,35 @@ fn native_agent_settings_save_and_revoke() -> Result<()> {
         let _ = press(&mut app, k)?;
     }
     assert!(app.roster.pult.stage.settings.grants.is_empty());
+    Ok(())
+}
+#[test]
+fn native_save_shortcut_and_save_on_leave_queue_once() -> Result<()> {
+    use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyEvent, KeyModifiers};
+    for keys in [vec![K::Char('a')], vec![K::Esc, K::Right, K::Enter]] {
+        let root = tempfile::tempdir()?;
+        let mut app = WorkspaceApp::new(Screen::Settings, None, root.path().into(), None, true);
+        activate(&mut app)?;
+        assert!(
+            app.settings
+                .as_mut()
+                .unwrap()
+                .select_search_target("vibe.prefs.agents.delivery", None)
+        );
+        for k in std::iter::once(K::Right).chain(keys) {
+            let _ = handle(&Event::Key(KeyEvent::new(k, KeyModifiers::NONE)), &mut app)?;
+        }
+        let stage = &app.roster.pult.stage;
+        assert_eq!(stage.settings.threshold, 65536);
+        assert_eq!(
+            stage
+                .requests
+                .iter()
+                .filter(|r| matches!(r, super::agents_stage::Request::SaveSettings))
+                .count(),
+            1
+        );
+    }
     Ok(())
 }
 #[test]

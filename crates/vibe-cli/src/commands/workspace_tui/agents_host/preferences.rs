@@ -8,6 +8,32 @@ pub(super) struct Preferences {
     before: Table,
     grants: BTreeSet<String>,
     delivery: Table,
+    native: Table,
+}
+// Native-only controls are user preferences, not portable repository overrides.
+fn native(s: &Settings) -> Table {
+    let mut t = Table::new();
+    for (k, v) in [
+        ("bell", s.bell),
+        ("wrap", s.wrap),
+        ("history", s.history),
+        ("plain_links", s.plain_links),
+    ] {
+        t.insert(k.into(), V::Boolean(v));
+    }
+    for (k, v) in [
+        ("args", &s.args),
+        ("windows", &s.windows),
+        ("powershell", &s.powershell),
+        ("separators", &s.separators),
+    ] {
+        t.insert(k.into(), V::String(v.clone()));
+    }
+    t.insert(
+        "launch".into(),
+        V::try_from(&s.launch).expect("launch pairs"),
+    );
+    t
 }
 fn values(s: &Settings) -> Table {
     let mut t = Table::new();
@@ -114,6 +140,32 @@ impl Preferences {
                 &layers[1].status().path,
                 &layers[2].status().path,
             )?;
+            if let Some(native) = raw.l1.get("agents_native").and_then(V::as_table) {
+                let s = &mut stage.settings;
+                for (k, v) in [
+                    ("bell", &mut s.bell),
+                    ("wrap", &mut s.wrap),
+                    ("history", &mut s.history),
+                    ("plain_links", &mut s.plain_links),
+                ] {
+                    if let Some(b) = native.get(k).and_then(V::as_bool) {
+                        *v = b;
+                    }
+                }
+                for (k, v) in [
+                    ("args", &mut s.args),
+                    ("windows", &mut s.windows),
+                    ("powershell", &mut s.powershell),
+                    ("separators", &mut s.separators),
+                ] {
+                    if let Some(text) = native.get(k).and_then(V::as_str) {
+                        *v = text.into();
+                    }
+                }
+                if let Some(launch) = native.get("launch") {
+                    s.launch = launch.clone().try_into()?;
+                }
+            }
             projection =
                 vibe_settings::agents::AgentSettings::resolve(&raw).map_err(anyhow::Error::msg)?;
         }
@@ -165,6 +217,7 @@ impl Preferences {
             before: values(s),
             grants: s.grants.clone(),
             delivery: delivery(s),
+            native: native(s),
         })
     }
     pub fn save(&mut self, s: &Settings) -> Result<()> {
@@ -208,6 +261,17 @@ impl Preferences {
                     layer.set(k, v.clone())?;
                 }
             }
+        }
+        let native = native(s);
+        if let Some(layer) = self.layers.first()
+            && native != self.native
+        {
+            use vibe_settings::persist::patch;
+            let path = &layer.status().path;
+            let mut changes = native.clone();
+            changes.retain(|k, v| self.native.get(k) != Some(v));
+            patch::patch(path, &patch::read(path)?, "agents_native", &changes)?;
+            self.native = native;
         }
         self.before = current;
         Ok(())
@@ -340,6 +404,7 @@ fn power_survives_layer_reopen() -> Result<()> {
         before: values(&settings),
         grants: settings.grants.clone(),
         delivery: delivery(&settings),
+        native: native(&settings),
     };
     settings.awake = 2;
     settings.screen = true;
@@ -423,4 +488,73 @@ fn load_link_preview_saves_under_links_and_survives_reopen() -> Result<()> {
     let _prefs = Preferences::open_stage(&mut reopened, &repo, false, Some(&global), &state)?;
     assert!(!reopened.settings.load_link_preview);
     Ok(())
+}
+
+#[test]
+fn native_settings_screen_restart() -> Result<()> {
+    use super::super::settings_screen::{activate, handle};
+    use ratatui_crossterm::crossterm::event::{Event, KeyCode as K, KeyEvent, KeyModifiers};
+    super::apply::tests::isolated("native_settings_screen_restart", |home| {
+        let open = || -> Result<_> {
+            let mut app = WorkspaceApp::new(Screen::Settings, None, home.join("p"), None, false);
+            let host = Host::connect(&mut app, true)?;
+            activate(&mut app)?;
+            Ok((app, host))
+        };
+        let press = |app: &mut WorkspaceApp, k| {
+            handle(&Event::Key(KeyEvent::new(k, KeyModifiers::NONE)), app)
+        };
+        let drain = |app: &mut WorkspaceApp, host: &mut Host| {
+            assert!(matches!(
+                app.roster.pult.stage.requests.front(),
+                Some(Request::SaveSettings)
+            ));
+            assert!(host.drain(app));
+        };
+        let (mut app, mut host) = open()?;
+        let s = &mut app.roster.pult.stage.settings;
+        s.grants.insert("claude".into());
+        s.bell = false;
+        s.wrap = false;
+        s.history = false;
+        s.plain_links = true;
+        s.launch[0].1 = false;
+        s.args = "-l".into();
+        s.separators = ";".into();
+        s.windows = "cmd".into();
+        s.powershell = "pwsh".into();
+        let expected = native(s);
+        host.prefs.save(s)?;
+        activate(&mut app)?;
+        for page in ["power", "delivery"] {
+            assert!(
+                app.settings
+                    .as_mut()
+                    .unwrap()
+                    .select_search_target(&format!("vibe.prefs.agents.{page}"), None)
+            );
+            let _ = press(&mut app, K::Right)?;
+            let _ = press(&mut app, K::F(2))?;
+            drain(&mut app, &mut host);
+        }
+        drop((host, app));
+        let (mut app, mut host) = open()?;
+        let s = &app.roster.pult.stage.settings;
+        assert_eq!((s.awake, s.threshold), (2, 65536));
+        assert_eq!(native(s), expected);
+        assert!(s.grants.contains("claude"));
+        assert!(
+            app.settings
+                .as_mut()
+                .unwrap()
+                .select_search_target("vibe.prefs.agents.delivery", None)
+        );
+        for k in [K::End, K::Enter, K::Tab, K::Enter] {
+            let _ = press(&mut app, k)?;
+        }
+        drain(&mut app, &mut host);
+        drop((host, app));
+        assert!(open()?.0.roster.pult.stage.settings.grants.is_empty());
+        Ok(())
+    })
 }

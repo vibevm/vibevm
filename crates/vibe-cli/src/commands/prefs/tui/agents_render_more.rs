@@ -444,7 +444,7 @@ impl Page<'_> {
             host.path,
             l.tr("same branches as here", "ветки как здесь")
         );
-        let key = if host.trusted && host.fingerprint.is_some() {
+        let key = if host.trusted && host.public_key.is_some() {
             l.tr("trusted", "доверен")
         } else {
             host.key
@@ -530,7 +530,13 @@ pub(super) fn draw(a: &PrefsApp, page: usize, b: &mut Buffer, r: Rect) -> bool {
     match page {
         5 => p.limits(a),
         6 => p.power(a),
-        _ => p.hosts(a),
+        _ => {
+            p.hosts(a);
+            if let Some(contact) = &a.agents.host_confirm {
+                super::agents_host_key::draw(a, contact, b, r);
+                return true;
+            }
+        }
     }
     show(
         b,

@@ -61,6 +61,13 @@ impl MarkdownEditor {
         self.transfer.buttons.push((rect, block));
     }
     pub(super) fn copy_at(&mut self, point: ratatui_core::layout::Position) -> bool {
+        self.copy_at_with(point, Self::copy_code)
+    }
+    fn copy_at_with(
+        &mut self,
+        point: ratatui_core::layout::Position,
+        copy: impl FnOnce(&mut Self, String) -> bool,
+    ) -> bool {
         let Some((_, block)) = self
             .transfer
             .buttons
@@ -82,15 +89,23 @@ impl MarkdownEditor {
             .strip_suffix("\r\n")
             .or_else(|| raw.strip_suffix(['\n', '\r']))
             .unwrap_or(&raw);
-        self.copy_code(body.to_string());
-        self.transfer.copied_block = Some(block.start);
+        if copy(self, body.to_string()) {
+            self.transfer.copied_block = Some(block.start);
+        }
         true
     }
-    pub(super) fn copy_code(&mut self, text: String) {
+    pub(super) fn copy_code(&mut self, text: String) -> bool {
+        self.copy_code_with(text, |text| clipboard::write(text).is_ok())
+    }
+    fn copy_code_with(&mut self, text: String, write: impl FnOnce(&str) -> bool) -> bool {
+        self.transfer.copied_block = None;
+        self.transfer.copied = None;
         self.clipboard = clipboard::lf(&text);
-        if clipboard::write(&self.clipboard).is_ok() {
-            self.transfer.copied = Some(Instant::now() + Duration::from_millis(1500))
+        if !write(&self.clipboard) {
+            return false;
         }
+        self.transfer.copied = Some(Instant::now() + Duration::from_millis(1500));
+        true
     }
     fn preview_text(&self) -> Option<String> {
         let selection = self.selection()?;
@@ -323,7 +338,16 @@ fn copy_block_normalizes_line_endings() {
         let block = ["```rust", "one", "two", "```", ""].join(sep);
         let mut e = MarkdownEditor::new(&block, "test.md", UiLang::En);
         e.transfer.buttons.push((Rect::new(0, 0, 1, 1), 0..4));
-        assert!(e.copy_at(Position::new(0, 0)), "{sep:?}");
+        assert!(
+            e.copy_at_with(Position::new(0, 0), |e, text| e
+                .copy_code_with(text, |s| s == "one\ntwo")),
+            "{sep:?}"
+        );
+        assert_eq!(e.transfer.copied_block, Some(0));
+        assert!(e.copy_at_with(Position::new(0, 0), |e, text| {
+            e.copy_code_with(text, |_| false)
+        }));
+        assert_eq!(e.transfer.copied_block, None);
         assert_eq!(e.clipboard, "one\ntwo");
     }
 }
@@ -465,4 +489,17 @@ fn reading_selection_strip_and_shift_c_screen_copy() {
             assert_eq!(e.clipboard, "Search\n\nCheck retry and guide.");
         }
     }
+}
+
+#[test]
+fn failed_copy_clears_previous_confirmation() {
+    let mut e = MarkdownEditor::new("", "test.md", UiLang::En);
+    let start = Instant::now();
+    assert!(e.copy_code_with("one".into(), |_| true));
+    let expires = e.transfer.copied.unwrap();
+    assert!(expires >= start + Duration::from_millis(1500));
+    assert!(expires <= Instant::now() + Duration::from_millis(1500));
+    e.transfer.copied_block = Some(3);
+    assert!(!e.copy_code_with("two".into(), |_| false));
+    assert!(e.transfer.copied.is_none() && e.transfer.copied_block.is_none());
 }
