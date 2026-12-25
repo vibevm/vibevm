@@ -331,7 +331,7 @@ fn mode_and_footer() {
     );
     p.stage.batch_prompt(true);
     let text = frame(&mut p, &r, 120, Tier::T0, UiLang::Ru);
-    assert!(text.contains("Вверх/Вниз") && !text.trim_end().ends_with("..."));
+    assert!(text.contains("Перезапустить демон? (остановит") && text.contains(">[Отмена]"));
 }
 
 #[test]

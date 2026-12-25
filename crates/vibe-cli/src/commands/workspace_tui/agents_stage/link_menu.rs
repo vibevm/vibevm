@@ -44,9 +44,9 @@ const FILE_LABELS_EN: [&str; 8] = [
 impl Stage {
     pub fn unc_question(ru: bool) -> &'static str {
         if ru {
-            "Открыть сетевой путь? · Enter — да · Esc — нет"
+            "Открыть сетевой путь?"
         } else {
-            "Open network path? · Enter yes · Esc no"
+            "Open network path?"
         }
     }
     pub fn link_menu_labels(web: bool, ru: bool) -> &'static [&'static str] {
@@ -93,11 +93,7 @@ impl Stage {
             return None;
         }
         if self.link_popup && self.unc {
-            Some(if self.ru {
-                "Enter — да · Esc — нет"
-            } else {
-                "Enter yes · Esc no"
-            })
+            None
         } else if self.link_popup {
             Some(if self.ru {
                 "Enter — открыть · В — в Карман · Ц — цитировать · С — копировать · Tab · Esc"
@@ -123,6 +119,7 @@ impl Stage {
             self.link = Some(hit);
             self.link_popup = true;
             self.unc = true;
+            self.normal_focus = Some(DangerModalState::normal());
             return;
         }
         let s = &self.sessions[&hit.target.0];
@@ -202,6 +199,25 @@ impl Stage {
         }
     }
     pub(super) fn link_key(&mut self, k: KeyEvent) -> bool {
+        if self.unc {
+            match self
+                .normal_focus
+                .get_or_insert_with(DangerModalState::normal)
+                .handle_key(k)
+            {
+                DangerOutcome::Confirmed => {
+                    if let Some(h) = self.link.clone() {
+                        self.open_hit(h, true);
+                    }
+                }
+                DangerOutcome::Cancelled => {
+                    self.unc = false;
+                    self.link_popup = false;
+                }
+                DangerOutcome::Pending => (),
+            }
+            return true;
+        }
         if self.layout.rail {
             return false;
         }
@@ -211,15 +227,6 @@ impl Stage {
                 self.unc = false;
             } else {
                 self.link = None;
-            }
-            return true;
-        }
-        if self.unc {
-            if k.code == K::Enter
-                && k.kind == KeyEventKind::Press
-                && let Some(h) = self.link.clone()
-            {
-                self.open_hit(h, true);
             }
             return true;
         }
@@ -379,31 +386,26 @@ mod panel_tests {
         let web_hit = hits[1].clone();
 
         p.stage.ru = true;
-        assert_eq!(
-            Stage::unc_question(true),
-            "Открыть сетевой путь? · Enter — да · Esc — нет"
-        );
+        assert_eq!(Stage::unc_question(true), "Открыть сетевой путь?");
         assert_eq!(
             display_text(Stage::unc_question(true), true, UiLang::Ru),
-            "Открыть сетевой путь? - Enter - да - Esc - нет"
+            "Открыть сетевой путь?"
         );
-        assert_eq!(
-            Stage::unc_question(false),
-            "Open network path? · Enter yes · Esc no"
-        );
+        assert_eq!(Stage::unc_question(false), "Open network path?");
         assert_eq!(
             display_text(Stage::unc_question(false), true, UiLang::En),
-            "Open network path? - Enter yes - Esc no"
+            "Open network path?"
         );
 
         let mut unc_hit = file_hit.clone();
         unc_hit.raw = r"\\server\share\main.rs".into();
         p.stage.open_hit(unc_hit, false);
         assert!(p.stage.unc && p.stage.link_popup);
-        assert_eq!(p.stage.status_line(), "Enter — да · Esc — нет");
-        p.stage.ru = false;
-        assert_eq!(p.stage.status_line(), "Enter yes · Esc no");
-
+        let link = p.stage.link.clone().unwrap();
+        assert!(p.stage.link_key(KeyEvent::new(K::Esc, M::NONE)));
+        let after = p.stage.link.as_ref().unwrap();
+        assert_eq!((&after.raw, after.x, after.y), (&link.raw, link.x, link.y));
+        assert!(!p.stage.unc && !p.stage.link_popup);
         p.stage.ru = true;
         p.stage.link = Some(file_hit);
         p.stage.menu_link();

@@ -160,26 +160,55 @@ fn w10_c2_frames() -> anyhow::Result<()> {
         st.sessions.get_mut(id).unwrap().title = name.into();
     }
     st.paused = Some("pressure".into());
-    for (i,(name, expected)) in [
-        ("01-paused-banner", "Автоматизации на паузе: высокая нагрузка · К — возобновить"),
-        ("02-resume-prompt-n3", "Возобновить автоматизации? Пропущенные на паузе запуски не выполнятся: 3 · Enter — да · Esc — отмена"),
-        ("03-resume-prompt-n0", "Возобновить автоматизации? · Enter — да · Esc — отмена"),
-        ("04-review-card-focused", "1 Прочитано · 2 Отложить 15 мин · 3 Убрать"),
+    for (i, (name, expected)) in [
+        (
+            "01-paused-banner",
+            "Автоматизации на паузе: высокая нагрузка · К — возобновить",
+        ),
+        (
+            "02-resume-prompt-n3",
+            "Пропущенные на паузе запуски не выполнятся: 3",
+        ),
+        (
+            "03-resume-prompt-n0",
+            "Пропущенные на паузе запуски не выполнятся: 0",
+        ),
+        (
+            "04-review-card-focused",
+            "1 Прочитано · 2 Отложить 15 мин · 3 Убрать",
+        ),
         ("05-inbox-truncated-row", "Тесты прошли."),
-    ].into_iter().enumerate() {
-        let st=&mut app.roster.pult.stage;
-        st.confirm_resume=matches!(i,1|2);
-        st.paused_pending=if i<2 {3} else {0};
-        if i>=3 {st.paused=None;}
-        app.roster.inbox.filter.state=if i==3 {Some(State::Review)} else {None};
-        let mut b=Buffer::empty(Rect::new(0,0,120,36));
-        shell::draw(b.area,&mut b,&mut app);
-        let text=b.content.chunks_exact(120).map(|row| row.iter().map(|c| c.symbol()).collect::<String>()).collect::<Vec<_>>().join("\n");
-        assert!(text.contains(expected),"{text}");
-        if i==3 {assert!(text.contains("Enter Открыть") && text.contains("Проверка кода готов к проверке") && text.contains("…"),"{text}");}
-        if let Some(dir)=std::env::var_os("W10_C2_FRAMES_DIR").map(std::path::PathBuf::from){
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let st = &mut app.roster.pult.stage;
+        st.confirm_resume = matches!(i, 1 | 2);
+        st.paused_pending = if i < 2 { 3 } else { 0 };
+        if i >= 3 {
+            st.paused = None;
+        }
+        app.roster.inbox.filter.state = if i == 3 { Some(State::Review) } else { None };
+        let mut b = Buffer::empty(Rect::new(0, 0, 120, 36));
+        shell::draw(b.area, &mut b, &mut app);
+        let text = b
+            .content
+            .chunks_exact(120)
+            .map(|row| row.iter().map(|c| c.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(text.contains(expected), "{text}");
+        if i == 3 {
+            assert!(
+                text.contains("Enter Открыть")
+                    && text.contains("Проверка кода готов к проверке")
+                    && text.contains("…"),
+                "{text}"
+            );
+        }
+        if let Some(dir) = std::env::var_os("W10_C2_FRAMES_DIR").map(std::path::PathBuf::from) {
             std::fs::create_dir_all(&dir)?;
-            std::fs::write(dir.join(format!("{name}-ru-T3.ansi")),ansi(&b))?;
+            std::fs::write(dir.join(format!("{name}-ru-T3.ansi")), ansi(&b))?;
         }
     }
     Ok(())

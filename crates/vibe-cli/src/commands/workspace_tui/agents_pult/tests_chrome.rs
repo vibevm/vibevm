@@ -411,28 +411,17 @@ fn pult_unc_and_link_popups_render_localized_rows_and_status_bar() {
     p.stage.unc = true;
     let ru_unc = render_text(&mut p, &r, 120, Tier::T3, UiLang::Ru);
     assert!(
-        ru_unc.contains("Открыть сетевой путь? · Enter — да · Esc — нет"),
-        "{ru_unc}"
-    );
-    let ru_unc_foot = ru_unc.lines().last().unwrap().trim_end();
-    assert!(
-        !ru_unc_foot.is_empty() && ru_unc_foot.contains("Enter — да · Esc — нет"),
+        ru_unc.contains("Открыть сетевой путь?")
+            && ru_unc.contains(r"\\server\share\main.rs")
+            && ru_unc.contains("Источник: links")
+            && ru_unc.contains("▸ Открыть путь"),
         "{ru_unc}"
     );
     let en_unc = render_text(&mut p, &r, 120, Tier::T3, UiLang::En);
     assert!(
-        en_unc.contains("Open network path? · Enter yes · Esc no"),
+        en_unc.contains("Open network path?") && en_unc.contains("▸ Open path"),
         "{en_unc}"
     );
-    assert!(
-        en_unc
-            .lines()
-            .last()
-            .unwrap()
-            .contains("Enter yes · Esc no"),
-        "{en_unc}"
-    );
-
     p.stage.link = Some(hits[0].clone());
     p.stage.unc = false;
     p.stage.link_popup = true;
@@ -534,4 +523,47 @@ fn clicking_top_strip_presets_span_opens_presets_modal_across_layouts() {
             Some(title)
         );
     }
+}
+
+#[test]
+fn pause_above_workspace() {
+    let mut p = Pult::default();
+    p.stage.paused = Some("pressure".into());
+    let text = render_text(&mut p, &test_rows(1), 120, Tier::T3, UiLang::Ru);
+    assert!(
+        text.lines()
+            .next()
+            .unwrap()
+            .contains("‖ Автоматизации на паузе")
+    );
+    assert!(!text.lines().skip(1).any(|s| s.contains("на паузе")));
+}
+
+#[test]
+fn quit_and_resume_over_live_desk() {
+    let mut p = Pult::default();
+    let r = test_rows(1);
+    p.stage.sync(&r);
+    p.stage.ru = true;
+    p.stage.quit_prompt();
+    let text = render_text(&mut p, &r, 64, Tier::T3, UiLang::Ru);
+    assert!(
+        text.contains("⚠ Выйти и остановить агентов?")
+            && text.contains("▸ Отмена")
+            && text.contains("Выйти и остановить ")
+            && text.contains("Alt+В · Esc"),
+        "{text}"
+    );
+    p.stage.modal(KeyEvent::new(K::Enter, M::NONE), false);
+    assert!(p.stage.dialog.is_none() && p.stage.requests.is_empty());
+    p.stage.paused = Some("pressure".into());
+    p.stage.paused_pending = 3;
+    p.stage.action("resume", None);
+    let text = render_text(&mut p, &r, 64, Tier::T3, UiLang::Ru);
+    assert!(
+        text.contains("‖ Возобновить автоматизации?")
+            && text.contains("▸ Возобновить")
+            && text.contains("высокая нагрузка"),
+        "{text}"
+    );
 }

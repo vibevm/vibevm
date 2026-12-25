@@ -22,6 +22,7 @@ mod quick;
 pub mod recovery;
 mod search;
 pub mod settings;
+use crate::commands::tree::tui::ui::{DangerModalState, DangerOutcome};
 use layout::{Layout, Preset, SlotId};
 use menu::{Dialog, Item};
 use ratatui_core::layout::Rect;
@@ -103,6 +104,7 @@ pub struct Stage {
     pub adjacent: Option<Target>,
     pub log_anchor: Option<(Target, usize)>,
     pub unc: bool,
+    pub normal_focus: Option<DangerModalState>,
     pub preview: Option<Arc<Mutex<Option<String>>>>,
     pub message: Option<compose::Message>,
     pub attach_id: Option<String>,
@@ -177,6 +179,8 @@ impl Stage {
     }
     pub fn captures(&self) -> bool {
         self.message.is_some()
+            || self.confirm_resume
+            || self.unc
             || self.agent
             || self.dialog.is_some()
             || self.page.is_some()
@@ -369,24 +373,11 @@ impl Stage {
         });
         self.dialog = Some(Dialog::recent(ids, index, self))
     }
-    pub fn pause_line(&self) -> String {
-        if self.confirm_resume {
-            let n = self.paused_pending;
-            return match (self.ru, n) {
-                (true, 0) => "Возобновить автоматизации? · Enter — да · Esc — отмена".into(),
-                (false, 0) => "Resume automations? · Enter — yes · Esc — cancel".into(),
-                (true, _) => format!(
-                    "Возобновить автоматизации? Пропущенные на паузе запуски не выполнятся: {n} · Enter — да · Esc — отмена"
-                ),
-                (false, _) => format!(
-                    "Resume automations? Runs skipped while paused will not start: {n} · Enter — yes · Esc — cancel"
-                ),
-            };
-        }
+    pub fn pause_reason(&self) -> &str {
         let Some(reason) = &self.paused else {
-            return String::new();
+            return "";
         };
-        let reason = match (reason.as_str(), self.ru) {
+        match (reason.as_str(), self.ru) {
             ("pressure", true) => "высокая нагрузка",
             ("manual", true) => "вручную",
             ("manual", false) => "manual",
@@ -397,17 +388,9 @@ impl Stage {
             ("unclean" | "unclean_shutdown", false) => "unexpected shutdown",
             (_, true) => "нужна проверка",
             (_, false) => "review required",
-        };
-        if self.ru {
-            format!("Автоматизации на паузе: {reason} · К — возобновить")
-        } else {
-            format!("Automations paused: {reason} · R — resume")
         }
     }
     pub fn status_line(&self) -> String {
-        if self.confirm_resume {
-            return self.pause_line();
-        }
         if !self.agent
             && !self.layout.rail
             && let Some((_, _, full)) = self
@@ -460,9 +443,7 @@ impl Stage {
                 w.replace("терминалы", "terminals")
             })
         }
-        if self.paused.is_some() {
-            segments.push(self.pause_line());
-        }
+
         segments.extend(self.notices.clone());
         segments.retain(|s| !s.is_empty());
         segments.join(" · ")

@@ -49,6 +49,7 @@ pub enum Item {
     Rename(Target),
 }
 pub struct Dialog {
+    pub focus: DangerModalState,
     pub guard: Option<Target>,
     pub title: String,
     pub rows: Vec<(String, Item)>,
@@ -56,10 +57,18 @@ pub struct Dialog {
     pub rename: Option<String>,
 }
 impl Dialog {
+    pub fn destructive(&self) -> Option<&Item> {
+        self.rows
+            .get(1)
+            .map(|r| &r.1)
+            .filter(|i| matches!(i, Item::Stop(..) | Item::Quit(..) | Item::Batch(..)))
+    }
+
     pub fn new(title: &str) -> Self {
         Self {
             title: title.into(),
             guard: None,
+            focus: DangerModalState::new(),
             rows: vec![],
             index: 0,
             rename: None,
@@ -203,8 +212,14 @@ impl Stage {
         let n = targets.len();
         use vibe_agents::daemon::service::{restart_choices, restart_choices_en};
         let (title, [action, cancel]) = match (restart, self.ru) {
-            (true, true) => (format!("Перезапустить демон · {n}"), restart_choices(n)),
-            (true, false) => (format!("Restart daemon · {n}"), restart_choices_en(n)),
+            (true, true) => (
+                format!("Перезапустить демон? (остановит {n} агентов)"),
+                restart_choices(n),
+            ),
+            (true, false) => (
+                format!("Restart daemon? (stops {n} agents)"),
+                restart_choices_en(n),
+            ),
             (false, true) => (
                 format!("Остановить всех локальных агентов ({n})"),
                 ["Остановить все".into(), "Отмена".into()],
@@ -231,8 +246,11 @@ impl Stage {
             })
             .map(|id| self.target(id))
             .collect();
-        let prompt = vibe_agents::runtime::lifecycle::Confirmation::quit(targets.len(), !self.ru);
-        let mut d = Dialog::new(&prompt.text);
+        let mut d = Dialog::new(if self.ru {
+            "Выйти и остановить агентов?"
+        } else {
+            "Quit and stop agents?"
+        });
         d.add(if self.ru { "Отмена" } else { "Cancel" }, Item::Cancel);
         d.add(
             if self.ru {
@@ -261,6 +279,15 @@ impl Stage {
         {
             let mut d = Dialog::new(&vibe_agents::daemon::shell::close_prompt(process, self.ru));
             d.guard = Some(self.target(id));
+            d.add(if self.ru { "Отмена" } else { "Cancel" }, Item::Cancel);
+            d.add(
+                if self.ru {
+                    "Остановить"
+                } else {
+                    "Stop"
+                },
+                Item::Stop(vec![self.target(id)], false),
+            );
             self.dialog = Some(d);
             return;
         }
@@ -290,17 +317,7 @@ impl Stage {
         };
         let mut d = Dialog::new(label);
         d.add(if self.ru { "Отмена" } else { "Cancel" }, Item::Cancel);
-        d.add(label, Item::Stop(targets.clone(), sleep));
-        for t in targets {
-            let s = &self.sessions[&t.0];
-            let title = self.title(&t.0);
-            d.add(
-                s.running
-                    .as_ref()
-                    .map_or_else(|| title.to_owned(), |cmd| format!("{title} · {cmd}")),
-                Item::Cancel,
-            );
-        }
+        d.add(label, Item::Stop(targets, sleep));
         self.dialog = Some(d)
     }
     pub fn perform(&mut self, item: Item) {
@@ -393,13 +410,37 @@ impl Stage {
         if k.code == K::Esc {
             return;
         }
-        if let Some(t) = &d.guard {
-            match k.code {
-                K::Char('1') if k.modifiers.is_empty() => {
-                    self.perform(Item::Stop(vec![t.clone()], false))
+        if let Some(action) = d.destructive().cloned() {
+            let result = match k.code {
+                K::Char('1')
+                    if d.guard.is_some()
+                        && k.modifiers.is_empty()
+                        && k.kind == KeyEventKind::Press =>
+                {
+                    DangerOutcome::Confirmed
                 }
-                K::Enter | K::Char('3') => (),
-                _ => self.dialog = Some(d),
+                K::Char('3') if d.guard.is_some() => DangerOutcome::Cancelled,
+                K::Char('в' | 'В')
+                    if self.ru
+                        && matches!(action, Item::Quit(_))
+                        && k.kind == KeyEventKind::Press
+                        && (k.modifiers - M::SHIFT) == M::ALT =>
+                {
+                    DangerOutcome::Confirmed
+                }
+                K::Down | K::Up => {
+                    d.focus
+                        .handle_key(KeyEvent::new_with_kind(K::Tab, M::NONE, k.kind))
+                }
+                _ => d.focus.handle_key(k),
+            };
+            match result {
+                DangerOutcome::Confirmed => self.perform(action),
+                DangerOutcome::Cancelled => (),
+                DangerOutcome::Pending => {
+                    d.index = usize::from(d.focus.confirmed_selected);
+                    self.dialog = Some(d)
+                }
             }
             return;
         }

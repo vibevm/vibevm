@@ -128,29 +128,16 @@ impl Roster {
             });
             let st = &mut self.pult.stage;
             st.ru = matches!(lang, UiLang::Ru);
-            let paused = st.paused.is_some() && area.height >= 6;
-            let body = Rect {
-                height: area.height - u16::from(paused),
-                ..area
-            };
+            let body = agents_pult::overlays::workspace(st, area, buf, theme, lang);
             agents_inbox::draw(body, buf, &self.inbox, theme, lang, preview);
-            if paused {
-                for y in (area.bottom() - 3..area.bottom() - 1).rev() {
-                    for x in area.x..area.right() {
-                        buf[(x, y + 1)] = buf[(x, y)].clone();
-                        buf[(x, y)].reset();
-                    }
-                }
-                buf.set_stringn(
-                    area.x,
-                    area.bottom() - 3,
-                    display_text(
-                        &st.pause_line(),
-                        theme.tier() == crate::commands::tree::tui::theme::Tier::T0,
-                        lang,
-                    ),
-                    area.width as usize,
-                    theme.text(),
+            if st.confirm_resume {
+                agents_pult::overlays::confirmations(
+                    &self.pult,
+                    area,
+                    buf,
+                    theme,
+                    lang,
+                    &self.snapshot.rows,
                 );
             }
         } else {

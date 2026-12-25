@@ -152,13 +152,10 @@ fn preferences() {
     let mut stage = Stage::default();
     stage.used = 231;
     stage.paused = Some("pressure".into());
-    assert!(
-        stage
-            .status_line()
-            .contains("Automations paused: high load")
-    );
+    assert_eq!(stage.pause_reason(), "high load");
+    assert!(!stage.status_line().contains("high load"));
     stage.ru = true;
-    assert!(stage.status_line().contains("высокая нагрузка"));
+    assert_eq!(stage.pause_reason(), "высокая нагрузка");
 }
 #[test]
 fn recent_release_and_rail_stop() {

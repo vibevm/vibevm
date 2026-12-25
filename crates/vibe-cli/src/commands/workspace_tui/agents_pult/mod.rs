@@ -5,7 +5,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A08-pul
 pub mod consent_modal;
 mod filter;
 pub mod new_dialog;
-mod overlays;
+pub(super) mod overlays;
 mod panels;
 mod rail;
 mod sets_ui;
@@ -195,6 +195,8 @@ impl Pult {
             return;
         }
         p.clear(a);
+        let full = a;
+        let a = overlays::workspace(&mut self.stage, a, p.buf, theme, lang);
         if (self.stage.agent || !self.stage.layout.rail)
             && !self.other_modal()
             && let Some(id) = self.stage.layout.current()
@@ -216,7 +218,7 @@ impl Pult {
                 .stage
                 .dialog
                 .as_ref()
-                .is_some_and(|d| d.guard.is_none());
+                .is_some_and(|d| d.destructive().is_none());
         panels::draw(self, &mut p, right, a, rows);
         if !full_overlay {
             left.height = self.stage.rail_height;
@@ -258,6 +260,7 @@ impl Pult {
         if let Some(m) = &self.manager {
             m.draw(self, &mut p, a)
         }
+        overlays::confirmations(self, full, p.buf, theme, lang, rows);
     }
     fn cycle(&mut self, back: bool) {
         let sets = self.sets.sets();
@@ -452,3 +455,6 @@ pub(super) fn session_runs_vibe(session: &super::agents_stage::Session) -> bool 
 mod tests;
 #[cfg(test)]
 mod tests_chrome;
+
+#[cfg(test)]
+mod vis1a_frames;

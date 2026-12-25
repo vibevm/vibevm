@@ -88,6 +88,35 @@ fn split_line(a: Rect, left: Line<'_>, right: Line<'_>, buf: &mut Buffer) {
     }
 }
 
+pub fn draw_pause_banner(
+    area: Rect,
+    reason: &str,
+    resume_key: &str,
+    lang: crate::commands::tg_i18n::UiLang,
+    theme: &Theme,
+    buf: &mut Buffer,
+) {
+    let a = row(area, buf);
+    if a.is_empty() {
+        return;
+    }
+    let ascii = theme.tier() == Tier::T0;
+    let icon = if ascii { "||" } else { "‖" };
+    let title = lang.tr("Automations paused", "Автоматизации на паузе");
+    let resume = lang.tr("resume", "возобновить");
+    fill(a, theme.section_tint(Role::Warning), buf);
+    let text = display(
+        &format!(" {icon} {title}: {reason} · {resume_key} — {resume}"),
+        ascii,
+    );
+    buf.set_stringn(
+        a.x,
+        a.y,
+        text,
+        a.width as usize,
+        theme.role_fg_bold(Role::Warning),
+    );
+}
 /// Pass the ribbon strip, after planning height against the full viewport.
 pub fn draw_agents_ribbon(area: Rect, spec: &AgentsRibbonSpec, theme: &Theme, buf: &mut Buffer) {
     let a = area.intersection(buf.area);

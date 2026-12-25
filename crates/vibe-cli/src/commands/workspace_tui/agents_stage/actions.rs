@@ -52,7 +52,10 @@ impl Stage {
                 self.activated = true
             }
             "quit.stop" => self.quit_prompt(),
-            "resume" => self.confirm_resume = self.paused.is_some(),
+            "resume" => {
+                self.confirm_resume = self.paused.is_some();
+                self.normal_focus = Some(DangerModalState::normal());
+            }
             "pause" => self
                 .requests
                 .push_back(Request::PauseAutomation("manual".into())),
