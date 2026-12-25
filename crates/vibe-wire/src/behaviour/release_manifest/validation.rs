@@ -89,7 +89,7 @@ pub(super) fn target_sort_key(target: &str) -> usize {
 
 /// The canonical order of components inside a bundle manifest: the
 /// wire strings themselves, ascending. Current manifests contain `jsonslug`, `vibe`, `vibe-app-proxy`,
-/// `vibe-index`, `vwt`; historical manifests retain their smaller sets.
+/// `vibe-index`, `vibemux`, `vwt`; historical manifests retain their smaller sets.
 /// The generated component name derives no `Ord` — ordering is a property of
 /// the wire vocabulary, not of the Rust enum's declaration order — so the
 /// sort key is stated here, beside the target order it stands next to.
@@ -106,8 +106,8 @@ pub(super) fn validate_components(
         .map(|component| component.name.as_str())
         .collect::<BTreeSet<_>>();
     // Each release added one executable. Only complete prefixes are valid.
-    use DistributionComponentName::{Jsonslug, Vibe, VibeAppProxy, VibeIndex, Vwt};
-    let inventory = [Vibe, VibeIndex, VibeAppProxy, Vwt, Jsonslug];
+    use DistributionComponentName::{Jsonslug, Vibe, VibeAppProxy, VibeIndex, Vibemux, Vwt};
+    let inventory = [Vibe, VibeIndex, VibeAppProxy, Vwt, Jsonslug, Vibemux];
     if !(2..=inventory.len()).contains(&components.len())
         || names.len() != components.len()
         || !inventory[..components.len()]

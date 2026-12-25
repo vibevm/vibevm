@@ -44,6 +44,10 @@ pub use crate::generated::distribution::e1::aggregate_distribution_manifest::{
 
 mod error;
 pub use error::{RELEASE_MANIFEST_CONTRACT, ReleaseManifestError};
+mod limits;
+pub use limits::*;
+#[cfg(test)]
+mod tests;
 mod validation;
 use validation::*;
 
@@ -53,28 +57,6 @@ pub const DISTRIBUTION_SOURCE_ARCHIVE_FILENAME: &str = "vibevm-source.zip";
 pub const DISTRIBUTION_BASH_INSTALLER_FILENAME: &str = "install.sh";
 pub const DISTRIBUTION_POWERSHELL_INSTALLER_FILENAME: &str = "install.ps1";
 pub const DISTRIBUTION_CMD_INSTALLER_FILENAME: &str = "install.cmd";
-/// Independent parser limit for a bundle manifest or platform fragment.
-pub const DISTRIBUTION_MANIFEST_MAX_BYTES: u64 = 4 * 1024 * 1024;
-/// Independent parser limit for the five-platform aggregate manifest.
-pub const DISTRIBUTION_AGGREGATE_MANIFEST_MAX_BYTES: u64 = 4 * 1024 * 1024;
-/// Maximum declared size of each executable carried inside a bundle.
-pub const DISTRIBUTION_COMPONENT_MAX_BYTES: u64 = 512 * 1024 * 1024;
-/// Maximum declared size of the raw bootstrap executable release asset.
-pub const DISTRIBUTION_BOOTSTRAP_MAX_BYTES: u64 = 512 * 1024 * 1024;
-/// Maximum compressed size of the canonical source snapshot inside a bundle.
-pub const DISTRIBUTION_SOURCE_ARCHIVE_MAX_BYTES: u64 = 1024 * 1024 * 1024;
-/// Maximum total expanded bytes accepted from the tracked source snapshot.
-pub const DISTRIBUTION_SOURCE_EXPANDED_MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024;
-/// Maximum regular-file count accepted from the tracked source snapshot.
-pub const DISTRIBUTION_SOURCE_MAX_FILES: u64 = 200_000;
-/// Maximum materialized files plus unique implicit directories in source/.
-pub const DISTRIBUTION_SOURCE_MAX_MATERIALIZED_ENTRIES: u64 = 400_000;
-/// Maximum slash-separated component count for one tracked source path.
-pub const DISTRIBUTION_SOURCE_MAX_DEPTH: usize = 256;
-/// Maximum UTF-8 bytes in one canonical (ASCII-only) tracked source path.
-pub const DISTRIBUTION_SOURCE_MAX_PATH_BYTES: usize = 4096;
-/// Stay strictly below GitHub Releases' 2 GiB per-file ceiling.
-pub const DISTRIBUTION_BUNDLE_MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024 - 1;
 pub const DISTRIBUTION_SCHEMA_VERSION: u32 = 1;
 pub const DISTRIBUTION_PRODUCT: &str = "vibevm";
 pub const DISTRIBUTION_REPOSITORY: &str = "vibevm/vibevm";
@@ -95,6 +77,7 @@ impl DistributionComponentName {
         match self {
             Self::Vibe => "vibe",
             Self::VibeIndex => "vibe-index",
+            Self::Vibemux => "vibemux",
             Self::Jsonslug => "jsonslug",
             Self::Vwt => "vwt",
             Self::VibeAppProxy => "vibe-app-proxy",

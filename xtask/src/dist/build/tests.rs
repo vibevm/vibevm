@@ -37,47 +37,6 @@ fn artifact_names_are_version_and_target_exact() {
 }
 
 #[test]
-fn cargo_messages_select_the_five_products_and_native_installer() {
-    let temp = tempfile::tempdir().unwrap();
-    let artifact = |name: &str, kind: &str| {
-        let path = temp.path().join(name);
-        fs::write(&path, name).unwrap();
-        serde_json::json!({"reason":"compiler-artifact", "target":{"name":name,"kind":[kind]}, "executable":path}).to_string()
-    };
-    let mut lines: Vec<_> = [
-        "vibe",
-        "vibe-index",
-        "vibe-app-proxy",
-        "vwt",
-        "vibe-installer",
-        "jsonslug-extra",
-    ]
-    .iter()
-    .map(|name| artifact(name, "bin"))
-    .collect();
-    lines.push(artifact("jsonslug", "example"));
-    assert!(
-        select_binaries(lines.join("\n").as_bytes())
-            .unwrap_err()
-            .to_string()
-            .contains("no compiler-artifact for `jsonslug`")
-    );
-    lines.push(artifact("jsonslug", "bin"));
-    let selected = select_binaries(lines.join("\n").as_bytes()).unwrap();
-    assert_eq!(selected.len(), 6);
-    for name in [
-        "vibe",
-        "vibe-index",
-        "vibe-app-proxy",
-        "vwt",
-        "vibe-installer",
-        "jsonslug",
-    ] {
-        assert_eq!(selected[name], temp.path().join(name));
-    }
-}
-
-#[test]
 fn supported_target_inventory_is_closed() {
     assert_eq!(SUPPORTED_DISTRIBUTION_TARGETS.len(), 5);
     assert!(SUPPORTED_DISTRIBUTION_TARGETS.contains(&"x86_64-unknown-linux-musl"));

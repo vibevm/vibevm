@@ -28,6 +28,7 @@ fn bundle(count: usize) -> Vec<u8> {
         ("vibe-app-proxy", DistributionComponentName::VibeAppProxy),
         ("vwt", DistributionComponentName::Vwt),
         ("jsonslug", DistributionComponentName::Jsonslug),
+        ("vibemux", DistributionComponentName::Vibemux),
     ]
     .into_iter()
     .take(count)
@@ -64,6 +65,20 @@ fn bundle(count: usize) -> Vec<u8> {
             .map(|c| (c.path.as_str(), b"code".as_slice())),
     );
     zip_entries(&entries)
+}
+#[test]
+fn vibemux_component() {
+    let t = tempfile::tempdir().unwrap();
+    let p = t.path().join("bundle.zip");
+    let b = bundle(6);
+    std::fs::write(&p, &b).unwrap();
+    let h = format!("{:x}", Sha256::digest(&b));
+    let ok = verify_bundle(&p, &h, "x86_64-unknown-linux-gnu").unwrap();
+    assert_eq!(ok.manifest.components.len(), 6);
+    assert_eq!(
+        std::fs::read(ok.directory.join("vibemux")).unwrap(),
+        b"code"
+    );
 }
 #[test]
 fn verified_bundle_refuses_outer_hash_and_wrong_target() {
