@@ -20,14 +20,16 @@ impl Anchor {
             Self::End(end)
         }
     }
-    fn resolve(self, origin: u16, len: u16, size: u16) -> u16 {
-        let free = i32::from(len.saturating_sub(size));
-        let offset = match self {
+    fn offset(self, free: i32) -> i32 {
+        match self {
             Self::Start(n) => n,
             Self::Center(n) => (free / 2).saturating_add(n),
             Self::End(n) => free.saturating_sub(n),
-        };
-        origin.saturating_add(offset.clamp(0, free) as u16)
+        }
+    }
+    fn resolve(self, origin: u16, len: u16, size: u16) -> u16 {
+        let free = i32::from(len.saturating_sub(size));
+        origin.saturating_add(self.offset(free).clamp(0, free) as u16)
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +40,14 @@ pub struct FloatingAnchor {
     pub height: u16,
 }
 impl FloatingAnchor {
+    pub fn is_clamped(&self, area: Rect) -> bool {
+        let clipped = |a: Anchor, len: u16, size: u16| {
+            let free = i32::from(len) - i32::from(size);
+            !(0..=free).contains(&a.offset(free))
+        };
+        clipped(self.horizontal, area.width, self.width)
+            || clipped(self.vertical, area.height, self.height)
+    }
     pub fn nearest(rect: Rect, area: Rect) -> Self {
         Self {
             horizontal: Anchor::nearest(rect.x, area.x, area.width, rect.width),

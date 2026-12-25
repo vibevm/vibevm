@@ -1,7 +1,13 @@
 //! Pure projections from stored desktop state to terminal cells.
 pub mod floating;
 pub mod grid;
+pub mod intention;
+pub mod memory;
+pub mod projection;
 pub mod split;
+pub use intention::*;
+pub use memory::ArrangementMemory;
+pub use projection::*;
 #[cfg(test)]
 mod tests;
 
