@@ -106,7 +106,11 @@ fn command(entry: &launcher::Entry, action: Action) -> Option<String> {
     } else {
         ""
     };
-    Some(format!("{op} {}{after}", quote(&shell)))
+    let keep = if entry.is_tui() { "off" } else { "on" };
+    Some(format!(
+        "{op} {} ; set-option -p remain-on-exit {keep}{after}",
+        quote(&shell)
+    ))
 }
 impl Views {
     pub(super) fn pick_favorite(&mut self, items: &[search::Item], lang: UiLang) {
@@ -354,6 +358,33 @@ mod tests {
         v.search.set(Scope::Launch, "w3m", &[], UiLang::En);
         let mut out = Pending::default();
         assert!(v.search_input(Some(K::Enter), &[], UiLang::En, &mut out));
+        let mut entry = v
+            .catalog
+            .as_ref()
+            .unwrap()
+            .rows()
+            .iter()
+            .find(|e| e.name == "w3m")
+            .unwrap()
+            .clone();
+        let Target::System(ref mut sys) = entry.target else {
+            panic!()
+        };
+        sys.terminal = false;
+        assert!(
+            command(&entry, Action::NewWindow)
+                .unwrap()
+                .ends_with("remain-on-exit on")
+        );
+        let Target::System(ref mut sys) = entry.target else {
+            panic!()
+        };
+        sys.terminal = true;
+        assert!(
+            command(&entry, Action::NewDesktop)
+                .unwrap()
+                .ends_with("remain-on-exit off")
+        );
         assert!(out.script.is_some());
         let mut v = open(dir);
         let stamp = v

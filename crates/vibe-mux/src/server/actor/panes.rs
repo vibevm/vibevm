@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 use crate::wm::{
     FloatingEntry,
@@ -36,7 +37,7 @@ impl Actor {
             .unwrap()
             .install_layout(ArrangementIntention::new(DesktopIntention::Tiled(t)));
     }
-    fn remove(&mut self, Target(s, w, p): Target) {
+    pub(super) fn remove(&mut self, Target(s, w, p): Target) {
         let mut t = self.tree(w);
         if !t.remove(p.0) {
             self.drop_window(s, w);

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 use crate::bus::{
     parser,
@@ -140,6 +141,19 @@ impl Actor {
             text.push_str(&result);
             if matches!(
                 name,
+                "new-session"
+                    | "new-window"
+                    | "split-window"
+                    | "respawn-pane"
+                    | "join-pane"
+                    | "break-pane"
+                    | "swap-pane"
+                    | "set-option"
+            ) {
+                self.refresh_exit_policy();
+            }
+            if matches!(
+                name,
                 "resize-pane"
                     | "resize-window"
                     | "split-window"
@@ -153,7 +167,7 @@ impl Actor {
                     | "last-pane"
                     | "set-option"
             ) {
-                self.tick(true)?;
+                self.resize_children(true)?;
             } else if matches!(
                 name,
                 "new-session"
@@ -170,7 +184,7 @@ impl Actor {
                     | "switch-client"
                     | "detach-client"
             ) {
-                self.tick(false)?;
+                self.resize_children(false)?;
             }
         }
         Ok(text)

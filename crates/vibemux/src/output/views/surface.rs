@@ -132,7 +132,7 @@ fn paint_panes(
             blit_grid_at(
                 grid,
                 0,
-                active,
+                active && pane.exit_code.is_none(),
                 &mut content,
                 if active { scroll_offset } else { 0 },
             );
@@ -178,7 +178,7 @@ fn paint_panes(
             blit_grid_at(
                 grid,
                 margin,
-                active,
+                active && pane.exit_code.is_none(),
                 &mut b,
                 if active { scroll_offset } else { 0 },
             );
@@ -336,14 +336,15 @@ impl Views {
 }
 
 impl super::pointer::Pointer {
-    // Preview only in this display's projection. Cancel never mutates the shared layout.
+    // Tiled swaps apply immediately; floating moves preview until confirmed.
     pub fn keyboard_move(
         &mut self,
         p: &mut FrameProjection,
         pane: PaneId,
         start: bool,
-        key: Option<K>,
-        resize: bool,
+        (key, resize): (Option<K>, bool),
+        floating: bool,
+        out: &mut Pending,
     ) {
         let area = self.area;
         let Some(tile) = p.tiles.iter_mut().find(|t| t.ids().contains(&pane.0)) else {
@@ -357,6 +358,18 @@ impl super::pointer::Pointer {
             return;
         };
         if pane != id || key == Some(K::Esc) || area.width == 0 || area.height == 0 {
+            return;
+        }
+        if !floating {
+            let current = tile.rect();
+            if key != Some(K::Enter) {
+                self.moving = Some((pane, current));
+                if let Some(other) = key.and_then(|k| Self::neighbour(p, current, k)) {
+                    out.script = Some(format!(
+                        "swap-pane -s {pane} -t {other} ; select-pane -t {pane}"
+                    ));
+                }
+            }
             return;
         }
         let (dx, dy) = match key {

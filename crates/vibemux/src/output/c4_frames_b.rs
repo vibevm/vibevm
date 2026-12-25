@@ -103,18 +103,18 @@ fn fixture(activity: bool) -> (MuxState, Surfaces) {
     m.panes.insert(PaneId(20), Pane::new(WindowId(2)));
     (m, surfaces)
 }
-struct Live {
-    state: MuxState,
+pub(super) struct Live {
+    pub(super) state: MuxState,
     surfaces: Surfaces,
     host: ShellHost,
     router: InputRouter,
-    views: Views,
-    rows: Vec<String>,
-    frame: Option<ratatui_core::buffer::Buffer>,
-    ansi: Vec<u8>,
+    pub(super) views: Views,
+    pub(super) rows: Vec<String>,
+    pub(super) frame: Option<ratatui_core::buffer::Buffer>,
+    pub(super) ansi: Vec<u8>,
 }
 impl Live {
-    fn new(minimized: bool) -> Self {
+    pub(super) fn new(minimized: bool) -> Self {
         let (state, surfaces) = fixture(minimized);
         Self {
             state,
@@ -131,7 +131,7 @@ impl Live {
             ansi: vec![],
         }
     }
-    fn tick(&mut self, bytes: &[u8]) -> Pending {
+    pub(super) fn tick(&mut self, bytes: &[u8]) -> Pending {
         let d = DISPLAY;
         let compositor = Compositor::new(d.tier);
         let mut out = Pending::default();
@@ -174,7 +174,7 @@ impl Live {
 }
 
 impl Live {
-    fn menu(&mut self, n: usize) {
+    pub(super) fn menu(&mut self, n: usize) {
         self.tick(b"\x02");
         self.tick(b">");
         for _ in 0..n {
@@ -251,6 +251,24 @@ fn move_preview_cancel_confirm() {
     let mut l = Live::new(false);
     l.menu(16);
     l.tick(b"\r");
+    assert!(l.tick(b"\x1b[C").script.unwrap().starts_with("swap-pane"));
+    l.tick(b"\r");
+    assert!(!l.state.panes[&PaneId(1)].floating);
+    let work = l.views.pointer.area;
+    let r = vibe_mux::wm::Rect::new(0, work.y, 60, work.height);
+    let anchor = vibe_mux::wm::floating::FloatingAnchor::nearest(r, work);
+    l.state.dispatch(
+        vibe_mux::protocol::BusCommand::PlaceFloating {
+            window: WindowId(1),
+            pane: PaneId(1),
+            anchor,
+        },
+        Instant::now(),
+    );
+    let initial = l.state.windows[&WindowId(1)].intention.floating_overlay;
+    assert!(initial.is_some());
+    l.menu(16);
+    l.tick(b"\r");
     let orig = l.views.pointer.moving.unwrap().1;
     l.tick(b"\x1b[C");
     l.tick(b"\x1b[1;2D");
@@ -272,11 +290,9 @@ fn move_preview_cancel_confirm() {
     let r = l.views.pointer.moving.unwrap().1;
     assert_eq!((r.width, r.height), (orig.width, orig.height));
     l.tick(b"\x1b");
-    assert!(
-        l.state.windows[&WindowId(1)]
-            .intention
-            .floating_overlay
-            .is_none()
+    assert_eq!(
+        l.state.windows[&WindowId(1)].intention.floating_overlay,
+        initial
     );
     l.menu(16);
     l.tick(b"\r");

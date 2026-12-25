@@ -1,6 +1,19 @@
+#![deny(unsafe_code)]
 use super::*;
 use crate::{model::DesktopSizePolicy, term};
 impl Actor {
+    pub(super) fn refresh_exit_policy(&mut self) {
+        for (&sid, session) in &self.state.sessions {
+            for link in &session.links {
+                for id in self.state.windows[&link.window].intention.ids() {
+                    let p = PaneId(id);
+                    let keep =
+                        self.effective(Target(sid, link.window, p), "remain-on-exit") == Some("on");
+                    self.state.panes.get_mut(&p).unwrap().keep_on_exit = keep;
+                }
+            }
+        }
+    }
     pub fn effective(&self, Target(s, w, p): Target, key: &str) -> Option<&str> {
         [p.to_string(), w.to_string(), s.to_string(), String::new()]
             .iter()
@@ -58,7 +71,7 @@ impl Actor {
         let window = c.has('w')
             || matches!(
                 k,
-                "pane-border-status" | "window-size" | "allow-passthrough"
+                "remain-on-exit" | "pane-border-status" | "window-size" | "allow-passthrough"
             );
         let target = if c.has('g') {
             None
@@ -86,6 +99,7 @@ impl Actor {
         });
         let defaults = [
             ("base-index", "0"),
+            ("remain-on-exit", "off"),
             ("pane-border-status", "off"),
             ("window-size", "latest"),
             ("allow-passthrough", "off"),
@@ -152,6 +166,7 @@ impl Actor {
         } else {
             let v = val.ok_or("value")?;
             let valid = match k {
+                "remain-on-exit" => matches!(v.as_str(), "on" | "off"),
                 "base-index" => v.parse::<u32>().is_ok(),
                 "allow-passthrough" => matches!(v.as_str(), "off" | "on" | "all"),
                 "pane-border-status" => matches!(v.as_str(), "off" | "top" | "bottom"),

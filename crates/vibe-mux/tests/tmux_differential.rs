@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use std::{path::PathBuf, sync::Arc};
 use vibe_mux::{
     protocol::{ClientId, ModelSnapshot},
@@ -317,9 +318,9 @@ fn command_resolution() {
 
 #[cfg(unix)]
 #[test]
-fn dead_status_and_respawn() {
+fn command_remains_and_respawns_while_tui_closes() {
     let mut f = Fixture::new();
-    f.run("new-session -d -s lab 'exit 37'");
+    f.run("new-session -d -s lab 'exit 37'; set-option -p remain-on-exit on; split-window 'exit 23'; set-option -p remain-on-exit off");
     let status = "list-panes -a -F '#{pane_dead}:#{pane_dead_status}'";
     let start = std::time::Instant::now();
     while f.run(status).trim() != "1:37" {
@@ -328,4 +329,17 @@ fn dead_status_and_respawn() {
     }
     f.run("respawn-pane -k -t %0 'sleep 10'");
     assert_eq!(f.run(status).trim(), "0:");
+}
+
+#[cfg(unix)]
+#[test]
+fn default_exit_removes_last_window_of_session() {
+    let mut f = Fixture::new();
+    f.run("new-session -d -s survivor; new-session -d -s transient 'exit 0'");
+    let start = std::time::Instant::now();
+    while f.run("list-sessions -F '#{session_name}'").trim() != "survivor" {
+        assert!(start.elapsed().as_secs() < 5);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(f.run("list-panes -a -F '#{pane_id}'").trim(), "%0");
 }

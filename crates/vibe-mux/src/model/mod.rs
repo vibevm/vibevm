@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 pub mod options;
 pub mod scheduler;
 pub mod sizing;
@@ -139,6 +140,7 @@ pub struct Pane {
     pub title: String,
     pub cwd: PathBuf,
     pub pid: Option<u32>,
+    pub keep_on_exit: bool,
     pub exit_code: Option<i32>,
     pub activity: bool,
     pub bell: bool,
@@ -153,6 +155,7 @@ impl Pane {
             title: String::new(),
             cwd: PathBuf::new(),
             pid: None,
+            keep_on_exit: false,
             exit_code: None,
             activity: false,
             bell: false,

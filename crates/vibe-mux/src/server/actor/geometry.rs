@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 use crate::wm::{
     WmPolicy,
@@ -178,6 +179,38 @@ impl Actor {
         }
     }
     pub fn tick(&mut self, sync: bool) -> Result<(), String> {
+        // Only reap between scripts: even an instant exit must see a trailing set-option.
+        let mut closed = Vec::new();
+        for (&pid, child) in &mut self.children {
+            let pane = self.state.panes.get_mut(&pid).unwrap();
+            if pane.pid.is_some() {
+                #[cfg(unix)]
+                let code = child.pty.exit_code().ok().flatten();
+                #[cfg(windows)]
+                let code = child.pty.try_wait().ok().flatten().map(|n| n as i32);
+                if let Some(code) = code {
+                    if !pane.keep_on_exit {
+                        closed.push((pane.window, pid));
+                    }
+                    pane.exit_code = Some(code);
+                    pane.pid = None;
+                }
+            }
+        }
+        for (w, p) in closed {
+            if let Some((&s, _)) = self
+                .state
+                .sessions
+                .iter()
+                .find(|(_, session)| session.links.iter().any(|l| l.window == w))
+            {
+                self.remove(Target(s, w, p));
+                self.forget_pane(p);
+            }
+        }
+        self.resize_children(sync)
+    }
+    pub(super) fn resize_children(&mut self, sync: bool) -> Result<(), String> {
         self.state.sync_floating();
         let now = Instant::now();
         let visible: std::collections::BTreeSet<_> = self
@@ -217,17 +250,6 @@ impl Actor {
             }
         }
         for (&pid, child) in &mut self.children {
-            let pane = self.state.panes.get_mut(&pid).unwrap();
-            if pane.pid.is_some() {
-                #[cfg(unix)]
-                let code = child.pty.exit_code().ok().flatten();
-                #[cfg(windows)]
-                let code = child.pty.try_wait().ok().flatten().map(|n| n as i32);
-                if let Some(code) = code {
-                    pane.exit_code = Some(code);
-                    pane.pid = None;
-                }
-            }
             let Some(&target) = targets.get(&pid) else {
                 child.target = child.applied;
                 self.state.scheduler.forget(pid);

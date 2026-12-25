@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::{Direction, InputRoute, ShellAction};
 use KeyCode as K;
 use KeyModifiers as M;
@@ -74,6 +75,15 @@ fn character(ev: &KeyEvent, choices: impl Iterator<Item = char>) -> Option<char>
 }
 
 impl InputRouter {
+    pub fn enter_move(&mut self) {
+        self.table = KeyTable::Move;
+        self.repeat = None;
+        self.tab = None;
+    }
+    pub(crate) fn move_key(&mut self, direction: Direction) -> K {
+        self.repeat = None;
+        ARROWS.into_iter().find(|(_, d)| *d == direction).unwrap().0
+    }
     pub fn new(leader: LeaderKey) -> Self {
         Self {
             leader,
@@ -218,7 +228,7 @@ impl InputRouter {
             'o' => NextPane,
             ';' => LastPane,
             'g' => {
-                self.table = KeyTable::Move;
+                self.enter_move();
                 return Consumed;
             }
             'G' => GridPicker,

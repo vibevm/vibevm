@@ -95,6 +95,48 @@ fn regions(t: &ProjectedTile, p: &FrameProjection) -> Vec<(R, WindowHit)> {
     hits
 }
 impl Pointer {
+    pub fn take_motion(&self, key: &mut Option<KeyEvent>) -> (Option<K>, bool) {
+        if self.moving.is_some()
+            && let Some(k) = key.take()
+        {
+            return (
+                Some(k.code),
+                k.modifiers.contains(crate::input::KeyModifiers::SHIFT),
+            );
+        }
+        (None, false)
+    }
+    pub fn hovered_action(&self) -> Option<&'static str> {
+        self.hover.and_then(|(x, y)| {
+            self.ribbon.iter().find_map(|(r, action)| match action {
+                A::RibbonAction(id) if r.contains((x, y).into()) => Some(*id),
+                _ => None,
+            })
+        })
+    }
+    pub(super) fn neighbour(p: &FrameProjection, r: R, key: K) -> Option<PaneId> {
+        p.tiles
+            .iter()
+            .filter_map(|t| {
+                let (id, floating) = tile(t);
+                if floating {
+                    return None;
+                }
+                let b = t.rect();
+                let row = r.y.max(b.y) < (r.y + r.height).min(b.y + b.height);
+                let col = r.x.max(b.x) < (r.x + r.width).min(b.x + b.width);
+                let gap = match key {
+                    K::Left if row => r.x.checked_sub(b.x + b.width)?,
+                    K::Right if row => b.x.checked_sub(r.x + r.width)?,
+                    K::Up if col => r.y.checked_sub(b.y + b.height)?,
+                    K::Down if col => b.y.checked_sub(r.y + r.height)?,
+                    _ => return None,
+                };
+                Some((gap, PaneId(id)))
+            })
+            .min_by_key(|x| x.0)
+            .map(|x| x.1)
+    }
     pub fn project(&mut self, p: &mut FrameProjection, area: R) {
         self.area = area;
         self.positions

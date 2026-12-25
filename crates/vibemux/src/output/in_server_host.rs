@@ -241,15 +241,10 @@ pub(super) fn dispatch(
             out,
         );
 
-        let mut motion = (None, false);
+        let mut motion = views.pointer.take_motion(&mut key);
+        let mut move_arrow = false;
         if views.pointer.moving.is_some() {
             mouse = None;
-            if let Some(k) = key.take() {
-                motion = (
-                    Some(k.code),
-                    k.modifiers.contains(crate::input::KeyModifiers::SHIFT),
-                );
-            }
         }
         if !readonly
             && !views.modal()
@@ -279,6 +274,10 @@ pub(super) fn dispatch(
                 InputRoute::Command(_) | InputRoute::PaneBytes(_) if readonly => {
                     views.local.blocked()
                 }
+                InputRoute::Shell(A::Move(dir)) => {
+                    motion.0 = Some(router.move_key(dir));
+                    move_arrow = true;
+                }
                 InputRoute::Shell(A::RenameWindow) => {
                     if readonly {
                         views.local.blocked();
@@ -305,16 +304,7 @@ pub(super) fn dispatch(
         let (placement, fix, start_move) =
             views.green(state, m, sid, wid, d, &mut key, &mut mouse, out, readonly);
         views.pointer.layers.clear();
-        let hovered_action = views.pointer.hover.and_then(|(x, y)| {
-            views
-                .pointer
-                .ribbon
-                .iter()
-                .find_map(|(r, action)| match action {
-                    A::RibbonAction(id) if r.contains((x, y).into()) => Some(*id),
-                    _ => None,
-                })
-        });
+        let hovered_action = views.pointer.hovered_action();
         views.pointer.ribbon.clear();
         let floating = m
             .panes
@@ -433,9 +423,14 @@ pub(super) fn dispatch(
             views.pointer.project(&mut projection, area);
         }
         if !remote && !readonly {
-            views
-                .pointer
-                .keyboard_move(&mut projection, pane, start_move, motion.0, motion.1);
+            views.pointer.keyboard_move(
+                &mut projection,
+                pane,
+                start_move || move_arrow,
+                motion,
+                m.panes[&pane].floating,
+                out,
+            );
         } else {
             views.pointer.moving = None;
         }
@@ -596,3 +591,6 @@ pub(super) fn dispatch(
 #[cfg(test)]
 #[path = "c4_frames_b.rs"]
 mod c4_frames_b;
+#[cfg(test)]
+#[path = "c5_frames_b.rs"]
+mod c5_frames_b;
