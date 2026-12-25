@@ -400,7 +400,6 @@ fn w3_live() -> Result<()> {
         .env("VIBE_W3_LIVE", &dir)
         .env("VIBE_W3_BIN", &bin)
         .env("VIBE_W3_NESTED_CHILD", "1")
-        .env("VIBE_MUX_DEPTH", "1")
         .status()?;
     assert!(status.success(), "nested child capture failed");
     capture_delivery(&dir)
