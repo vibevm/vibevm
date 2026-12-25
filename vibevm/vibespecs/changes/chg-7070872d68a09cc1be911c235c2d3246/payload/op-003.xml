@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W2-RES-SEC title="Extended CLI Command Resolution">
+    <p><W2-RES-SEC-RULE fact="true" status="impl/work">Executable resolution beyond base PATH/PATHEXT lookup: version-manager and system install-directory fallbacks, Windows shim/quote handling, cwd-dependent catalog probes, WSL mount filtering, abortable async walks, and file-stamp cache invalidation. Today, the preflight resolver filters absolute local PATH entries, skips UNC paths and WSL /mnt/ mounts, expands ~/ overrides, appends fixed home and Unix system bins, and probes .com/.exe on Windows, without version-manager walks, .cmd/.bat shim precedence, abortable async resolution, EACCES batch fallback, or file-stamp caching.</W2-RES-SEC-RULE></p>
+    <W2-RES-01 title="Version-manager fallbacks, Windows shim precedence, cwd-dependent probes, and mount filtering" kind="req" key="W2-RES-01">
+      <p><W2-RES-01-RULE fact="true" status="impl/work">When resolving an executable outside an interactive shell, PATH normalization MUST strip enclosing double quotes on Windows while keeping single quotes literal and MUST reject relative PATH entries during local command-on-PATH checks (never resolving bare commands from `cwd` ahead of or outside PATH). On a PATH miss, the resolver MUST search version-manager directories before system directories (`nvm` versions, `fnm` default aliases, `~/.volta/bin`, `~/.asdf/shims`, `~/.local/share/mise/shims`, `~/.local/bin`, platform global package-manager bins, `~/.yarn/bin`, `~/.bun/bin`, followed by POSIX system/installer bins `/opt/homebrew/bin` on macOS, `/usr/local/bin`, `/snap/bin` and `/home/linuxbrew/.linuxbrew/bin` on Linux, Nix profiles, and standalone agent installer bins), applying an optional install-directory filter predicate to skip forbidden mounts such as Windows mounts inside WSL. Leading `~/` or `~\` overrides MUST expand against home, Windows extensionless paths MUST prefer `.cmd`/`.exe`/`.bat` over bare extensionless POSIX shims (ignoring dots in parent directories such as `...\.bin\tool`), missing or non-executable targets MUST return `null`, and catalog probes for relative commands or invocations with user arguments MUST execute in the target launch directory rather than a shared listing directory. Today, the preflight resolver rejects relative PATH entries, skips UNC paths and WSL /mnt/ mounts, expands ~/ overrides, checks fixed home and Unix system bins, and probes .com/.exe on Windows, while version-manager directory walks (nvm/fnm/volta/asdf/mise/yarn/bun/snap/linuxbrew/nix), Windows .cmd/.bat shim precedence, and cwd-dependent probe routing are unbuilt.</W2-RES-01-RULE></p>
+      <W2-RES-01-S1 title="Windows extensionless override prefers .cmd over POSIX shim and ignores parent dots" kind="scenario" key="W2-RES-01-S1">
+        <list ordered="false">
+          <item>**WHEN** Resolve `~\AppData\Roaming\pkg\claude` on Windows where both `claude` (POSIX shim) and `claude.cmd` exist; separately resolve `C:\repo\sub\.bin\prettier` where both `prettier` and `prettier.cmd` exist.</item>
+          <item>**THEN** Both lookups probe `.cmd` ahead of the extensionless file and return `claude.cmd` and `prettier.cmd` respectively.</item>
+        </list>
+      </W2-RES-01-S1>
+      <W2-RES-01-S2 title="Relative POSIX PATH entries are rejected and cwd-dependent probes stay in the launch directory" kind="scenario" key="W2-RES-01-S2">
+        <list ordered="false">
+          <item>**WHEN** Check `runme` on Linux with `PATH="."` and `cwd` containing executable `runme`; separately resolve catalog listing directory for command `./custom-agent` (or `codex` with user args `["--config", "local.toml"]`) with shared listing directory `"/tmp"` and target launch directory `"/work/repo"`.</item>
+          <item>**THEN** Local PATH check returns `false` (absolute-only gate); catalog listing selects `"/work/repo"`.</item>
+        </list>
+      </W2-RES-01-S2>
+    </W2-RES-01>
+    <W2-RES-02 title="Abortable async resolution, bounded batch PATH scanning, and file-stamp cache invalidation" kind="req" key="W2-RES-02">
+      <p><W2-RES-02-RULE fact="true" status="spec/plan">Asynchronous command resolution MUST honor a cancellation signal before every filesystem read, halting remaining probes immediately on cancellation and evicting shared in-flight lookup entries when their last joiner cancels so subsequent callers proceed without inheriting a cancelled result. Batch command detection MUST scan the first PATH directory before overlapping remaining directories with bounded concurrency (4) and MUST fall back to direct executable `stat` probes when directory listing fails with `EACCES` (execute-only directories). Cached binary selections for probed CLIs (such as `gh` and `glab`) MUST key validity on environment scope (platform, `PATH`, `PATHEXT`, home, and cwd when relative) and binary metadata stamp (device, inode, size, modification time, change time, and mode), automatically invalidating when scope drifts or the binary is replaced or removed.</W2-RES-02-RULE></p>
+      <W2-RES-02-S1 title="Cancellation signal stops filesystem probes immediately during async command walk" kind="scenario" key="W2-RES-02-S1">
+        <list ordered="false">
+          <item>**WHEN** Start async command resolution for missing command `"no-such-cmd"` across 50 missing PATH directories and trigger the cancellation signal while the 1st `stat` call is in flight.</item>
+          <item>**THEN** Resolution returns a cancellation error and total filesystem `stat` calls remain 1 (zero additional probes admitted after cancellation).</item>
+        </list>
+      </W2-RES-02-S1>
+      <W2-RES-02-S2 title="Batch PATH detection probes execute-only directories directly on EACCES" kind="scenario" key="W2-RES-02-S2">
+        <list ordered="false">
+          <item>**WHEN** Call batch PATH detection for `['runme', 'missing-a', 'missing-b', 'missing-c', 'missing-d']` on Linux against a `0111` execute-only directory containing executable `runme`.</item>
+          <item>**THEN** Directory listing fails with `EACCES`, resolver falls back to direct executable probes, and returns `{'runme'}`.</item>
+        </list>
+      </W2-RES-02-S2>
+    </W2-RES-02>
+  </W2-RES-SEC>
+</spec>

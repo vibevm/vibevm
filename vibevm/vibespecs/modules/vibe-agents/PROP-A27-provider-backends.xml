@@ -315,7 +315,7 @@
       <W5-BKD-JRL-02-S1 title="Deferred input-end close attaches process exit error to pending RPC callers" kind="scenario" key="W5-BKD-JRL-02-S1">
         <list ordered="false">
           <item>**WHEN** A JSON-lines RPC peer with an active pending request receives stdout EOF while the deferred input-end hook holds closure until the child process exits with code 137.</item>
-          <item>**THEN** Pending callers do not settle until the exit error is attached and the deferred finish callback runs, then reject with the code-137 process exit error.</item>
+          <item>**THEN** Pending callers do not settle until the exit error is attached and the deferred finish callback runs, then return the code-137 process exit error.</item>
         </list>
       </W5-BKD-JRL-02-S1>
     </W5-BKD-JRL-02>

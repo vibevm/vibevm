@@ -141,7 +141,7 @@
       <W4-TFDR-05-S1 title="Linked task-folder HTML report serves sibling CSS while blocking assets inside an unselected nested Git root" kind="scenario" key="W4-TFDR-05-S1">
         <list ordered="false">
           <item>**WHEN** Plain-folder project '/project' has 'reports/index.html', 'reports/style.css', and unselected nested repo 'reports/excluded/.git' containing 'reports/excluded/style.css'. Materialized task folder '/task' symlinks 'reports' and lists 'reports' among the linked root entries in the task-folder manifest. Read document preview targets (a) 'reports/index.html'; (b) 'reports/style.css'; (c) 'reports/excluded/style.css' with entry 'reports/index.html' and implicit root 'reports'.</item>
-          <item>**THEN** (a) Succeeds returning 'index.html'; (b) Succeeds returning 'style.css'; (c) Rejects with document-preview path-authorization error because 'reports/excluded' contains '.git'.</item>
+          <item>**THEN** (a) Succeeds returning 'index.html'; (b) Succeeds returning 'style.css'; (c) Returns a document-preview path-authorization error because 'reports/excluded' contains '.git'.</item>
         </list>
       </W4-TFDR-05-S1>
     </W4-TFDR-05>
@@ -366,7 +366,7 @@
       <W4-REF-03-S1 title="Newly fetched local tag takes precedence over same-name tracking branch while ambiguous non-origin remotes reject" kind="scenario" key="W4-REF-03-S1">
         <list ordered="false">
           <item>**WHEN** Against real Git: (a) Upstream creates tag 'develop' at commit T1, advances with commit T2 on branch 'develop', and local repo previously fetched with '--no-tags origin'; create a new worktree from bare base 'develop'; (b) Local repo has only 'refs/remotes/origin/feature/nested' at T1 (no local branch or tag); create worktree for 'me/fix' from bare base 'feature/nested'; (c) Local repo has remotes 'upstream' and 'fork' (no 'origin') and receives bare base 'develop'.</item>
-          <item>**THEN** (a) Resolution fetches 'origin' first, honors the newly fetched tag 'develop', and starts the worktree at T1 (not T2); (b) Worktree checks out new branch 'me/fix' at T1 with base 'refs/remotes/origin/feature/nested'; (c) Rejects with an error asking the user to choose a remote such as 'upstream/develop'.</item>
+          <item>**THEN** (a) Resolution fetches 'origin' first, honors the newly fetched tag 'develop', and starts the worktree at T1 (not T2); (b) Worktree checks out new branch 'me/fix' at T1 with base 'refs/remotes/origin/feature/nested'; (c) Returns an error asking the user to choose a remote such as 'upstream/develop'.</item>
         </list>
       </W4-REF-03-S1>
     </W4-REF-03>
@@ -383,11 +383,11 @@
       </W4-CLON-01-S1>
     </W4-CLON-01>
     <W4-CLON-02 title="Remote URL owner/repo derivation, destination validation, and locked staged clone cleanup" kind="req" key="W4-CLON-02">
-      <p><W4-CLON-02-RULE fact="true" status="spec/plan">Extending RepoRegistry, repository cloning MUST derive default owner and repository directory names across HTTPS, SSH, SCP, Azure DevOps/TFS ('/_git/' route marker skipped so the project name is owner, while a real local or SCP folder named '_git' stays owner), and Windows drive/UNC paths (stripping '.git' and trailing backslashes). Destination directory preparation MUST accept an already-existing directory when mkdir rejects with EPERM (such as a Windows drive root) while rethrowing the original error when the path does not exist. Cloning MUST acquire an exclusive clone-path lock over a staged target before running 'git clone' via the process launch seam (spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam.xml#W1-LAUNCH-SEAM), and clean up the staged target on auth/network/abort failure (propagating EACCES in strict cleanup).</W4-CLON-02-RULE></p>
+      <p><W4-CLON-02-RULE fact="true" status="spec/plan">Extending RepoRegistry, repository cloning MUST derive default owner and repository directory names across HTTPS, SSH, SCP, Azure DevOps/TFS ('/_git/' route marker skipped so the project name is owner, while a real local or SCP folder named '_git' stays owner), and Windows drive/UNC paths (stripping '.git' and trailing backslashes). Destination directory preparation MUST accept an already-existing directory when mkdir fails with EPERM (such as a Windows drive root) while rethrowing the original error when the path does not exist. Cloning MUST acquire an exclusive clone-path lock over a staged target before running 'git clone' via the process launch seam (spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam.xml#W1-LAUNCH-SEAM), and clean up the staged target on auth/network/abort failure (propagating EACCES in strict cleanup).</W4-CLON-02-RULE></p>
       <W4-CLON-02-S1 title="URL parser derives Azure/Windows names and strict clone cleanup reports EACCES" kind="scenario" key="W4-CLON-02-S1">
         <list ordered="false">
           <item>**WHEN** (a) Derive owner from 'https://dev.azure.com/contoso/WebShop/_git/storefront' vs 'git@host:team/_git/repo'; (b) Derive repo name and owner from 'C:\Users\team\my-app\.git\'; (c) Ensure destination 'C:\' when mkdir rejects EPERM and stat confirms directory; (d) Run strict cleanup on a claimed clone target whose lstat fails with EACCES.</item>
-          <item>**THEN** (a) Owners are 'WebShop' and '_git' respectively; (b) Repo name='my-app', owner='team'; (c) Resolves cleanly; (d) Rejects with EACCES.</item>
+          <item>**THEN** (a) Owners are 'WebShop' and '_git' respectively; (b) Repo name='my-app', owner='team'; (c) Resolves cleanly; (d) Returns EACCES.</item>
         </list>
       </W4-CLON-02-S1>
     </W4-CLON-02>

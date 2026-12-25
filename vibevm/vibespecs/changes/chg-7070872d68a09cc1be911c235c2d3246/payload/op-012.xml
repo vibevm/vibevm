@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W1-FEED title="Unified Activity inbox and live agent thread feed">
+    <p><W1-FEED-RULE fact="true" status="impl/work">Normative surface-neutral behavior for the Attention Inbox («Inbox» / «Входящие») and live agent thread feed: prioritized stable ordering, status/unread/Unicode filtering, bounded history retention, live detail preview, keyboard actions, and always-on availability on `Shift+2`. Today's code implements TUI Shift+2 Inbox status-grouped ordering, read-section expand/collapse, 80/5 bounded history retention, split/stacked rendering, and keyboard actions, while Inbox filter and grouping controls, preview_ready auto-ack wiring, GUI resize bounds, and structured chat opening are not wired yet.</W1-FEED-RULE></p>
+    <W1-FEED-001 title="Prioritize unread and asking items with visit-scoped stable ordering" kind="req" key="W1-FEED-001">
+      <p><W1-FEED-001-RULE fact="true" status="impl/work">The Inbox MUST order entries by section (`Ask`, `Failed`, `Review`, `Read` under `Grouping::Status`, or `Named`/`Flat`), then—when `prioritize_unreads` is active—rank unread items and active live `Asking` to-dos above read items, then newest-first by `created_ms` breaking timestamp ties deterministically by event identity (`EventId`). Each row MUST keep its committed visit section and priority while its `created_ms` timestamp is unchanged so marking a row read, toggling unread, answering an ask at the same timestamp, or running Mark all visible read never jumps rows under the keyboard cursor; once `created_ms` advances or the row leaves and re-enters the list, it MUST re-rank according to its current state. Today, production uses status grouping with visit-scoped stability, while prioritize-unreads ranking and the other grouping modes have no control yet.</W1-FEED-001-RULE></p>
+      <W1-FEED-001-S1 title="Prioritize-unreads ranks unread and active asking items above read and freezes visit order when marks flip" kind="scenario" key="W1-FEED-001-S1">
+        <list ordered="false">
+          <item>**WHEN** entries `[read-new@50(read), unread-old@10(unread), todo-read@20(read, asking-todo), read-old@1(read), unread-new@40(unread)]` under `Grouping::None` with `prioritize_unreads = true`, followed by flipping all read marks and clearing `asking-todo` at unchanged timestamps</item>
+          <item>**THEN** initial order is `["unread-new", "todo-read", "unread-old", "read-new", "read-old"]`, and flipping read/to-do state at unchanged timestamps preserves the exact same order; with `prioritize_unreads = false`, order is strictly newest-first `["read-new", "unread-new", "todo-read", "unread-old", "read-old"]`.</item>
+        </list>
+      </W1-FEED-001-S1>
+      <W1-FEED-001-S2 title="New activity timestamp re-ranks a previously read row to the top" kind="scenario" key="W1-FEED-001-S2">
+        <list ordered="false">
+          <item>**WHEN** committed visit `[u1@30(unread), r1@10(read)]`, then `r1` updates to `r1@40(unread)`</item>
+          <item>**THEN** `r1` re-ranks fresh into the unread group ahead of `u1`, producing `["r1", "u1"]`.</item>
+        </list>
+      </W1-FEED-001-S2>
+    </W1-FEED-001>
+    <W1-FEED-002 title="Filter Inbox entries by AttentionState, Unreads retention, Unicode search, and grouping controls" kind="req" key="W1-FEED-002">
+      <p><W1-FEED-002-RULE fact="true" status="spec/plan">The Inbox MUST support filtering by: (1) optional exact `AttentionState` filter (`Option&lt;AttentionState&gt;`: `None` for all, or `Asking`, `Failed`, `Review`, `Working`, `Unknown`, `Idle`, `Exited`); (2) `unreads_only` toggle that retains unread items, active live `Asking` to-dos, and rows opened during the current visit (`opened`, even once read) while removing gone rows not opened this visit and rows explicitly marked read via `U/Г`, `Shift+U`/`Shift+Г`, or GUI hover/bulk read (deferred until the GUI client exists); and (3) case-insensitive Unicode-normalized text search across agent identity, host identity, thread title, project, branch, keywords, worktree identity, prompts, interactive prompts, assistant messages, and tool inputs, rejecting queries exceeding `2,048` bytes. The Inbox list MUST additionally support grouping modes (`Status`, `None`, `Project`, `Worktree`, `Agent`), compact density, and hiding child subagent threads (`hide_children`).</W1-FEED-002-RULE></p>
+      <W1-FEED-002-S1 title="AttentionState filter separates Asking, Review, and Failed rows while NFC search matches NFD branch names" kind="scenario" key="W1-FEED-002-S1">
+        <list ordered="false">
+          <item>**WHEN** rows `[rev(Review), fail(Failed), ask(Asking, live=Asking)]` and an entry whose branch is NFD `"한글폴더"`</item>
+          <item>**THEN** filter `Some(Asking)` matches only `ask`, `Some(Review)` matches only `rev`, `Some(Failed)` matches only `fail`; NFC search query `"한글폴더"` matches the NFD branch (`true`).</item>
+        </list>
+      </W1-FEED-002-S1>
+      <W1-FEED-002-S2 title="Opened rows stay visible under Unreads after reading while hover or bulk read removes them" kind="scenario" key="W1-FEED-002-S2">
+        <list ordered="false">
+          <item>**WHEN** under `unreads_only` filtering with unread row a: (a) user opens row a (`Enter`), marking it read; (b) user toggles read (`U/Г`) or runs Mark all visible read (`Shift+U`/`Shift+Г`; GUI hover/bulk read deferred until the GUI client exists)</item>
+          <item>**THEN** (a) row a remains listed in the current visit (`["a"]`); (b) row a leaves the Unreads list (`[]`).</item>
+        </list>
+      </W1-FEED-002-S2>
+    </W1-FEED-002>
+    <W1-FEED-003 title="Bound activity event history per pane and globally while preserving all unread pane heads" kind="req" key="W1-FEED-003">
+      <p><W1-FEED-003-RULE fact="true" status="impl/done">The Activity feed projection MUST cap retained non-working history at `80` events total and at most `5` events per pane, reserving the single newest event per distinct pane before allocating remaining budget so one busy pane cannot starve other panes. Live `working` events MUST remain uncapped and MUST NOT evict retained history. When more than `80` distinct panes hold non-working heads, all unread pane heads past the `80`-event cap MUST remain in primary history while excess read pane heads move to an overflow list of read heads so inbox browsing still reaches them.</W1-FEED-003-RULE></p>
+      <W1-FEED-003-S1 title="Unread pane head past 80-event budget stays in primary history while read heads spill to overflow" kind="scenario" key="W1-FEED-003-S1">
+        <list ordered="false">
+          <item>**WHEN** `90` distinct pane `done` heads `p0..p89` ordered newest-first where `p89` is unread and `p0..p88` are read</item>
+          <item>**THEN** primary history contains `81` events (`p0..p79` plus unread `p89`) and the read-overflow list contains the `9` read heads `p80..p88`.</item>
+        </list>
+      </W1-FEED-003-S1>
+    </W1-FEED-003>
+    <W1-FEED-004 title="Render live thread detail preview, auto-acknowledge once per turn, and handle missing targets gracefully" kind="req" key="W1-FEED-004">
+      <p><W1-FEED-004-RULE fact="true" status="impl/work">The Inbox surface MUST pair its event list with a live detail preview (in TUI: side by side at width `&gt;= 90` or stacked below `90`; in GUI: a resizable `320`–`720` px default `480` px thread list with an embedded terminal portal when a live tab exists, deferred until the GUI client exists), preserving selection by event identity and clearing stale targets cleanly. In the TUI Inbox preview, both regular detail previews and Review suggestion-card summaries MUST word-wrap across the available pane width and height (breaking words wider than the pane on character display-width boundaries and preserving blank lines) and ellipsize the final visible line (`…`, or `...` in ASCII mode) when content exceeds the available pane height. Selecting an unread item MUST auto-acknowledge its current turn at most once per agent identity and `created_ms` timestamp once its preview is ready (without overriding `manual_unread`) so remote clock skew cannot trigger repeated writes. Selecting a tabless structured chat thread MUST activate its workspace without seeding a spurious terminal tab and lazily open that chat session; selecting a terminal thread whose tab no longer exists MUST activate the workspace without focusing an unrelated tab, cancelling any superseded pending chat open. Today, the TUI Inbox renders side by side (&gt;= 90 cols) or stacked (&lt; 90 cols) with word-wrapped current-turn detail preview, Review suggestion cards, and identity-preserving selection, while automatic preview acknowledgement wiring, tabless structured chat opening, and GUI resizable or portal views are not wired yet.</W1-FEED-004-RULE></p>
+      <W1-FEED-004-S1 title="Selecting a tabless chat opens it without seeding a terminal; selecting a vanished terminal tab opens nothing" kind="scenario" key="W1-FEED-004-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) select thread for structured chat `chat-1` in empty folder workspace `"fw-1"`; (b) select thread for terminal pane `tab-gone:leaf-1` whose tab was removed</item>
+          <item>**THEN** (a) activates folder workspace `"fw-1"`, creates 0 terminal tabs, and opens structured session `chat-1`; (b) activates folder workspace `"fw-1"`, opens no chat or unrelated tab, and cancels any earlier pending chat open intent.</item>
+        </list>
+      </W1-FEED-004-S1>
+    </W1-FEED-004>
+    <W1-FEED-005 title="Provide Inbox read, clear, snooze, answer, open, and keyboard navigation actions" kind="req" key="W1-FEED-005">
+      <p><W1-FEED-005-RULE fact="true" status="impl/work">The Inbox surface MUST expose actions to open/reveal a thread (marking it read on open), answer active `Asking` prompts in place, toggle read/unread, mark all visible rows read, clear an item, and snooze an item for 15 minutes (`DEFAULT_SNOOZE_MS`), persisting mark changes atomically. Focused Inbox keyboard controls MUST support J/`ArrowDown` (next), K/`ArrowUp` (previous), `Right`/`Left` (expand/collapse Read today section), `Enter` (open the agent and mark read on every Inbox row, including Review rows), digits 1–3 (answer active `Asking` prompt in place, or run local Review-card triage when a Review card is focused), `U/Г` (toggle read, removing from `opened`), `Shift+U`/`Shift+Г` (mark all visible rows read), `E/У`/`Backspace` (clear item), and `Z/Я` (snooze 15 minutes), ignored while editing text or when non-Shift modifiers are held. On a GUI client (deferred until the GUI client exists), the filter-focus shortcut MUST follow the configured page-search keybinding (default `Ctrl+F` / `Cmd+F`), matching physical key on non-Latin layouts, logical letter on remapped Latin layouts, and yielding during IME composition. For Review rows carrying a summary, the Inbox MUST render a Review card whose primary `Enter` action is "Open" / «Открыть» (opening the agent and marking the row read, matching every other Inbox row) and whose numbered actions are "1 Mark read · 2 Snooze 15m · 3 Clear" / «1 Прочитано · 2 Отложить 15 мин · 3 Убрать» (handled locally without fallthrough); these Review cards are separate from bot scan suggestion cards (spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A52-bots-and-bot-work.xml#W10-BOT-SCN-003). Today, the TUI Inbox handles list navigation, Enter opening the agent and marking read on every row, focused Review-card numbered actions (1 Mark read, 2 Snooze 15m, 3 Clear) without fallthrough, and physical-key triage bindings (U/Г, Shift+U/Shift+Г, E/У/Backspace, Z/Я), while digits 1-3 on Asking rows focus the agent in foreground rather than submitting an in-place reply.</W1-FEED-005-RULE></p>
+      <W1-FEED-005-S1 title="Inbox keyboard bindings navigate, answer asks, toggle read, clear, snooze, and ignore editing or modified chords" kind="scenario" key="W1-FEED-005-S1">
+        <list ordered="false">
+          <item>**WHEN** focused Inbox list with `[evt-ask (Asking, live), evt-rev (Review, unread)]` and cursor on `evt-ask`: (a) press digit 1; (b) press J then `U/Г`; (c) press `Z/Я`; (d) press `E/У` or `Backspace`; (e) press `Shift+U`/`Shift+Г`; (f) press J while `editing = true` or `Ctrl+J`</item>
+          <item>**THEN** (a) emits `AnswerInPlace` with choice 1 for `evt-ask`; (b) J moves cursor to `evt-rev` and `U/Г` toggles read; (c) `Z/Я` snoozes the selected item for 15 minutes; (d) `E/У`/`Backspace` clears the selected item and clamps cursor safely; (e) `Shift+U`/`Shift+Г` marks all visible rows read; (f) returns `Ignored`.</item>
+        </list>
+      </W1-FEED-005-S1>
+      <W1-FEED-005-S2 title="GUI client (deferred until the GUI client exists): filter focus shortcut respects layout, custom bindings, and IME" kind="scenario" key="W1-FEED-005-S2">
+        <list ordered="false">
+          <item>**WHEN** On a GUI client (deferred until the GUI client exists), filter-focus keydown events: (a) `Ctrl` plus Cyrillic letter «а» on physical key F; (b) Dvorak `Ctrl` plus logical letter u on physical key F vs logical letter f on physical key Y; (c) page-search shortcut rebound to `["Mod+Shift+L"]` with `Ctrl+Shift+L`; (d) `Ctrl+F` while IME composition is active</item>
+          <item>**THEN** (a) matches (`true`); (b) `false` then `true`; (c) `true` while `Ctrl+F` returns `false`; (d) `false` (deferred until the GUI client exists).</item>
+        </list>
+      </W1-FEED-005-S2>
+    </W1-FEED-005>
+    <W1-FEED-006 title="Keep the Attention Inbox always available without an experimental rollout toggle" kind="req" key="W1-FEED-006">
+      <p><W1-FEED-006-RULE fact="true" status="impl/work">The unified Attention Inbox (`Shift+2` «Inbox» / «Входящие» under Agents tab 1) MUST remain permanently available on all profiles (both new and existing) with no experimental rollout toggle gate (no experimental inbox toggle setting is registered in the settings specification). On a GUI client (deferred until the GUI client exists), the inbox remains directly accessible without requiring an experimental app-rail toggle or confirmation dialog to enable it. Today's code keeps the TUI Shift+2 Inbox permanently available without any experimental rollout toggle, while GUI direct-access without an app-rail toggle is deferred until the GUI client exists.</W1-FEED-006-RULE></p>
+      <W1-FEED-006-S1 title="Attention Inbox is available immediately on new and existing profiles without an experimental toggle" kind="scenario" key="W1-FEED-006-S1">
+        <list ordered="false">
+          <item>**WHEN** open Agents tab 1 and switch to `Shift+2` («Inbox» / «Входящие») on (a) a newly created profile and (b) an existing profile without any saved experimental inbox toggle; and (c) on a GUI client (deferred until the GUI client exists), access the inbox without enabling an experimental app-rail gate</item>
+          <item>**THEN** (a) and (b) the Attention Inbox is immediately available with no experimental toggle or confirmation prompt; (c) the GUI client exposes the inbox without requiring a separate experimental app-rail enablement flow (deferred until the GUI client exists).</item>
+        </list>
+      </W1-FEED-006-S1>
+    </W1-FEED-006>
+  </W1-FEED>
+</spec>

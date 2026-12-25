@@ -138,7 +138,7 @@
       <W5-MED-006-S1 title="Enforce document grant view isolation/revocation in GUI and render unified non-text metadata card in TUI" kind="scenario" key="W5-MED-006-S1">
         <list ordered="false">
           <item>**WHEN** (a) In GUI (deferred until the GUI client exists), view 7101 mints preview grants for `logo.png` (document) and `clip.mp4` (video): view 7101 reads ranges `[0, size+16]` and `[size, 16]` on `logo.png`, view 7102 reads `logo.png`, view 7101 attempts document range read on `clip.mp4`, and view 7101 closes before another read on `logo.png`; (b) in the TUI, view `clip.mp4` and `report.pdf` locally vs over SSH.</item>
-          <item>**THEN** (a) Owning view receives exact PNG bytes then 0 bytes at EOF, while cross-view, video-grant, and post-destroy reads all reject with a typed preview-unavailable refusal; (b) TUI renders the unified metadata card showing name, type, size, header-read duration/dimensions, "Copy path" / «Копировать путь», and "Open with default app" / «Открыть в программе по умолчанию» only in a local OS session (hidden over SSH).</item>
+          <item>**THEN** (a) Owning view receives exact PNG bytes then 0 bytes at EOF, while cross-view, video-grant, and post-destroy reads all return a typed preview-unavailable refusal; (b) TUI renders the unified metadata card showing name, type, size, header-read duration/dimensions, "Copy path" / «Копировать путь», and "Open with default app" / «Открыть в программе по умолчанию» only in a local OS session (hidden over SSH).</item>
         </list>
       </W5-MED-006-S1>
     </W5-MED-006>
@@ -285,7 +285,7 @@
       <W5-SPC-009-S1 title="Mid-dictation team cloud-voice block halts upload, retry, and key verification with zero network calls" kind="scenario" key="W5-SPC-009-S1">
         <list ordered="false">
           <item>**WHEN** Under the cloud-voice team data egress policy (deferred until after the MVP): (a) Active OpenAI GPT Transcribe session records 1 s of audio, then the team cloud-voice block activates before finish; (b) the team cloud-voice block activates after the first HTTP 400 response before keywordless retry; (c) user attempts to save and verify OpenAI key `'dummy-token-1'` or an OpenAI-compatible provider while cloud voice is blocked.</item>
-          <item>**THEN** (a) Rejects with the team cloud-voice policy refusal with 0 key reads and 0 HTTP calls; (b) stops after the first attempt and rejects retry with the team cloud-voice policy refusal; (c) both verification calls reject with the team cloud-voice policy refusal with 0 HTTP calls.</item>
+          <item>**THEN** (a) Returns the team cloud-voice policy refusal with 0 key reads and 0 HTTP calls; (b) stops after the first attempt and returns the team cloud-voice policy refusal on retry; (c) both verification calls return the team cloud-voice policy refusal with 0 HTTP calls.</item>
         </list>
       </W5-SPC-009-S1>
     </W5-SPC-009>

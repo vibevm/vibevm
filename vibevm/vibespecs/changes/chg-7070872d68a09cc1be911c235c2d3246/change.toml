@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-7070872d68a09cc1be911c235c2d3246"
+selected_node = "."
+slug = "fold-21-w3-docs-and-drift"
+title = "FOLD-21 W3 documents and W1-W2 drift sync"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

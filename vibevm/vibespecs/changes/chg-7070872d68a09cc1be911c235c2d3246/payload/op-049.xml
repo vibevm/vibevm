@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W3-OSFD-SEC title="OS File-Clipboard Publishing and Full-Trust OS File/Image Drop Preparation">
+    <p><W3-OSFD-SEC-RULE fact="true" status="spec/plan">Covers copying local file entries to OS file-manager clipboards across macOS, Windows, and Linux, full-trust window admission and serialized materialization of OS-dropped ephemeral temp files, local chat image signature validation, and OS file drop / copied-files paste into terminal panes.</W3-OSFD-SEC-RULE></p>
+    <W3-OSFD-01 title="Copy local file entry to OS file-manager clipboard" kind="req" key="W3-OSFD-01">
+      <p><W3-OSFD-01-RULE fact="true" status="spec/plan">Copying a local file to the OS file-manager clipboard (deferred until the GUI client exists) MUST accept only local absolute paths (failing with a typed invalid-path refusal for relative/non-string paths; unavailable for remote SSH/paired files) and resolve the path within a 5,000 ms timeout (failing with a typed clipboard-write-failed refusal on timeout so hung mounts never stall the clipboard queue). Platform publishing MUST use: macOS 'public.file-url' UTF-8 buffer; Windows PowerShell '-NoProfile -NonInteractive -Command' invoking 'Set-Clipboard -LiteralPath' reading the path exclusively from a dedicated clipboard-file environment variable to prevent script injection (failing with a typed clipboard-command-failed refusal on failure); Linux 'wl-copy' then 'xclip' with MIME 'text/uri-list' (file URL + CRLF) on KDE desktop environments and 'x-special/gnome-copied-files' ('copy' + LF + file URL) on GNOME-family desktop environments (failing with a typed unsupported-platform refusal if neither helper succeeds).</W3-OSFD-01-RULE></p>
+      <W3-OSFD-01-S1 title="File-clipboard copy rejects relative paths, formats KDE/GNOME payloads, and isolates Windows path in env" kind="scenario" key="W3-OSFD-01-S1">
+        <list ordered="false">
+          <item>**WHEN** (Deferred until the GUI client exists.) (a) Copy relative path 'app/entry.rs'; (b) Copy '/tmp/a b.txt' on Linux KDE vs GNOME; (c) Copy 'C:\dir\a;rm.txt' on Windows.</item>
+          <item>**THEN** (a) Fails with a typed invalid-path refusal; (b) KDE invokes wl-copy/xclip with 'text/uri-list' and 'file:///tmp/a%20b.txt\r\n', GNOME uses 'x-special/gnome-copied-files' and 'copy\nfile:///tmp/a%20b.txt'; (c) PowerShell receives the path via a dedicated clipboard-file environment variable without interpolating it into the command string.</item>
+        </list>
+      </W3-OSFD-01-S1>
+    </W3-OSFD-01>
+    <W3-OSFD-02 title="Full-trust OS dropped-path validation, UNC approval, and serialized drag-temp preparation" kind="req" key="W3-OSFD-02">
+      <p><W3-OSFD-02-RULE fact="true" status="spec/plan">OS dropped-path preparation MUST reject calls from companion/non-full-trust windows and validate path lists against a maximum of 256 paths (typed too-many-paths refusal) and 256 KiB total UTF-8 path bytes (typed paths-too-large refusal). Validated Windows UNC paths MUST be approved for the current session. Paths outside ephemeral OS drag-temp locations pass through directly; ephemeral drag-temp sources (such as macOS TemporaryItems/promised drags) MUST be materialized in a serialized background queue capped at 8 pending copy batches (rejecting additional batches with a typed busy refusal), enforcing a 2-minute (120,000 ms) timeout per batch (typed timed-out refusal), verifying source identity has not changed during copy (typed source-changed refusal), and aborting promptly while releasing open handles if the requesting client reloads or closes.</W3-OSFD-02-RULE></p>
+      <W3-OSFD-02-S1 title="Drop preparation rejects 257 paths, rejects companion windows, and materializes macOS drag-temp PNG" kind="scenario" key="W3-OSFD-02-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Companion window invokes dropped-path preparation; (b) Full-trust window submits 257 paths; (c) Full-trust window submits macOS TemporaryItems drop with valid PNG 'diagram-grab.png' and spoofed text 'bogus-blob.png' for a local chat target; (d) 9th ephemeral temp-copy batch arrives while 8 batches are pending.</item>
+          <item>**THEN** (a) Returns a full-window authorization error; (b) Returns no paths with a typed too-many-paths refusal; (c) Both files materialize into managed paths and the stored chat image paths contain only the verified PNG path; (d) 9th batch fails immediately with a typed temp-copy-failed busy refusal.</item>
+        </list>
+      </W3-OSFD-02-S1>
+    </W3-OSFD-02>
+    <W3-OSFD-03 title="Local chat image signature verification, 50 MiB cap, and bounded concurrency queue" kind="req" key="W3-OSFD-03">
+      <p><W3-OSFD-03-RULE fact="true" status="spec/plan">Storing a local dropped image into the chat attachment store MUST require a full-trust window sender, verify file signature bytes match a supported image format, enforce the 50 MiB attachment size cap, and preserve stored bytes even after the source application deletes its temporary file. Re-storing a path already inside the attachment store MUST return it idempotently without duplication. Failures MUST return a typed refusal for missing file, over size limit, permission denied, or general failure (including spoofed extensions and directories). Concurrent store requests MUST be bounded to 8 active slots plus a 64-entry wait queue (failing fast on queue overflow), promptly releasing slots on timeout or client abort without leaking capacity.</W3-OSFD-03-RULE></p>
+      <W3-OSFD-03-S1 title="Image store validates signatures, refuses spoofed/oversized files, and bounds concurrency to 8 active + 64 queued" kind="scenario" key="W3-OSFD-03-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Store valid 1x1 PNG '図表.png', unlink source, then re-store returned path; (b) Store missing file, 50 MiB + 1 byte file, text file named 'text-disguise.png', and directory named 'subdir-as-img.png'; (c) Submit 12 overlapping valid requests plus 61 additional queued waiters while 8 active slots are held.</item>
+          <item>**THEN** (a) Stored bytes survive source unlink and second call returns identical path; (b) Returns typed refusals for missing file, over size limit, general failure, and general failure; (c) At most 8 execute concurrently, 65th queued waiter fails fast with a typed failure refusal, and after drain all 8 slots remain reusable.</item>
+        </list>
+      </W3-OSFD-03-S1>
+    </W3-OSFD-03>
+    <W3-OSFD-04 title="OS file drop and copied-files paste into terminal panes" kind="req" key="W3-OSFD-04">
+      <p><W3-OSFD-04-RULE fact="true" status="spec/plan">Dropping OS files onto a terminal pane or pane header or pasting OS-copied files when plain text lists only those filenames MUST validate up to 256 paths and 256 KiB total path bytes, materialize ephemeral temp copies (2-minute timeout), stage/upload files to paired runtime or SSH hosts (or map local WSL Linux paths), and write image files as bracketed paths and non-image files as POSIX/Windows shell-escaped space-separated paths into the PTY with a 30-second write timeout. Paths containing ASCII control bytes MUST be ANSI-C escaped on POSIX and skipped on Windows; stale or closed targets MUST abort remaining writes and report unpasted uploaded paths. When pasted file items are accompanied by a clipboard image (e.g., screenshot + unlabelled file path), the paste handler MUST fall through to the image-paste path instead of pasting the raw file list.</W3-OSFD-04-RULE></p>
+      <W3-OSFD-04-S1 title="Paste with file list plus clipboard image falls through to image-path paste" kind="scenario" key="W3-OSFD-04-S1">
+        <list ordered="false">
+          <item>**WHEN** Paste event into terminal pane provides copied file path ['D:\captures\frame.png'], empty plain text, and clipboard holds an image saved to temp file '/tmp/clip-frame.png'.</item>
+          <item>**THEN** File-list paste is skipped, clipboard image is saved to '/tmp/clip-frame.png', and handler succeeds as an image-path paste writing '/tmp/clip-frame.png' into the terminal.</item>
+        </list>
+      </W3-OSFD-04-S1>
+    </W3-OSFD-04>
+  </W3-OSFD-SEC>
+</spec>

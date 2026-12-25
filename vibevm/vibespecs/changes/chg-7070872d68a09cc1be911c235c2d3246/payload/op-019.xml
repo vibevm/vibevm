@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W2-PLD title="Unified Profile Startup Load, Normalization, and Repair">
+    <p><W2-PLD-RULE fact="true" status="impl/work">Unified profile hydration across vibevm's repository, lineage, and TUI state with idempotent normalizers, unknown-key retention, pre-repair backup gating, domain-scoped catalog saves and orphan pruning, and per-record corruption isolation. Today, portable settings normalization, unknown-key retention, pre-repair backups, and per-record recovery run for local agent preferences and CLI recovery, while full multi-domain catalog saves and orphan pruning across repository and lineage state are not wired yet.</W2-PLD-RULE></p>
+    <p><W2-PLD-D02 fact="true" status="spec/plan">**Settings UI row and pending-entry discard action for portable TOML file state** Portable TOML layer rules, status-line error notices, and `vibe agents doctor` reporting live in spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A11-portable-settings.xml#W2-PLD-04 and spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A11-portable-settings.xml#W2-PLD-05. The `0 Settings` / `0 Настройки` settings-page row displaying layer file state, ignored keys, invalid keys, and the discard action for pending write-queue entries belongs to the settings UI.</W2-PLD-D02></p>
+    <W2-PLD-01 title="Unified profile load, idempotent normalization, unknown-key preservation, and pre-repair gating" kind="req" key="W2-PLD-01">
+      <p><W2-PLD-01-RULE fact="true" status="spec/plan">On startup, the unified profile store MUST hydrate all persisted domains from a single validated authority snapshot (or a frozen read-only serialized import, rejecting simultaneous authority and serialized inputs), preserve unknown top-level keys across subsequent saves for forward/backward safety, seed an initial home workspace only when no saved profile document existed (leaving empty saved profiles empty), decrypt protected secret fields safely (clearing an undecryptable network proxy URL while preserving inert ciphertext when OS secret storage is unavailable), and strip malformed array entries (such as null, primitive, or incomplete workspace-directory history records) without failing startup. Empty persisted terminal layout roots MUST be deterministically named at load so later client saves cannot discard host-owned bindings. One-way structural load repairs (purging invalid workspace layouts and repairing persisted tab terminal pane bindings) MUST be skipped whenever the pre-repair backup snapshot failed.</W2-PLD-01-RULE></p>
+      <W2-PLD-01-S1 title="Corrupt workspace directory history entries are dropped cleanly on load" kind="scenario" key="W2-PLD-01-S1">
+        <list ordered="false">
+          <item>**WHEN** Saved profile settings specify workspace directory `"  /srv/workspaces"`, nested workspaces disabled, and workspace-directory history entries containing null, a number, a bare string, an entry missing path, an entry with null path, an entry missing the nested-workspaces flag, and a valid entry for `"D:/old/workspaces"` with nested workspaces enabled.</item>
+          <item>**THEN** Load succeeds without throwing, trims the workspace directory to `"/srv/workspaces"`, and normalizes the workspace-directory history to retain only the valid `"D:/old/workspaces"` (nested enabled) entry and the current workspace directory entry (nested disabled).</item>
+        </list>
+      </W2-PLD-01-S1>
+      <W2-PLD-01-S2 title="Failed pre-repair backup skips one-way load repairs while naming empty layout roots" kind="scenario" key="W2-PLD-01-S2">
+        <list ordered="false">
+          <item>**WHEN** Existing profile with a rootless terminal layout (an empty layout root) and a dangling layout for an unregistered repo is loaded with one-way layout-owner load repairs skipped (because pre-repair backup failed).</item>
+          <item>**THEN** Rootless terminal layout receives a deterministic leaf root (a leaf node) preserving bound leaf identity, while the one-way unregistered-repo layout purge and tab binding rewrite are skipped until a boot where pre-repair backup succeeds.</item>
+        </list>
+      </W2-PLD-01-S2>
+    </W2-PLD-01>
+    <W2-PLD-02 title="Domain-scoped catalog saves, targeted change notifications, orphan pruning, and durable flush rollback" kind="req" key="W2-PLD-02">
+      <p><W2-PLD-02-RULE fact="true" status="spec/plan">Runtime mutations across repositories, projects, project groups, folder workspaces, worktree metadata/aliases, workspace lineage, automation definitions/runs, settings, and UI/active-view state MUST mark only their affected save domains dirty so persistence rewrites only touched domain rows and emits targeted domain-change notifications distinguishing workspace-catalog changes, workspace-routing changes, and non-session removals. On load, residue belonging to deregistered repositories MUST be swept and unregistered-repository worktree layouts MUST be purged while preserving floating (floating workspaces are deferred until the GUI client exists), folder, and paired-host workspaces; post-load stale-metadata garbage collection MUST prune missing local worktree metadata and matching worktree lineage entries only after a 30-day inactivity grace window while retaining live, recent, SSH, remote-host, and WSL entries. When a durable settings flush fails, the failed setting change MUST roll back without discarding an intervening newer valid mutation.</W2-PLD-02-RULE></p>
+      <W2-PLD-02-S1 title="Stale worktree metadata GC applies 30-day grace and preserves remote/WSL/recent entries" kind="scenario" key="W2-PLD-02-S1">
+        <list ordered="false">
+          <item>**WHEN** Profile has worktree metadata entries aged 40 days for `live` (exists on disk), `dead` (missing on disk, with matching worktree lineage), `orphan` (unregistered repo), `ssh-entry` (SSH connection), `host-remote` (remote SSH host `"conn-1"`), `wsl` (`\\wsl$\Ubuntu\home\dev\app`), plus `recent` aged 1 day (missing on disk). Store loads and runs stale worktree-metadata garbage collection.</item>
+          <item>**THEN** Load sweeps `orphan`; garbage collection removes 1 entry (`dead` and its worktree lineage entry), and preserves `live`, `recent`, `ssh-entry`, `host-remote`, and `wsl`.</item>
+        </list>
+      </W2-PLD-02-S1>
+      <W2-PLD-02-S2 title="Failed durable settings flush rolls back without losing intervening newer edits" kind="scenario" key="W2-PLD-02-S2">
+        <list ordered="false">
+          <item>**WHEN** Store holds workspace chat-history deletion enabled (`true`). Caller submits a flushed settings update disabling chat-history deletion on workspace removal; while that write is failing with `"settings write failed"`, another caller submits a non-blocking settings update disabling agent-transcript deletion on workspace removal, then the store flushes and restarts.</item>
+          <item>**THEN** The failed flush rejects, chat-history deletion reverts the failed change where invalid while the agent-transcript deletion setting (`false`) is persisted across restart.</item>
+        </list>
+      </W2-PLD-02-S2>
+    </W2-PLD-02>
+    <W2-PLD-03 title="Per-record isolation of unreadable or newer-version domain records and non-fatal sidecar caches" kind="req" key="W2-PLD-03">
+      <p><W2-PLD-03-RULE fact="true" status="spec/plan">When loading structured collection domains (such as saved agent or automation records), individual unreadable or unknown/newer-agent entries MUST be isolated into preserved quarantine arrays (separating unreadable entries and newer-agent entries) rather than aborting profile load or silently discarding user data: valid records MUST remain fully readable, editable, and deletable; quarantined records and their unknown fields MUST survive repeated saves and quits unchanged; and any quarantined record that becomes valid in a later runtime version MUST automatically move back into the active collection and clear the unreadable quarantine array when empty. Unreadable disposable sidecar caches (such as the external issue/PR cache database) MUST log a warning and allow startup to proceed without blocking profile load.</W2-PLD-03-RULE></p>
+      <W2-PLD-03-S1 title="Unreadable and future-agent domain records survive edits/deletes and restore when readable" kind="scenario" key="W2-PLD-03-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Profile contains one valid domain record `"dom-1"`, one unreadable domain record `"legacy"` carrying an unknown extra boolean field, and one quarantined newer-agent entry `"future"` with an unrecognized agent type; caller renames `dom-1`, quits, reopens, deletes `dom-1`, and quits; (b) profile contains quarantined unreadable storage holding valid `"dom-1"` and no active record list, loads and quits.</item>
+          <item>**THEN** (a) Active list exposes only `dom-1` before deletion and an empty list after deletion while the quarantined unreadable storage preserves both unreadable entries verbatim across both quits; (b) `dom-1` is restored into the active record list and the unreadable quarantine array is cleared.</item>
+        </list>
+      </W2-PLD-03-S1>
+    </W2-PLD-03>
+  </W2-PLD>
+</spec>

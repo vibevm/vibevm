@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W4-CLON-SEC title="Repository Access Verification and Locked Staged Cloning">
+    <p><W4-CLON-SEC-RULE fact="true" status="spec/plan">Building on vibevm's RepoContext and RepoRegistry, covers Git ownership refusal verification, Windows 8.3 short-path canonicalization, URL owner/repo derivation across forges and Windows UNC paths, and locked staged clone cleanup.</W4-CLON-SEC-RULE></p>
+    <W4-CLON-01 title="Git repository access verification, dubious-ownership refusal, and Windows short-path resolution" kind="req" key="W4-CLON-01">
+      <p><W4-CLON-01-RULE fact="true" status="spec/plan">Extending RepoContext, local repository discovery MUST verify repository access via Git (through the process launch seam (spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam.xml#W1-LAUNCH-SEAM)) instead of blindly accepting a '.git' directory or file marker: when Git reports dubious ownership, registration MUST report that the path is not a trusted repository with an actionable 'git config --global --add safe.directory ...' ownership error rather than registering an untrusted repository, succeeding immediately once trusted without altering '.git'. Marker fallback MUST apply only when execution routes into a WSL distribution whose own Git governs ownership. On Windows, 8.3 short paths (such as 'APP~1') MUST resolve through realpath to the canonical long root path before registration.</W4-CLON-01-RULE></p>
+      <W4-CLON-01-S1 title="Untrusted repository reports safe.directory refusal and succeeds once trusted" kind="scenario" key="W4-CLON-01-S1">
+        <list ordered="false">
+          <item>**WHEN** Local Git repository under different OS owner (GIT_TEST_ASSUME_DIFFERENT_OWNER=1, empty global gitconfig). (a) Probe registration access; (b) Add '[safe]\n\tdirectory = *' to global gitconfig and re-probe; (c) On Windows with WSL routing, probe an 8.3 short junction path pointing to the repo.</item>
+          <item>**THEN** (a) Reports the path is not a trusted repository with an ownership error containing 'git config --global --add safe.directory'; (b) Succeeds as a valid repository; (c) Resolves the root path to the canonical long realpath.</item>
+        </list>
+      </W4-CLON-01-S1>
+    </W4-CLON-01>
+    <W4-CLON-02 title="Remote URL owner/repo derivation, destination validation, and locked staged clone cleanup" kind="req" key="W4-CLON-02">
+      <p><W4-CLON-02-RULE fact="true" status="spec/plan">Extending RepoRegistry, repository cloning MUST derive default owner and repository directory names across HTTPS, SSH, SCP, Azure DevOps/TFS ('/_git/' route marker skipped so the project name is owner, while a real local or SCP folder named '_git' stays owner), and Windows drive/UNC paths (stripping '.git' and trailing backslashes). Destination directory preparation MUST accept an already-existing directory when mkdir fails with EPERM (such as a Windows drive root) while rethrowing the original error when the path does not exist. Cloning MUST acquire an exclusive clone-path lock over a staged target before running 'git clone' via the process launch seam (spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam.xml#W1-LAUNCH-SEAM), and clean up the staged target on auth/network/abort failure (propagating EACCES in strict cleanup).</W4-CLON-02-RULE></p>
+      <W4-CLON-02-S1 title="URL parser derives Azure/Windows names and strict clone cleanup reports EACCES" kind="scenario" key="W4-CLON-02-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Derive owner from 'https://dev.azure.com/contoso/WebShop/_git/storefront' vs 'git@host:team/_git/repo'; (b) Derive repo name and owner from 'C:\Users\team\my-app\.git\'; (c) Ensure destination 'C:\' when mkdir rejects EPERM and stat confirms directory; (d) Run strict cleanup on a claimed clone target whose lstat fails with EACCES.</item>
+          <item>**THEN** (a) Owners are 'WebShop' and '_git' respectively; (b) Repo name='my-app', owner='team'; (c) Resolves cleanly; (d) Returns EACCES.</item>
+        </list>
+      </W4-CLON-02-S1>
+    </W4-CLON-02>
+  </W4-CLON-SEC>
+</spec>

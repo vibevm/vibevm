@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W3-ECMX-SEC title="Localized Editable, Spelling, and Rich-Markdown Context Menus">
+    <p><W3-ECMX-SEC-RULE fact="true" status="impl/work">Covers localized native editing context menus for standard editable controls, rich-Markdown editors, and embedded web surfaces, including spellcheck suggestions, routed paste ownership, and point-targeted rich-Markdown formatting and table actions. Today, TUI editor ribbons expose localized Cut, Copy, Paste, Paste as Plain Text, and Select All commands, while GUI editable and rich-Markdown right-click context menus, spellcheck suggestions, and point-matched table submenus are not built.</W3-ECMX-SEC-RULE></p>
+    <W3-ECMX-01 title="Localized editable context menu with spellcheck and routed paste" kind="req" key="W3-ECMX-01">
+      <p><W3-ECMX-01-RULE fact="true" status="impl/work">Invoking a context menu on an editable text control or embedded web input (deferred until the GUI client exists) MUST return an empty template when the target is not editable, and otherwise expose localized items: up to 5 spellcheck replacement suggestions, Add to Dictionary when a misspelled word is present, Cut, Copy, Paste, Paste as Plain Text (omitted on plain-text editable composers that are not standard form controls and have rich Markdown disabled), and Select All. Paste and Paste as Plain Text MUST dispatch through the application's routed paste pipeline carrying the plain-text-only mode so 16 MiB caps, chunked large paste, and duplicate-terminal-paste prevention apply consistently. Menu labels MUST reflect the active UI locale dynamically. In TUI editors, the equivalent commands live in the "Clipboard" / «Буфер обмена» ribbon group ("Home" / «Главная» in Markdown, "Code" / «Код» in source editing) rather than an OS popup menu. Today, TUI Markdown and source editors expose localized Cut, Copy, Paste, Paste as Plain Text, and Select All commands in the Clipboard ribbon group, while the GUI editable context menu, spellcheck suggestions, Add to Dictionary, and routed GUI paste pipeline are not built.</W3-ECMX-01-RULE></p>
+      <W3-ECMX-01-S1 title="Editable input receives 5 capped spelling suggestions and routed paste while non-editable returns empty" kind="scenario" key="W3-ECMX-01-S1">
+        <list ordered="false">
+          <item>**WHEN** (Deferred until the GUI client exists.) (a) Context menu on non-editable text; (b) Context menu on standard input with misspelled word 'teh' and 8 dictionary suggestions; (c) Context menu on a plain-text editable composer (not a standard form control, plain-text mode).</item>
+          <item>**THEN** (a) Empty menu; (b) Exactly 5 suggestion items, separator, add-to-dictionary item, separator, Cut, Copy, routed formatted Paste, routed Paste as Plain Text (plain-text only), Select All; (c) Paste as Plain Text is omitted.</item>
+        </list>
+      </W3-ECMX-01-S1>
+    </W3-ECMX-01>
+    <W3-ECMX-02 title="Rich-Markdown formatting, insert, and point-matched table context menu commands" kind="req" key="W3-ECMX-02">
+      <p><W3-ECMX-02-RULE fact="true" status="spec/plan">When a context menu opens on a rich-Markdown editing surface (deferred until the GUI client exists) that is neither a standard form control nor plain-text, the menu MUST prepend localized rich-Markdown commands targeting the exact click coordinates (x, y): Add Link; Format submenu (Bold, Italic, Strike, Inline Code, Code Block, Quote); Paragraph submenu (Body Text, Headings 1–5, Bullet List, Numbered List, Checklist); and Insert submenu (Link, Image, Divider, Code Block), followed by Cut, Copy, routed Paste, routed Paste as Plain Text, and Select All. When a validated table target matches the exact click coordinates (header or body cell kind, non-empty table target identity, finite x/y), the menu MUST include a Table submenu (Insert Row Above, Insert Row Below, Delete Row, Insert Column Left, Insert Column Right, Delete Column, Delete Table) with Insert Row Above and Delete Row disabled on header cells.</W3-ECMX-02-RULE></p>
+      <W3-ECMX-02-S1 title="Table submenu disables header-row deletion and rejects mismatched coordinates" kind="scenario" key="W3-ECMX-02-S1">
+        <list ordered="false">
+          <item>**WHEN** (Deferred until the GUI client exists.) (a) Right-click at (120, 240) inside a rich-Markdown table header cell matching table 'tbl-1'; (b) Right-click at (121, 240) with stale table target recorded at (120, 240).</item>
+          <item>**THEN** (a) Table submenu appears with Insert Row Above disabled, Delete Row disabled, Insert Row Below enabled, and column/table actions enabled; (b) Table target is ignored and Table submenu is omitted.</item>
+        </list>
+      </W3-ECMX-02-S1>
+    </W3-ECMX-02>
+  </W3-ECMX-SEC>
+</spec>

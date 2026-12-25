@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W4-CREF title="CLI workspace external references and copied tab-ID / recipient address resolution">
+    <p><W4-CREF-RULE fact="true" status="spec/plan">Workspace external-link commands (`list`, `find`, `add`, `remove`) with delta-merge safety and transparent resolution of pasted Copy Tab ID blocks and raw UUIDs across terminal, browser, chat, and recipient CLI flags.</W4-CREF-RULE></p>
+    <W4-CREF-001 title="`vibe agents link` list, find, add, and remove with delta-merge and remote host guards" kind="req" key="W4-CREF-001">
+      <p><W4-CREF-001-RULE fact="true" status="spec/plan">`vibe agents link list|find|add|remove` lists, searches, adds, and removes external links (full issue/PR URLs or tracker issue keys) on both git worktrees and folder workspaces. Mutations perform a delta-merge against the base linked-items set without changing active selection and report per-key outcomes (changed, already linked, or not linked). On remote hosts, `current`/`active` cwd shortcuts are refused with an invalid-argument error requiring an explicit workspace selector; hosts at another build fail with the version-mismatch error (the remote hosts specification).</W4-CREF-001-RULE></p>
+      <W4-CREF-001-S1 title="Refusing remote cwd shortcut and reporting idempotent add/remove outcomes" kind="scenario" key="W4-CREF-001-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Invoke `vibe agents link list --worktree current --host box-1`; (b) invoke `vibe agents link add --worktree id:wt-1 --url https://github.com/org/repo/pull/7` when PR #7 is already linked.</item>
+          <item>**THEN** (a) fails with an invalid-argument error stating `current` is a local cwd shortcut and requiring an explicit worktree selector; (b) sends no mutation and reports the add operation as unchanged because the item is already linked.</item>
+        </list>
+      </W4-CREF-001-S1>
+    </W4-CREF-001>
+    <W4-CREF-002 title="Automatic parsing of pasted Copy Tab ID blocks and UUIDs for browser, chat, and terminal flags" kind="req" key="W4-CREF-002">
+      <p><W4-CREF-002-RULE fact="true" status="spec/plan">Across `--page`, `--terminal`, `--to`, and `agent show|read|send` `--id` flags, `vibe agents` automatically parses bare UUIDs and pasted multi-line Copy Tab ID blocks (colon-delimited key/value lines with case-insensitive keys, optional whitespace, and LF/CRLF line endings; GUI Copy Tab ID blocks are deferred until the GUI client exists). For browser pages (deferred until the GUI client exists), the copied browser-page identifier line takes precedence over a lower-cased tab UUID without an RPC call. For chat sessions, the copied session-ID line takes precedence over structured-session and agent-session prefixes without an RPC call, mapping recipients to the canonical session address prefix. For terminals, the copied terminal-tab identifier line takes precedence over the generic tab UUID and resolves against the host's full session-tab listing into the unique terminal handle, while already-resolved terminal handles pass through with zero RPC calls.</W4-CREF-002-RULE></p>
+      <W4-CREF-002-S1 title="Resolving browser, chat, and terminal handles from pasted Copy Tab ID blocks" kind="scenario" key="W4-CREF-002-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) On a GUI client (deferred until the GUI client exists), `--page` receives a multi-line Copy Tab ID block containing a tab UUID and a browser-page identifier `page-9`; (b) `--terminal` receives a Copy Tab ID block (deferred until the GUI client exists) containing terminal-tab UUID `0A7CC9D3-AF43-4B69-BC20-C11D3F4C9D99` whose tab holds single terminal `term_one`; (c) `--terminal` receives `term_one`.</item>
+          <item>**THEN** (a) resolves to `"page-9"` with 0 RPC calls; (b) queries the host's session-tab listing and resolves to `"term_one"`; (c) passes `"term_one"` through with 0 RPC calls.</item>
+        </list>
+      </W4-CREF-002-S1>
+    </W4-CREF-002>
+    <W4-CREF-003 title="Ambiguous split-tab refusal, unready-tab refusal, and remote passthrough" kind="req" key="W4-CREF-003">
+      <p><W4-CREF-003-RULE fact="true" status="spec/plan">When a copied terminal tab UUID maps to a split tab holding multiple terminals, resolution refuses with an invalid-argument error and lists next-step candidates formatted with the caller's flag (`--terminal &lt;handle&gt;` or `--to &lt;handle&gt;`) rather than arbitrarily picking a pane. When the matched tab has no running terminal handle yet, resolution refuses with a terminal-not-ready error. When resolving a remote `--host` recipient, chat session IDs still normalize locally without RPC while remote terminal IDs pass through untouched for the remote host to resolve.</W4-CREF-003-RULE></p>
+      <W4-CREF-003-S1 title="Split-tab refusal listing handles and unready-tab refusal" kind="scenario" key="W4-CREF-003-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Resolve split tab UUID owning `term_a` and `term_b` via `--terminal`; (b) resolve tab UUID whose pane has no running terminal handle yet.</item>
+          <item>**THEN** (a) returns an invalid-argument error listing `--terminal term_a` and `--terminal term_b` as next steps; (b) returns a terminal-not-ready error.</item>
+        </list>
+      </W4-CREF-003-S1>
+    </W4-CREF-003>
+  </W4-CREF>
+</spec>
