@@ -1,3 +1,8 @@
+pub mod commands;
+pub mod formats;
+pub mod parser;
+pub mod target;
+
 use crate::{
     model::{DesktopSizePolicy, MuxState},
     panes::Action,
