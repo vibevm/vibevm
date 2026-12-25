@@ -110,6 +110,10 @@ fn tiled_move_two_swaps() {
         let mut third = l.state.panes[&PaneId(2)].clone();
         third.title = "Проверка".into();
         l.state.panes.insert(PaneId(3), third);
+        let mut t3 = vibe_mux::term::Terminal::new(56, 15, 100);
+        t3.feed(b"$ git status -s\r\n M src/main.rs\r\n$ ");
+        l.surfaces
+            .insert(PaneId(3), std::sync::Arc::new(t3.grid().clone()));
         let w = l.state.windows.get_mut(&WindowId(1)).unwrap();
         let DesktopIntention::Tiled(tree) = &mut w.intention.desktop else {
             panic!()

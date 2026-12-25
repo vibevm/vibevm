@@ -105,7 +105,7 @@ fn fixture(activity: bool) -> (MuxState, Surfaces) {
 }
 pub(super) struct Live {
     pub(super) state: MuxState,
-    surfaces: Surfaces,
+    pub(super) surfaces: Surfaces,
     host: ShellHost,
     pub(super) router: InputRouter,
     pub(super) views: Views,
