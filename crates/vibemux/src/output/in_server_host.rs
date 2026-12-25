@@ -99,7 +99,8 @@ impl ClientHost for Host {
         let opening = m.opening.take();
         let mut pending = Pending::default();
         let before = self.shell.restart_count();
-        let frame = self.shell.dispatch(
+        let frame = dispatch(
+            &mut self.shell,
             &model,
             d,
             self.client,
@@ -128,4 +129,176 @@ impl ClientHost for Host {
         m.effects = pending;
         (frame.commands, frame.zones)
     }
+}
+
+/// One actor turn. Hold the terminal effects locally until tick succeeds.
+#[allow(clippy::too_many_arguments)]
+fn dispatch(
+    shell: &mut ShellHost,
+    model: &Arc<ModelSnapshot>,
+    d: Display,
+    id: ClientId,
+    surfaces: &Surfaces,
+    router: &mut InputRouter,
+    views: &mut Views,
+    compositor: &Compositor,
+    bytes: &[u8],
+    opening: Option<&str>,
+    out: &mut Pending,
+) -> crate::shell::host::ShellFrame {
+    use crate::{
+        compositor::{CompositorLayer, LayerSurface},
+        input::{InputRoute, KeyCode, KeyModifiers, KeyTable, ShellAction as A},
+        shell::desktop::{dock, green_menu, resize_ui, slim_bar},
+    };
+    use ratatui_core::layout::Rect;
+    use vibe_tui_kit::widgets::RibbonMode;
+    shell.tick(model, d, |state, m, f| {
+        let client = &m.clients[&id];
+        let sid = client.session;
+        let session = &m.sessions[&sid];
+        let wid = session.active_window.unwrap();
+        let window = &m.windows[&wid];
+        let rect = Rect::new(0, 0, d.width, d.height);
+        let mut key = (!bytes.is_empty()).then(|| super::terminal::decode(bytes));
+        views.open(opening);
+        if key.is_some_and(|k| {
+            k.code == KeyCode::Char('b') && k.modifiers.contains(KeyModifiers::CONTROL)
+        }) {
+            views.close();
+            state.green_menu = None;
+        }
+        if let Some(k) = key
+            && !views.modal()
+            && state.green_menu.is_none()
+        {
+            key = None;
+            match router.key(k, std::time::Instant::now(), id, wid, bytes) {
+                InputRoute::Command(cmd) => f.commands.push(cmd),
+                InputRoute::PaneBytes(b) => out.bytes = b,
+                InputRoute::Shell(A::GreenMenu(w)) => {
+                    state.green_menu = Some(w);
+                    state.selected = 0;
+                }
+                InputRoute::Shell(a) => views.action(a, out),
+                InputRoute::Consumed => (),
+            }
+        }
+        if state.green_menu.is_some() {
+            use KeyCode::*;
+            match key.take().map(|k| k.code) {
+                Some(Esc) => state.green_menu = None,
+                Some(Down | Right) => {
+                    if green_menu::action(state.selected + 1).is_some() {
+                        state.selected += 1
+                    }
+                }
+                Some(Up | Left) => state.selected = state.selected.saturating_sub(1),
+                Some(Enter) => {
+                    use green_menu::Action::*;
+                    if let Some(action) = green_menu::action(state.selected) {
+                        match action {
+                            Zoom | Full => views.action(A::ZoomPane, out),
+                            Close => views.action(A::KillPane, out),
+                            GridSlot => views.action(A::GridPicker, out),
+                            Minimize => views.action(A::Minimize(wid), out),
+                            ToggleFloating => views.action(A::ToggleFloating(wid), out),
+                            OwnDesktop => out.script = Some("break-pane".into()),
+                            _ => (),
+                        }
+                    }
+                    state.green_menu = None;
+                }
+                _ => (),
+            }
+        }
+        let bar = slim_bar::render(
+            d,
+            m,
+            slim_bar::Context {
+                session: sid,
+                client: id,
+                time: "",
+            },
+        );
+        f.zones = bar.exclusive_zone;
+        f.layers.push(bar);
+        if let Some(r) = ribbon::ribbon(
+            rect,
+            d.tier,
+            d.lang,
+            RibbonMode::AutoHide,
+            router.table() == KeyTable::Prefix,
+            views.tab,
+        ) {
+            f.layers.push(r.surface);
+        }
+        let intention = views.intention(window);
+        if let Some(v) = dock::dock(
+            rect,
+            d.tier,
+            d.lang,
+            &intention,
+            dock::DockVisibility::Always,
+            false,
+            |p| dock::DockItem {
+                icon: "□",
+                title: &m.panes[&vibe_mux::protocol::PaneId(p.0)].title,
+                activity: false,
+            },
+        ) {
+            f.zones.bottom = v.surface.exclusive_zone.bottom;
+            f.layers.push(v.surface);
+        }
+        let projection = vibe_mux::wm::project(
+            &intention,
+            vibe_mux::wm::Size {
+                cols: d.width,
+                rows: d.height,
+            },
+            f.zones,
+            window.active_pane.0,
+            vibe_mux::wm::DEFAULT_MIN_TILE,
+        );
+        for tile in &projection.tiles {
+            f.layers
+                .extend(resize_ui::stack_strip(tile, d.tier, d.lang, |p| {
+                    &m.panes[&vibe_mux::protocol::PaneId(p.0)].title
+                }));
+            f.layers
+                .extend(resize_ui::stack_footer(tile, d.tier, d.lang));
+        }
+        if projection.summary.tiny_hidden_count > 0 {
+            f.layers.push(resize_ui::tiny_strip(
+                rect,
+                d.tier,
+                d.lang,
+                &window.name,
+                projection.summary.tiny_hidden_count,
+            ));
+        }
+        if state.green_menu.is_some() {
+            f.layers.extend(green_menu::layers(
+                d,
+                state.selected,
+                green_menu::Target {
+                    title: &window.name,
+                    desktop: &session.name,
+                    ..Default::default()
+                },
+            ));
+        }
+        let mut scene =
+            super::views::panes(d, m, window, surfaces, &projection, compositor, &f.layers);
+        views.paint(d, m, sid, &mut scene, key, out, &projection);
+        out.refresh = out.script.is_some();
+        f.layers = vec![LayerSurface {
+            id: 0,
+            rect,
+            cells: scene,
+            layer: CompositorLayer::Overlay,
+            exclusive_zone: f.zones,
+            opacity_dim: false,
+        }];
+    })
 }
