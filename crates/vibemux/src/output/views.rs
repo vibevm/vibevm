@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::in_server_host::Pending;
 use crate::{
     input::{KeyCode as K, KeyEvent, ShellAction as A},
@@ -15,6 +16,8 @@ use vibe_mux::{
     wm::{self, FrameProjection},
 };
 use vibe_tui_kit::{UiLang, widgets::RibbonMode};
+#[cfg(test)]
+mod c4_frames_a;
 #[cfg(test)]
 mod s1_acceptance_frames;
 mod surface;
@@ -93,9 +96,10 @@ impl Views {
                 self.setting_click(target);
                 return;
             }
-            Minimize(_) => "minimize-window",
+            RibbonAction("break-pane") => "break-pane",
+            RibbonAction("minimize") | Minimize(_) => "minimize-window",
             RestoreLastMinimized => "restore-window",
-            ToggleFloating(_) => "toggle-floating",
+            RibbonAction("toggle-floating") | ToggleFloating(_) => "toggle-floating",
             PreviousDesktop | RibbonAction("previous-desktop") => "previous-window",
             NextDesktop | RibbonAction("next-desktop") => "next-window",
             SelectDesktop(i) => {
@@ -335,17 +339,20 @@ impl Views {
                         )
                     })
                     .collect();
-                for (title, a) in [
-                    ("Sessions", A::Sessions),
-                    ("Grids", A::GridPicker),
-                    ("Settings", A::RibbonAction("settings")),
-                    ("New window", A::NewWindow),
-                ] {
-                    items.push(search::Item {
-                        name: title.into(),
-                        preview: String::new(),
-                        intent: search::Intent::Command(a),
-                    })
+                self.search_items(&mut items, m, sid, d.lang);
+                if code == Some(K::Enter)
+                    && let Some(search::Intent::Command(action)) = self.search.activate()
+                {
+                    let pane = w.active_pane;
+                    match action {
+                        A::RenameWindow if !m.clients[&client].capabilities.read_only => {
+                            self.local.rename(s.active_window.unwrap(), &w.name)
+                        }
+                        A::EnterScroll => self
+                            .local
+                            .enter(pane, surfaces.get(&pane).map_or(0, |g| g.history.len())),
+                        _ => (),
+                    }
                 }
                 if self.search_input(code, &items, d.lang, out) {
                     return;
@@ -395,6 +402,65 @@ impl Views {
             }
             "settings" | "quick" => self.settings_page(d, key, b),
             _ => self.grids(d, b, key, out, &w.name),
+        }
+    }
+}
+
+impl Views {
+    fn search_items(
+        &self,
+        items: &mut Vec<search::Item>,
+        m: &ModelSnapshot,
+        sid: SessionId,
+        l: UiLang,
+    ) {
+        use search::{Intent, Item};
+        use wm::DesktopIntention::*;
+        let s = &m.sessions[&sid];
+        for (i, link) in s.links.iter().enumerate() {
+            let w = &m.windows[&link.window];
+            let layout = match &w.intention.desktop {
+                Tiled(_) => l.tr("Tiled", "Плитки"),
+                Floating(_) => l.tr("Floating", "Плавающие"),
+                Grid(g) => &g.name,
+            };
+            let n = m.panes.values().filter(|p| p.window == link.window).count();
+            items.push(Item {
+                name: format!("{} {}", i + 1, w.name),
+                preview: format!(
+                    "{}: {n}\n{}: {layout}",
+                    l.tr("Panes", "Панели"),
+                    l.tr("Layout", "Раскладка")
+                ),
+                intent: Intent::Desktop(link.window),
+            });
+        }
+        for (&id, session) in &m.sessions {
+            let clients = m.clients.values().filter(|c| c.session == id).count();
+            items.push(Item {
+                name: session.name.clone(),
+                preview: format!(
+                    "{}: {}\n{}: {clients}",
+                    l.tr("Desktops", "Столы"),
+                    session.links.len(),
+                    l.tr("Clients", "Клиенты")
+                ),
+                intent: Intent::Session(id),
+            });
+        }
+        if let Some(prefs) = &self.preferences {
+            for g in grids::Gallery::load_in(prefs, l).grids {
+                if let Some(layout) = g.spec.to_vmx1() {
+                    items.push(Item {
+                        name: g.spec.name,
+                        preview: layout.clone(),
+                        intent: Intent::Grid(layout),
+                    });
+                }
+            }
+        }
+        if let Some(page) = &self.settings {
+            search::options(items, l, page.draft);
         }
     }
 }

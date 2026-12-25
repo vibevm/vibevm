@@ -1,5 +1,9 @@
+#![deny(unsafe_code)]
 use super::relay::{Link, Request};
+use crate::compositor::encode_frame;
 use crate::input::{KeyCode as K, KeyEvent, KeyEventKind, KeyModifiers as M};
+use crate::shell::workflows::sessions::{connection_lost, connection_message};
+use ratatui_core::layout::Rect;
 use ratatui_crossterm::crossterm::{
     cursor::{Hide, Show},
     event::{self, DisableMouseCapture, EnableMouseCapture, Event, MouseEventKind},
@@ -11,6 +15,7 @@ use std::{
     io::{self, IsTerminal, Read, Write},
     time::Duration,
 };
+use vibe_tui_kit::{UiLang, UiTier};
 struct Raw;
 impl Raw {
     fn enter() -> io::Result<Self> {
@@ -321,7 +326,33 @@ pub(super) fn drive(mut link: Link, opening: &str, fresh: bool) -> io::Result<()
                 _ => continue,
             }
         }
-        response = link.ask(Request::Tick { key, resize })?;
+        if let Some(size) = resize {
+            initial = size;
+        }
+        response = match link.ask(Request::Tick { key, resize }) {
+            Ok(frame) => frame,
+            Err(err) if disconnected(err.kind()) => {
+                let lang = if russian { UiLang::Ru } else { UiLang::En };
+                let tier = if color { UiTier::T3 } else { UiTier::T0 };
+                let clock = local_clock();
+                let mut banner =
+                    connection_lost(Rect::new(0, 0, initial[0], initial[1]), tier, lang, &clock);
+                banner.cells.area = banner.rect;
+                io::stdout().write_all(&encode_frame(None, &banner.cells, tier))?;
+                io::stdout().flush()?;
+                // Never replay an input whose acknowledgement was lost.
+                let Some(frame) = [150, 350, 750].into_iter().find_map(|delay| {
+                    std::thread::sleep(Duration::from_millis(delay));
+                    link.reconnect(&response, initial, color, russian).ok()
+                }) else {
+                    drop(guard);
+                    println!("{}", connection_message(lang, &clock));
+                    return Ok(());
+                };
+                frame
+            }
+            Err(err) => return Err(err),
+        };
     }
     drop(guard);
     let name = response.name.replace(char::is_control, " ");
@@ -361,5 +392,42 @@ fn ssh_requires_a_session_and_uses_the_server_name() {
         )
         .as_deref(),
         Some("remote")
+    );
+}
+
+fn disconnected(kind: io::ErrorKind) -> bool {
+    use io::ErrorKind::*;
+    matches!(
+        kind,
+        UnexpectedEof | ConnectionReset | ConnectionAborted | BrokenPipe | NotConnected | TimedOut
+    )
+}
+fn local_clock() -> String {
+    #[cfg(unix)]
+    let output = std::process::Command::new("/bin/date")
+        .arg("+%H:%M")
+        .output();
+    #[cfg(windows)]
+    let output = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-Command", "Get-Date -Format HH:mm"])
+        .output();
+    output
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+        .filter(|s| s.len() == 5 && s.as_bytes()[2] == b':')
+        .unwrap_or_else(|| "--:--".into())
+}
+#[test]
+fn lost_transport_only() {
+    assert!(disconnected(io::ErrorKind::UnexpectedEof));
+    assert!(!disconnected(io::ErrorKind::Other));
+    assert_eq!(
+        connection_message(UiLang::En, "14:02"),
+        "Connection lost at 14:02 · reconnecting…"
+    );
+    assert_eq!(
+        connection_message(UiLang::Ru, "14:02"),
+        "Связь потеряна в 14:02 · переподключение…"
     );
 }

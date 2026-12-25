@@ -1,7 +1,8 @@
+#![deny(unsafe_code)]
 //! Ribbon geometry and input use the same command catalogue.
 use crate::{
     compositor::{CompositorLayer, LayerSurface},
-    input::{KeyTip, ShellAction},
+    input::{KeyTip, LeaderKey, ShellAction},
 };
 use ratatui_core::{
     buffer::Buffer,
@@ -145,6 +146,64 @@ pub fn ribbon(
     mode: RibbonMode,
     prefix: bool,
     tab: char,
+) -> Option<RibbonView> {
+    ribbon_with_tooltip(area, tier, lang, mode, prefix, tab, LeaderKey::CtrlB, None)
+}
+pub fn shortcut_for(action: &str, leader: LeaderKey) -> Option<String> {
+    let key = match action {
+        "new-desktop" | "new-window" => "c",
+        "break-pane" => "!",
+        "previous-desktop" => "←",
+        "next-desktop" => "→",
+        "select-desktop" => "1–9",
+        "mission-control" => "↑",
+        "expose" => "↓",
+        "switcher" => "Tab",
+        "rename-desktop" => ",",
+        "move-window" => "g",
+        "close-desktop" => "&",
+        "launch" => "a",
+        "minimize" => "h",
+        "toggle-floating" => "F",
+        "close-window" => "x",
+        "grid-picker" => "G",
+        "scroll" => "[",
+        "sessions" => "s",
+        "settings" => "T a",
+        "help" => "?",
+        _ => return None,
+    };
+    Some(chord(leader, key))
+}
+pub(crate) fn chord(leader: LeaderKey, key: &str) -> String {
+    format!(
+        "{} {key}",
+        match leader {
+            LeaderKey::CtrlB => "Ctrl+B",
+            LeaderKey::F12 => "F12",
+        }
+    )
+}
+pub(crate) fn commands(
+    lang: UiLang,
+    leader: LeaderKey,
+) -> impl Iterator<Item = (&'static str, &'static str, String)> {
+    let mut seen = std::collections::HashSet::new();
+    TABS.iter()
+        .flat_map(|(_, items)| items.iter())
+        .filter(move |e| seen.insert(e.4))
+        .map(move |e| (e.4, e.title(lang), shortcut_for(e.4, leader).unwrap()))
+}
+#[allow(clippy::too_many_arguments)]
+pub fn ribbon_with_tooltip(
+    area: Rect,
+    tier: UiTier,
+    lang: UiLang,
+    mode: RibbonMode,
+    prefix: bool,
+    tab: char,
+    leader: LeaderKey,
+    focused_action: Option<&str>,
 ) -> Option<RibbonView> {
     let auto = mode == RibbonMode::AutoHide;
     if area.is_empty() || (auto && !prefix) {
@@ -303,15 +362,23 @@ pub fn ribbon(
         }
         let pin = Line::styled(lang.tr("Pin ribbon  ◇", "Закрепить ленту  ◇"), style(DIM));
         let at = rect.width.saturating_sub(pin.width() as u16 + 4);
+        let tooltip = focused_action.and_then(|action| {
+            let entry = items.iter().find(|e| e.4 == action)?;
+            Some(format!(
+                "{} · {}",
+                entry.title(lang),
+                shortcut_for(action, leader)?
+            ))
+        });
         put(
             2,
             6,
             Line::styled(
-                lang.tr(
+                tooltip.as_deref().unwrap_or(lang.tr(
                     "Letter — command · Tab — next tab · Esc — hide ribbon",
                     "Буква — команда · Tab — следующая вкладка · Esc — скрыть ленту",
-                ),
-                style(DIM),
+                )),
+                style(if tooltip.is_some() { ACC } else { DIM }),
             ),
             at,
             None,
@@ -414,4 +481,22 @@ fn launch_has_a_unique_windows_tip() {
             .collect();
         assert_eq!(actions, ["launch"]);
     }
+}
+
+#[test]
+fn shortcuts_cover_all_tabs() {
+    for (_, items) in TABS {
+        for e in *items {
+            assert!(
+                shortcut_for(e.4, LeaderKey::F12)
+                    .unwrap()
+                    .starts_with("F12 ")
+            );
+        }
+    }
+    assert_eq!(
+        shortcut_for("settings", LeaderKey::CtrlB).as_deref(),
+        Some("Ctrl+B T a")
+    );
+    assert_eq!(shortcut_for("missing", LeaderKey::CtrlB), None);
 }

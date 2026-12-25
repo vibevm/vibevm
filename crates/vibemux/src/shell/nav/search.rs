@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Client-owned Ctrl+B Space overlay. Rebuild results from the current
 //! shell snapshot; only activation emits an intent.
 use super::launcher::{LaunchAction, Launcher};
@@ -23,6 +24,7 @@ pub enum Scope {
     All,
     Windows,
     Desktops,
+    Sessions,
     Commands,
     Grids,
     Text,
@@ -30,55 +32,8 @@ pub enum Scope {
     Launch,
 }
 mod scope;
-const SCOPES: [Scope; 8] = [
-    Scope::All,
-    Scope::Launch,
-    Scope::Windows,
-    Scope::Desktops,
-    Scope::Commands,
-    Scope::Grids,
-    Scope::Text,
-    Scope::Settings,
-];
-impl Scope {
-    fn name(self, l: UiLang) -> &'static str {
-        match self {
-            Self::All => l.tr("All", "Всё"),
-            Self::Windows => l.tr("Windows", "Окна"),
-            Self::Desktops => l.tr("Desktops", "Столы"),
-            Self::Commands => l.tr("Commands", "Команды"),
-            Self::Grids => l.tr("Grids", "Сетки"),
-            Self::Text => l.tr("Text", "Текст"),
-            Self::Settings => l.tr("Settings", "Настройки"),
-            Self::Launch => l.tr("Launch", "Запуск"),
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Intent {
-    Window(WindowId),
-    WindowText(WindowId),
-    Desktop(u8),
-    Command(ShellAction),
-    Grid(String),
-    Setting(String),
-    Launch(String, LaunchAction),
-}
-impl Intent {
-    fn scope(&self) -> Scope {
-        match self {
-            Self::Window(_) => Scope::Windows,
-            Self::WindowText(_) => Scope::Text,
-            Self::Desktop(_) => Scope::Desktops,
-            Self::Command(_) => Scope::Commands,
-            Self::Grid(_) => Scope::Grids,
-            Self::Setting(_) => Scope::Settings,
-            Self::Launch(..) => Scope::Launch,
-        }
-    }
-}
-
+pub use scope::Intent;
+pub(crate) use scope::options;
 pub struct Item {
     /// Display name, optional annotation and command working directory, tab-separated.
     pub name: String,
@@ -105,6 +60,7 @@ pub struct Search {
     selected: usize,
     action: Option<usize>,
     hits: Vec<Hit>,
+    sessions: bool,
 }
 impl Item {
     #[rustfmt::skip]
@@ -128,16 +84,23 @@ impl Search {
     pub fn refresh(&mut self, items: &[Item], l: UiLang) {
         self.action = None;
         self.hits.clear();
+        self.sessions = self.scope == Scope::Sessions
+            || items.iter().any(|i| matches!(i.intent, Intent::Session(_)));
         let needle = self.query.to_lowercase();
         let launch = self.scope == Scope::Launch;
         if launch {
-            self.launcher
-                .append(&mut self.hits, l, &needle, needle.is_empty());
+            self.launcher.append(
+                &mut self.hits,
+                l,
+                &needle,
+                needle.is_empty() && !self.launcher.picking,
+            );
         }
         for scope in &[
             Scope::Windows,
             Scope::Text,
             Scope::Desktops,
+            Scope::Sessions,
             Scope::Commands,
             Scope::Grids,
             Scope::Settings,
@@ -149,7 +112,12 @@ impl Search {
             }
             for item in items {
                 let source = item.intent.scope();
-                if source != *scope && !(source == Scope::Windows && *scope == Scope::Text) {
+                if source != *scope
+                    && !(self.scope == Scope::Settings
+                        && *scope == Scope::Settings
+                        && source == Scope::Commands)
+                    && !(source == Scope::Windows && *scope == Scope::Text)
+                {
                     continue;
                 }
                 let named = item.name.to_lowercase().contains(&needle);
@@ -275,7 +243,7 @@ impl Search {
     }
     fn paint(&self, p: &mut Paint, launch: bool) {
         let (w, h, l) = (p.w, p.h, p.l);
-        let gallery = launch && self.query.is_empty();
+        let gallery = launch && self.query.is_empty() && !self.launcher.picking;
         p.panel(Rect::new(2, 1, w - 4, 3), ACC, CARD2);
         p.text(4, 2, "⌕", ACC, CARD2, true);
         let limit = if w < 65 {
@@ -315,7 +283,10 @@ impl Search {
             return;
         }
         let mut x = 3;
-        for s in SCOPES {
+        for s in scope::SCOPES {
+            if s == Scope::Sessions && !self.sessions {
+                continue;
+            }
             x = if self.scope == s {
                 p.text(x, 5, &format!(" {} ", s.name(l)), BG, ACC, true) + 2
             } else {
@@ -330,7 +301,9 @@ impl Search {
                 p.text(3, 6, self.launcher.toggle_label(l), TEAL, CARD, false);
             }
         }
-        let hints = if gallery {
+        let hints = if self.launcher.picking {
+            l.tr("Enter — pin to Favorites", "Enter — закрепить в избранном")
+        } else if gallery {
             l.tr("←→↑↓ select · Enter — open in new window · Tab — actions · Ctrl+B a or «+» on the bar","←→↑↓ выбор · Enter — открыть в новом окне · Tab — действия · Ctrl+B a или «+» на панели")
         } else if launch {
             l.tr(

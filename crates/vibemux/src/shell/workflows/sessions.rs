@@ -1,4 +1,6 @@
+#![deny(unsafe_code)]
 //! Client-owned session snapshots. Only running sessions are selectable.
+use crate::compositor::{CompositorLayer, LayerSurface};
 use crate::{input::KeyCode, services::sessions::WelcomeBack};
 use ratatui_core::{
     buffer::Buffer,
@@ -190,14 +192,8 @@ impl SessionPicker {
                 PANEL,
                 new,
             );
-            c.text(
-                x + 2,
-                y + 1,
-                l.tr("+ New session", "+ Новая сессия"),
-                ACC,
-                PANEL,
-                true,
-            );
+            let title = l.tr("+ New session", "+ Новая сессия");
+            c.text(x + 2, y + 1, title, ACC, PANEL, true);
             for (dy, label, value) in [
                 (3, l.tr("Folder", "Папка"), &self.folder),
                 (5, l.tr("Name", "Имя"), &self.name),
@@ -447,18 +443,9 @@ impl Widget for ReturnCard<'_> {
         }
         let mut c = Canvas(Rect::new(x, y, w, h), b, self.tier);
         c.panel(Rect::new(0, 0, w, h), ACC, CARD, false);
-        c.text(
-            2,
-            1,
-            &format!(
-                "{} {}",
-                l.tr("Welcome back to", "С возвращением в"),
-                self.session
-            ),
-            TXT,
-            CARD,
-            true,
-        );
+        let greeting = l.tr("Welcome back to", "С возвращением в");
+        let title = format!("{greeting} {}", self.session);
+        c.text(2, 1, &title, TXT, CARD, true);
         c.text(2, 2, self.away, DIM, CARD, false);
         for (i, (name, event)) in events
             .into_iter()
@@ -496,38 +483,17 @@ impl Widget for ReturnCard<'_> {
         }
         if self.history.resize_adapted && h >= 9 {
             let size = format!("{}×{}", self.size.cols, self.size.rows);
-            c.text(
-                2,
-                h - 4,
-                &format!(
-                    "{} {size}",
-                    l.tr("Layout adapted to", "Раскладка подстроена под")
-                ),
-                DIM,
-                CARD,
-                false,
-            );
+            let adapted = l.tr("Layout adapted to", "Раскладка подстроена под");
+            c.text(2, h - 4, &format!("{adapted} {size}"), DIM, CARD, false);
         }
         c.badge(2, h - 3, "Ctrl+B ↓");
-        c.text(
-            13,
-            h - 3,
-            l.tr("show these windows", "показать эти окна"),
-            DIM,
-            CARD,
-            false,
+        let show = l.tr("show these windows", "показать эти окна");
+        let fade = l.tr(
+            "fades away · any key dismisses",
+            "исчезнет само · любая клавиша — сразу",
         );
-        c.text(
-            2,
-            h - 2,
-            l.tr(
-                "fades away · any key dismisses",
-                "исчезнет само · любая клавиша — сразу",
-            ),
-            FAINT,
-            CARD,
-            false,
-        );
+        c.text(13, h - 3, show, DIM, CARD, false);
+        c.text(2, h - 2, fade, FAINT, CARD, false);
     }
 }
 /// Only an SSH transport supplies a host. Never construct commands from session names.
@@ -585,5 +551,40 @@ impl std::fmt::Display for Detached<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let [a, b, c, d, e, g] = self.parts();
         write!(f, "◆ {a} {b}\n  {c}{d}{e}{g}")
+    }
+}
+pub fn connection_message(lang: UiLang, hh_mm: &str) -> String {
+    format!(
+        "{} {hh_mm} · {}…",
+        lang.tr("Connection lost at", "Связь потеряна в"),
+        lang.tr("reconnecting", "переподключение")
+    )
+}
+pub fn connection_lost(area: Rect, tier: UiTier, lang: UiLang, hh_mm: &str) -> LayerSurface {
+    let text = connection_message(lang, hh_mm);
+    let width = area.width.min(text.chars().count() as u16 + 4);
+    let rect = Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + area.height.saturating_sub(3),
+        width,
+        area.height.min(1),
+    );
+    let mut cells = Buffer::empty(Rect::new(0, 0, width, rect.height));
+    if !rect.is_empty() {
+        let style = if tier == UiTier::T3 {
+            Style::default().fg(BG).bg(AMBER)
+        } else {
+            Style::default().add_modifier(Modifier::REVERSED)
+        }
+        .add_modifier(Modifier::BOLD);
+        cells.set_stringn(0, 0, format!("  {text}  "), width as usize, style);
+    }
+    LayerSurface {
+        id: 0x4c4f5354,
+        rect,
+        cells,
+        layer: CompositorLayer::Overlay,
+        exclusive_zone: Default::default(),
+        opacity_dim: false,
     }
 }

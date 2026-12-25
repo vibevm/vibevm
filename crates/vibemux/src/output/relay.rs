@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The actor's Frame contains plain PTY text. Keep a second, private display
 //! channel in this process: a snapshot is the barrier for its host's outbox.
 use super::in_server_host::{Factory, Mailbox};
@@ -37,6 +38,8 @@ pub(super) struct Reply {
     pub text: String,
     pub detached: bool,
     pub closed: bool,
+    #[serde(default)]
+    pub read_only: bool,
     pub name: String,
     #[serde(default)]
     pub counts: (usize, usize),
@@ -45,14 +48,41 @@ pub(super) struct Reply {
 type Stream = std::os::unix::net::UnixStream;
 #[cfg(windows)]
 type Stream = fs::File;
-pub(super) struct Link(BufReader<Stream>);
+pub(super) struct Link(BufReader<Stream>, PathBuf);
 impl Link {
     pub fn connect(path: &Path) -> io::Result<Self> {
+        let original = path.to_owned();
         #[cfg(windows)]
         let endpoint = PathBuf::from(fs::read_to_string(path)?);
         #[cfg(windows)]
         let path = endpoint.as_path();
-        Ok(Self(BufReader::new(Listener::connect(path)?)))
+        Ok(Self(BufReader::new(Listener::connect(path)?), original))
+    }
+    pub fn reconnect(
+        &mut self,
+        previous: &Reply,
+        size: [u16; 4],
+        color: bool,
+        russian: bool,
+    ) -> io::Result<Reply> {
+        let mut next = Self::connect(&self.1)?;
+        let name = previous.name.replace('\'', "'\\''");
+        if name.is_empty() || name.contains(char::is_control) {
+            return Err(io::Error::other("invalid session"));
+        }
+        next.run(&format!(
+            "attach-session {} -t '{name}'",
+            if previous.read_only { "-r" } else { "" }
+        ))?;
+        let frame = next.ask(Request::Display {
+            opening: String::new(),
+            size,
+            color,
+            russian,
+            fresh: false,
+        })?;
+        *self = next;
+        Ok(frame)
     }
     pub fn ask(&mut self, req: Request) -> io::Result<Reply> {
         send(self.0.get_mut(), &req)?;
@@ -66,6 +96,43 @@ impl Link {
 }
 fn send(out: impl Write, value: &impl Serialize) -> io::Result<()> {
     Framing::Length.send(out, &serde_json::to_value(value)?)
+}
+#[cfg(all(test, unix))]
+#[test]
+fn reconnect_preserves_view_only_without_replaying_input() -> io::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let listener = Listener::bind(&tmp.path().join("s"), "retry")?;
+    let mut link = Link::connect(&listener.endpoint)?;
+    drop(listener.accept()?);
+    assert!(link.run("list-sessions").is_err());
+    let peer = thread::spawn(move || -> io::Result<()> {
+        let mut reader = BufReader::new(listener.accept()?);
+        for display in [false, true] {
+            let req: Request = serde_json::from_value(Framing::Length.receive(&mut reader)?)?;
+            if display {
+                assert!(matches!(
+                    req,
+                    Request::Display {
+                        size: [120, 36, 0, 0],
+                        fresh: false,
+                        russian: true,
+                        ..
+                    }
+                ));
+            } else {
+                assert!(matches!(req,Request::Run(cmd) if cmd == "attach-session -r -t 'demo'"));
+            }
+            send(reader.get_mut(), &Ok::<_, String>(Reply::default()))?;
+        }
+        Ok(())
+    });
+    let previous = Reply {
+        name: "demo".into(),
+        read_only: true,
+        ..Default::default()
+    };
+    link.reconnect(&previous, [120, 36, 0, 0], true, true)?;
+    peer.join().unwrap()
 }
 struct Peer {
     client: Client,
@@ -174,6 +241,7 @@ impl Peer {
             counts: m.counts,
             detached: effects.detach,
             closed: false,
+            read_only: m.read_only,
         })
     }
     fn mail(&self) -> io::Result<&Mailbox> {

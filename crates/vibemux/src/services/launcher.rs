@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Gallery snapshots. Only the background thread performs discovery or builds rows.
 use std::{
     collections::HashMap,
@@ -14,6 +15,7 @@ use vibe_app::{
 pub enum Target {
     Installed,
     InstalledTui,
+    Managed { executable: String, tui: bool },
     System(SystemLauncher),
 }
 #[derive(Clone, Debug)]
@@ -32,6 +34,7 @@ impl Entry {
     pub fn is_tui(&self) -> bool {
         match &self.target {
             Target::InstalledTui => true,
+            Target::Managed { tui, .. } => *tui,
             Target::Installed => false,
             Target::System(s) => s.terminal,
         }
@@ -60,19 +63,36 @@ pub fn installed(
                     .unwrap_or(false)
             }),
             last_started: row.usage.last_started,
-            target: if serde_json::to_value(row.kind)
-                .ok()
-                .and_then(|v| v.as_str().map(|s| s.eq_ignore_ascii_case("tui")))
-                .unwrap_or(false)
-            {
-                Target::InstalledTui
-            } else {
-                Target::Installed
+            target: Target::Managed {
+                executable: row
+                    .executable
+                    .resolved
+                    .or(row.executable.template)
+                    .unwrap_or_default(),
+                tui: serde_json::to_value(row.kind)
+                    .ok()
+                    .and_then(|v| v.as_str().map(|s| s.eq_ignore_ascii_case("tui")))
+                    .unwrap_or(false),
             },
         })
         .collect()
 }
 
+fn normalized(name: &str) -> String {
+    let name = name
+        .trim()
+        .trim_start_matches("command:")
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default()
+        .to_lowercase();
+    for suffix in [".exe", ".com", ".cmd", ".bat", ".app", ".sh"] {
+        if let Some(stem) = name.strip_suffix(suffix) {
+            return stem.into();
+        }
+    }
+    name
+}
 struct Snapshot {
     all: Arc<[Entry]>,
     terminal: Arc<[Entry]>,
@@ -83,6 +103,18 @@ impl Snapshot {
         mut rows: Vec<Entry>,
         catalog: Option<&LauncherCatalog>,
     ) -> Self {
+        let mut managed = std::collections::HashSet::new();
+        for row in &rows {
+            if matches!(row.target, Target::System(_)) {
+                continue;
+            }
+            managed.insert(normalized(&row.name));
+            if let Target::Managed { executable, .. } = &row.target {
+                managed.insert(normalized(executable));
+            }
+        }
+        managed.remove("");
+        let usage = catalog.and_then(|c| vibe_app::Usage::load(&SettingsRoot::new(c.home())).ok());
         let layer = catalog.map(LauncherCatalog::layer);
         rows.extend(
             cache
@@ -90,16 +122,18 @@ impl Snapshot {
                 .entries
                 .iter()
                 .filter(|s| {
-                    !layer
-                        .and_then(|l| l.launcher(&s.key))
-                        .is_some_and(|l| l.hidden)
+                    !managed.contains(&normalized(&s.name))
+                        && !managed.contains(&normalized(&s.executable.to_string_lossy()))
+                        && !layer
+                            .and_then(|l| l.launcher(&s.key))
+                            .is_some_and(|l| l.hidden)
                 })
                 .map(|s| Entry {
                     key: s.key.clone(),
                     name: s.name.clone(),
                     terminal: s.terminal,
                     favorite: layer.is_some_and(|l| l.pins.favorites.contains(&s.key)),
-                    last_started: None,
+                    last_started: usage.as_ref().and_then(|u| u.of(&s.key).last_started),
                     target: Target::System(s.clone()),
                 }),
         );
@@ -128,6 +162,7 @@ pub enum Edit {
 pub struct LauncherService {
     root: Option<SettingsRoot>,
     edits: HashMap<String, Edit>,
+    starts: HashMap<String, String>,
     current: Snapshot,
     pub(crate) show_all: bool,
     pending: bool,
@@ -169,6 +204,7 @@ impl LauncherService {
         Self {
             root,
             edits: HashMap::new(),
+            starts: HashMap::new(),
             current,
             show_all: false,
             pending: false,
@@ -198,11 +234,16 @@ impl LauncherService {
     }
     // Retain session edits across scans, including a refresh already in flight.
     fn apply_edits(&mut self) {
-        if self.edits.is_empty() {
+        if self.edits.is_empty() && self.starts.is_empty() {
             return;
         }
         let mut rows = self.current.all.to_vec();
         rows.retain_mut(|row| {
+            if let Some(stamp) = self.starts.get(&row.key)
+                && row.last_started.as_ref() < Some(stamp)
+            {
+                row.last_started = Some(stamp.clone());
+            }
             match self.edits.get(&row.key) {
                 Some(Edit::Hide) => return false,
                 Some(Edit::Favorite(pin)) => row.favorite = *pin,
@@ -211,6 +252,23 @@ impl LauncherService {
             true
         });
         self.current = Snapshot::sorted(rows);
+    }
+    pub fn record_launch(&mut self, key: &str) {
+        let stamp = self
+            .root
+            .as_ref()
+            .and_then(|root| vibe_app::Usage::record_start(root, key).ok())
+            .and_then(|u| u.last_started)
+            .unwrap_or_else(|| {
+                utc_stamp(
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs(),
+                )
+            });
+        self.starts.insert(key.into(), stamp);
+        self.apply_edits();
     }
     pub fn edit(&mut self, key: String, edit: Edit) -> Result<(), vibe_app::AppError> {
         if let Some(root) = &self.root {
@@ -254,6 +312,53 @@ impl LauncherService {
 }
 
 // Usage records are UTC, at second precision (or date-only for older entries).
+fn utc_stamp(seconds: u64) -> String {
+    let mut days = seconds / 86400;
+    let mut year = 1970;
+    let leap = loop {
+        let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+        let length = 365 + u64::from(leap);
+        if days < length {
+            break leap;
+        }
+        days -= length;
+        year += 1;
+    };
+    let mut month = 1;
+    for length in [
+        31,
+        28 + u64::from(leap),
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ] {
+        if days < length {
+            break;
+        }
+        month += 1;
+        days -= length;
+    }
+    format!(
+        "{year:04}-{month:02}-{:02}T{:02}:{:02}:{:02}Z",
+        days + 1,
+        seconds / 3600 % 24,
+        seconds / 60 % 60,
+        seconds % 60
+    )
+}
+#[test]
+fn utc_roundtrip() {
+    for t in [0, 951782400, 1709251199, 4107542400] {
+        assert_eq!(started_seconds(&utc_stamp(t)), Some(t));
+    }
+}
 fn started_seconds(stamp: &str) -> Option<u64> {
     let mut fields = stamp
         .split(|c: char| !c.is_ascii_digit())

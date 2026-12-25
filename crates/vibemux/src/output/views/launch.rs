@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 use crate::{
     services::launcher::{self, LauncherService, Target},
@@ -131,7 +132,9 @@ impl Views {
             Some(K::Up) => self.search.step(-1),
             Some(K::Down) => self.search.step(1),
             Some(K::Tab | K::Right)
-                if launch && matches!(self.search.activate(), Some(Intent::Launch(..))) =>
+                if launch
+                    && !self.search.launcher.picking
+                    && matches!(self.search.activate(), Some(Intent::Launch(..))) =>
             {
                 self.search.tab()
             }
@@ -144,6 +147,11 @@ impl Views {
             Some(K::Enter) | Some(K::Char(_)) if code == Some(K::Enter) || shortcut.is_some() => {
                 let intent = self.search.activate();
                 match intent {
+                    Some(Intent::AddFavorite) => {
+                        self.search.launcher.picking = true;
+                        self.search.set(Scope::Launch, "", items, lang);
+                        return false;
+                    }
                     Some(Intent::Launch(key, action)) => {
                         let Some(service) = &mut self.catalog else {
                             return false;
@@ -158,7 +166,11 @@ impl Views {
                             if service.edit(key, edit).is_err() {
                                 self.config.error = true;
                             }
-                            self.search.tab();
+                            if self.search.launcher.picking {
+                                self.search.launcher.picking = false;
+                                self.query.clear();
+                                self.search.set(Scope::Launch, "", items, lang);
+                            }
                             self.search.launcher.sync(service);
                             self.search.refresh(items, lang);
                             return false;
@@ -171,9 +183,26 @@ impl Views {
                         if out.script.is_none() {
                             return false;
                         }
+                        service.record_launch(&key);
+                        self.search.launcher.sync(service);
                         self.close();
                     }
-                    Some(Intent::Window(id) | Intent::WindowText(id)) => {
+                    Some(Intent::Setting(setting)) => {
+                        self.close();
+                        if let Some(page) = &mut self.settings {
+                            page.selected = setting;
+                        }
+                        self.page = "settings";
+                    }
+                    Some(Intent::Session(id)) => {
+                        out.script = Some(format!("switch-client -t {id}"));
+                        self.close();
+                    }
+                    Some(Intent::Grid(layout)) => {
+                        out.script = Some(format!("select-layout {}", quote(&layout)));
+                        self.close();
+                    }
+                    Some(Intent::Desktop(id) | Intent::Window(id) | Intent::WindowText(id)) => {
                         out.script = Some(format!("select-window -t {id}"));
                         self.close();
                     }
@@ -268,6 +297,53 @@ mod tests {
         let mut out = Pending::default();
         assert!(!views.search_input(Some(K::Enter), &[], UiLang::En, &mut out));
         assert!(out.script.is_none() && !views.search.actions_open() && !views.config.error);
+    }
+    #[test]
+    fn launch_survives_reload_and_add_tile_pins() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        fs::write(dir.join("w3m.exe"), []).unwrap();
+        fs::write(dir.join("htop.exe"), []).unwrap();
+        let mut v = open(dir);
+        v.search.set(Scope::Launch, "w3m", &[], UiLang::En);
+        let mut out = Pending::default();
+        assert!(v.search_input(Some(K::Enter), &[], UiLang::En, &mut out));
+        assert!(out.script.is_some());
+        let mut v = open(dir);
+        let stamp = v
+            .catalog
+            .as_ref()
+            .unwrap()
+            .rows()
+            .iter()
+            .find(|e| e.name == "w3m")
+            .unwrap()
+            .last_started
+            .clone()
+            .unwrap();
+        assert_eq!(stamp.len(), 20);
+        v.search.set(Scope::Launch, "w3m", &[], UiLang::En);
+        drawer(&mut v, 5);
+        v.search.set(Scope::Launch, "", &[], UiLang::En);
+        v.search.step(1);
+        assert_eq!(v.search.activate(), Some(Intent::AddFavorite));
+        v.search_input(Some(K::Enter), &[], UiLang::En, &mut out);
+        v.search.set(Scope::Launch, "htop", &[], UiLang::En);
+        assert!(matches!(
+            v.search.activate(),
+            Some(Intent::Launch(_, Action::Favorite(true)))
+        ));
+        v.search_input(Some(K::Enter), &[], UiLang::En, &mut out);
+        assert_eq!(
+            open(dir)
+                .catalog
+                .unwrap()
+                .rows()
+                .iter()
+                .filter(|e| e.favorite)
+                .count(),
+            2
+        );
     }
     #[test]
     fn live_gallery_discovery_and_drawer_round_trip() {

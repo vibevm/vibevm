@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Launch is a provider for Search Everywhere, not a second modal.
 use super::search::{Hit, Intent, Paint, shadow, width};
 use crate::services::launcher::{Entry, LauncherService, Target};
@@ -36,6 +37,7 @@ pub struct Launcher {
     pub accelerators: HashMap<String, char>,
     pub alternate_versions: HashMap<String, String>,
     show_all: bool,
+    pub(crate) picking: bool,
 }
 
 impl Launcher {
@@ -108,7 +110,12 @@ impl Launcher {
         let mut installed = Vec::new();
         let mut system = Vec::new();
         for entry in self.entries.iter().filter(|e| {
-            self.show_all || e.terminal || (e.path_command() && (e.favorite || !needle.is_empty()))
+            (!self.picking || !e.favorite)
+                && (self.show_all
+                    || e.terminal
+                    || e.favorite
+                    || e.last_started.is_some()
+                    || (e.path_command() && !needle.is_empty()))
         }) {
             let info = self.details.get(&entry.key);
             let description = info.map_or("", |d| d.description.as_str());
@@ -118,7 +125,7 @@ impl Launcher {
             {
                 continue;
             }
-            let local = matches!(entry.target, Target::Installed | Target::InstalledTui)
+            let local = !matches!(entry.target, Target::System(_))
                 && !self.providers.contains_key(&entry.key);
             let source = if local {
                 "vibe"
@@ -157,7 +164,14 @@ impl Launcher {
                 local,
                 badge: format!("{source} {version}").trim_end().into(),
                 preview: description.into(),
-                intent: Intent::Launch(entry.key.clone(), LaunchAction::NewWindow),
+                intent: Intent::Launch(
+                    entry.key.clone(),
+                    if self.picking {
+                        LaunchAction::Favorite(true)
+                    } else {
+                        LaunchAction::NewWindow
+                    },
+                ),
                 pinned: entry.favorite,
             };
             if gallery && entry.favorite {
@@ -202,6 +216,9 @@ impl Launcher {
             } else {
                 system.push(hit);
             }
+        }
+        if gallery && !hits.is_empty() {
+            gallery::add_tile(hits, l);
         }
         recent.sort_by(|a, b| b.0.cmp(a.0));
         hits.extend(recent.into_iter().map(|(_, hit)| hit));
@@ -312,17 +329,6 @@ impl Launcher {
                     false,
                 );
             }
-            if kind == Favorites && rows.len() - start < cols {
-                let x = 3 + (rows.len() - start) as u16 * 13;
-                p.panel(
-                    Rect::new(x, y + 1, 12, 5),
-                    mix_color(CARD2, FAINT, 0.6),
-                    CARD2,
-                );
-                p.text(x + 4, y + 2, " + ", BG, FAINT, true);
-                let add = l.tr("add", "добавить");
-                p.text(x + 1 + (10 - width(add)) / 2, y + 3, add, TXT, CARD2, false);
-            }
             let mut used_keys = Vec::new();
             for (i, &(idx, r)) in rows.iter().skip(start).take(cols).enumerate() {
                 let sel = idx == selected;
@@ -353,6 +359,18 @@ impl Launcher {
                     mix_color(CARD2, FAINT, 0.6)
                 };
                 p.panel(Rect::new(x, y + 1, 12, 5), edge, bg);
+                if r.intent == Intent::AddFavorite {
+                    p.text(x + 4, y + 2, " + ", BG, if sel { ACC } else { FAINT }, true);
+                    p.text(
+                        x + 1 + (10 - width(&r.label)) / 2,
+                        y + 3,
+                        &r.label,
+                        TXT,
+                        bg,
+                        sel,
+                    );
+                    continue;
+                }
                 let colors = if kind == Favorites {
                     [GREEN, ORANGE, BLUE, TEAL, AMBER, BLUE, PINK, RED]
                 } else {
@@ -433,20 +451,6 @@ impl Launcher {
         let x = p.text(3, y, msg, FAINT, CARD, false);
         p.text(x, y, self.toggle_label(l), TEAL, CARD, false);
     }
-    fn glyph(&self, r: &Hit, used: &[char]) -> char {
-        let Intent::Launch(key, _) = &r.intent else {
-            return '·';
-        };
-        self.accelerators
-            .get(key)
-            .copied()
-            .into_iter()
-            .chain(r.label.chars())
-            .chain('a'..='z')
-            .find(|c| !used.contains(c))
-            .unwrap_or('·')
-    }
-
     pub(super) fn preview(&self, p: &mut Paint, x: u16, r: &Hit) {
         let l = p.l;
         let glyph = self.glyph(r, &[]);

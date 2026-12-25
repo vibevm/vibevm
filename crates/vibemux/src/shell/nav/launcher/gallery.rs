@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::{Hit, Paint, UiLang};
 use vibe_tui_kit::theme::palette::{CARD, DIM, FAINT};
 
@@ -9,6 +10,18 @@ pub(super) enum Section {
     System,
 }
 
+pub(super) fn add_tile(hits: &mut Vec<Hit>, l: UiLang) {
+    hits.push(Hit {
+        group: l.tr("Favorites", "Избранное"),
+        label: l.tr("add", "добавить").into(),
+        preview: String::new(),
+        intent: super::Intent::AddFavorite,
+        pinned: false,
+        kind: "",
+        badge: String::new(),
+        local: false,
+    });
+}
 pub(super) fn empty_message(p: &mut Paint) {
     let l = p.l;
     let y = 7;
@@ -147,4 +160,21 @@ fn summary_agrees_with_both_counts() {
         summary(UiLang::En, 1, "1"),
         "· 1 terminal app · 1 PATH command — use search"
     );
+}
+
+use super::Intent;
+impl super::Launcher {
+    pub(super) fn glyph(&self, r: &Hit, used: &[char]) -> char {
+        let Intent::Launch(key, _) = &r.intent else {
+            return '·';
+        };
+        self.accelerators
+            .get(key)
+            .copied()
+            .into_iter()
+            .chain(r.label.chars())
+            .chain('a'..='z')
+            .find(|c| !used.contains(c))
+            .unwrap_or('·')
+    }
 }

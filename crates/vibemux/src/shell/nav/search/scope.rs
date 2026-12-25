@@ -1,7 +1,63 @@
+#![deny(unsafe_code)]
 use super::*;
+pub(super) const SCOPES: [Scope; 9] = [
+    Scope::All,
+    Scope::Launch,
+    Scope::Windows,
+    Scope::Desktops,
+    Scope::Sessions,
+    Scope::Commands,
+    Scope::Grids,
+    Scope::Text,
+    Scope::Settings,
+];
+impl Scope {
+    pub(super) fn name(self, l: UiLang) -> &'static str {
+        match self {
+            Self::All => l.tr("All", "Всё"),
+            Self::Windows => l.tr("Windows", "Окна"),
+            Self::Sessions => l.tr("Sessions", "Сессии"),
+            Self::Desktops => l.tr("Desktops", "Столы"),
+            Self::Commands => l.tr("Commands", "Команды"),
+            Self::Grids => l.tr("Grids", "Сетки"),
+            Self::Text => l.tr("Text", "Текст"),
+            Self::Settings => l.tr("Settings", "Настройки"),
+            Self::Launch => l.tr("Launch", "Запуск"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Intent {
+    Window(WindowId),
+    WindowText(WindowId),
+    Desktop(WindowId),
+    Session(vibe_mux::protocol::SessionId),
+    AddFavorite,
+    Command(ShellAction),
+    Grid(String),
+    Setting(crate::shell::workflows::settings::Setting),
+    Launch(String, LaunchAction),
+}
+impl Intent {
+    pub(super) fn scope(&self) -> Scope {
+        match self {
+            Self::Window(_) => Scope::Windows,
+            Self::WindowText(_) => Scope::Text,
+            Self::Session(_) => Scope::Sessions,
+            Self::AddFavorite => Scope::Launch,
+            Self::Desktop(_) => Scope::Desktops,
+            Self::Command(_) => Scope::Commands,
+            Self::Grid(_) => Scope::Grids,
+            Self::Setting(_) => Scope::Settings,
+            Self::Launch(..) => Scope::Launch,
+        }
+    }
+}
 
 impl Search {
     pub fn reset(&mut self) {
+        self.launcher.picking = false;
         self.scope = Scope::All;
         self.query.clear();
         self.selected = 0;
@@ -16,6 +72,7 @@ impl Search {
     pub fn cycle_scope(&mut self, reverse: bool, items: &[Item], lang: UiLang) {
         let i = SCOPES.iter().position(|&s| s == self.scope).unwrap();
         let step = if reverse { SCOPES.len() - 1 } else { 1 };
+        self.launcher.picking = false;
         self.scope = SCOPES[(i + step) % SCOPES.len()];
         self.selected = 0;
         self.action = None;
@@ -56,4 +113,102 @@ fn cycle_filters_and_wraps() {
     }
     search.cycle_scope(true, &items, lang);
     assert_eq!(search.scope(), Scope::Settings);
+}
+
+pub(crate) fn options(
+    items: &mut Vec<Item>,
+    l: UiLang,
+    p: crate::shell::workflows::settings::Preview,
+) {
+    use crate::{
+        input::ShellAction as A,
+        shell::{desktop::ribbon, workflows::settings::Setting::*},
+    };
+    for (setting, en, ru, preview) in [
+        (Leader, "Leader", "Префикс", format!("{:?}", p.leader)),
+        (Ribbon, "Ribbon", "Лента", format!("{:?}", p.ribbon)),
+        (Dock, "Dock", "Док", format!("{:?}", p.dock)),
+        (
+            Motion,
+            "Reduced motion",
+            "Меньше движения",
+            p.reduce_motion.to_string(),
+        ),
+        (Theme, "Theme", "Тема", format!("{:?}", p.theme)),
+        (Mouse, "Mouse", "Мышь", p.mouse.to_string()),
+        (Slim, "Slim bar", "Узкая панель", p.slim.to_string()),
+        (
+            Broadcast,
+            "Broadcast",
+            "Трансляция",
+            p.broadcast.to_string(),
+        ),
+    ] {
+        items.push(Item {
+            name: l.tr(en, ru).into(),
+            preview,
+            intent: Intent::Setting(setting),
+        });
+    }
+    let mut add = |name: &str, shortcut: String, a| {
+        items.push(Item {
+            name: format!("{name}\t{shortcut}"),
+            preview: shortcut,
+            intent: Intent::Command(a),
+        })
+    };
+    for (id, name, key) in ribbon::commands(l, p.leader) {
+        add(
+            name,
+            key,
+            match id {
+                "rename-desktop" => A::RenameWindow,
+                "scroll" => A::EnterScroll,
+                "select-desktop" | "move-window" => A::MissionControl,
+                "close-window" => A::KillPane,
+                _ => A::RibbonAction(id),
+            },
+        );
+    }
+    for (en, ru, key, a) in [
+        (
+            "Search everywhere",
+            "Искать везде",
+            "Space",
+            A::SearchEverywhere,
+        ),
+        ("Window menu", "Меню окна", ">", A::Expose),
+        (
+            "Restore window",
+            "Восстановить окно",
+            "H",
+            A::RestoreLastMinimized,
+        ),
+        ("Detach", "Отключиться", "d", A::Detach),
+        ("Zoom pane", "Развернуть панель", "z", A::ZoomPane),
+        ("Next pane", "Следующая панель", "o", A::NextPane),
+        ("Last pane", "Предыдущая панель", ";", A::LastPane),
+        (
+            "Split vertically",
+            "Разделить вертикально",
+            "\"",
+            A::SplitVertical,
+        ),
+        (
+            "Split horizontally",
+            "Разделить горизонтально",
+            "%",
+            A::SplitHorizontal,
+        ),
+        ("Show panes", "Показать панели", "q", A::DisplayPanes),
+        (
+            "Swap previous",
+            "Обмен с предыдущей",
+            "{",
+            A::SwapPreviousPane,
+        ),
+        ("Swap next", "Обмен со следующей", "}", A::SwapNextPane),
+    ] {
+        add(l.tr(en, ru), ribbon::chord(p.leader, key), a);
+    }
 }
