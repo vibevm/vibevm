@@ -6,7 +6,7 @@ use vibe_mux::{
 };
 use vibe_tui_kit::{UiLang, UiTier, UiTokens};
 use vibemux::{
-    compositor::{Compositor, CompositorLayer, WindowSurface, encode_frame},
+    compositor::{CompositorLayer, WindowSurface, encode_frame},
     input::{InputRoute, ShellAction},
     shell::{
         desktop::{chrome::Chrome, green_menu, slim_bar},
@@ -162,7 +162,7 @@ fn localized_frames() {
                     line.contains("Ctrl+B") && line.contains("+") && line.contains("12:45"),
                     "{line}"
                 );
-                assert!(line.contains('•') && line.contains('!'), "{line}");
+                assert!(line.contains('●') && line.contains('!'), "{line}");
                 assert_eq!(line.contains("vibemux"), width >= 80);
                 if width >= 80 {
                     assert!(
@@ -176,7 +176,7 @@ fn localized_frames() {
                 assert_eq!(menu.layer, CompositorLayer::Overlay);
                 assert_eq!(menu.exclusive_zone, wm::ExclusiveZones::default());
                 let menu_text = text(&menu.cells);
-                assert!(menu_text.contains(lang.tr("Fixed size", "Фиксированный размер")));
+                assert!(menu_text.contains(lang.tr("Floating ○", "Плавающее ○")));
                 assert!(menu_text.contains(lang.tr("Close", "Закрыть")));
                 assert!(!menu_text.contains("В новое окно терминала"));
                 assert!(!menu_text.to_lowercase().contains("terminal window"));
@@ -185,7 +185,9 @@ fn localized_frames() {
                 if width >= 66 {
                     assert!(text(&active).contains(lang.tr("floating", "плавает")));
                     assert!(text(&active).contains(lang.tr("Fixed size", "Фиксированный размер")));
-                    assert!(active[(17, 0)].modifier.contains(Modifier::DIM));
+                    if tier == UiTier::T3 {
+                        assert_eq!(active[(17, 0)].fg, DIM);
+                    }
                 }
                 for b in [&active, &inactive, &bar.cells, &menu.cells] {
                     let ansi = String::from_utf8(encode_frame(None, b, tier)).unwrap();
@@ -215,43 +217,229 @@ fn single_session_and_locked_desktop() {
     assert!(line.contains('🔒'));
 }
 
+use ratatui_core::style::Color;
+use vibe_tui_kit::theme::palette::*;
+type Line = &'static [(&'static str, Color)];
+const CODE: &[Line] = &[
+    &[("use ", PINK), ("std::net::TcpListener;", TXT)],
+    &[("", TXT)],
+    &[
+        ("pub fn ", PINK),
+        ("main", BLUE),
+        ("() -> ", TXT),
+        ("Result", TEAL),
+        ("<()> {", TXT),
+    ],
+    &[
+        ("    let ", PINK),
+        ("cfg = ", TXT),
+        ("Config", TEAL),
+        ("::load(", TXT),
+        ("\"app.toml\"", GREEN),
+        (")?;", TXT),
+    ],
+    &[
+        ("    let ", PINK),
+        ("listener = ", TXT),
+        ("TcpListener", TEAL),
+        ("::bind(cfg.addr)?;", TXT),
+    ],
+    &[("    ", TXT), ("// accept loop, one task per client", DIM)],
+    &[
+        ("    for ", PINK),
+        ("stream ", TXT),
+        ("in ", PINK),
+        ("listener.incoming() {", TXT),
+    ],
+    &[
+        ("        ", TXT),
+        ("spawn", BLUE),
+        ("(handle(stream?));", TXT),
+    ],
+    &[("    }", TXT)],
+    &[("    ", TXT), ("Ok", TEAL), ("(())", TXT)],
+    &[("}", TXT)],
+    &[("", TXT)],
+    &[
+        ("fn ", PINK),
+        ("handle", BLUE),
+        ("(s: ", TXT),
+        ("TcpStream", TEAL),
+        (") -> ", TXT),
+        ("Task", TEAL),
+        (" {", TXT),
+    ],
+    &[
+        ("    ", TXT),
+        ("Task", TEAL),
+        ("::new(", TXT),
+        ("async move ", PINK),
+        ("{", TXT),
+    ],
+    &[
+        ("        let ", PINK),
+        ("req = ", TXT),
+        ("read_request", BLUE),
+        ("(&s).await?;", TXT),
+    ],
+    &[("        ", TXT), ("route", BLUE), ("(req).await", TXT)],
+    &[("    })", TXT)],
+    &[("}", TXT)],
+];
+const TESTS: &[Line] = &[
+    &[("$ ", DIM), ("cargo test", TXT)],
+    &[("   Compiling ", GREEN), ("app v0.4.0", TXT)],
+    &[("    Finished ", GREEN), ("test profile in 6.12s", TXT)],
+    &[("running 124 tests", TXT)],
+    &[("test api::login ... ", TXT), ("ok", GREEN)],
+    &[("test api::logout ... ", TXT), ("ok", GREEN)],
+    &[("test db::pool ... ", TXT), ("ok", GREEN)],
+    &[("test db::retry ... ", TXT), ("FAILED", RED)],
+    &[("test router::match ... ", TXT), ("ok", GREEN)],
+    &[("", TXT)],
+    &[("failures: db::retry", RED)],
+    &[
+        ("test result: ", TXT),
+        ("FAILED", RED),
+        (". 123 passed; 1 failed", TXT),
+    ],
+];
+const LOGS: &[Line] = &[
+    &[
+        ("14:32:01 ", DIM),
+        ("GET  ", BLUE),
+        ("/health      ", TXT),
+        ("200", GREEN),
+    ],
+    &[
+        ("14:32:02 ", DIM),
+        ("GET  ", BLUE),
+        ("/users       ", TXT),
+        ("200", GREEN),
+    ],
+    &[
+        ("14:32:04 ", DIM),
+        ("POST ", AMBER),
+        ("/login       ", TXT),
+        ("401", RED),
+    ],
+    &[
+        ("14:32:04 ", DIM),
+        ("POST ", AMBER),
+        ("/login       ", TXT),
+        ("200", GREEN),
+    ],
+    &[
+        ("14:32:07 ", DIM),
+        ("GET  ", BLUE),
+        ("/orders?p=2  ", TXT),
+        ("200", GREEN),
+    ],
+    &[
+        ("14:32:09 ", DIM),
+        ("GET  ", BLUE),
+        ("/orders?p=3  ", TXT),
+        ("200", GREEN),
+    ],
+    &[
+        ("14:32:11 ", DIM),
+        ("PUT  ", AMBER),
+        ("/orders/77   ", TXT),
+        ("204", GREEN),
+    ],
+    &[
+        ("14:32:15 ", DIM),
+        ("GET  ", BLUE),
+        ("/health      ", TXT),
+        ("200", GREEN),
+    ],
+];
+
 #[test]
 fn early_frames() {
-    let Some(dir) = std::env::var_os("VIBEMUX_EARLY_FRAMES_DIR") else {
-        return;
-    };
-    std::fs::create_dir_all(&dir).unwrap();
+    let mut model = fixture();
+    let session = model.sessions.get_mut(&SessionId(1)).unwrap();
+    session.name = "app".into();
+    for (i, name) in ["editor", "tests", "logs", "notes"].into_iter().enumerate() {
+        let n = i as u64 + 1;
+        let id = WindowId(n);
+        if i == 3 {
+            session.links.push(WindowLink {
+                index: 4,
+                window: id,
+            });
+        }
+        let mut pane = Pane::new(id);
+        pane.activity = i == 1;
+        pane.bell = i == 3;
+        model.panes.insert(PaneId(n), pane);
+        model.windows.insert(
+            id,
+            Window::new(
+                name.into(),
+                ArrangementIntention::new(DesktopIntention::Floating(vec![])),
+                PaneId(n),
+                &session.options,
+            ),
+        );
+    }
+    let snapshot = model.snapshot();
     let mut host = ShellHost::default();
-    let snapshot = fixture().snapshot();
     let layouts = [
-        (1, 2, 70, 33, "Редактор", "$ vim src/main.rs"),
-        (72, 2, 47, 16, "Сборка", "$ cargo build"),
-        (72, 19, 47, 16, "Журнал", "$ git log --oneline"),
+        (0, 1, 72, 35, "◆", "nvim", "~/src/app/main.rs", None, CODE),
+        (
+            72,
+            1,
+            48,
+            18,
+            "▸",
+            "cargo test",
+            "~/src/app",
+            Some(("✕ 1", RED)),
+            TESTS,
+        ),
+        (
+            72,
+            19,
+            48,
+            17,
+            "≡",
+            "tail -f",
+            "logs/api.log",
+            Some(("●", AMBER)),
+            LOGS,
+        ),
     ];
     let buffers: Vec<_> = layouts
         .iter()
         .enumerate()
-        .map(|(i, &(_, _, w, h, title, line))| {
+        .map(|(i, &(_, _, w, h, icon, title, path, badge, lines))| {
             let mut b = Buffer::empty(Rect::new(0, 0, w, h));
             let style = UiTokens::for_tier(WIDE.tier).launcher;
             b.set_style(b.area, style);
-            b.set_string(2, 2, line, style);
-            Chrome {
+            let hits = Chrome {
                 active: i == 0,
-                icon: "◆",
+                icon,
                 title,
-                path: "~/src/vibemux",
+                path,
                 floating: false,
                 fixed: false,
             }
-            .render(WIDE.tier, WIDE.lang, b.area, &mut b);
+            .render_with_badge(WIDE.tier, WIDE.lang, b.area, &mut b, badge);
+            for (j, line) in lines.iter().enumerate() {
+                let mut x = hits.content.x;
+                for &(part, fg) in *line {
+                    b.set_string(x, hits.content.y + j as u16, part, style.fg(fg));
+                    x += ratatui_core::text::Span::raw(part).width() as u16;
+                }
+            }
             b
         })
         .collect();
     let windows: Vec<_> = layouts
         .iter()
         .enumerate()
-        .map(|(i, &(x, y, w, h, _, _))| WindowSurface {
+        .map(|(i, &(x, y, w, h, ..))| WindowSurface {
             placement: WindowPlacement {
                 id: i as u64,
                 rect: wm::Rect::new(x, y, w, h),
@@ -266,13 +454,50 @@ fn early_frames() {
         })
         .collect();
     for (name, menu) in [("01-desktop", false), ("15-green-button-menu", true)] {
-        let events = menu.then_some(InputRoute::Shell(ShellAction::GreenMenu(WindowId(1))));
-        let frame = host.desktop(&snapshot, WIDE, context(), events);
-        let b = Compositor::new(WIDE.tier).compose(120, 36, &windows, &frame.layers);
-        std::fs::write(
-            std::path::Path::new(&dir).join(format!("{name}-ru-T3.ansi")),
-            encode_frame(None, &b, WIDE.tier),
-        )
-        .unwrap();
+        if menu {
+            host.tick(&snapshot, WIDE, |s, _, _| {
+                s.green_menu = Some(WindowId(1));
+                s.selected = 10;
+            });
+        }
+        let frame = host.desktop_with_target(
+            &snapshot,
+            WIDE,
+            slim_bar::Context {
+                time: "14:32",
+                ..context()
+            },
+            [],
+            Some(green_menu::Target {
+                title: layouts[0].5,
+                desktop: "editor",
+                number: 1,
+                floating: false,
+                hovered: Some(1),
+            }),
+            None,
+        );
+        let mut b = frame.compose(WIDE, &windows);
+        if menu {
+            b[(7, 1)].set_symbol("↖").set_style(
+                UiTokens::for_tier(WIDE.tier)
+                    .launcher
+                    .add_modifier(Modifier::BOLD),
+            );
+            assert!(text(&b).contains("Окно nvim · стол 1 editor"));
+            assert!(text(&b).contains("Окно уедет на новый стол справа"));
+            assert!(!text(&b).contains("В новое окно терминала"));
+        }
+        assert_eq!(b[(72, 1)].fg, FAINT);
+        assert_eq!(b[(74, 1)].fg, FAINT);
+        assert_eq!(b[(71, 35)].symbol(), "╯");
+        if let Some(dir) = std::env::var_os("VIBEMUX_EARLY_FRAMES_DIR") {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                std::path::Path::new(&dir).join(format!("{name}-ru-T3.ansi")),
+                encode_frame(None, &b, WIDE.tier),
+            )
+            .unwrap();
+        }
     }
 }

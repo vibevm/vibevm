@@ -95,6 +95,17 @@ impl ShellHost {
         context: slim_bar::Context<'_>,
         events: impl IntoIterator<Item = InputRoute>,
     ) -> ShellFrame {
+        self.desktop_with_target(snapshot, display, context, events, None, None)
+    }
+    pub fn desktop_with_target(
+        &mut self,
+        snapshot: &Arc<ModelSnapshot>,
+        display: Display,
+        context: slim_bar::Context<'_>,
+        events: impl IntoIterator<Item = InputRoute>,
+        target: Option<green_menu::Target<'_>>,
+        mode: Option<slim_bar::Mode>,
+    ) -> ShellFrame {
         self.tick(snapshot, display, |state, model, frame| {
             for event in events {
                 match event {
@@ -106,14 +117,114 @@ impl ShellHost {
                     _ => {}
                 }
             }
-            let bar = slim_bar::render(display, model, context);
+            let session = model.sessions.get(&context.session);
+            let bar = slim_bar::render_with_mode(display, model, context, mode);
             frame.zones = bar.exclusive_zone;
             frame.layers.push(bar);
-            if state.green_menu.is_some() {
+            if let Some(id) = state.green_menu {
+                let target = target.unwrap_or_else(|| {
+                    let name = |id| model.windows.get(&id).map_or("", |w| w.name.as_str());
+                    let active = session.and_then(|s| s.active_window).unwrap_or(id);
+                    let number = session
+                        .and_then(|s| s.links.iter().position(|v| v.window == active))
+                        .unwrap_or(0)
+                        + 1;
+                    green_menu::Target {
+                        title: name(id),
+                        desktop: name(active),
+                        number,
+                        ..Default::default()
+                    }
+                });
                 frame
                     .layers
-                    .push(green_menu::render(display, state.selected));
+                    .extend(green_menu::layers(display, state.selected, target));
             }
         })
+    }
+}
+impl ShellFrame {
+    pub fn compose(
+        &self,
+        d: Display,
+        windows: &[crate::compositor::WindowSurface<'_>],
+    ) -> ratatui_core::buffer::Buffer {
+        use crate::compositor::{Compositor, CompositorLayer, WindowSurface};
+        use vibe_mux::wm::{Rect, WindowPlacement};
+        use vibe_tui_kit::theme::{mix_color, palette::*};
+        // Pre-shade decorated snapshots: the generic compositor otherwise
+        // dims the title, badges and empty panel along with terminal text.
+        let shaded: Vec<_> = windows
+            .iter()
+            .map(|w| {
+                if w.active || d.tier != UiTier::T3 || w.placement.minimized {
+                    return None;
+                }
+                let mut cells = w.cells.clone();
+                let a = cells.area;
+                if a.width < 3 || a.height < 3 || cells[(a.x, a.y)].symbol() != "╭" {
+                    return None;
+                }
+                for y in a.y + 1..a.bottom() - 1 {
+                    let left = a.x + 1;
+                    let end = (left..a.right() - 1)
+                        .rev()
+                        .find(|&x| cells[(x, y)].symbol() != " ")
+                        .map_or(left, |x| x + 1);
+                    for x in left + 1..end {
+                        let cell = &mut cells[(x, y)];
+                        // The canvas rounds exact half channels to even. For these
+                        // two panel inks the blue half must round down, not up.
+                        let background = if cell.bg == PANEL && matches!(cell.fg, TXT | GREEN) {
+                            // Lower just the panel blue channel by one before mixing.
+                            mix_color(PANEL, BG, 0.075)
+                        } else {
+                            cell.bg
+                        };
+                        cell.fg = mix_color(cell.fg, background, 0.25);
+                    }
+                }
+                Some(cells)
+            })
+            .collect();
+        let mut surfaces: Vec<_> = windows
+            .iter()
+            .zip(&shaded)
+            .map(|(&w, cells)| match cells {
+                Some(cells) => WindowSurface {
+                    cells,
+                    active: true,
+                    ..w
+                },
+                None => w,
+            })
+            .collect();
+        // Use the compositor’s floating shadow mask for both menu cards.
+        // Keep the original overlays above top surfaces and other chrome.
+        for layer in self
+            .layers
+            .iter()
+            .filter(|l| l.layer == CompositorLayer::Overlay && matches!(l.id, 15 | 16))
+        {
+            let r = layer.rect;
+            surfaces.push(WindowSurface {
+                placement: WindowPlacement {
+                    id: layer.id,
+                    rect: Rect::new(r.x, r.y, r.width, r.height),
+                    floating: true,
+                    minimized: false,
+                    z_order: windows
+                        .iter()
+                        .map(|w| w.placement.z_order)
+                        .max()
+                        .unwrap_or_default(),
+                },
+                cells: &layer.cells,
+                active: true,
+                size_owner: true,
+                fixed_size: false,
+            });
+        }
+        Compositor::new(d.tier).compose(d.width, d.height, &surfaces, &self.layers)
     }
 }

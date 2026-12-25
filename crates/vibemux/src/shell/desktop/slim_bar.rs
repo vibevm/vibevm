@@ -112,6 +112,20 @@ fn clients(lang: UiLang, n: usize) -> String {
 }
 
 pub fn render(d: Display, model: &ModelSnapshot, ctx: Context<'_>) -> LayerSurface {
+    render_with_mode(d, model, ctx, None)
+}
+#[derive(Clone, Copy)]
+pub enum Mode {
+    Floating,
+    Tiled,
+}
+pub fn render_with_mode(
+    d: Display,
+    model: &ModelSnapshot,
+    ctx: Context<'_>,
+    desktop_mode: Option<Mode>,
+) -> LayerSurface {
+    use vibe_tui_kit::theme::palette::*;
     let Some(session) = model.sessions.get(&ctx.session) else {
         return notice(d, d.lang.tr("Desktop", "Стол"));
     };
@@ -179,17 +193,47 @@ pub fn render(d: Display, model: &ModelSnapshot, ctx: Context<'_>) -> LayerSurfa
             "[!] "
         });
     }
-    let start = width(&left).min(d.width);
+    let mut start = width(&left).min(d.width);
     let end = d
         .width
         .saturating_sub(width(&right).saturating_add(1))
         .max(start);
+    bar.cells.set_style(bar.rect, t.ribbon);
     let mut paint =
         |x, w, text: &str, style| label(&mut bar.cells, d.tier, Rect::new(x, 0, w, 1), text, style);
-    paint(0, start, &left, t.ribbon.add_modifier(Modifier::BOLD));
-    paint(start, end - start, "", t.slim_bar);
-    paint(end, d.width - end, &right, t.slim_bar);
-    let available = end.saturating_sub(start + 3);
+    let hint = left.trim_end();
+    paint(0, width(hint).min(start), hint, t.slim_bar);
+    let color = |fg| {
+        if d.tier == UiTier::T3 {
+            t.ribbon.fg(fg)
+        } else {
+            t.ribbon
+        }
+    };
+    let bold = |s: Style| s.add_modifier(Modifier::BOLD);
+    let icon = u16::from(!tiny);
+    if !tiny && start >= 3 {
+        paint(0, 3, "", t.ribbon);
+    }
+    if start > icon {
+        paint(icon, 1, "≡", bold(color(ACC)));
+    }
+    paint(end, width(&right).min(d.width - end), &right, t.slim_bar);
+    if let Some(kind) = desktop_mode.filter(|_| mode == BarWidth::Wide) {
+        let chip = match kind {
+            Mode::Floating => d.lang.tr("◱ Floating desktop", "◱ Плавающий стол"),
+            Mode::Tiled => d.lang.tr("◫ Tiled desktop", "◫ Плиточный стол"),
+        };
+        let x = start.max(20);
+        if x + width(chip) + 10 < end {
+            paint(x, width(chip), chip, bold(color(TEAL)));
+            start = x + width(chip) + 1;
+        }
+    }
+    if mode == BarWidth::Wide {
+        start = start.max(38).min(end);
+    }
+    let available = end.saturating_sub(start.saturating_add(1));
     let links = &session.links;
     let current = links
         .iter()
@@ -198,36 +242,9 @@ pub fn render(d: Display, model: &ModelSnapshot, ctx: Context<'_>) -> LayerSurfa
     let min = if tiny { 3 } else { 6 };
     let shown = links.len().min((available / min) as usize);
     let first = current.saturating_sub(shown / 2).min(links.len() - shown);
-    let slot = (available / (shown.max(1) as u16)).min(match mode {
-        BarWidth::Wide => 20,
-        BarWidth::Regular => 14,
-        BarWidth::Compact => 6,
-        BarWidth::Tiny => 3,
-    });
     let mut x = start;
     for (i, link) in links.iter().enumerate().skip(first).take(shown) {
         let selected = i == current;
-        let style = if selected {
-            t.dock_active.add_modifier(Modifier::BOLD)
-        } else {
-            t.slim_bar
-        };
-        let dot = if selected { "●" } else { "○" };
-        let mut name = dot.to_owned();
-        if !tiny {
-            name.push_str(&format!(" {}", i + 1));
-        }
-        if matches!(mode, BarWidth::Wide | BarWidth::Regular) && slot > 7 {
-            name.push(' ');
-            name.push_str(
-                model
-                    .windows
-                    .get(&link.window)
-                    .map(|w| w.name.as_str())
-                    .filter(|n| !n.is_empty())
-                    .unwrap_or(d.lang.tr("Desktop", "Стол")),
-            );
-        }
         let mut mark = "";
         for p in model.panes.values().filter(|p| p.window == link.window) {
             if p.bell {
@@ -235,14 +252,59 @@ pub fn render(d: Display, model: &ModelSnapshot, ctx: Context<'_>) -> LayerSurfa
                 break;
             }
             if p.activity {
-                mark = "•";
+                mark = "●";
             }
         }
-        let n = width(&name).min(slot - 1 - width(mark));
-        paint(x, n, &name, style);
-        paint(x + n, width(mark), mark, t.hud);
-        x += n + width(mark) + 1;
+        let slot = (end - x - 1) / ((first + shown - i) as u16);
+        let gap = if slot >= 13 { 3 } else { 1 };
+        paint(
+            x,
+            1,
+            if selected { "◉" } else { "○" },
+            if selected { color(ACC) } else { t.slim_bar },
+        );
+        x += 1;
+        if !tiny {
+            let mut name = (i + 1).to_string();
+            if matches!(mode, BarWidth::Wide | BarWidth::Regular) {
+                name.push(' ');
+                name.push_str(
+                    model
+                        .windows
+                        .get(&link.window)
+                        .map(|w| w.name.as_str())
+                        .filter(|n| !n.is_empty())
+                        .unwrap_or(d.lang.tr("Desktop", "Стол")),
+                );
+            }
+            x += 1;
+            let n = width(&name).min(slot - 2 - gap - 2 * width(mark));
+            paint(
+                x,
+                n,
+                &name,
+                if selected { bold(t.ribbon) } else { t.slim_bar },
+            );
+            x += n;
+        }
+        if !mark.is_empty() {
+            x += u16::from(!tiny);
+            paint(
+                x,
+                1,
+                mark,
+                if mark == "!" {
+                    bold(color(RED))
+                } else {
+                    color(AMBER)
+                },
+            );
+            x += 1;
+        }
+        x += gap;
     }
-    paint(x, end.saturating_sub(x), "+", t.ribbon);
+    if x < end {
+        paint(x, 1, "+", t.slim_bar);
+    }
     bar
 }
