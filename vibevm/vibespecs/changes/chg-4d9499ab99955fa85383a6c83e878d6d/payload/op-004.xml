@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W8-GH-CCH-SEC title="Disposable PR and issue observation cache in vibe-wt Cache and FamilyStore">
+    <p><W8-GH-CCH-SEC-RULE fact="true" status="impl/work">Using vibevm's `record_cached_pr_observation`, `FamilyStore` (`PullRequestObservation`), and `Cache`, persist disposable pull-request and issue observations inside vibe-wt's `Cache` and `FamilyStore` honoring the `pr-closed` lifetime, with non-blocking corruption recovery that never stalls the UI or quitting and never loses Git state. Today, the worktree cache stores lock-free non-blocking files that skip unreadable or corrupt entries, the family store preserves and reads cached pull-request observations for branch listing and merge notices, and pr-closed lifetime evaluation queries forge review state; no live caller yet writes cached pull-request observations, PR and issue cache families are absent, corrupt family state fails closed, and cached observation expiry is not yet built.</W8-GH-CCH-SEC-RULE></p>
+    <W8-GH-CCH-001 title="PR/issue observations in vibe-wt Cache and FamilyStore with non-blocking recovery" kind="req" key="W8-GH-CCH-001">
+      <p><W8-GH-CCH-001-RULE fact="true" status="impl/work">Using `record_cached_pr_observation`, `FamilyStore` (`PullRequestObservation`), and `Cache`, pull-request and issue observations used to seed views before the first live poll MUST be stored in vibe-wt's `Cache` and `FamilyStore` (`PullRequestObservation`) and MUST respect the `pr-closed` lifetime (which feeds merged-workspace cleanup governed by `SET-CLEANUP-MERGED` in spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A17-settings.xml#W6-SET-WSI-001), with NO per-profile cache key (profile-scoped caching is not used) and NO separate schema-versioned store of its own. Startup hydration MUST skip malformed or corrupt entries without aborting valid observations and MUST rebuild corrupt cache state empty on demand so the next live poll refills it without losing any authoritative user data. Legacy monolithic JSON cache import and its sidecar receipt are NOT carried. A cache that cannot be read or written MUST NEVER block the UI or quitting and MUST NEVER lose Git state. Today, the worktree cache stores lock-free non-blocking files that skip unreadable or corrupt entries, the family store preserves and reads cached pull-request observations for branch listing and merge notices, and pr-closed lifetime evaluation queries forge review state; no live caller yet writes cached pull-request observations, the cache lacks PR and issue families, corrupt family state fails closed rather than rebuilding empty, and cached observation expiry is not yet built.</W8-GH-CCH-001-RULE></p>
+      <W8-GH-CCH-001-S1 title="Persist PullRequestObservation in Cache/FamilyStore and honor pr-closed lifetime on hydration" kind="scenario" key="W8-GH-CCH-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Record a `PullRequestObservation` and an issue observation for `o/r#1` in vibe-wt's `Cache` and `FamilyStore` (with no per-profile key or separate schema store), alongside a closed PR observation past the `pr-closed` lifetime, then perform a fresh startup hydration.</item>
+          <item>**THEN** Startup hydration restores the valid `o/r#1` observation before the first live poll and expires the closed PR observation per the `pr-closed` lifetime.</item>
+        </list>
+      </W8-GH-CCH-001-S1>
+      <W8-GH-CCH-001-S2 title="Never block UI/quit or lose Git state on unreadable/unwritable cache and rebuild corrupt cache empty" kind="scenario" key="W8-GH-CCH-001-S2">
+        <list ordered="false">
+          <item>**WHEN** (a) The `Cache` store on disk is unreadable or unwritable (e.g., permission denied or unreachable path) while the person works in the UI and quits; (b) the cache store on disk contains corrupt bytes at startup.</item>
+          <item>**THEN** (a) UI interactions and quitting finish unblocked without stalling and zero Git state is lost; (b) corrupt cache state rebuilds empty on demand without failing with an error and refills on the next poll (with no legacy sidecar import or receipt).</item>
+        </list>
+      </W8-GH-CCH-001-S2>
+    </W8-GH-CCH-001>
+  </W8-GH-CCH-SEC>
+</spec>

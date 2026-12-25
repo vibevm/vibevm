@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W9-RLY-FNC-SEC title="One active host control per host and immediate supersession of prior controls">
+    <p><W9-RLY-FNC-SEC-RULE fact="true" status="spec/plan">Single-process host-control exclusivity invariants preventing stale or duplicate host controls from receiving traffic on a paired relay route: at most one active host control per host is seated at any instant, a newer control proving the host key supersedes any incumbent or stalled control at once, and nothing is routed or spliced under a superseded control. Multi-node fencing and placement for multi-region hosted relay fleets — including fence brokers, mutation leases, cell evacuation retries, cloud-provider IAM metadata tokens, cloud object-storage lease backends, and infrastructure automation — are out of MVP scope (deferred until after the MVP).</W9-RLY-FNC-SEC-RULE></p>
+    <W9-RLY-FNC-001 title="One active host control per host, immediate supersession of stalled incumbents, and refusal of superseded controls" kind="req" key="W9-RLY-FNC-001">
+      <p><W9-RLY-FNC-001-RULE fact="true" status="spec/plan">At most one active host control per host MUST hold a paired host's relay route at any instant. When a newer control proves the host key, its control generation MUST advance strictly monotonically, every incumbent or stalled prior control socket MUST be superseded immediately and removed from active-seat selection (even if the old socket never acknowledges the close), and all splices owned by the superseded control MUST be closed at once. The relay MUST NEVER route, admit, or splice any connection under a superseded control, and any data-leg attach presenting a superseded control generation MUST be refused. Multi-node fencing and placement for multi-region hosted relay fleets are out of MVP scope (deferred until after the MVP).</W9-RLY-FNC-001-RULE></p>
+      <W9-RLY-FNC-001-S1 title="Supersede a stalled incumbent control immediately upon seating a newer control" kind="scenario" key="W9-RLY-FNC-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Host control `C1` is active for a pinned host, then stops acknowledging close frames while fresh control `C2` proves possession of the host key for that same host.</item>
+          <item>**THEN** `C2` is seated immediately at a strictly higher generation, `C1` is superseded and loses active-seat status at once even while still closing, splices owned by `C1` close, and subsequent client admission requests route exclusively to `C2`.</item>
+        </list>
+      </W9-RLY-FNC-001-S1>
+      <W9-RLY-FNC-001-S2 title="Refuse a stale-generation data attach under a superseded host control" kind="scenario" key="W9-RLY-FNC-001-S2">
+        <list ordered="false">
+          <item>**WHEN** After a newer host control has superseded an earlier control, the superseded host attempts to attach the host data route for connection `conn-1` presenting the retired control generation.</item>
+          <item>**THEN** The stale data socket is refused immediately without binding to any client splice.</item>
+        </list>
+      </W9-RLY-FNC-001-S2>
+    </W9-RLY-FNC-001>
+  </W9-RLY-FNC-SEC>
+</spec>

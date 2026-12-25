@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W9-PAR-LOC-SEC title="Structured host `MessageKey` codes and per-client `[vibe.ui] language` localization">
+    <p><W9-PAR-LOC-SEC-RULE fact="true" status="spec/plan">Host emission of structured machine-readable codes from vibevm's `vibe-actions` `MessageKey` catalogue and typed parameters (never locale-locked prose), and per-client `[vibe.ui] language` rendering with safe verbatim fallback across simultaneous client locales.</W9-PAR-LOC-SEC-RULE></p>
+    <W9-PAR-LOC-001 title="Structured host `MessageKey` codes, single-pass parameter interpolation, and client-owned trusted constants" kind="req" key="W9-PAR-LOC-001">
+      <p><W9-PAR-LOC-001-RULE fact="true" status="spec/plan">Whenever a host produces user-visible status messages, operational refusals, RPC errors (carrying structured host-copy code and optional typed string parameters), Git/review failure outcomes, or coded skill-source labels and parameters, the host MUST emit a stable machine-readable key from vibevm's `vibe-actions` `MessageKey` catalogue and typed parameters alongside a neutral fallback string rather than pre-translated prose locked to one host locale. Template parameter substitution MUST execute in a single pass so parameter values containing placeholder syntax (such as `{{name}}`) remain verbatim and missing parameters preserve their placeholder slot. Host message code namespaces MUST remain disjoint from other error-code families sharing the same error-code field, and trusted remediation URLs or step instructions MUST be supplied from the client's own constant table rather than host-supplied parameters so a remote host cannot spoof links.</W9-PAR-LOC-001-RULE></p>
+      <W9-PAR-LOC-001-S1 title="Single-pass parameter interpolation keeps literal placeholder tokens verbatim and preserves missing slots" kind="scenario" key="W9-PAR-LOC-001-S1">
+        <list ordered="false">
+          <item>**WHEN** A host constructs a coded error for a skill-source repository `MessageKey` with parameter `name` set to `'{{name}} &amp; co'`, and separately constructs the same key with no parameters.</item>
+          <item>**THEN** The first carries the structured host-copy key and parameter `name` set to `'{{name}} &amp; co'` and renders `'Repo {{name}} &amp; co'` without re-interpolating `{{name}}`; the second leaves `'Repo {{name}}'` intact.</item>
+        </list>
+      </W9-PAR-LOC-001-S1>
+      <W9-PAR-LOC-001-S2 title="Client-owned trusted constants ignore host-supplied spoofed links and malformed envelopes yield no code" kind="scenario" key="W9-PAR-LOC-001-S2">
+        <list ordered="false">
+          <item>**WHEN** A host sends an RPC error carrying structured host-copy metadata with any vibevm `MessageKey` for remediation guidance alongside a spoofed `steps` parameter pointing to `https://evil.example.test`; separately, malformed structured host-copy payloads (an absent value, a scalar string, or a non-string code) are inspected.</item>
+          <item>**THEN** The client renders the localized message using its own trusted client-owned guidance constant rather than the host-supplied `steps` URL, and all malformed structured host-copy shapes yield no code.</item>
+        </list>
+      </W9-PAR-LOC-001-S2>
+    </W9-PAR-LOC-001>
+    <W9-PAR-LOC-002 title="Per-client `[vibe.ui] language` localization across simultaneous locales with safe verbatim fallback" kind="req" key="W9-PAR-LOC-002">
+      <p><W9-PAR-LOC-002-RULE fact="true" status="spec/plan">Each client connected to a host MUST translate recognized coded host messages from vibevm's `vibe-actions` `MessageKey` catalogue, structured host-copy RPC error codes, Git/review refusal codes (for example git-am in progress, no merge in progress, rebase state changed, or missing base and title), coded skill-source labels, and structurally matched status rows (matched by both exact host text and structural discriminators such as provider frame or tone) into that client's own active `[vibe.ui] language` so simultaneous clients in different locales (such as `en` and `ru`) see localized copy from the same host. Whenever a payload carries no code, an unrecognized code, a missing required parameter, raw external-tool output (such as Git stderr), or a status row whose structural discriminators do not match, the client MUST display the host's unlocalized text verbatim without false-positive translation.</W9-PAR-LOC-002-RULE></p>
+      <W9-PAR-LOC-002-S1 title="Clients configured in `en` and `ru` render the same coded host error, Git refusal, skill label, and status row in their own languages" kind="scenario" key="W9-PAR-LOC-002-S1">
+        <list ordered="false">
+          <item>**WHEN** One host emits a coded RPC error `MessageKey`, a coded Git refusal (example: git-am in progress), a coded skill source label naming plugin `docs`, and a warning status row to two simultaneous clients configured with `[vibe.ui] language = "en"` and `[vibe.ui] language = "ru"`.</item>
+          <item>**THEN** The `en` client renders English copy while the `ru` client renders each message, interpolated parameter, and status row in Russian.</item>
+        </list>
+      </W9-PAR-LOC-002-S1>
+      <W9-PAR-LOC-002-S2 title="Unknown codes, missing required params, raw Git stderr, and non-matching status rows pass through verbatim" kind="scenario" key="W9-PAR-LOC-002-S2">
+        <list ordered="false">
+          <item>**WHEN** Under `[vibe.ui] language = "ru"`, a host sends an unrecognized future `MessageKey`, a coded label missing required param `plugin`, raw Git stderr `'error: pathspec did not match'` with no code, and a status row whose text matches a known warning row but carries an error tone instead of warning.</item>
+          <item>**THEN** Every one of these falls back safely and renders the host's original text verbatim without false translation.</item>
+        </list>
+      </W9-PAR-LOC-002-S2>
+    </W9-PAR-LOC-002>
+  </W9-PAR-LOC-SEC>
+</spec>

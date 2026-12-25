@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W9-WSL-FSH-SEC title="Per-worktree fish history selection, ledger tracking, and no-wake symlink-safe purge inside running WSL distributions">
+    <p><W9-WSL-FSH-SEC-RULE fact="true" status="spec/plan">Dedicated fish-history exception: per-launch `fish_history` (`vibe_&lt;worktree-id&gt;`) selection in fish's own data directory without changing `XDG_DATA_HOME` or touching `config.fish`/user history, ledger recording on "Files of other programs" / «Файлы других программ», and no-wake, symlink-safe purge on worktree purge.</W9-WSL-FSH-SEC-RULE></p>
+    <W9-WSL-FSH-001 title="No-wake WSL running-distro gate, per-worktree fish_history selection, identifier validation, and lossless shutdown flush" kind="req" key="W9-WSL-FSH-001">
+      <p><W9-WSL-FSH-001-RULE fact="true" status="spec/plan">Each managed WSL worktree pane running fish MUST keep one dedicated history per worktree selected per launch through `fish_history` (`vibe_&lt;worktree-id&gt;`). WSL fish-history purge MUST verify that the target WSL distribution is already running before executing any guest command via spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam.xml#W1-LAUNCH-SEAM — when the distribution is stopped or unverifiable, purge MUST return a distro-stopped deferral without booting the distribution. Requests with an empty distribution name or an unsafe/malformed worktree identifier MUST skip without spawning a process. Execution MUST be bounded, and shutdown flush MUST await all in-flight history operations cleanly so nothing is lost at shutdown.</W9-WSL-FSH-001-RULE></p>
+      <W9-WSL-FSH-001-S1 title="Defer cleanup on a stopped distro and skip unsafe identifiers without spawning" kind="scenario" key="W9-WSL-FSH-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Shell-history cleanup is requested for stopped distribution `Ubuntu` with valid session `wt_abc123`, and separately for running distribution `Ubuntu` with session `../evil`.</item>
+          <item>**THEN** The first defers as distro-stopped without spawning a guest process; the second skips without spawning a guest process.</item>
+        </list>
+      </W9-WSL-FSH-001-S1>
+      <W9-WSL-FSH-001-S2 title="Isolate one fish history per worktree and finish in-flight history operations cleanly at shutdown" kind="scenario" key="W9-WSL-FSH-001-S2">
+        <list ordered="false">
+          <item>**WHEN** Two managed WSL worktrees (`wt_a`, `wt_b`) run fish panes in running distribution `Ubuntu`, and shutdown flush begins while a worktree-purge history cleanup for `wt_a` is in flight.</item>
+          <item>**THEN** Each worktree uses its own `fish_history` (`vibe_wt_a`, `vibe_wt_b`), and shutdown flush awaits the in-flight cleanup until it settles so nothing is lost at shutdown.</item>
+        </list>
+      </W9-WSL-FSH-001-S2>
+    </W9-WSL-FSH-001>
+    <W9-WSL-FSH-002 title="Fish-directory history exception, ledger recording, zero edits to config.fish/user history/XDG_DATA_HOME, and symlink refusal" kind="req" key="W9-WSL-FSH-002">
+      <p><W9-WSL-FSH-002-RULE fact="true" status="spec/plan">Because fish keeps history only in its own data directory, vibevm applies one explicit exception for fish: a managed pane MUST select a vibevm-named history per launch through `fish_history` (`vibe_&lt;worktree-id&gt;`), vibevm creates that file inside fish's data directory, MUST list it on the ledger page "Files of other programs" / «Файлы других программ», and MUST delete ONLY that file when the worktree is purged. vibevm MUST NEVER touch `config.fish` or the person's own fish history, and MUST NOT change `XDG_DATA_HOME` (which would move other programs' data too). Every history write or purge MUST enforce `vibe-safefs` containment, MUST reject relative or untrusted base paths, and MUST NEVER follow a symlink out of its intended file (refusing or skipping if the directory, any intermediate component, or the target entry is a symlink escaping its target file).</W9-WSL-FSH-002-RULE></p>
+      <W9-WSL-FSH-002-S1 title="Create and ledger per-worktree fish history in fish&apos;s directory and delete only it on worktree purge" kind="scenario" key="W9-WSL-FSH-002-S1">
+        <list ordered="false">
+          <item>**WHEN** A managed WSL pane for worktree `wt_abc123` runs fish in running distribution `Ubuntu` alongside the person's `config.fish` and `~/.local/share/fish/fish_history`; later the worktree is purged.</item>
+          <item>**THEN** The pane selects `fish_history=vibe_wt_abc123` without changing `XDG_DATA_HOME`, the created file inside fish's data directory is listed on "Files of other programs" / «Файлы других программ», and purging the worktree deletes only that `vibe_wt_abc123` history file while leaving `config.fish` and the person's own `fish_history` byte-identical.</item>
+        </list>
+      </W9-WSL-FSH-002-S1>
+      <W9-WSL-FSH-002-S2 title="Refuse following a symlink out of the per-worktree fish history file during write or purge" kind="scenario" key="W9-WSL-FSH-002-S2">
+        <list ordered="false">
+          <item>**WHEN** Inside running distribution `Ubuntu`, the `vibe_wt_abc123` history entry in fish's data directory is replaced by a symlink pointing to `/home/dev/.bashrc`.</item>
+          <item>**THEN** `vibe-safefs` containment refuses to follow the symlink out of its file during write or purge, leaving `/home/dev/.bashrc` intact.</item>
+        </list>
+      </W9-WSL-FSH-002-S2>
+    </W9-WSL-FSH-002>
+  </W9-WSL-FSH-SEC>
+</spec>
