@@ -83,6 +83,7 @@ fn capture_ru_t3() {
     let area = Rect::new(0, 0, 120, 36);
     let theme = Theme::new(PaletteName::RosePine, Tier::T3);
     let mut buf = Buffer::empty(area);
+    buf.set_style(area, theme.panel());
     r.draw(area, &mut buf, &theme, UiLang::Ru);
     let text = ansi(&buf);
     for label in ["Enter", "[1]", "[2]", "[3]"] {

@@ -232,6 +232,7 @@ mod tests {
             (Code::Char('i'), Mods::ALT),
             (Code::Char('b'), Mods::ALT),
             (Code::Char('r'), Mods::ALT | Mods::SHIFT),
+            (Code::Char('^'), Mods::SHIFT),
         ];
         assert_eq!(events.len(), PROBE_CHORDS.len());
         for (name, (code, mods)) in PROBE_CHORDS.into_iter().zip(events) {

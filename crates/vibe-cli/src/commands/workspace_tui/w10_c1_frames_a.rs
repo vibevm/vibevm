@@ -6,7 +6,9 @@ use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyEvent, KeyModifiers a
 #[test]
 fn resume_confirmation() -> anyhow::Result<()> {
     let tmp = tempfile::tempdir()?;
-    let mut app = WorkspaceApp::new(Screen::Agents, None, tmp.path().into(), None, true);
+    let root = tmp.path().join("vibevm");
+    std::fs::create_dir_all(&root)?;
+    let mut app = WorkspaceApp::new(Screen::Agents, None, root, None, true);
     app.lang = UiLang::Ru;
     app.theme = Theme::new(PaletteName::RosePine, Tier::T3);
     app.roster.inbox_active = true;
