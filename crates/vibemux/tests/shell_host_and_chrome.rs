@@ -1,0 +1,278 @@
+use ratatui_core::{buffer::Buffer, layout::Rect, style::Modifier};
+use vibe_mux::{
+    model::{MuxState, Pane, Window, WindowLink},
+    protocol::*,
+    wm::{self, ArrangementIntention, DesktopIntention, WindowPlacement},
+};
+use vibe_tui_kit::{UiLang, UiTier, UiTokens};
+use vibemux::{
+    compositor::{Compositor, CompositorLayer, WindowSurface, encode_frame},
+    input::{InputRoute, ShellAction},
+    shell::{
+        desktop::{chrome::Chrome, green_menu, slim_bar},
+        host::{Display, ShellHost, ShellState},
+    },
+};
+
+fn fixture() -> MuxState {
+    let mut m = MuxState::default();
+    m.create_session(SessionId(1), "dev".into(), true);
+    m.create_session(SessionId(2), "ops".into(), true);
+    for i in 1..=2 {
+        m.attach(
+            ClientId(i),
+            SessionId(1),
+            ClientCapabilities {
+                size: TermSize {
+                    cols: 100,
+                    rows: 30,
+                    xpixel: 0,
+                    ypixel: 0,
+                },
+                tier_t3: true,
+                read_only: false,
+                ignore_size: false,
+                is_ui_client: true,
+                label: "ноутбук".into(),
+            },
+        );
+    }
+    let session = m.sessions.get_mut(&SessionId(1)).unwrap();
+    session.active_window = Some(WindowId(1));
+    for (i, name) in ["vibemux", "logs", "build"].into_iter().enumerate() {
+        let n = i as u64 + 1;
+        let id = WindowId(n);
+        session.links.push(WindowLink {
+            index: n as u32,
+            window: id,
+        });
+        let mut pane = Pane::new(id);
+        pane.activity = i == 1;
+        pane.bell = i == 2;
+        m.panes.insert(PaneId(n), pane);
+        m.windows.insert(
+            id,
+            Window::new(
+                name.into(),
+                ArrangementIntention::new(DesktopIntention::Floating(vec![])),
+                PaneId(n),
+                &session.options,
+            ),
+        );
+    }
+    m
+}
+fn context() -> slim_bar::Context<'static> {
+    slim_bar::Context {
+        session: SessionId(1),
+        client: ClientId(1),
+        time: "12:45",
+    }
+}
+fn text(b: &Buffer) -> String {
+    b.content.iter().map(|c| c.symbol()).collect()
+}
+const WIDE: Display = Display {
+    width: 120,
+    height: 36,
+    tier: UiTier::T3,
+    lang: UiLang::Ru,
+};
+
+#[test]
+fn panic_discards_the_whole_tick() {
+    let mut host = ShellHost::default();
+    let snapshot = fixture().snapshot();
+    let frame = host.tick(&snapshot, WIDE, |state, _, out| {
+        state.green_menu = Some(WindowId(1));
+        out.commands.push(BusCommand::Snapshot);
+        out.layers.push(green_menu::render(WIDE, 0));
+        panic!("fault after overlay");
+    });
+    assert_eq!(host.restart_count(), 1);
+    assert!(frame.commands.is_empty());
+    assert_eq!(frame.layers.len(), 1);
+    assert_eq!(frame.layers[0].layer, CompositorLayer::Top);
+    assert!(text(&frame.layers[0].cells).contains("перезапущена"));
+    let next = host.tick(&snapshot, WIDE, |state, model, out| {
+        assert_eq!(*state, ShellState::default());
+        assert!(std::ptr::eq(model, snapshot.as_ref()));
+        out.commands.push(BusCommand::Snapshot);
+    });
+    assert_eq!(next.commands.len(), 1);
+    assert_eq!(host.restart_count(), 1);
+}
+
+fn window(d: Display, active: bool, title: &str) -> Buffer {
+    let mut b = Buffer::empty(Rect::new(0, 0, d.width, d.height));
+    b.set_style(b.area, UiTokens::for_tier(d.tier).launcher);
+    let hits = Chrome {
+        active,
+        icon: "◆",
+        title,
+        path: "~/src",
+        floating: true,
+        fixed: true,
+    }
+    .render(d.tier, d.lang, b.area, &mut b);
+    assert_eq!(
+        [hits.close.x, hits.minimize.x, hits.menu_or_zoom.x],
+        [2, 4, 6]
+    );
+    assert_eq!(b[(8, 0)].symbol(), "◆");
+    if d.tier == UiTier::T0 {
+        assert_eq!(b[(0, 0)].symbol(), if active { "┏" } else { "┌" });
+        assert_eq!(b[(0, 1)].symbol(), if active { "┃" } else { "│" });
+        assert_eq!(
+            b[(1, d.height - 1)].symbol(),
+            if active { "━" } else { "─" }
+        );
+        assert_eq!(b[(10, 0)].modifier.contains(Modifier::BOLD), active);
+        assert_eq!(b[(2, 0)].symbol(), "x");
+    } else {
+        assert_eq!(b[(2, 0)].symbol(), "●");
+    }
+    b
+}
+
+#[test]
+fn localized_frames() {
+    let snapshot = fixture().snapshot();
+    for lang in [UiLang::Ru, UiLang::En] {
+        for tier in [UiTier::T0, UiTier::T3] {
+            for (width, height) in [(120, 36), (90, 25), (66, 20), (40, 11)] {
+                let d = Display {
+                    lang,
+                    tier,
+                    width,
+                    height,
+                };
+                let mut host = ShellHost::default();
+                let frame = host.desktop(
+                    &snapshot,
+                    d,
+                    context(),
+                    [InputRoute::Shell(ShellAction::GreenMenu(WindowId(1)))],
+                );
+                assert_eq!(frame.zones.top, 1);
+                let bar = &frame.layers[0];
+                assert_eq!(bar.layer, CompositorLayer::Top);
+                let line = text(&bar.cells);
+                assert!(
+                    line.contains("Ctrl+B") && line.contains("+") && line.contains("12:45"),
+                    "{line}"
+                );
+                assert!(line.contains('•') && line.contains('!'), "{line}");
+                assert_eq!(line.contains("vibemux"), width >= 80);
+                if width >= 80 {
+                    assert!(
+                        line.contains(
+                            lang.tr("dev · 2 clients · 12:45", "dev · 2 клиента · 12:45")
+                        )
+                    );
+                    assert!(line.contains(lang.tr("≡ Ctrl+B — menu", "≡ Ctrl+B — меню")));
+                }
+                let menu = &frame.layers[1];
+                assert_eq!(menu.layer, CompositorLayer::Overlay);
+                assert_eq!(menu.exclusive_zone, wm::ExclusiveZones::default());
+                let menu_text = text(&menu.cells);
+                assert!(menu_text.contains(lang.tr("Fixed size", "Фиксированный размер")));
+                assert!(menu_text.contains(lang.tr("Close", "Закрыть")));
+                assert!(!menu_text.contains("В новое окно терминала"));
+                assert!(!menu_text.to_lowercase().contains("terminal window"));
+                let active = window(d, true, "shell");
+                let inactive = window(d, false, "logs");
+                if width >= 66 {
+                    assert!(text(&active).contains(lang.tr("floating", "плавает")));
+                    assert!(text(&active).contains(lang.tr("Fixed size", "Фиксированный размер")));
+                    assert!(active[(17, 0)].modifier.contains(Modifier::DIM));
+                }
+                for b in [&active, &inactive, &bar.cells, &menu.cells] {
+                    let ansi = String::from_utf8(encode_frame(None, b, tier)).unwrap();
+                    assert_eq!(
+                        ansi.contains("38;2;") || ansi.contains("48;2;"),
+                        tier == UiTier::T3
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn single_session_and_locked_desktop() {
+    let mut model = fixture();
+    model.sessions.remove(&SessionId(2));
+    model
+        .windows
+        .get_mut(&WindowId(1))
+        .unwrap()
+        .memory
+        .manual_size_lock = true;
+    let bar = slim_bar::render(WIDE, &model.snapshot(), context());
+    let line = text(&bar.cells);
+    assert!(!line.contains("dev ·"));
+    assert!(line.contains('🔒'));
+}
+
+#[test]
+fn early_frames() {
+    let Some(dir) = std::env::var_os("VIBEMUX_EARLY_FRAMES_DIR") else {
+        return;
+    };
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut host = ShellHost::default();
+    let snapshot = fixture().snapshot();
+    let layouts = [
+        (1, 2, 70, 33, "Редактор", "$ vim src/main.rs"),
+        (72, 2, 47, 16, "Сборка", "$ cargo build"),
+        (72, 19, 47, 16, "Журнал", "$ git log --oneline"),
+    ];
+    let buffers: Vec<_> = layouts
+        .iter()
+        .enumerate()
+        .map(|(i, &(_, _, w, h, title, line))| {
+            let mut b = Buffer::empty(Rect::new(0, 0, w, h));
+            let style = UiTokens::for_tier(WIDE.tier).launcher;
+            b.set_style(b.area, style);
+            b.set_string(2, 2, line, style);
+            Chrome {
+                active: i == 0,
+                icon: "◆",
+                title,
+                path: "~/src/vibemux",
+                floating: false,
+                fixed: false,
+            }
+            .render(WIDE.tier, WIDE.lang, b.area, &mut b);
+            b
+        })
+        .collect();
+    let windows: Vec<_> = layouts
+        .iter()
+        .enumerate()
+        .map(|(i, &(x, y, w, h, _, _))| WindowSurface {
+            placement: WindowPlacement {
+                id: i as u64,
+                rect: wm::Rect::new(x, y, w, h),
+                floating: false,
+                minimized: false,
+                z_order: 0,
+            },
+            cells: &buffers[i],
+            active: i == 0,
+            size_owner: true,
+            fixed_size: false,
+        })
+        .collect();
+    for (name, menu) in [("01-desktop", false), ("15-green-button-menu", true)] {
+        let events = menu.then_some(InputRoute::Shell(ShellAction::GreenMenu(WindowId(1))));
+        let frame = host.desktop(&snapshot, WIDE, context(), events);
+        let b = Compositor::new(WIDE.tier).compose(120, 36, &windows, &frame.layers);
+        std::fs::write(
+            std::path::Path::new(&dir).join(format!("{name}-ru-T3.ansi")),
+            encode_frame(None, &b, WIDE.tier),
+        )
+        .unwrap();
+    }
+}
