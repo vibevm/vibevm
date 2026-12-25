@@ -43,17 +43,47 @@ fn extension(p: Tier1Agent) -> String {
  }
 }"#
     } else {
-        r#"export const VibeStatus = async () => ({event: async ({event}) => {
- const name = {'session.created':'SessionStart','session.idle':'SessionIdle','session.busy':'SessionBusy','permission.asked':'PermissionRequest','message.part.updated':'MessagePart'}[event.type];
- const p=event.properties; if(name) send({...p,...p.part,sessionID:p.sessionID??p.info?.id??p.part?.sessionID,hook_event_name:name});
-}})"#
+        r#"const names = {
+ 'session.created':'SessionStart', 'session.execution.started':'SessionBusy',
+ 'permission.asked':'PermissionRequest', 'session.text.ended':'MessagePart',
+ 'session.execution.succeeded':'SessionIdle', 'session.execution.failed':'SessionIdle',
+ 'session.execution.interrupted':'SessionIdle'
+};
+async function watch(events) {
+ const replies = new Map();
+ for await (const {type,data} of events) {
+  const name = names[type], id = data?.sessionID;
+  if (!name || !id) continue;
+  const payload = {sessionID:id, hook_event_name:name};
+  if (name === 'SessionBusy') replies.delete(id);
+  if (name === 'MessagePart') {
+   if (!data.assistantMessageID || typeof data.text !== 'string') continue;
+   replies.set(id, data.text.slice(-32768));
+  }
+  if (name === 'MessagePart' || name === 'SessionIdle') {
+   payload.last_assistant_message = replies.get(id);
+   if (name === 'SessionIdle') replies.delete(id);
+  }
+  if (type === 'session.execution.failed') payload.root_turn_error_name = data.error?.name || 'Error';
+  if (type === 'session.execution.interrupted') payload.root_turn_error_name = 'MessageAbortedError';
+  await send(payload);
+ }
+}
+export default {id:'vibe-status', setup(ctx) {
+ if (process.env.VIBE_AGENT_HOOK_ENDPOINT) watch(ctx.event.subscribe({types:Object.keys(names)})).catch(()=>{});
+}};"#
     };
     format!(
         r#"// vibe-managed-status-v1
 import {{spawn}} from 'node:child_process';
 function send(payload) {{
  if(!process.env.VIBE_AGENT_HOOK_ENDPOINT) return;
- try {{const data=JSON.stringify(payload); const proc=spawn('vibe',['agents','hook-emit','{}'],{{stdio:['pipe','ignore','ignore']}}); proc.on('error',()=>{{}}); proc.stdin.on('error',()=>{{}}); proc.stdin.end(data)}} catch {{}}
+ return new Promise(resolve => {{
+  const proc=spawn(process.env.VIBE_AGENT_HOOK_BIN || 'vibe',['agents','hook-emit','{}'],
+                   {{stdio:['pipe','ignore','ignore'],timeout:5000}});
+  proc.on('error',resolve); proc.on('close',resolve);
+  proc.stdin.on('error',()=>{{}}); proc.stdin.end(JSON.stringify(payload));
+ }}).catch(()=>{{}});
 }}
 {body}
 "#,

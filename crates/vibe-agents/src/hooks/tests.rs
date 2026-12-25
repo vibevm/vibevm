@@ -480,3 +480,39 @@ fn spool_contention_across_threads_and_subprocesses() {
     let expected: std::collections::BTreeSet<u64> = (0..(3 + 4) * 16).collect();
     assert_eq!(*final_set, expected);
 }
+
+#[test]
+fn opencode_turn_keeps_final_text() {
+    let mut s = engine(OpenCode);
+    let mut n = normalize::Normalizer::default();
+    for (i, name) in [
+        "SessionStart",
+        "SessionBusy",
+        "MessagePart",
+        "PermissionRequest",
+        "SessionIdle",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut v = json!({"hook_event_name":name,"sessionID":"ses_test"});
+        if matches!(name, "MessagePart" | "SessionIdle") {
+            v["last_assistant_message"] = json!("Build checks passed.");
+        }
+        assert!(
+            n.ingest(&mut s, event(OpenCode, v), 100 + i as u64),
+            "{name}"
+        );
+        let r = &s.snapshot().rows[0];
+        if matches!(name, "MessagePart" | "SessionIdle") {
+            assert_eq!(
+                r.lead.details.last_assistant_message.as_deref(),
+                Some("Build checks passed.")
+            );
+        }
+        if name == "SessionIdle" {
+            assert_eq!(r.base_state, BaseState::Done);
+            assert!(r.unseen);
+        }
+    }
+}
