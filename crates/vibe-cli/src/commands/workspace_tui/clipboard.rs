@@ -87,6 +87,33 @@ impl ClipboardRoute {
         }
     }
 }
+pub(crate) fn personal_copy_label(l: super::UiLang) -> &'static str {
+    l.tr("Personal copy", "Личная копия")
+}
+pub(crate) fn osc52_allowed_label(l: super::UiLang) -> &'static str {
+    l.tr(
+        "Clipboard write without request (OSC 52) · allowed",
+        "Запись в буфер без запроса (OSC 52) · разрешено",
+    )
+}
+pub(crate) fn osc52_provenance_title(l: super::UiLang, personal: bool, title: &str) -> String {
+    let base = if personal {
+        personal_copy_label(l)
+    } else {
+        osc52_allowed_label(l)
+    };
+    let t = title.trim();
+    if t.is_empty() || t == "—" {
+        base.into()
+    } else if t.contains(base) {
+        t.into()
+    } else {
+        format!("{base} · {t}")
+    }
+}
+pub(crate) fn primary_label(l: super::UiLang) -> &'static str {
+    l.tr("primary selection", "основной выбор")
+}
 // Keep the X11 selection owner alive past the write.
 thread_local! {static OWNER:std::cell::RefCell<Option<arboard::Clipboard>>=const{std::cell::RefCell::new(None)};}
 fn local(text: &str, primary: bool) -> Result<(), ()> {
@@ -143,10 +170,22 @@ pub(super) fn copy(text: &str, requested: ClipboardMode) -> Result<(), ()> {
     write(text).map(drop)
 }
 pub(crate) fn write(text: &str) -> Result<ClipboardRoute, ()> {
-    if text.len() > MAX_COPY_BYTES || !sanitized(&text.replace("\r\n", "\n")) {
+    write_with_lang(text, crate::commands::tg_i18n::current_lang())
+}
+pub(crate) fn write_with_lang(text: &str, lang: super::UiLang) -> Result<ClipboardRoute, ()> {
+    write_with_mode(text, ClipboardMode::current(), None, lang)
+}
+fn write_with_mode(
+    text: &str,
+    mode: ClipboardMode,
+    pocket: Option<&mut vibe_agents::transfer::KarmanStore>,
+    lang: super::UiLang,
+) -> Result<ClipboardRoute, ()> {
+    let clean = text.replace("\r\n", "\n");
+    if text.len() > MAX_COPY_BYTES || !sanitized(&clean) {
         return Err(());
     }
-    match ClipboardMode::current() {
+    match mode {
         ClipboardMode::Unavailable => Err(()),
         ClipboardMode::Local if local(text, false).is_ok() => Ok(ClipboardRoute::System),
         _ if text.len() > OSC_LIMIT => {
@@ -157,14 +196,70 @@ pub(crate) fn write(text: &str) -> Result<ClipboardRoute, ()> {
                 .map_err(|_| ())?;
             file.write_all(text.as_bytes()).map_err(|_| ())?;
             let (_, path) = file.keep().map_err(|_| ())?;
+            capture_fallback_copy(&clean, &path, pocket, lang);
             Ok(ClipboardRoute::File(path))
         }
         _ => {
-            let sequence = osc52(&text.replace("\r\n", "\n")).ok_or(())?;
+            let sequence = osc52(&clean).ok_or(())?;
             let mut stdout = std::io::stdout().lock();
             stdout.write_all(sequence.as_bytes()).map_err(|_| ())?;
             stdout.flush().map_err(|_| ())?;
             Ok(ClipboardRoute::Terminal)
+        }
+    }
+}
+fn capture_fallback_copy(
+    clean: &str,
+    path: &std::path::Path,
+    pocket: Option<&mut vibe_agents::transfer::KarmanStore>,
+    lang: super::UiLang,
+) {
+    use vibe_agents::transfer::{Fragment, KarmanStore, Provenance};
+    let provenance = Provenance {
+        path: Some(path.display().to_string()),
+        terminal_title: Some(personal_copy_label(lang).into()),
+        captured_at_ms: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64,
+        ..Default::default()
+    };
+    if let Some(store) = pocket {
+        if store
+            .search(None, None, "")
+            .next()
+            .is_none_or(|f| f.text != clean)
+        {
+            let _ = store.capture(Fragment::output(clean, None, provenance));
+        }
+        return;
+    }
+    let already_in_daemon =
+        crate::commands::agents::runtime::request("karman.list", serde_json::json!({}))
+            .ok()
+            .and_then(|v| v["items"].as_array().and_then(|a| a.first()).cloned())
+            .is_some_and(|top| top["text"].as_str() == Some(clean));
+    if !already_in_daemon {
+        let _ = crate::commands::agents::runtime::request(
+            "karman.push",
+            serde_json::json!({"text": clean, "provenance": provenance, "secret": false}),
+        );
+    }
+    if let Ok(state) = crate::commands::agents::state_dir() {
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        if builder.recursive(true).create(&state).is_ok()
+            && let Ok(mut store) = KarmanStore::open_persisted(state.join("karman.json"))
+            && store
+                .search(None, None, "")
+                .next()
+                .is_none_or(|f| f.text != clean)
+        {
+            let _ = store.capture(Fragment::output(clean, None, provenance));
         }
     }
 }
@@ -219,5 +314,61 @@ mod tests {
         }
         assert!(osc52(&"x".repeat(MAX_COPY_BYTES + 1)).is_none());
         assert!(osc52(&"x".repeat(OSC_LIMIT)).is_some());
+    }
+
+    #[test]
+    fn large_outbound_fallback_captures_personal_copy_into_karman() {
+        use super::super::UiLang;
+        use vibe_agents::transfer::KarmanStore;
+        let payload = "a".repeat(OSC_LIMIT + 128);
+        for (lang, expected_label, expected_route) in [
+            (UiLang::Ru, "Личная копия", "буфер: файл"),
+            (UiLang::En, "Personal copy", "clipboard: file"),
+        ] {
+            let tmp = tempfile::tempdir().unwrap();
+            let mut store = KarmanStore::open_persisted(tmp.path().join("karman.json")).unwrap();
+            let route =
+                write_with_mode(&payload, ClipboardMode::Osc52, Some(&mut store), lang).unwrap();
+            assert!(route.label(lang).starts_with(expected_route));
+            let ClipboardRoute::File(path) = route else {
+                panic!("expected fallback file route");
+            };
+            assert_eq!(std::fs::read_to_string(&path).unwrap().len(), payload.len());
+            let _ = std::fs::remove_file(&path);
+            let items: Vec<_> = store.search(None, None, "").collect();
+            assert_eq!(items.len(), 1);
+            assert_eq!(items[0].text.len(), payload.len());
+            assert_eq!(
+                items[0].provenance.terminal_title.as_deref(),
+                Some(expected_label)
+            );
+        }
+    }
+
+    #[test]
+    fn jargon_free_karman_and_localized_primary_labels() {
+        use super::super::UiLang;
+        assert_eq!(primary_label(UiLang::Ru), "основной выбор");
+        assert_eq!(primary_label(UiLang::En), "primary selection");
+        assert_eq!(
+            osc52_allowed_label(UiLang::Ru),
+            "Запись в буфер без запроса (OSC 52) · разрешено"
+        );
+        assert_eq!(
+            osc52_allowed_label(UiLang::En),
+            "Clipboard write without request (OSC 52) · allowed"
+        );
+        assert_eq!(
+            osc52_provenance_title(UiLang::Ru, false, "auth-retry"),
+            "Запись в буфер без запроса (OSC 52) · разрешено · auth-retry"
+        );
+        assert_eq!(
+            osc52_provenance_title(UiLang::En, true, "auth-retry"),
+            "Personal copy · auth-retry"
+        );
+        for lang in [UiLang::Ru, UiLang::En] {
+            assert!(!osc52_allowed_label(lang).contains("Спонтанная"));
+            assert_ne!(primary_label(lang), "PRIMARY");
+        }
     }
 }

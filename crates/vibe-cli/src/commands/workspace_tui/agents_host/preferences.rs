@@ -102,9 +102,14 @@ impl Preferences {
             projection =
                 vibe_settings::agents::AgentSettings::resolve(&raw).map_err(anyhow::Error::msg)?;
         }
+        let selector = app.is_selector();
         let stage = &mut app.roster.pult.stage;
         stage.slots = projection.presets;
-        stage.pocket = vibe_agents::transfer::KarmanStore::new(projection.ring_capacity);
+        stage.pocket = if selector {
+            vibe_agents::transfer::KarmanStore::new(projection.ring_capacity)
+        } else {
+            open_karman(&state, projection.ring_capacity)
+        };
         let s = &mut stage.settings;
         s.grants = projection.osc52_allow_providers;
         s.settle = projection.settle_ms;
@@ -243,6 +248,89 @@ fn awake(v: Option<&V>) -> usize {
     }
 }
 
+pub(super) fn open_karman(
+    state: &std::path::Path,
+    capacity: usize,
+) -> vibe_agents::transfer::KarmanStore {
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    if builder.recursive(true).create(state).is_ok()
+        && let Ok(store) =
+            vibe_agents::transfer::KarmanStore::open_persisted(state.join("karman.json"))
+    {
+        return store;
+    }
+    vibe_agents::transfer::KarmanStore::new(capacity)
+}
+
+pub(super) fn to_wire_preset(
+    p: &vibe_settings::agents::Preset,
+) -> vibe_agents::transfer::presets::Preset {
+    use vibe_agents::transfer::presets as w;
+    use vibe_settings::agents as s;
+    w::Preset {
+        slot: w::slot_key(p.slot).unwrap_or(p.slot),
+        id: p.id.clone(),
+        label: p.label.clone(),
+        text: p.text.clone(),
+        kind: match p.kind {
+            s::Kind::ShellCommand => w::Kind::ShellCommand,
+            s::Kind::AgentPrompt => w::Kind::AgentPrompt,
+        },
+        scope: match &p.scope {
+            s::PresetScope::Global => w::Scope::Global,
+            s::PresetScope::Project {
+                repo_id,
+                folder_name,
+            } => w::Scope::Project {
+                repo_id: repo_id.clone(),
+                folder_name: folder_name.clone(),
+            },
+        },
+        enter: p.enter(),
+        origin: match p.origin {
+            s::Origin::User => w::Origin::User,
+            s::Origin::Project => w::Origin::Project,
+        },
+    }
+}
+
+pub(super) fn from_wire_preset(
+    p: vibe_agents::transfer::presets::Preset,
+) -> vibe_settings::agents::Preset {
+    use vibe_agents::transfer::presets as w;
+    use vibe_settings::agents as s;
+    s::Preset {
+        slot: p.slot,
+        id: p.id,
+        label: p.label,
+        kind: match p.kind {
+            w::Kind::ShellCommand => s::Kind::ShellCommand,
+            w::Kind::AgentPrompt => s::Kind::AgentPrompt,
+        },
+        text: p.text,
+        scope: match p.scope {
+            w::Scope::Global => s::PresetScope::Global,
+            w::Scope::Project {
+                repo_id,
+                folder_name,
+            } => s::PresetScope::Project {
+                repo_id,
+                folder_name,
+            },
+        },
+        enter: Some(p.enter),
+        origin: match p.origin {
+            w::Origin::User => s::Origin::User,
+            w::Origin::Project => s::Origin::Project,
+        },
+    }
+}
+
 #[test]
 fn power_survives_layer_reopen() -> Result<()> {
     let dir = tempfile::tempdir()?;
@@ -283,4 +371,33 @@ fn power_roundtrip() {
     for b in [true, false] {
         assert_eq!(awake(Some(&V::Boolean(b))), usize::from(b));
     }
+}
+
+#[test]
+fn persisted_karman_and_preset_wire_roundtrip() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut first = open_karman(dir.path(), 50);
+    assert!(
+        first
+            .capture(Fragment::output("shared item", None, Provenance::default()))
+            .unwrap()
+    );
+    let second = open_karman(dir.path(), 50);
+    let items: Vec<_> = second.search(None, None, "").collect();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].text, "shared item");
+
+    let wire = vibe_agents::transfer::presets::Preset {
+        slot: 'й',
+        id: "check".into(),
+        label: "Verify".into(),
+        text: "cargo check".into(),
+        kind: vibe_agents::transfer::presets::Kind::AgentPrompt,
+        scope: vibe_agents::transfer::presets::Scope::Global,
+        enter: true,
+        origin: vibe_agents::transfer::presets::Origin::User,
+    };
+    let local = from_wire_preset(wire.clone());
+    assert_eq!(to_wire_preset(&local), wire);
+    Ok(())
 }

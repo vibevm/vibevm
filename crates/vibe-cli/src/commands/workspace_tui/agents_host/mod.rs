@@ -16,15 +16,20 @@ use ratatui_crossterm::{
 };
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     io::Write,
     sync::{Arc, Mutex},
+    time::Instant,
 };
 use vibe_agents::{
     AttentionState, PaneOwner, StatusEngine, Tier1Agent, WorkspaceRef,
     runtime::lifecycle::*,
     sets::SetMember as Id,
     state_api::store::{Error, Profile},
+    transfer::{
+        Fragment, Provenance,
+        presets::{Origin as WireOrigin, Preset as WirePreset},
+    },
 };
 mod preferences;
 mod reopen;
@@ -37,6 +42,10 @@ pub(super) struct Host {
 
     prefs: preferences::Preferences,
     limit_synced: bool,
+    pocket_open: bool,
+    pocket_synced: Vec<(String, Provenance)>,
+    presets_synced: BTreeMap<(WireOrigin, char), WirePreset>,
+    last_human: BTreeMap<String, Instant>,
 }
 impl Host {
     pub fn start<W: Write>(
@@ -131,7 +140,7 @@ impl Host {
                 json!({"count":app.roster.pult.stage.settings.limit}),
             )
             .is_ok();
-        Ok(Self {
+        let mut host = Self {
             quit: false,
             saved: Default::default(),
             client: format!("local-{}", std::process::id()),
@@ -139,7 +148,269 @@ impl Host {
             attached: Default::default(),
             prefs,
             limit_synced,
-        })
+            pocket_open: false,
+            pocket_synced: Vec::new(),
+            presets_synced: BTreeMap::new(),
+            last_human: BTreeMap::new(),
+        };
+        if !app.is_selector() {
+            host.pocket_synced = app
+                .roster
+                .pult
+                .stage
+                .pocket
+                .search(None, None, "")
+                .map(|f| (f.text.clone(), f.provenance.clone()))
+                .collect();
+            let _ = host.sync_karman(&mut app.roster.pult.stage);
+            host.sync_presets(&mut app.roster.pult.stage, true);
+        }
+        Ok(host)
+    }
+    pub(super) fn karman_list() -> Result<Vec<Fragment>> {
+        let v = request("karman.list", json!({}))?;
+        let items = v["items"]
+            .as_array()
+            .ok_or_else(|| anyhow::anyhow!("missing karman items"))?;
+        let mut out = Vec::with_capacity(items.len());
+        for row in items {
+            let text = row["text"]
+                .as_str()
+                .ok_or_else(|| anyhow::anyhow!("invalid karman text"))?;
+            let provenance: Provenance =
+                serde_json::from_value(row["provenance"].clone()).unwrap_or_default();
+            out.push(Fragment::output(text, None, provenance));
+        }
+        Ok(out)
+    }
+    pub(super) fn karman_push(f: &Fragment) -> Result<bool> {
+        let v = request(
+            "karman.push",
+            json!({"text": f.text, "provenance": f.provenance, "secret": f.secret}),
+        )?;
+        Ok(v["saved"] == true)
+    }
+    pub(super) fn karman_delete(index: usize) -> Result<bool> {
+        let v = request("karman.delete", json!({"index": index}))?;
+        Ok(v["removed"] == true)
+    }
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) fn karman_pin(
+        &mut self,
+        st: &mut super::agents_stage::Stage,
+        index: usize,
+        preset: &WirePreset,
+    ) -> Result<WirePreset> {
+        let v = request("karman.pin", json!({"index": index, "preset": preset}))?;
+        let saved: WirePreset = serde_json::from_value(v)?;
+        self.presets_synced
+            .insert((saved.origin, saved.slot), saved.clone());
+        st.slots
+            .insert(saved.slot, preferences::from_wire_preset(saved.clone()));
+        Ok(saved)
+    }
+    pub(super) fn push_to_pocket(
+        &mut self,
+        st: &mut super::agents_stage::Stage,
+        f: Fragment,
+    ) -> bool {
+        if f.secret {
+            return false;
+        }
+        if Self::karman_push(&f).is_ok() {
+            let _ = self.sync_karman(st);
+            return true;
+        }
+        let ok = st.pocket.capture(f).unwrap_or(false);
+        self.pocket_synced = st
+            .pocket
+            .search(None, None, "")
+            .map(|x| (x.text.clone(), x.provenance.clone()))
+            .collect();
+        ok
+    }
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) fn delete_from_pocket(
+        &mut self,
+        st: &mut super::agents_stage::Stage,
+        index: usize,
+    ) -> bool {
+        if Self::karman_delete(index).is_ok() {
+            let _ = self.sync_karman(st);
+            return true;
+        }
+        let ok = st.pocket.remove(index).is_some();
+        self.pocket_synced = st
+            .pocket
+            .search(None, None, "")
+            .map(|x| (x.text.clone(), x.provenance.clone()))
+            .collect();
+        ok
+    }
+    pub(super) fn sync_karman(&mut self, st: &mut super::agents_stage::Stage) -> Vec<Fragment> {
+        let pre_reload: Vec<_> = st.pocket.search(None, None, "").cloned().collect();
+        let mut local_added = Vec::new();
+        for f in &pre_reload {
+            let pair = (f.text.clone(), f.provenance.clone());
+            if !self.pocket_synced.contains(&pair) {
+                local_added.push(f.clone());
+            }
+        }
+        let _ = st.pocket.reload();
+        let local: Vec<_> = st.pocket.search(None, None, "").cloned().collect();
+        let local_pairs: Vec<_> = local
+            .iter()
+            .map(|f| (f.text.clone(), f.provenance.clone()))
+            .collect();
+        let Ok(mut remote) = Self::karman_list() else {
+            let disk_added: Vec<_> = local
+                .iter()
+                .filter(|r| {
+                    let pair = (r.text.clone(), r.provenance.clone());
+                    !self.pocket_synced.contains(&pair)
+                        && !local_added
+                            .iter()
+                            .any(|l| l.text == r.text && l.provenance == r.provenance)
+                })
+                .cloned()
+                .collect();
+            let changed = self.pocket_synced != local_pairs;
+            self.pocket_synced = local_pairs;
+            if changed
+                && st.dialog.as_ref().is_some_and(|d| {
+                    matches!(d.title.as_str(), "Карман · Недавние" | "Pocket · Recent")
+                })
+            {
+                let status = st.status.clone();
+                st.action("pocket", None);
+                if st.status.is_empty() {
+                    st.status = status;
+                }
+            }
+            return disk_added;
+        };
+        let mut pushed = false;
+        for f in local_added.iter().rev() {
+            if !remote
+                .iter()
+                .any(|r| r.text == f.text && r.provenance == f.provenance)
+                && Self::karman_push(f).is_ok()
+            {
+                pushed = true;
+            }
+        }
+        if pushed && let Ok(updated) = Self::karman_list() {
+            remote = updated;
+        }
+        let mut daemon_added = Vec::new();
+        for r in &remote {
+            let pair = (r.text.clone(), r.provenance.clone());
+            if !self.pocket_synced.contains(&pair)
+                && !local_added
+                    .iter()
+                    .any(|l| l.text == r.text && l.provenance == r.provenance)
+            {
+                daemon_added.push(r.clone());
+            }
+        }
+        let remote_pairs: Vec<_> = remote
+            .iter()
+            .map(|f| (f.text.clone(), f.provenance.clone()))
+            .collect();
+        let changed = local_pairs != remote_pairs || self.pocket_synced != remote_pairs;
+        if local_pairs != remote_pairs {
+            while st.pocket.remove(0).is_some() {}
+            for f in remote.iter().rev() {
+                let _ = st.pocket.capture(f.clone());
+            }
+        }
+        self.pocket_synced = remote_pairs;
+        if changed
+            && st.dialog.as_ref().is_some_and(|d| {
+                matches!(d.title.as_str(), "Карман · Недавние" | "Pocket · Recent")
+            })
+        {
+            let status = st.status.clone();
+            st.action("pocket", None);
+            if st.status.is_empty() {
+                st.status = status;
+            }
+        }
+        daemon_added
+    }
+    pub(super) fn sync_presets(&mut self, st: &mut super::agents_stage::Stage, bootstrap: bool) {
+        let Ok(list_val) = request("presets.list", json!({})) else {
+            return;
+        };
+        let Ok(remote_list) = serde_json::from_value::<Vec<WirePreset>>(list_val) else {
+            return;
+        };
+        let mut remote_map: BTreeMap<_, _> = remote_list
+            .into_iter()
+            .map(|p| ((p.origin, p.slot), p))
+            .collect();
+        if bootstrap {
+            for p in st.slots.values() {
+                let wire = preferences::to_wire_preset(p);
+                let key = (wire.origin, wire.slot);
+                if !remote_map.contains_key(&key)
+                    && let Ok(v) = request("presets.upsert", json!({"preset": wire}))
+                    && let Ok(saved) = serde_json::from_value::<WirePreset>(v)
+                {
+                    remote_map.insert((saved.origin, saved.slot), saved);
+                }
+            }
+        } else {
+            for p in st.slots.values() {
+                let wire = preferences::to_wire_preset(p);
+                let key = (wire.origin, wire.slot);
+                if self.presets_synced.get(&key) != Some(&wire)
+                    && remote_map.get(&key) != Some(&wire)
+                    && let Ok(v) = request("presets.upsert", json!({"preset": wire}))
+                    && let Ok(saved) = serde_json::from_value::<WirePreset>(v)
+                {
+                    remote_map.insert((saved.origin, saved.slot), saved);
+                }
+            }
+            let mut prev_winners: BTreeMap<char, WireOrigin> = BTreeMap::new();
+            for &(origin, slot) in self.presets_synced.keys() {
+                prev_winners
+                    .entry(slot)
+                    .and_modify(|cur| *cur = (*cur).max(origin))
+                    .or_insert(origin);
+            }
+            for (slot, origin) in prev_winners {
+                if !st.slots.contains_key(&slot)
+                    && request("presets.delete", json!({"origin": origin, "slot": slot})).is_ok()
+                {
+                    remote_map.remove(&(origin, slot));
+                }
+            }
+            for (&(origin, slot), prev) in &self.presets_synced {
+                if !remote_map.contains_key(&(origin, slot))
+                    && st
+                        .slots
+                        .get(&slot)
+                        .is_some_and(|cur| &preferences::to_wire_preset(cur) == prev)
+                {
+                    st.slots.remove(&slot);
+                }
+            }
+        }
+        for (&(origin, slot), wire) in &remote_map {
+            let should_apply = match st.slots.get(&slot) {
+                None => true,
+                Some(existing) => {
+                    let cur = preferences::to_wire_preset(existing);
+                    origin >= cur.origin && &cur != wire
+                }
+            };
+            if should_apply {
+                st.slots
+                    .insert(slot, preferences::from_wire_preset(wire.clone()));
+            }
+        }
+        self.presets_synced = remote_map;
     }
     pub fn detach(&mut self) {
         for id in std::mem::take(&mut self.attached) {
