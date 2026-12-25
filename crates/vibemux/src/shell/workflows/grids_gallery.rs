@@ -116,26 +116,25 @@ impl Layout {
         for i in self.layers() {
             let s = &g.slots[i];
             let c = color(s, i);
-            let dx = |n: u8| (n as f32 * r.width as f32 / g.cols as f32).round_ties_even() as u16;
-            let dy = |n: u8| (n as f32 * r.height as f32 / g.rows as f32).round_ties_even() as u16;
+            let span = |start: u8, len: u8, units: u8, size: u16| {
+                let edge = |n: u8| (n as f32 * size as f32 / units as f32).round_ties_even() as u16;
+                let first = edge(start).min(size - 2);
+                let end = edge(start + len).clamp(first + 2, size);
+                (first, end - first)
+            };
             // The main/stack thumbnail uses a 7:5 split, independent of desktop sizing.
             let (left, width) = if g.id == "main-vertical" {
-                let split = (r.width as f32 * 7.0 / 12.0).round_ties_even() as u16;
                 if s.col == 0 {
-                    (0, split)
+                    span(0, 7, 12, r.width)
                 } else {
-                    (split, r.width - split)
+                    span(7, 5, 12, r.width)
                 }
             } else {
-                (dx(s.col), dx(s.col_span))
+                span(s.col, s.col_span, g.cols, r.width)
             };
+            let (top, height) = span(s.row, s.row_span, g.rows, r.height);
             p.outline(
-                Rect::new(
-                    r.x + left,
-                    r.y + dy(s.row),
-                    width.max(2),
-                    dy(s.row_span).max(2),
-                ),
+                Rect::new(r.x + left, r.y + top, width, height),
                 c,
                 // Match round-to-even for the amber blue channel at 60.5.
                 mix_color(
@@ -400,7 +399,12 @@ impl Gallery {
             if let Some(g) = self.grids.get(i) {
                 g.thumb(&mut p, Rect::new(x + 1, y + 1, 25, 7));
                 p.bold(x + 2, y + 8, &clip(&g.spec.name, 24), TXT, bg);
-                p.text(x + 2, y + 9, &clip(&g.tag, 24), DIM, bg);
+                let tag = if g.tag.chars().count() > 24 {
+                    clip(&g.tag, 23) + "…"
+                } else {
+                    g.tag.clone()
+                };
+                p.text(x + 2, y + 9, &tag, DIM, bg);
                 if sel {
                     g.preview(&mut p, desk);
                 }

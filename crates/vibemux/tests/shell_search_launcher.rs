@@ -165,14 +165,14 @@ fn replay_variant(l: UiLang, t: UiTier) {
         );
     };
     let mut s = Search::default();
-    let window = |id, name: &str, preview: &str| Item {
+    let window = |intent, name: &str, preview: &str| Item {
         name: name.into(),
         preview: preview.into(),
-        intent: Intent::Window(WindowId(id)),
+        intent,
     };
     let items = [
         window(
-            2,
+            Intent::Window(WindowId(2)),
             l.tr(
                 "cargo test\tDesktop 2 · tests\t~/src/app",
                 "cargo test\tСтол 2 · tests\t~/src/app",
@@ -180,19 +180,23 @@ fn replay_variant(l: UiLang, t: UiTier) {
             TESTS,
         ),
         window(
-            3,
+            Intent::Window(WindowId(3)),
             l.tr("tail -f\tDesktop 3 · logs", "tail -f\tСтол 3 · logs"),
             "retry",
         ),
         window(
-            2,
+            Intent::WindowText(WindowId(2)),
             l.tr(
                 "test db::retry ... FAILED\tcargo test · line 412",
                 "test db::retry ... FAILED\tcargo test · стр. 412",
             ),
             TESTS,
         ),
-        window(1, "fn retry_with_backoff(\tnvim · db.rs:88", "retry"),
+        window(
+            Intent::WindowText(WindowId(1)),
+            "fn retry_with_backoff(\tnvim · db.rs:88",
+            "retry",
+        ),
     ];
     let mut items = Vec::from(items);
     items.push(Item {
@@ -359,7 +363,7 @@ fn replay_variant(l: UiLang, t: UiTier) {
     capture(&s, "17-launcher-home");
     let related = [
         window(
-            2,
+            Intent::Window(WindowId(2)),
             l.tr(
                 "git log --graph\tdesktop 2 · tests",
                 "git log --graph\tстол 2 · tests",

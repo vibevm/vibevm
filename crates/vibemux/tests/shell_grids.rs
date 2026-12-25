@@ -97,6 +97,13 @@ fn gallery_variant(l: UiLang, t: UiTier) {
     if t == UiTier::T0 {
         return;
     }
+    let tag: String = (32..56).map(|x| b[(x, 33)].symbol()).collect();
+    assert_eq!(
+        tag,
+        l.tr("built-in · even-horizon…", "встроенная · even-horiz…")
+    );
+    assert_eq!(b[(79, 9)].symbol(), "╯");
+    assert_eq!(b[(79, 10)].symbol(), " ");
     let c = &b[(3, 35)];
     assert_eq!((c.fg, c.bg, c.modifier), (BG, ACC, Modifier::BOLD));
     list.key(Down);

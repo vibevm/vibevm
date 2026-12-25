@@ -46,6 +46,11 @@ fn capture(d: Display, name: &str, b: &Buffer) {
     assert_eq!(b.content.len(), usize::from(d.width) * usize::from(d.height));
     let text: String = b.content.iter().map(|c| c.symbol()).collect();
     assert!(!text.trim().is_empty(), "{name}");
+    if name == "06-search" {
+        let (_, windows) = text.split_once(d.lang.tr("WINDOWS", "ОКНА")).unwrap();
+        assert!(windows.contains("git diff") && windows.contains("git log"));
+        assert!(!text.contains(d.lang.tr("WINDOW TEXT", "ТЕКСТ В ОКНАХ")));
+    }
     let ansi = String::from_utf8(encode_frame(None, b, d.tier)).unwrap();
     assert!(!ansi.is_empty());
     if d.lang == UiLang::En {

@@ -57,6 +57,7 @@ impl Scope {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Intent {
     Window(WindowId),
+    WindowText(WindowId),
     Desktop(u8),
     Command(ShellAction),
     Grid(String),
@@ -67,6 +68,7 @@ impl Intent {
     fn scope(&self) -> Scope {
         match self {
             Self::Window(_) => Scope::Windows,
+            Self::WindowText(_) => Scope::Text,
             Self::Desktop(_) => Scope::Desktops,
             Self::Command(_) => Scope::Commands,
             Self::Grid(_) => Scope::Grids,
@@ -144,24 +146,30 @@ impl Search {
             if !related && self.scope != Scope::All && self.scope != *scope {
                 continue;
             }
-            for item in items.iter().filter(|i| {
-                let window_text = i.intent.scope() == Scope::Windows
-                    && i.name.contains('\t')
-                    && !needle.is_empty()
-                    && i.name.to_lowercase().contains(&needle)
-                    && !launch;
-                if self.scope == Scope::Text {
-                    return i.intent.scope() == Scope::Windows;
+            for item in items {
+                let source = item.intent.scope();
+                if source != *scope && !(source == Scope::Windows && *scope == Scope::Text) {
+                    continue;
                 }
-                if window_text && self.scope == Scope::All {
-                    *scope == Scope::Text
+                let named = item.name.to_lowercase().contains(&needle);
+                let matches = if source == Scope::Windows {
+                    // Annotated summaries are indexed separately from their text snippets.
+                    let live = item.name.contains("\t\t");
+                    match scope {
+                        Scope::Text => {
+                            (self.scope == Scope::Text || (live && !named))
+                                && item.preview.to_lowercase().contains(&needle)
+                        }
+                        _ => {
+                            named
+                                || (!live || launch)
+                                    && item.preview.to_lowercase().contains(&needle)
+                        }
+                    }
                 } else {
-                    i.intent.scope() == *scope
-                }
-            }) {
-                if item.name.to_lowercase().contains(&needle)
-                    || item.preview.to_lowercase().contains(&needle)
-                {
+                    named || item.preview.to_lowercase().contains(&needle)
+                };
+                if matches {
                     self.hits.push(Hit {
                         group: if *scope == Scope::Text {
                             l.tr("Window text", "Текст в окнах")
@@ -173,7 +181,10 @@ impl Search {
                         local: false,
                         badge: item.name.split_once('\t').map_or("", |(_, b)| b).into(),
                         preview: item.preview.clone(),
-                        intent: item.intent.clone(),
+                        intent: match item.intent {
+                            Intent::WindowText(id) => Intent::Window(id),
+                            _ => item.intent.clone(),
+                        },
                         pinned: false,
                     });
                 }
@@ -380,7 +391,7 @@ impl Search {
                 || matches!(r.intent, Intent::Command(_));
             let icon = match r.intent {
                 Intent::Window(_) if hit_path(r).is_some() => "▸",
-                Intent::Window(_) => "≡",
+                Intent::Window(_) | Intent::WindowText(_) => "≡",
                 Intent::Grid(_) => "◳",
                 Intent::Desktop(_) => "◫",
                 Intent::Setting(_) => "⚙",
