@@ -130,6 +130,66 @@ impl MarkdownEditor {
             clipboard::fenced(text.strip_suffix('\n').unwrap_or(&text), "md")
         ))
     }
+    fn preview_screen_text(&self) -> Option<String> {
+        use crate::commands::tree::tui::theme::{PaletteName, Theme, Tier};
+        let selection = self.selection()?;
+        if self.edit_range().is_empty() || self.line_count() == 0 {
+            return None;
+        }
+        let tier = self.viewport_width.tier.unwrap_or(Tier::T3);
+        let theme = Theme::new(PaletteName::MisanthropicDark, tier);
+        let end_row = if selection.end.0 > selection.start.0 && selection.end.1 == 0 {
+            selection.end.0 - 1
+        } else {
+            selection.end.0
+        }
+        .min(self.line_count() - 1);
+        let mut lines = Vec::new();
+        for row in selection.start.0..=end_row {
+            let line = self.line_text(row);
+            let len = line.chars().count();
+            let col_start = if row == selection.start.0 {
+                selection.start.1.min(len)
+            } else {
+                0
+            };
+            let col_end = if row == selection.end.0
+                && (selection.end.0 == selection.start.0 || selection.end.1 > 0)
+            {
+                selection.end.1.min(len)
+            } else {
+                len
+            };
+            if let Some(block) = self.fences.block(row) {
+                if row == block.start || row + 1 == block.end {
+                    continue;
+                }
+                lines.push(
+                    line.chars()
+                        .skip(col_start)
+                        .take(col_end.saturating_sub(col_start))
+                        .collect(),
+                );
+                continue;
+            }
+            let projected = super::body::tokens::project(&line, None, false, &theme);
+            let mut out = String::new();
+            for (span, (base, literal)) in projected.spans.into_iter().zip(projected.origins) {
+                if literal {
+                    for (idx, ch) in span.content.chars().enumerate() {
+                        if (col_start..col_end).contains(&(base + idx)) {
+                            out.push(ch);
+                        }
+                    }
+                } else if (col_start..col_end).contains(&base) {
+                    out.push_str(&span.content);
+                }
+            }
+            lines.push(out);
+        }
+        let joined = lines.join("\n");
+        (!joined.trim().is_empty()).then_some(joined)
+    }
     pub(crate) fn quote_preview(&mut self, pocket: bool) {
         if let Some(text) = self.preview_text() {
             self.transfer.quote = Some((pocket, text))
@@ -140,20 +200,28 @@ impl MarkdownEditor {
     }
     pub(super) fn preview_key(&mut self, k: KeyEvent) -> bool {
         if self.mode != PreviewMode::Reading
-            || !k.modifiers.is_empty()
+            || !(k.modifiers - KeyModifiers::SHIFT).is_empty()
             || self.selection().is_none()
         {
             return false;
         }
+        let shifted = k.modifiers.contains(KeyModifiers::SHIFT);
         match k.code {
-            KeyCode::Char('d' | 'в' | 'В') => self.quote_preview(true),
-            KeyCode::Char('w' | 'ц' | 'Ц') => self.quote_preview(false),
-            KeyCode::Char('c' | 'с' | 'С') => {
-                if let Some(text) = self.preview_text() {
+            KeyCode::Char('d' | 'D' | 'в' | 'В') if !shifted => self.quote_preview(true),
+            KeyCode::Char('w' | 'W' | 'ц' | 'Ц') if !shifted => self.quote_preview(false),
+            KeyCode::Char('c' | 'C' | 'с' | 'С') => {
+                let screen = shifted || matches!(k.code, KeyCode::Char('C' | 'С'));
+                let text = if screen {
+                    self.preview_screen_text()
+                } else {
+                    self.preview_text()
+                };
+                if let Some(text) = text {
+                    self.clipboard = text.clone();
                     let _ = clipboard::write(&text);
                 }
             }
-            KeyCode::Esc => self.selection_anchor = None,
+            KeyCode::Esc if !shifted => self.selection_anchor = None,
             _ => return false,
         }
         true
@@ -269,4 +337,130 @@ fn reading_quote() {
         e.take_preview_quote(),
         Some((false, "test.md:1-2\n```md\nA\nB\n```".into()))
     );
+}
+#[test]
+fn reading_selection_strip_and_shift_c_screen_copy() {
+    use crate::commands::tree::tui::{
+        settings::page_prefs::{PagePrefs, StatusBarMode},
+        theme::{PaletteName, Theme, Tier},
+        ui::editor_chrome::{
+            glyphs::ChromeGlyphs,
+            status_bar::{StatusBar, draw_status_bar},
+        },
+    };
+    use ratatui_core::{buffer::Buffer, layout::Rect};
+
+    for (lang, expected, expected_t0) in [
+        (
+            UiLang::Ru,
+            "В — в Карман · Ц — цитировать · С — копировать · Shift+С — как на экране",
+            "В - в Карман - Ц - цитировать - С - копировать - Shift+С - как на экране",
+        ),
+        (
+            UiLang::En,
+            "d Pocket · w quote · c copy · Shift+C screen copy",
+            "d Pocket - w quote - c copy - Shift+C screen copy",
+        ),
+    ] {
+        let mut e = MarkdownEditor::new(
+            "# Search\n\nCheck **retry** and [guide](https://example.org).",
+            "guide.md",
+            lang,
+        );
+        e.set_page(&PagePrefs::default(), None, None);
+        e.set_mode(PreviewMode::Reading);
+        assert!(
+            !e.page_contribution()
+                .status_segments()
+                .iter()
+                .any(|s| s.id == "reading.selection")
+        );
+
+        e.selection_anchor = Some((0, 0));
+        e.cursor_row = 2;
+        e.cursor_col = e.line_text(2).chars().count();
+
+        let segments = e.page_contribution().status_segments();
+        let seg = segments
+            .iter()
+            .find(|s| s.id == "reading.selection")
+            .expect("missing reading.selection segment");
+        assert_eq!(seg.label, expected);
+        assert_eq!(
+            e.reading_selection_strip(true).as_deref(),
+            Some(expected_t0)
+        );
+
+        // Verify 120-column Tab-2 EditorShell StatusBar renders the full strip without clipping.
+        let area = Rect::new(0, 0, 120, 1);
+        let mut buf = Buffer::empty(area);
+        let prefs = PagePrefs::default();
+        draw_status_bar(
+            area,
+            &StatusBar {
+                read_only: true,
+                file_name: Some("guide.md".into()),
+                dirty: false,
+                ribbon_hidden: false,
+                mode: StatusBarMode::Word,
+                lang,
+                glyphs: ChromeGlyphs::for_config(Tier::T3, prefs.shell.icons, false),
+                line: 3,
+                column: 19,
+                heading: Some((1, 1)),
+                words: 8,
+                selected_words: Some(6),
+                telegram: None,
+                encoding: "UTF-8",
+                eol: "LF",
+                show_all: false,
+                no_wrap: false,
+                unlocked: false,
+                width: 78,
+                effective_width: 78,
+                chrome_hint: None,
+                transient_notice: None,
+                char_under_caret: None,
+            },
+            e.page_contribution(),
+            &Theme::new(PaletteName::RosePine, Tier::T3),
+            &mut buf,
+        );
+        let rendered: String = buf.content.iter().map(|c| c.symbol()).collect();
+        assert!(rendered.contains(expected), "{rendered}");
+
+        // Verify standalone T0 status rendering uses ASCII '-' separators.
+        let mut standalone = MarkdownEditor::new("Check **retry**", "guide.md", lang);
+        standalone.set_mode(PreviewMode::Reading);
+        standalone.selection_anchor = Some((0, 0));
+        standalone.cursor_col = 15;
+        let full = Rect::new(0, 0, 120, 12);
+        let mut t0_buf = Buffer::empty(full);
+        standalone.render(
+            full,
+            &mut t0_buf,
+            &Theme::new(PaletteName::RosePine, Tier::T0),
+        );
+        let t0_text: String = t0_buf.content.iter().map(|c| c.symbol()).collect();
+        assert!(t0_text.contains(expected_t0), "{t0_text}");
+
+        // Verify plain `c` copies fenced Markdown citation while `Shift+C`/`Shift+С` copies screen text.
+        e.handle_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE));
+        assert!(
+            e.clipboard.starts_with("guide.md:1-3\n```md\n"),
+            "{}",
+            e.clipboard
+        );
+
+        for key in [
+            KeyEvent::new(KeyCode::Char('C'), KeyModifiers::SHIFT),
+            KeyEvent::new(KeyCode::Char('c'), KeyModifiers::SHIFT),
+            KeyEvent::new(KeyCode::Char('С'), KeyModifiers::SHIFT),
+            KeyEvent::new(KeyCode::Char('с'), KeyModifiers::SHIFT),
+        ] {
+            e.clipboard.clear();
+            e.handle_key(key);
+            assert_eq!(e.clipboard, "Search\n\nCheck retry and guide.");
+        }
+    }
 }

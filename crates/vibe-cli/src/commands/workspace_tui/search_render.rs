@@ -77,7 +77,13 @@ pub(super) fn draw_with_hits(
     ])
     .areas(padded);
     let ascii = theme.tier() == crate::commands::tree::tui::theme::Tier::T0;
-    let display = |s: String| if ascii { s.replace('·', "|") } else { s };
+    let display = |s: String| {
+        if ascii {
+            s.replace('·', "|").replace('—', "-")
+        } else {
+            s
+        }
+    };
     let button = display(lang.tr("[Shortcuts · F2]", "[Клавиши · F2]").into());
     let [query, shortcut] = Layout::horizontal([
         Constraint::Min(0),
@@ -198,12 +204,13 @@ pub(super) fn draw_with_hits(
                 item.category,
                 Category::Log | Category::Clip | Category::Agents
             ) {
-                return format!(
-                    "{}  {}: {}",
-                    super::agents_search::hint(lang),
-                    if ascii { "Right" } else { "→" },
-                    lang.tr("actions, to Message", "действия, в сообщение")
-                );
+                let actions = match (lang, ascii) {
+                    (UiLang::Ru, true) => "Вправо — действия, в сообщение",
+                    (UiLang::Ru, false) => "→: действия, в сообщение",
+                    (UiLang::En, true) => "Right: actions, to Message",
+                    (UiLang::En, false) => "→: actions, to Message",
+                };
+                return format!("{}  {actions}", super::agents_search::hint(lang));
             }
             target_hint(&item.target, lang)
         })

@@ -278,14 +278,8 @@ impl MarkdownEditor {
         if self.transfer.copied.is_some() {
             spans.push(Span::styled(l.tr("Copied  ", "Скопировано  "), theme.dim()));
         }
-        if self.mode == PreviewMode::Reading && self.selection().is_some() {
-            spans.push(Span::styled(
-                l.tr(
-                    "D Pocket | W Quote | C Copy  ",
-                    "В в Карман | Ц цитировать | С копировать  ",
-                ),
-                theme.dim(),
-            ));
+        if let Some(strip) = self.reading_selection_strip(theme.tier().uses_ascii_frames()) {
+            spans.push(Span::styled(format!("{strip}  "), theme.dim()));
         }
         if let Some(message) = self.page.message {
             spans.push(Span::styled(format!("{message}  "), theme.dim()));

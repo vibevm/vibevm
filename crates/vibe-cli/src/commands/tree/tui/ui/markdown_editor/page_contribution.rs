@@ -207,25 +207,35 @@ impl EditorShellContribution for MarkdownEditor {
                 action: None,
             });
         }
-        let labels = [
-            self.lang.tr("Read", "Чтение"),
-            self.lang.tr("Live", "Живой"),
-            self.lang.tr("Source", "Исходник"),
-            self.lang.tr("Split", "Рядом"),
-        ];
-        let active = match self.mode {
-            PreviewMode::Reading => 0,
-            PreviewMode::Live => 1,
-            PreviewMode::Source => 2,
-            PreviewMode::Split => 3,
-        };
-        segments.push(StatusSegment {
-            label: labels.join(" "),
-            compact: Some(labels[active].into()),
-            id: "modes",
-            drop_rank: drop_rank::MODES,
-            action: None,
-        });
+        if let Some(strip) = self.reading_selection_strip(false) {
+            segments.push(StatusSegment {
+                id: "reading.selection",
+                label: strip.clone(),
+                compact: Some(strip),
+                drop_rank: drop_rank::NEVER,
+                action: None,
+            });
+        } else {
+            let labels = [
+                self.lang.tr("Read", "Чтение"),
+                self.lang.tr("Live", "Живой"),
+                self.lang.tr("Source", "Исходник"),
+                self.lang.tr("Split", "Рядом"),
+            ];
+            let active = match self.mode {
+                PreviewMode::Reading => 0,
+                PreviewMode::Live => 1,
+                PreviewMode::Source => 2,
+                PreviewMode::Split => 3,
+            };
+            segments.push(StatusSegment {
+                label: labels.join(" "),
+                compact: Some(labels[active].into()),
+                id: "modes",
+                drop_rank: drop_rank::MODES,
+                action: None,
+            });
+        }
         segments.extend(self.page.chrome.caret.clone());
         segments.extend(self.page.chrome.segment.clone());
         segments
@@ -245,5 +255,25 @@ impl EditorShellContribution for MarkdownEditor {
             label: label.into(),
         })
         .collect()
+    }
+}
+
+impl MarkdownEditor {
+    pub(crate) fn reading_selection_strip(&self, ascii: bool) -> Option<String> {
+        if self.mode != PreviewMode::Reading
+            || self.selection().is_none()
+            || self.edit_range().is_empty()
+        {
+            return None;
+        }
+        let strip = self.lang.tr(
+            "d Pocket · w quote · c copy · Shift+C screen copy",
+            "В — в Карман · Ц — цитировать · С — копировать · Shift+С — как на экране",
+        );
+        Some(if ascii {
+            strip.replace(['—', '·'], "-")
+        } else {
+            strip.to_owned()
+        })
     }
 }

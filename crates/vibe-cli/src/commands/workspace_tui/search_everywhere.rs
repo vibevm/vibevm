@@ -545,3 +545,49 @@ mod tests;
 
 #[cfg(test)]
 mod registry_tests;
+
+#[cfg(test)]
+#[test]
+fn ru_t0_log_and_clip_footer_uses_vpravo_without_english_right() {
+    use crate::commands::{
+        tg_i18n::UiLang,
+        tree::tui::theme::{PaletteName, Theme, Tier},
+    };
+    use ratatui_core::{buffer::Buffer, layout::Rect};
+    let mut state = SearchState::default();
+    let id = super::agents_search::Identity {
+        host: "local".into(),
+        worktree: "wt".into(),
+        group: "g".into(),
+        tab: "t".into(),
+        agent: "a1".into(),
+        session: None,
+    };
+    state
+        .content
+        .logs
+        .push(super::search_log::log(id, "s1", 1, "search".into()));
+    state
+        .content
+        .clips
+        .push(super::search_clip::clip(None, None, "search".into()));
+    state.open(Screen::Agents, false, vec![]);
+    for ch in "search".chars() {
+        state.handle(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE));
+    }
+    let t0 = Theme::new(PaletteName::RosePine, Tier::T0);
+    let draw = |state: &SearchState, lang| {
+        let mut buf = Buffer::empty(Rect::new(0, 0, 120, 36));
+        super::search_render::draw(buf.area, &mut buf, state, &t0, lang);
+        buf.content.iter().map(|c| c.symbol()).collect::<String>()
+    };
+    for cat in [Category::Log, Category::Clip] {
+        state.mouse_tab(state.tabs.iter().position(|t| *t == Some(cat)).unwrap());
+        let ru = draw(&state, UiLang::Ru);
+        assert!(
+            ru.contains("Вправо - действия") && !ru.contains("Right:"),
+            "{ru}"
+        );
+        assert!(draw(&state, UiLang::En).contains("Right: actions"));
+    }
+}
