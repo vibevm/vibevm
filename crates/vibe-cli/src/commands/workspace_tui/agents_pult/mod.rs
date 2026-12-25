@@ -3,10 +3,12 @@
 #![allow(dead_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A08-pult-and-sets#rail");
 pub mod consent_modal;
+mod desk;
 mod filter;
 pub mod new_dialog;
 pub(super) mod overlays;
 mod panels;
+mod popups;
 mod rail;
 mod sets_ui;
 mod stage;
@@ -135,8 +137,25 @@ impl Pult {
     }
     fn project(&self, rows: &[AgentStatusRecord]) -> VisibleGroups<'_> {
         let matches = filter::matches(&self.query, rows, &self.info);
-        self.sets
-            .resolve_visible_groups(&self.view, rows, |m| matches(m))
+        let mut v = self
+            .sets
+            .resolve_visible_groups(&self.view, rows, |m| matches(m));
+        // Keep cards in pane order while the stage owns focus. Navigation and
+        // rendering consume the same projection, including the mini-rail.
+        if self.stage.activated && !self.stage.layout.rail {
+            for group in v.groups.values_mut() {
+                group.sort_by_key(|m| {
+                    self.stage
+                        .layout
+                        .view
+                        .slots
+                        .iter()
+                        .find_map(|(&slot, id)| (id == m).then_some(slot))
+                        .unwrap_or(u32::MAX)
+                });
+            }
+        }
+        v
     }
     fn sync(&mut self, rows: &[AgentStatusRecord]) -> Vec<SetMember> {
         let v = self.project(rows);
@@ -204,44 +223,58 @@ impl Pult {
             self.selection = Some(id.clone());
         }
         self.sync(rows);
-        let wide = a.width >= 100;
-        let w = if a.width < 75 {
-            a.width.saturating_sub(40)
+        let a = sets_ui::strip(self, &mut p, a, rows);
+        let live = desk::active(self, a);
+        let grid = live && desk::grid(self);
+        let a = if live {
+            desk::chrome(self, &mut p, a, rows)
         } else {
-            a.width.min(if wide { 35 } else { 30 })
+            a
         };
-        let mut left = Rect::new(a.x, a.y, w.saturating_sub(1), a.height);
+        let wide = a.width >= 100;
+        let w = if grid {
+            6
+        } else if a.width < 75 {
+            a.width.saturating_sub(40)
+        } else if live && wide {
+            32
+        } else if wide {
+            35
+        } else {
+            30
+        };
         let right = Rect::new(a.x + w, a.y, a.width - w, a.height);
-        let full_overlay = self.stage.page.is_some()
-            || self.stage.recovery.is_some()
-            || self
-                .stage
-                .dialog
-                .as_ref()
-                .is_some_and(|d| d.destructive().is_none());
-        panels::draw(self, &mut p, right, a, rows);
-        if !full_overlay {
-            left.height = self.stage.rail_height;
-            if w > 0 {
+        let left = Rect::new(a.x, a.y, w.saturating_sub(u16::from(!live)), a.height);
+        panels::draw(self, &mut p, right, a, rows, live);
+        if self.stage.page.is_none() && self.stage.recovery.is_none() {
+            let left = Rect {
+                height: self.stage.rail_height,
+                ..left
+            };
+            if !live && w > 0 {
                 let divider = p.style(if self.stage.agent {
                     Role::Gold
                 } else {
                     Role::Iris
                 });
-                for y in a.y..a.y + left.height {
+                for y in a.y..left.bottom() {
                     p.buf
                         .set_string(left.right(), y, p.glyph("|", "│"), divider);
                 }
             }
-            let full_footer = left.width < 36
+            if grid {
+                desk::mini(self, &mut p, left, rows)
+            } else {
+                rail::draw(self, &mut p, left, rows, wide, live);
+            }
+            if !live
+                && left.width < 36
                 && a.width >= 36
                 && self.view == View::All
                 && (self.stage.activated || self.stage.message.is_some())
-                && left.height > 2;
-
-            rail::draw(self, &mut p, left, rows, wide);
-            if full_footer {
-                let line = Rect::new(a.x, a.y + left.height - 1, a.width, 1);
+                && left.height > 2
+            {
+                let line = Rect::new(a.x, left.bottom() - 1, a.width, 1);
                 p.clear(line);
                 p.line(
                     line,
@@ -250,6 +283,7 @@ impl Pult {
                     p.style(Role::Iris),
                 );
             }
+            overlays::draw_popups(self, &mut p, right, a);
         }
         if let Some(d) = &self.new_dialog {
             d.draw(&mut p, a)
@@ -461,3 +495,6 @@ mod vis1a_frames;
 
 #[cfg(test)]
 mod vis1a_ext_frames;
+
+#[cfg(test)]
+mod vis1b_pult_frames;

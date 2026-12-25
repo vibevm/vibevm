@@ -4,13 +4,11 @@ use super::super::agents_bridge::format_agent_detail;
 use super::*;
 pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord]) {
     let iris = p.style(Role::Iris);
-    for y in 0..a.height {
-        p.line(a, y as usize, "│", iris)
-    }
+
     let a = Rect::new(
-        a.x.saturating_add(2),
+        a.x.saturating_add(1),
         a.y,
-        a.width.saturating_sub(2),
+        a.width.saturating_sub(1),
         a.height,
     );
     let Some(m) = s.selected() else {
@@ -118,7 +116,7 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord])
     );
     p.line(
         a,
-        h - 1,
+        h.saturating_sub(1),
         p.tr("Enter — enter agent", "Enter — войти в агента"),
         iris,
     );

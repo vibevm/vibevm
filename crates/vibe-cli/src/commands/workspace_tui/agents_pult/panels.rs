@@ -2,11 +2,24 @@
 use super::super::agents_stage::{Request, Stage, layout::Preset};
 use super::*;
 
-pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[AgentStatusRecord]) {
+pub(super) fn draw(
+    s: &mut Pult,
+    p: &mut Paint,
+    r: Rect,
+    all: Rect,
+    rows: &[AgentStatusRecord],
+    live: bool,
+) {
     let pult_depth = s.depth;
     let st = &mut s.stage;
-    st.presets_rect = None;
-    st.layout.toggle = Rect::default();
+    st.layout.framed = true;
+    st.presets_rect = live.then_some(Rect::default());
+    st.layout.toggle = if live {
+        let w = if st.ru { 13 } else { 12 } + if p.ascii { 2 } else { 0 };
+        Rect::new(all.right() - w, all.bottom() + 1, w, 1)
+    } else {
+        Rect::default()
+    };
     st.rail_height = all.height;
     st.layout.dividers.clear();
     st.ru = matches!(p.lang, UiLang::Ru);
@@ -22,6 +35,9 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
         r.width,
         r.height.saturating_sub(2),
     );
+    if live {
+        st.layout.area = r;
+    }
     let iris = p.style(if st.agent { Role::Gold } else { Role::Iris });
     let normal = p.theme.text();
     if let Some(recovery) = &st.recovery {
@@ -40,89 +56,83 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
         return;
     }
     if st.activated || !st.layout.view.slots.is_empty() {
-        let label = match st.layout.view.preset {
-            Preset::Focus => p.tr("Focus", "Фокус"),
-            Preset::Pair(axis) => {
-                if axis.map_or(r.width >= 160, |a| {
-                    a == super::super::agents_stage::layout::Axis::Across
-                }) {
-                    p.tr("Pair · [side] / stack", "Пара · [рядом] / стопкой")
-                } else {
-                    p.tr("Pair · side / [stack]", "Пара · рядом / [стопкой]")
+        if !live {
+            let label = match st.layout.view.preset {
+                Preset::Focus => p.tr("Focus", "Фокус"),
+                Preset::Pair(axis) => {
+                    if axis.map_or(r.width >= 160, |a| {
+                        a == super::super::agents_stage::layout::Axis::Across
+                    }) {
+                        p.tr("Pair · [side] / stack", "Пара · [рядом] / стопкой")
+                    } else {
+                        p.tr("Pair · side / [stack]", "Пара · рядом / [стопкой]")
+                    }
                 }
-            }
-            Preset::Main(_) => p.tr("Main", "Главный"),
-            Preset::Grid(_) => p.tr("Grid", "Сетка"),
-            Preset::Custom => p.tr("Custom layout", "Своя раскладка"),
-        };
-        let header = if st.agent {
-            let prefix = if st.layout.zoomed() {
-                p.tr("Zoomed", "Развёрнуто")
-            } else {
-                label
+                Preset::Main(_) => p.tr("Main", "Главный"),
+                Preset::Grid(_) => p.tr("Grid", "Сетка"),
+                Preset::Custom => p.tr("Custom layout", "Своя раскладка"),
             };
-            let hint = if st.pass_all {
-                p.tr(
-                    "Agent · Pass-through · F12 to unlock",
-                    "Агент · Проброс · F12 — вернуть внешний",
+            let header = if st.agent {
+                let prefix = if st.layout.zoomed() {
+                    p.tr("Zoomed", "Развёрнуто")
+                } else {
+                    label
+                };
+                let hint = if st.pass_all {
+                    p.tr(
+                        "Agent · Pass-through · F12 to unlock",
+                        "Агент · Проброс · F12 — вернуть внешний",
+                    )
+                } else {
+                    p.tr("Agent · Ctrl+] to Desk", "Агент · Ctrl+] — к пульту")
+                };
+                format!("{prefix} · {hint}")
+            } else if st.layout.zoomed() {
+                format!(
+                    "{} · {label}",
+                    p.tr("Zoomed · Z — restore", "Развёрнуто · Z — вернуть")
                 )
             } else {
-                p.tr("Agent · Ctrl+] to Desk", "Агент · Ctrl+] — к пульту")
+                format!(
+                    "{label} · {} · Ctrl+E · Z · Shift+F10",
+                    p.tr("Desk · V View", "Пульт · V Вид")
+                )
             };
-            format!("{prefix} · {hint}")
-        } else if st.layout.zoomed() {
-            format!(
-                "{} · {label}",
-                p.tr("Zoomed · Z — restore", "Развёрнуто · Z — вернуть")
-            )
-        } else {
-            format!(
-                "{label} · {} · Ctrl+E · Z · Shift+F10",
-                p.tr("Desk · V View", "Пульт · V Вид")
-            )
-        };
-        let header = if !st.agent {
-            use unicode_width::UnicodeWidthStr;
-            let presets = p.tr("Presets", "Заготовки");
-            let prefix = format!("{header} · ");
-            if r.height > 0 {
-                let pre_w =
-                    super::super::agents_bridge::display_text(&prefix, p.ascii, p.lang).width();
-                let lbl_w =
-                    super::super::agents_bridge::display_text(presets, p.ascii, p.lang).width();
-                let rw = usize::from(r.width);
-                let x = r.x.saturating_add(pre_w.min(rw) as u16);
-                let w = lbl_w.min(rw.saturating_sub(pre_w)) as u16;
-                st.presets_rect = Some(Rect::new(x, r.y, w, 1));
-            }
-            format!("{prefix}{presets}")
-        } else {
-            header
-        };
-        p.line(r, 0, header, iris);
+            let header = if !st.agent {
+                use unicode_width::UnicodeWidthStr;
+                let presets = p.tr("Presets", "Заготовки");
+                let prefix = format!("{header} · ");
+                if r.height > 0 {
+                    let pre_w =
+                        super::super::agents_bridge::display_text(&prefix, p.ascii, p.lang).width();
+                    let lbl_w =
+                        super::super::agents_bridge::display_text(presets, p.ascii, p.lang).width();
+                    let rw = usize::from(r.width);
+                    let x = r.x.saturating_add(pre_w.min(rw) as u16);
+                    let w = lbl_w.min(rw.saturating_sub(pre_w)) as u16;
+                    st.presets_rect = Some(Rect::new(x, r.y, w, 1));
+                }
+                format!("{prefix}{presets}")
+            } else {
+                header
+            };
+            p.line(r, 0, header, iris);
+        }
         let previous = std::mem::take(&mut st.sizes);
         for (slot, mut cell) in st.layout.render_cells() {
-            if cell.right() < st.layout.area.right() && cell.width > 0 {
-                cell.width -= 1;
-                for y in cell.y..cell.bottom() {
-                    p.buf
-                        .set_string(cell.right(), y, p.glyph("|", "│"), p.theme.dim());
-                }
-            }
-            if cell.bottom() < st.layout.area.bottom() && cell.height > 0 {
-                cell.height -= 1;
-                p.buf.set_string(
-                    cell.x,
-                    cell.bottom(),
-                    p.glyph("-", "─").repeat(cell.width as usize),
-                    p.theme.dim(),
-                );
-            }
             if cell.is_empty() {
                 continue;
             }
             let focus = slot == st.layout.view.focus && !st.layout.rail;
             let style = if focus { iris } else { p.theme.dim() };
+            let id = st.layout.view.slots.get(&slot);
+            let body = desk::frame(
+                p, cell, slot, focus, st, id, rows, &s.info, s.now_ms, pult_depth,
+            );
+            if body.is_empty() {
+                continue;
+            }
+            cell = body;
             let marker = if focus { ">" } else { " " };
             let Some(id) = st.layout.view.slots.get(&slot) else {
                 p.line(
@@ -143,44 +153,6 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
                 p.line(cell, 0, &id.key().id, style);
                 continue;
             };
-            let title = if session.title.is_empty() {
-                &id.key().id
-            } else {
-                &session.title
-            };
-            let depth = pane_depth_tag(pult_depth, Some(session));
-            p.line(cell, 0, format!("{marker}{slot}{depth} · {title}"), style);
-            if !session.queue.is_empty() {
-                p.line(
-                    cell,
-                    0,
-                    format!(
-                        "{marker}{slot}{depth} · {}: {} · {title}",
-                        p.tr("queued", "в очереди"),
-                        session.queue.len()
-                    ),
-                    style,
-                );
-            }
-            if !session.delivery_notice.is_empty() {
-                p.line(
-                    cell,
-                    0,
-                    format!(
-                        "{marker}{slot}{depth} · {} · {title}",
-                        session.delivery_notice
-                    ),
-                    style,
-                );
-            }
-            if let Some((_, strip, _)) = &session.consent {
-                p.line(
-                    cell,
-                    0,
-                    format!("{strip:<width$}", width = cell.width as usize),
-                    iris,
-                );
-            }
             if session.sleeping {
                 p.line(
                     cell,
@@ -200,7 +172,7 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
                 }
                 continue;
             }
-            let mut body = Rect::new(cell.x, cell.y + 1, cell.width, cell.height - 1);
+            let mut body = cell;
             if let Some(find) = &session.display.find
                 && body.height >= 3
             {
@@ -247,6 +219,9 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
         stage::draw(s, p, r, rows)
     }
     let st = &mut s.stage;
+    if live {
+        return;
+    }
     let switch = match (p.ascii, st.agent) {
         (true, true) => p.tr("Desk | [Agent]", "Пульт | [Агент]"),
         (true, false) => p.tr("[Desk] | Agent", "[Пульт] | Агент"),
@@ -354,7 +329,6 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
             }
         }
     }
-    overlays::draw_popups(s, p, r, all);
 }
 
 pub(super) fn pane_depth_tag(

@@ -4,7 +4,7 @@ use super::*;
 use crate::commands::tree::tui::theme::PaletteName;
 use AttentionState::*;
 use PultAction as A;
-fn rows(n: usize) -> Vec<AgentStatusRecord> {
+pub(super) fn rows(n: usize) -> Vec<AgentStatusRecord> {
     let mut engine = StatusEngine::default();
     engine.register(
         PaneOwner {
@@ -202,7 +202,7 @@ fn selector_and_inner_escape() {
     let id = s.sets.create("Team").unwrap();
     s.sets.add(&id, SetMember::agent(&r[0])).unwrap();
     let f = frame(&mut s, &r, 120, Tier::T3, UiLang::Ru);
-    assert!(f.contains("★ Закреплённые") && f.contains("★ TEAM") && f.contains("ЖДУТ ВАС 0"));
+    assert!(f.contains("★ Закреплённые") && f.contains("★ TEAM") && !f.contains("ЖДУТ ВАС 0"));
     key(&mut s, &r, K::Char(']'));
     assert!(frame(&mut s, &r, 120, Tier::T3, UiLang::Ru).contains("Вне подборки: 1 ждёт"));
     key(&mut s, &r, K::Tab);

@@ -3,11 +3,13 @@ specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A08-pul
 use super::super::agents_bridge::format_agent_detail;
 use super::*;
 use RailGroup::*;
+#[path = "cards.rs"]
+mod cards;
 fn color(g: RailGroup) -> Role {
     match g {
         WaitingForYou => Role::Love,
-        ReadyForReview => Role::Foam,
-        Working => Role::Gold,
+        ReadyForReview => Role::Success,
+        Working => Role::Foam,
         Finished => Role::Muted,
     }
 }
@@ -21,46 +23,48 @@ struct Line {
     wait: Option<SetMember>,
     tick: bool,
 }
-pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord], wide: bool) {
+pub(super) fn draw(
+    s: &Pult,
+    p: &mut Paint,
+    a: Rect,
+    rows: &[AgentStatusRecord],
+    wide: bool,
+    live: bool,
+) {
     if a.height < 2 {
         return;
     }
     let ru = p.lang == UiLang::Ru;
     let v = s.project(rows);
     let iris = p.style(Role::Iris);
-    let mut selector = format!("{} {}", p.tr("View:", "Видно:"), p.tr("All", "Все"));
-    for set in s.sets.sets() {
-        let name = set.title(ru);
-        if s.view == View::OnlySet(set.id.clone()) {
-            selector = format!("{} [★ {name}]", p.tr("View:", "Видно:"));
-            break;
+    if live {
+        desk::roster(p, a, desk::total(s, &v), v.waiting);
+    } else {
+        let mut selector = format!("{} {}", p.tr("View:", "Видно:"), p.tr("All", "Все"));
+        for set in s.sets.sets() {
+            let name = set.title(ru);
+            if s.view == View::OnlySet(set.id.clone()) {
+                selector = format!("{} [★ {name}]", p.tr("View:", "Видно:"));
+                break;
+            }
+            selector.push_str(&format!(" · ★ {name}"))
         }
-        selector.push_str(&format!(" · ★ {name}"))
-    }
-    p.line(a, 0, selector, iris);
-    p.line(
-        a,
-        1,
-        format!(
-            "{}   {} · {} {}",
-            p.tr("Roster", "Состав"),
-            v.total.saturating_sub(
-                v.groups
-                    .get(&Finished)
-                    .into_iter()
-                    .flatten()
-                    .filter(|id| s
-                        .stage
-                        .sessions
-                        .get(id)
-                        .is_some_and(|session| session.hosted && session.ended))
-                    .count()
+        if s.view == View::All {
+            p.line(a, 0, selector, iris);
+        }
+        p.line(
+            a,
+            1,
+            format!(
+                "{}   {} · {} {}",
+                p.tr("Roster", "Состав"),
+                desk::total(s, &v),
+                v.waiting,
+                p.tr("waiting", waiting_verb(v.waiting))
             ),
-            v.waiting,
-            p.tr("waiting", waiting_verb(v.waiting))
-        ),
-        p.theme.title(),
-    );
+            p.theme.title(),
+        );
+    }
     let marker = |folded| {
         if folded {
             p.glyph("+", "▸")
@@ -147,6 +151,9 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
     let mut pos = 0;
     let mut focus = 0;
     for (text, role, collapsed, items) in sections {
+        if items.is_empty() {
+            continue;
+        }
         lines.push(Line {
             text,
             timed: None,
@@ -238,7 +245,11 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
                 } else {
                     r.owner.provider.map_or("", Tier1Agent::slug)
                 };
-                let mark = if r.unseen { p.glyph("*", "●") } else { "" };
+                let mark = if r.unseen && p.ascii && label.group == Working {
+                    "*"
+                } else {
+                    ""
+                };
                 let failed = r.attention_state == AttentionState::Failed;
                 let suffix = if failed && !wide {
                     state
@@ -323,6 +334,10 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
                 })
             }
         }
+    }
+    if live && wide && !s.search && s.query.is_empty() && lines.len() + 4 <= a.height as usize {
+        cards::draw(s, p, a, &lines);
+        return;
     }
     let h = a.height as usize;
     let overflow = lines.len() + 3 > h;
@@ -460,7 +475,16 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
             p.tr("show a", "показать a")
         )
     };
-    p.line(a, h - 1, foot, iris)
+    p.line(
+        a,
+        h - 1,
+        foot,
+        if s.view == View::All {
+            iris
+        } else {
+            p.style(Role::Love)
+        },
+    )
 }
 
 pub(super) fn all_footer(p: &Paint, width: u16) -> &'static str {
@@ -541,7 +565,7 @@ fn fit_timed_row(
     format!("{lead}{middle}{tail}")
 }
 
-fn waiting_verb(n: usize) -> &'static str {
+pub(super) fn waiting_verb(n: usize) -> &'static str {
     if n % 10 == 1 && n % 100 != 11 {
         "ждёт"
     } else {

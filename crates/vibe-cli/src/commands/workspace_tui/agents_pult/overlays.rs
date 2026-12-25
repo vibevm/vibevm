@@ -85,6 +85,9 @@ pub(super) fn draw_popups(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect) {
         if d.destructive().is_some() {
             return;
         }
+        if popups::draw(st, p, all) {
+            return;
+        }
         let rows = d
             .rows
             .iter()

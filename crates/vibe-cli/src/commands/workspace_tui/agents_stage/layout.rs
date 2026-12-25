@@ -81,7 +81,7 @@ impl Preset {
 impl Tree {
     fn min(&self) -> (u16, u16) {
         match self {
-            Leaf(_) => (40, 8),
+            Leaf(_) => (28, 8),
             Split { dir, a, b, .. } => {
                 let (w, h) = a.min();
                 let (x, y) = b.min();
@@ -166,7 +166,7 @@ impl Tree {
                 let across = *dir == Across;
                 let len = if across { r.width } else { r.height };
                 let min = |t: &Tree| if across { t.min().0 } else { t.min().1 };
-                let n = ((len as f32 * ratio).round() as u16).clamp(min(a), len - min(b));
+                let n = ((len as f32 * ratio).floor() as u16).clamp(min(a), len - min(b));
                 let (mut x, mut y) = (r, r);
                 if across {
                     x.width = n;
@@ -237,6 +237,7 @@ pub struct Layout {
     pub dividers: Vec<DividerHit>,
     drag: Option<Drag>,
     pub toggle: Rect,
+    pub framed: bool,
     pub view: View,
     pub area: Rect,
     pub rail: bool,
@@ -250,6 +251,7 @@ impl Default for Layout {
             dividers: vec![],
             drag: None,
             toggle: Rect::default(),
+            framed: false,
             view: Default::default(),
             area: Default::default(),
             rail: true,
@@ -335,7 +337,16 @@ impl Layout {
         }
     }
     pub fn geometry(&self) -> Vec<(SlotId, Rect)> {
-        self.cells(&mut vec![])
+        let mut cells = self.cells(&mut vec![]);
+        // Input and link scans count a title row but not the border or inset.
+        if self.framed {
+            for (_, r) in &mut cells {
+                r.x = r.x.saturating_add(2);
+                r.width = r.width.saturating_sub(4);
+                r.height = r.height.saturating_sub(1);
+            }
+        }
+        cells
     }
     pub fn render_cells(&mut self) -> Vec<(SlotId, Rect)> {
         let mut hits = vec![];

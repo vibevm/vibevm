@@ -189,3 +189,74 @@ impl Manager {
         }
     }
 }
+
+pub(super) fn strip(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord]) -> Rect {
+    let View::OnlySet(id) = &s.view else { return a };
+    let sets = s.sets.sets();
+    let Some((i, set)) = sets.iter().enumerate().find(|(_, b)| &b.id == id) else {
+        return a;
+    };
+    if a.height < 2 {
+        return a;
+    }
+    let n = s.project(rows).outside_set_summary;
+    let title = format!(
+        "★ {} · {} {} {}",
+        set.title(p.lang == UiLang::Ru),
+        i + 1,
+        p.tr("of", "из"),
+        sets.len()
+    );
+    let alert = format!(
+        "{}: {n} {} · A {}",
+        p.tr("Outside set", "Вне подборки"),
+        p.tr("waiting", rail::waiting_verb(n)),
+        p.tr("show", "показать")
+    );
+    let w = if n > 0 {
+        (alert.chars().count() as u16).min(a.width.saturating_sub(12))
+    } else {
+        0
+    };
+    p.line(
+        Rect {
+            width: a.width - w,
+            ..a
+        },
+        0,
+        title,
+        p.theme.role_fg_bold(Role::Iris),
+    );
+    p.line(
+        Rect::new(a.right() - w, a.y, w, 1),
+        0,
+        alert,
+        p.theme.role_fg_bold(Role::Love),
+    );
+    Rect {
+        y: a.y + 1,
+        height: a.height - 1,
+        ..a
+    }
+}
+#[test]
+fn active_set_and_outside_alert_share_row() {
+    let mut s = Pult::default();
+    let rows = tests::rows(3);
+    let id = s.sets.create("Team").unwrap();
+    s.sets.add(&id, SetMember::agent(&rows[2])).unwrap();
+    s.view = View::OnlySet(id);
+    let mut buf = Buffer::empty(Rect::new(0, 0, 120, 26));
+    let t = Theme::new(
+        crate::commands::tree::tui::theme::PaletteName::RosePine,
+        Tier::T3,
+    );
+    let a = buf.area;
+    s.render(&mut buf, a, &t, UiLang::Ru, &rows);
+    let line: String = buf.content[..120].iter().map(|c| c.symbol()).collect();
+    assert!(
+        line.contains("★ Team · 2 из 2") && line.contains("Вне подборки: 2 ждут · A показать"),
+        "{line}"
+    );
+    assert_eq!(buf[(119, 0)].fg, t.color(Role::Love));
+}

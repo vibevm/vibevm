@@ -127,6 +127,11 @@ impl NewDialog {
         }
         cmd
     }
+    fn ready(&self) -> bool {
+        self.check().is_some_and(|c| c.ready)
+            && !self.task.trim().is_empty()
+            && (!matches!(self.source, 1..=3) || !self.from.trim().is_empty())
+    }
     fn allowed(&self) -> bool {
         match self.field {
             2 | 4 => self.source != 4,
@@ -140,11 +145,7 @@ impl NewDialog {
         match k.code {
             K::Esc => return (false, A::None),
             K::F(7) => return (true, A::CopyCommand(self.command())),
-            K::Enter
-                if k.modifiers.intersects(M::CONTROL | M::ALT)
-                    && self.check().is_some_and(|c| c.ready)
-                    && !self.task.trim().is_empty() =>
-            {
+            K::Enter if k.modifiers.intersects(M::CONTROL | M::ALT) && self.ready() => {
                 return (
                     false,
                     A::Launch {
@@ -211,9 +212,20 @@ impl NewDialog {
         (true, A::None)
     }
     pub(super) fn draw(&self, p: &mut Paint, a: Rect) {
-        p.clear(a);
         let iris = p.style(Role::Iris);
-        p.line(a, 0, p.tr("New agent", "Новый агент"), iris);
+        let title = p.tr("New agent", "Новый агент");
+        let a = if a.width >= 50 && a.height >= 18 {
+            let w = a.width.min(104);
+            let h = a.height.min(29);
+            let r = Rect::new(a.x + (a.width - w) / 2, a.y + (a.height - h) / 2, w, h);
+            p.buf.set_style(a, p.theme.dim());
+            popups::panel(p, r, title, "", Role::Muted);
+            Rect::new(r.x + 2, r.y + 1, r.width - 4, r.height - 2)
+        } else {
+            p.clear(a);
+            p.line(a, 0, title, iris);
+            a
+        };
         let wide = a.width >= 100;
         let w = if wide { a.width / 2 } else { a.width };
         let h = a.height as usize;
@@ -270,6 +282,14 @@ impl NewDialog {
             )
         }
         let (badge, style) = match self.check() {
+            Some(c) if c.ready && !self.ready() => (
+                p.tr(
+                    "[ ] Complete required fields",
+                    "[ ] Заполните обязательные поля",
+                )
+                .into(),
+                p.theme.dim(),
+            ),
             Some(c) => (
                 if c.ready {
                     p.tr("[OK] ready", "[OK] готово").into()
@@ -315,11 +335,11 @@ impl NewDialog {
                 "Ctrl+Enter Launch   Alt+Enter Launch and enter",
                 "Ctrl+Enter Запустить   Alt+Enter Запустить и войти",
             ),
-            iris,
+            if self.ready() { iris } else { p.theme.dim() },
         );
         p.line(
             a,
-            h - 1,
+            h.saturating_sub(1),
             p.tr(
                 "F7 Command   Tab Field   Left/Right Choose   Esc Cancel",
                 if p.ascii {
@@ -362,4 +382,26 @@ fn provider_settings_follow_preflight() {
         assert!(d.model_enabled());
         assert_eq!(d.catalog().settings_line(true), None);
     }
+}
+
+#[test]
+fn readiness_requires_fields_and_preflight() {
+    let mut d = NewDialog::default();
+    d.preflight.insert(
+        d.agent(),
+        Preflight {
+            ready: true,
+            model_flag: false,
+            detail: String::new(),
+        },
+    );
+    assert!(!d.ready());
+    d.task = "test".into();
+    assert!(d.ready());
+    d.source = 2;
+    assert!(!d.ready());
+    d.from = "42".into();
+    assert!(d.ready());
+    d.task = "  ".into();
+    assert!(!d.ready());
 }

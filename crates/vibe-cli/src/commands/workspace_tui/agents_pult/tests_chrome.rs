@@ -67,11 +67,12 @@ fn english_desk_labels_and_toggle_hit_width() {
     p.stage.place(id, 1, false);
 
     let t3_desk = render_text(&mut p, &r, 120, Tier::T3, UiLang::En);
-    assert!(t3_desk.contains("Focus · Desk · V View"), "{t3_desk}");
     assert!(
-        t3_desk.contains(
-            "Desk · Agent · Enter — enter agent · 1 2 3 — answer from Desk · Ctrl+] — to Desk"
-        ),
+        t3_desk.contains("Desk | Agent") && t3_desk.contains("auth-retry · opencode"),
+        "{t3_desk}"
+    );
+    assert!(
+        t3_desk.contains("Enter — enter agent · 1 2 3 — answer from Desk · Ctrl+] — to Desk"),
         "{t3_desk}"
     );
     assert!(
@@ -84,11 +85,12 @@ fn english_desk_labels_and_toggle_hit_width() {
     );
 
     let t0_desk = render_text(&mut p, &r, 120, Tier::T0, UiLang::En);
-    assert!(t0_desk.contains("Focus - Desk - V View"), "{t0_desk}");
     assert!(
-        t0_desk.contains(
-            "[Desk] | Agent - Enter - enter agent - 1 2 3 - answer from Desk - Ctrl+] - to Desk"
-        ),
+        t0_desk.contains("[Desk] | Agent") && t0_desk.contains("auth-retry - opencode"),
+        "{t0_desk}"
+    );
+    assert!(
+        t0_desk.contains("Enter - enter agent - 1 2 3 - answer from Desk - Ctrl+] - to Desk"),
         "{t0_desk}"
     );
     assert!(
@@ -285,7 +287,7 @@ fn composer_keeps_rail_footer_non_overlapping_stage_modal_and_localized_copy() {
         "{ru_t3}"
     );
     // A7.4 & B17c: rail card "docs opencode 1:28" is completely unclipped by the modal,
-    // modal borders sit strictly inside Stage (x >= 35), and zero stray '│' appear in Stage below box.
+    // modal borders sit strictly inside Stage (x >= 35), and only the outer pane frame remains below the box.
     assert!(ru_t3.contains("docs opencode 1:28"), "{ru_t3}");
     let lines: Vec<&str> = ru_t3.lines().collect();
     let bottom_border_row = lines
@@ -303,7 +305,7 @@ fn composer_keeps_rail_footer_non_overlapping_stage_modal_and_localized_copy() {
     for line in &lines[bottom_border_row + 1..lines.len() - 1] {
         let stage_slice: String = line.chars().skip(35).collect();
         assert!(
-            !stage_slice.contains('│'),
+            stage_slice.trim_matches('│').matches('│').count() == 0,
             "stray vertical border below composer:\n{ru_t3}"
         );
     }

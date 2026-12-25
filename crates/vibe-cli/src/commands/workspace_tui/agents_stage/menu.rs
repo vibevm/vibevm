@@ -151,38 +151,40 @@ impl Dialog {
         }
     }
     pub fn pane(s: &Session, ru: bool) -> Self {
-        let name = if ru { "Панель" } else { "Pane" };
+        let name = if ru { "Окно" } else { "Pane" };
         let mut d = Self::new(&format!("{name} · {}", s.title));
         for (id, en, label) in [
-            ("pane.copy.clean", "Copy", "Копировать"),
+            ("pane.copy.clean", "Copy selection", "Копировать выделенное"),
+            ("paste", "Paste", "Вставить"),
+            ("selection.pocket", "Save to Pocket", "Взять в Карман"),
+            ("pane.find", "Find in pane", "Найти в окне"),
+            ("stage.pane.zoom", "Zoom pane", "Развернуть окно"),
+            ("stage.pane.side", "Open beside", "Открыть рядом"),
+            ("stage.pane.place", "Move to grid", "Переместить в сетку"),
+            ("rename", "Rename…", "Переименовать…"),
+            ("pane.clear", "Clear screen", "Очистить экран"),
+            ("reset", "Reset terminal", "Сбросить терминал"),
+            ("restart", "Restart terminal…", "Перезапустить терминал…"),
+            ("agents.interrupt", "Interrupt", "Прервать"),
+            ("agents.stop", "Stop agent…", "Остановить агента…"),
             (
                 "pane.copy.screen",
                 "Copy as displayed",
                 "Копировать как на экране",
             ),
             ("message", "Message", "Сообщение"),
-            ("pocket", "Pocket", "Карман"),
             (
                 "send-exit",
                 "Send Ctrl+] to pane",
                 "Передать Ctrl+] в панель",
             ),
-            ("paste", "Paste", "Вставить"),
             ("quick", "Presets", "Заготовки"),
             ("context", "Copy context", "Копировать контекст"),
             ("fork", "Fork to new worktree…", "Ответвить в новое дерево…"),
-            ("stage.pane.place", "Place in pane…", "Поставить в панель…"),
-            ("stage.pane.zoom", "Zoom", "Развернуть"),
             ("stage.pane.remove", "Remove from stage", "Убрать с панели"),
-            ("rename", "Rename", "Переименовать"),
             ("session", "Copy session ID", "Копировать ID сессии"),
             ("agent", "Copy agent ID", "Копировать ID агента"),
             ("slot", "Copy pane ID", "Копировать ID панели"),
-            ("pane.clear", "Clear screen", "Очистить экран"),
-            ("reset", "Reset terminal", "Сбросить терминал"),
-            ("restart", "Restart terminal…", "Перезапустить терминал…"),
-            ("agents.interrupt", "Interrupt", "Прервать"),
-            ("agents.stop", "Stop…", "Остановить…"),
         ] {
             if id == "restart" && !(s.local && s.hosted)
                 || id == "fork" && s.provider.is_none()
@@ -416,6 +418,18 @@ impl Stage {
                     self.layout.rail = false
                 }
             }
+            Item::Action("pane.find") => {
+                self.find_key(KeyEvent::new(K::F(7), M::NONE));
+            }
+            Item::Action("selection.pocket") => {
+                self.selection_key(KeyEvent::new(K::Char('d'), M::NONE));
+            }
+            Item::Action("stage.pane.side") => {
+                if self.layout.view.preset == Preset::Focus {
+                    self.layout.preset(Preset::Pair(Some(layout::Axis::Across)));
+                }
+                self.action("stage.pane.place", None);
+            }
             Item::Action(name) => self.action(name, None),
             _ => (),
         }
@@ -482,14 +496,33 @@ impl Stage {
         } else if !d.rows.is_empty() {
             let n = d.rows.len();
             match k.code {
+                K::Left if matches!(d.rows[d.index].1, Item::Layout(_)) => {
+                    d.index = d.index.saturating_sub(1)
+                }
+                K::Right if matches!(d.rows[d.index].1, Item::Layout(_)) => {
+                    d.index = (d.index + 1).min(n - 1)
+                }
                 K::Up => d.index = (d.index + n - 1) % n,
                 K::Down => d.index = (d.index + 1) % n,
+                K::Char(c) if matches!(d.rows[d.index].1, Item::Slot(_)) => {
+                    if let Some(key) = vibe_agents::transfer::presets::slot_key(c)
+                        && let Some(i) = d
+                            .rows
+                            .iter()
+                            .position(|(_, it)| matches!(it,Item::Slot(k) if *k==key))
+                    {
+                        d.index = i;
+                    }
+                }
                 _ if recent => d.index = (d.index + 1) % n,
                 K::Enter => {
                     self.perform(d.rows[d.index].1.clone());
                     return;
                 }
                 K::Char(c @ '1'..='9') => {
+                    if let Some((_, Item::Layout(_))) = d.rows.get(c as usize - '1' as usize) {
+                        d.index = c as usize - '1' as usize;
+                    }
                     if let Some((_, item @ Item::Place(..))) = d.rows.get(c as usize - '1' as usize)
                     {
                         self.perform(item.clone());
