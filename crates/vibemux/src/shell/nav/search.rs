@@ -469,10 +469,12 @@ impl Search {
                 } else {
                     CARD
                 };
-                let fg = if body.starts_with("failures:") {
-                    RED
-                } else {
-                    TXT
+                let fg = match body.as_bytes().first() {
+                    Some(b'-') => RED,
+                    Some(b'+') => GREEN,
+                    _ if body.starts_with("@@") => TEAL,
+                    _ if body.starts_with("failures:") => RED,
+                    _ => TXT,
                 };
                 let end = p.text(x, y, body, fg, bg, false);
                 if let Some(prefix) = body.strip_suffix(" ok") {

@@ -392,43 +392,6 @@ pub(super) enum MoveUndo {
     Resize(char, u32),
 }
 
-// The server moves a divider, not necessarily the trailing edge of the pane.
-// Absolute sizes work on either side and undo even a partially clamped step.
-fn tiled_resize(
-    desktop: &wm::DesktopIntention,
-    area: wm::Rect,
-    pane: PaneId,
-    key: K,
-) -> Option<(char, u32, u32)> {
-    let wm::DesktopIntention::Tiled(tree) = desktop else {
-        return None;
-    };
-    let (axis, delta) = match key {
-        K::Left => ('x', -4),
-        K::Right => ('x', 4),
-        K::Up => ('y', -2),
-        K::Down => ('y', 2),
-        _ => return None,
-    };
-    let g = tree.geometry(
-        wm::split::WideRect {
-            x: area.x.into(),
-            y: area.y.into(),
-            width: area.width.into(),
-            height: area.height.into(),
-        },
-        (1, 1),
-    )?;
-    let r = g.panes.iter().find(|t| t.0 == pane.0)?.1;
-    let (old, full) = if axis == 'x' {
-        (r.width, area.width)
-    } else {
-        (r.height, area.height)
-    };
-    let new = old.saturating_add_signed(delta).max(1);
-    (old < u32::from(full) && old != new).then_some((axis, old, new))
-}
-
 impl super::pointer::Pointer {
     // Tiled swaps and resizes apply immediately; floating moves preview until confirmed.
     pub fn keyboard_move(
@@ -494,7 +457,7 @@ impl super::pointer::Pointer {
                     }
                 } else if resize {
                     if let Some((axis, old, new)) =
-                        key.and_then(|k| tiled_resize(desktop, area, pane, k))
+                        key.and_then(|k| tile_resize::tiled_resize(desktop, area, pane, k))
                     {
                         self.initial.get_or_insert_with(|| p.clone());
                         self.move_undo.push(MoveUndo::Resize(axis, old));
