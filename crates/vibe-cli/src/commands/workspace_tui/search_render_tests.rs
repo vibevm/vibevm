@@ -73,7 +73,7 @@ fn highlights_unicode_without_byte_column_assumptions() {
         Screen::Settings,
         false,
         vec![Item {
-            title: "😀Язык".into(),
+            title: "😀e\u{301}Язык".into(),
             subtitle: "Language".into(),
             aliases: vec![],
             category: Category::Setting,
@@ -87,6 +87,7 @@ fn highlights_unicode_without_byte_column_assumptions() {
     let area = Rect::new(0, 0, 100, 26);
     let mut buf = Buffer::empty(area);
     draw(area, &mut buf, &state, &Theme::default(), UiLang::Ru);
+    assert_eq!(state.matches[0].highlights, vec![(3, 4)]);
     let matched = buf
         .content
         .iter()

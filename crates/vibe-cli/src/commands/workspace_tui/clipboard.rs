@@ -137,14 +137,18 @@ fn local(text: &str, primary: bool) -> Result<(), ()> {
         c.set_text(text.to_owned()).map_err(|_| ())
     })
 }
+pub(crate) fn lf(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
 pub(super) fn primary(text: &str) -> Result<(), ()> {
+    let text = lf(text);
     if ClipboardMode::current() != ClipboardMode::Local
-        || !sanitized(&text.replace("\r\n", "\n"))
+        || !sanitized(&text)
         || text.chars().count() > 65536
     {
         return Err(());
     }
-    local(text, true)
+    local(&text, true)
 }
 /// Secrets require a readable local clipboard. Never export to a file or terminal.
 pub(super) fn copy_secret(text: &str) -> Result<(), ()> {
@@ -181,10 +185,11 @@ fn write_with_mode(
     pocket: Option<&mut vibe_agents::transfer::KarmanStore>,
     lang: super::UiLang,
 ) -> Result<ClipboardRoute, ()> {
-    let clean = text.replace("\r\n", "\n");
+    let clean = lf(text);
     if text.len() > MAX_COPY_BYTES || !sanitized(&clean) {
         return Err(());
     }
+    let text = clean.as_str();
     match mode {
         ClipboardMode::Unavailable => Err(()),
         ClipboardMode::Local if local(text, false).is_ok() => Ok(ClipboardRoute::System),
@@ -321,6 +326,22 @@ mod tests {
         }
     }
 
+    #[test]
+    fn code_block_writes_lf_only() {
+        let expected = format!("```rust\n{}\nb\n```", "a".repeat(OSC_LIMIT));
+        for sep in ["\r\n", "\r", "\n"] {
+            let raw = expected.replace("\n", sep);
+            let ClipboardRoute::File(path) =
+                write_with_mode(&raw, ClipboardMode::Osc52, None, super::super::UiLang::En)
+                    .unwrap()
+            else {
+                panic!("expected file")
+            };
+            let bytes = std::fs::read(&path).unwrap();
+            std::fs::remove_file(path).unwrap();
+            assert!(bytes == expected.as_bytes());
+        }
+    }
     #[test]
     fn jargon_free_karman_and_localized_primary_labels() {
         use super::super::UiLang;

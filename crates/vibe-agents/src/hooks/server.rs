@@ -38,7 +38,7 @@ fn nonce() -> io::Result<String> {
         &s[20..]
     ))
 }
-type Sink = Box<dyn FnMut(Envelope) -> bool + Send>;
+type Sink = Box<dyn FnMut(Envelope) -> io::Result<bool> + Send>;
 #[derive(Default)]
 struct Queue {
     sink: Option<Sink>,
@@ -51,7 +51,7 @@ impl Queue {
             return false;
         }
         if let Some(s) = self.sink.as_mut() {
-            return s(e);
+            return s(e).unwrap_or(false);
         }
         let n = serde_json::to_vec(&e).map_or(LIMIT, |v| v.len());
         if self.size + n > 8 * LIMIT || self.held.len() >= 256 {
@@ -87,24 +87,27 @@ impl HookServer {
     pub fn set_enabled(&self, on: bool) {
         self.enabled.store(on, Ordering::Release)
     }
+    fn drain(&self, mut sink: impl FnMut(Envelope) -> io::Result<bool>) -> io::Result<()> {
+        let mut sink_failed = false;
+        let result = spool::drain(&self.state.join("spool"), |event| {
+            sink(event).inspect_err(|_| sink_failed = true)
+        });
+        match result {
+            // Lock contention is logged by the spool. A busy sink is still a failed ingest.
+            Err(err) if !sink_failed && err.kind() == io::ErrorKind::WouldBlock => Ok(()),
+            other => other.map(|_| ()),
+        }
+    }
     pub fn attach(
         &self,
-        mut sink: impl FnMut(Envelope) -> bool + Send + 'static,
+        mut sink: impl FnMut(Envelope) -> io::Result<bool> + Send + 'static,
     ) -> io::Result<()> {
         let mut q = self.queue.lock().map_err(|_| invalid())?;
         if self.endpoint.is_some() && self.enabled.load(Ordering::Acquire) {
-            if let Err(err) = spool::drain(&self.state.join("spool"), |e| Ok(sink(e))) {
-                if err.kind() == io::ErrorKind::WouldBlock {
-                    eprintln!(
-                        "vibe-agents: hook spool lock timed out during attach ({}): {err}",
-                        self.state.display()
-                    );
-                } else {
-                    return Err(err);
-                }
-            }
-            for e in q.held.drain(..) {
-                sink(e);
+            self.drain(&mut sink)?;
+            while let Some(e) = q.held.first() {
+                sink(e.clone())?;
+                q.held.remove(0);
             }
         }
         q.size = 0;
@@ -138,16 +141,8 @@ impl HookServer {
         };
         if self.enabled.load(Ordering::Acquire)
             && let Some(s) = self.queue.lock().map_err(|_| invalid())?.sink.as_mut()
-            && let Err(err) = spool::drain(&self.state.join("spool"), |e| Ok(s(e)))
         {
-            if err.kind() == io::ErrorKind::WouldBlock {
-                eprintln!(
-                    "vibe-agents: hook spool lock timed out during open ({}): {err}",
-                    self.state.display()
-                );
-            } else {
-                return Err(err);
-            }
+            self.drain(s)?;
         }
         let mut tmp = tempfile::NamedTempFile::new_in(&self.state)?;
         serde_json::to_writer(&mut tmp, &ep)?;

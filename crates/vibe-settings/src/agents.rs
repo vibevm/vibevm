@@ -123,7 +123,7 @@ impl Preset {
     pub fn enter(&self) -> bool {
         self.enter.unwrap_or(self.kind == Kind::ShellCommand)
     }
-    fn validate(&self) -> bool {
+    fn validate(&mut self) -> bool {
         ('а'..='я').contains(&self.slot)
             && [&self.id, &self.label].iter().all(|s| {
                 !s.is_empty()
@@ -140,7 +140,14 @@ impl Preset {
             && !self.text.trim().is_empty()
             && match self.kind {
                 Kind::ShellCommand => {
-                    self.text.encode_utf16().count() <= 4000 && !self.text.contains(['\n', '\r'])
+                    self.text = self
+                        .text
+                        .split(['\r', '\n'])
+                        .map(str::trim)
+                        .filter(|line| !line.is_empty())
+                        .collect::<Vec<_>>()
+                        .join("; ");
+                    !self.text.is_empty() && self.text.encode_utf16().count() <= 4000
                 }
                 Kind::AgentPrompt => self.text.len() <= 262144,
             }
@@ -351,4 +358,29 @@ fn invalid() {
         raw.l2 = toml::from_str(&format!("agents.{field}")).unwrap();
         assert!(AgentSettings::resolve(&raw).is_err());
     }
+}
+
+#[test]
+fn shell_lines_are_joined_before_counting_utf16() {
+    let resolve = |text: &str| {
+        let mut raw = LayeredRaw::new();
+        raw.l1 = toml::from_str(&format!(
+            r#"[[agents.presets]]
+slot="а"
+id="one"
+label="title"
+kind="shell_command"
+text={text:?}"#
+        ))
+        .unwrap();
+        AgentSettings::resolve(&raw)
+    };
+    assert_eq!(
+        resolve(" a \n \r\n b\rc  ").unwrap().presets[&'а'].text,
+        "a; b; c"
+    );
+    assert!(resolve(" \r\n \t").is_err());
+    let prefix = "😀".repeat(1998);
+    assert!(resolve(&format!(" {prefix} \r\n ab ")).is_ok());
+    assert!(resolve(&format!("{prefix}\nabc")).is_err());
 }

@@ -190,10 +190,9 @@ impl AgentsService {
         }));
         let sink = live.clone();
         server.attach(move |e| {
-            sink.lock().is_ok_and(|mut l| {
-                l.transaction(|engine, n, now| n.ingest(engine, e, now))
-                    .unwrap_or(false)
-            })
+            sink.lock()
+                .map_err(|_| io::Error::other("status service unavailable"))?
+                .transaction(|engine, n, now| n.ingest(engine, e, now))
         })?;
         Ok(Self { server, live })
     }

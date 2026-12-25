@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-INTEGRATION");
 use super::{
     search_everywhere::{Category, Item, Target},
@@ -91,7 +92,7 @@ fn d2_fts_preserves_fuzzy_infix_subsequence_and_highlights() -> Result<()> {
     for (query, title, ranges) in [
         ("wlk", "wal-locks", vec![(0, 1), (4, 5), (7, 8)]),
         ("all", "smallest", vec![(2, 3), (3, 4), (4, 5)]),
-        ("éλx", "É-Λ-x", vec![(0, 2), (3, 5), (6, 7)]),
+        ("éλx", "É-Λ-x", vec![(0, 1), (2, 3), (4, 5)]),
     ] {
         let mut app = app(root.path());
         let path = root.path().join(title);
@@ -124,9 +125,12 @@ fn d2_fts_preserves_fuzzy_infix_subsequence_and_highlights() -> Result<()> {
             .find(|m| m.item.target == target)
             .context("still fuzzy")?;
         assert_eq!((after.score, &after.highlights), (before.score, &ranges));
-        for (start, end) in &after.highlights {
-            assert!(title.get(*start..*end).is_some());
-        }
+        let matched: String = after
+            .highlights
+            .iter()
+            .flat_map(|&(start, end)| title.chars().skip(start).take(end - start))
+            .collect();
+        assert_eq!(matched.to_lowercase(), query);
         let extra = app
             .omni
             .search

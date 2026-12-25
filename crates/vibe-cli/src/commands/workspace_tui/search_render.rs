@@ -508,11 +508,15 @@ fn draw_hit(
     let line = if hit.highlights.is_empty() {
         Line::styled(hit.item.title.as_str(), title_style)
     } else {
-        Line::from_iter(hit.item.title.char_indices().map(|(start, ch)| {
+        use unicode_segmentation::UnicodeSegmentation;
+        let mut end = 0;
+        Line::from_iter(hit.item.title.graphemes(true).map(|ch| {
+            let start = end;
+            end += ch.chars().count();
             let matched = hit
                 .highlights
                 .iter()
-                .any(|&(from, to)| from <= start && start < to);
+                .any(|&(from, to)| from < end && start < to);
             Span::styled(
                 ch.to_string(),
                 if matched { highlight } else { title_style },

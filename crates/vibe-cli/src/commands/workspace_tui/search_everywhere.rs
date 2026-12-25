@@ -169,7 +169,7 @@ pub(crate) struct Item {
 pub(crate) struct Match {
     pub item: Item,
     pub score: i64,
-    /// UTF-8 byte ranges in the original title, always on character boundaries.
+    /// Half-open Unicode code point ranges in the original title.
     pub highlights: Vec<(usize, usize)>,
     pub recent: bool,
 }
@@ -462,7 +462,7 @@ impl SearchState {
                 Some(Match {
                     item: item.clone(),
                     score,
-                    highlights,
+                    highlights: super::text_search::title_ranges(&item.title, highlights),
                     recent: self.recents.contains(&item.target),
                 })
             })

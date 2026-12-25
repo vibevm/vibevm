@@ -10,7 +10,7 @@ const WEB_LABELS_RU: [&str; 5] = [
     "Enter Открыть в браузере",
     "В Взять в Карман",
     "Ц Цитировать в сообщение",
-    "К Копировать адрес",
+    "С Копировать адрес",
     "Tab — следующая ссылка · Esc",
 ];
 const WEB_LABELS_EN: [&str; 5] = [
@@ -27,7 +27,7 @@ const FILE_LABELS_RU: [&str; 8] = [
     "Ц Цитировать в сообщение",
     "Ф Показать в Файлах (2)",
     "Ж История строки в Журнале (4)",
-    "К Копировать путь",
+    "С Копировать путь",
     "Tab — следующая ссылка · Esc",
 ];
 const FILE_LABELS_EN: [&str; 8] = [
@@ -255,7 +255,7 @@ impl Stage {
                 match c.to_lowercase().next().unwrap_or(c) {
                     'в' | 'd' => self.take_hit(h, false),
                     'ц' | 'w' => self.take_hit(h, true),
-                    'к' | 'с' | 'r' | 'c' => self.copy_text(h.raw),
+                    'с' | 'c' => self.copy_text(h.raw),
                     'ф' | 'a' | 'ж' | ';' => {
                         if unc::host(&h.raw).is_some() {
                             self.open_hit(h, false);
@@ -439,7 +439,7 @@ mod panel_tests {
             .into_iter()
             .map(|(_, _, s)| s)
             .collect();
-        assert!(ru_web_rows.contains(&"К Копировать адрес".to_string()));
+        assert!(ru_web_rows.contains(&"С Копировать адрес".to_string()));
 
         p.stage.ru = false;
         let en_web_rows: Vec<String> = p
@@ -449,5 +449,94 @@ mod panel_tests {
             .map(|(_, _, s)| s)
             .collect();
         assert!(en_web_rows.contains(&"C Copy URL".to_string()));
+    }
+
+    #[test]
+    fn physical_copy_key() {
+        for c in "cCсСкКrR".chars() {
+            let mut p = fixture();
+            let st = &mut p.stage;
+            let h = st.hits(false)[1].clone();
+            st.link = Some(h.clone());
+            st.settings.load_link_preview = false;
+            st.menu_link();
+            assert!(st.link_key(KeyEvent::new(K::Char(c), M::NONE)));
+            assert_eq!(
+                st.clipboard.as_deref(),
+                "cCсС".contains(c).then_some(h.raw.as_str())
+            );
+        }
+    }
+    #[test]
+    fn fold21_frames() {
+        let Some(dir) = std::env::var_os("FOLD21_C1_FRAMES_DIR").map(std::path::PathBuf::from)
+        else {
+            return;
+        };
+        std::fs::create_dir_all(&dir).unwrap();
+        let save = |p: &mut Pult, name: &str| {
+            let r = Rect::new(0, 0, 120, 36);
+            let mut buf = Buffer::empty(r);
+            p.render(
+                &mut buf,
+                r,
+                &Theme::new(PaletteName::RosePine, Tier::T3),
+                UiLang::Ru,
+                &[],
+            );
+            use ratatui_core::style::{Color, Modifier};
+            use std::fmt::Write;
+            let mut ansi = String::new();
+            for row in buf.content.chunks(120) {
+                let mut last = None;
+                for cell in row {
+                    if last != Some(cell.style()) {
+                        last = Some(cell.style());
+                        ansi.push_str("\x1b[0m");
+                        for (code, color) in [(38, cell.fg), (48, cell.bg)] {
+                            match color {
+                                Color::Rgb(r, g, b) => {
+                                    write!(ansi, "\x1b[{code};2;{r};{g};{b}m").unwrap()
+                                }
+                                Color::Indexed(i) => write!(ansi, "\x1b[{code};5;{i}m").unwrap(),
+                                _ => (),
+                            }
+                        }
+                        for (flag, code) in [
+                            (Modifier::BOLD, 1),
+                            (Modifier::UNDERLINED, 4),
+                            (Modifier::REVERSED, 7),
+                        ] {
+                            if cell.modifier.contains(flag) {
+                                write!(ansi, "\x1b[{code}m").unwrap();
+                            }
+                        }
+                    }
+                    ansi.push_str(cell.symbol());
+                }
+                ansi.push_str("\x1b[0m\n");
+            }
+            std::fs::write(dir.join(name), ansi).unwrap();
+        };
+        let mut p = fixture();
+        p.stage.ru = true;
+        p.stage.link = Some(p.stage.hits(false)[1].clone());
+        p.stage.settings.load_link_preview = false;
+        p.stage.menu_link();
+        save(&mut p, "01-link-menu-ru-T3.ansi");
+        let mut p = fixture();
+        p.stage.ru = true;
+        p.stage
+            .settings
+            .grants
+            .extend(["claude".into(), "codex".into()]);
+        let mut page = settings::Page {
+            tab: 5,
+            row: 5,
+            ..Default::default()
+        };
+        page.key(K::Enter, &mut p.stage.settings);
+        p.stage.page = Some(page);
+        save(&mut p, "02-grants-reset-prompt-ru-T3.ansi");
     }
 }
