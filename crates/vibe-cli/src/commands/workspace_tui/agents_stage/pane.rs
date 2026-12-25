@@ -92,7 +92,11 @@ impl Display {
                 r.y,
                 text,
                 r.width as usize,
-                Style::default().fg(TERMINAL_NOTICE),
+                if ascii {
+                    Style::reset().add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(TERMINAL_NOTICE)
+                },
             );
             r.y += 1;
             r.height -= 1;
@@ -111,14 +115,21 @@ impl Display {
                     continue;
                 }
                 let s = c.style;
-                let fg = terminal_ink(s.fg, s.bold && appearance.bright == Some(true));
-                let mut style = Style::default().fg(fg).bg(terminal_ink(s.bg, false));
+                let mut style = if ascii {
+                    Style::reset()
+                } else {
+                    let fg = terminal_ink(s.fg, s.bold && appearance.bright == Some(true));
+                    Style::default().fg(fg).bg(terminal_ink(s.bg, false))
+                };
                 for (flag, on) in [
                     (Modifier::BOLD, s.bold),
-                    (TERMINAL_DIM, s.dim || (!focused && appearance.inactive_dim)),
-                    (Modifier::ITALIC, s.italic),
+                    (
+                        TERMINAL_DIM,
+                        !ascii && (s.dim || (!focused && appearance.inactive_dim)),
+                    ),
+                    (Modifier::ITALIC, !ascii && s.italic),
                     (Modifier::UNDERLINED, s.underline),
-                    (Modifier::CROSSED_OUT, s.strike),
+                    (Modifier::CROSSED_OUT, !ascii && s.strike),
                     (
                         Modifier::REVERSED,
                         s.reverse ^ self.selection.is_some_and(|sel| sel.contains(y, x)),
@@ -165,7 +176,7 @@ impl Display {
                     } else {
                         shape % 2 == 1
                     };
-                    if blink {
+                    if blink && !ascii {
                         style = style.add_modifier(Modifier::SLOW_BLINK)
                     }
                     match if shape == 0 { appearance.cursor } else { shape } {
@@ -191,7 +202,11 @@ impl Display {
                     r.y + y,
                     label,
                     (r.width - x) as usize,
-                    Style::default().fg(TERMINAL_IMAGE),
+                    if ascii {
+                        Style::reset().add_modifier(Modifier::UNDERLINED)
+                    } else {
+                        Style::default().fg(TERMINAL_IMAGE)
+                    },
                 );
             }
         }
@@ -304,4 +319,41 @@ fn image_labels() {
     assert_eq!(image_label(2, 3, false, false), "[image 2×3 · open]");
     assert_eq!(image_label(2, 3, true, true), "[изображение 2x3 - открыть]");
     assert_eq!(image_label(2, 3, false, true), "[image 2x3 - open]");
+}
+
+#[test]
+fn t0_monochrome_drops_cell_colors_and_keeps_emphasis() {
+    use ratatui_core::style::Color;
+    let mut t = Terminal::new(32, 6, 4);
+    t.feed(
+        b"\x1b[38;2;170;225;190;48;2;12;34;56;1mA\x1b[0;38;5;208;4mB\x1b[0;38;2;99;88;77;7mC\x1b[0;2;3;9mD",
+    );
+    let r = Rect::new(0, 0, 32, 6);
+    let mut b = Buffer::empty(r);
+    b.set_style(
+        r,
+        Style::default()
+            .fg(Color::Rgb(10, 20, 30))
+            .bg(Color::Indexed(42)),
+    );
+    let display = Display {
+        cropped: true,
+        images: vec![(0, 2, 16, 9)],
+        ..Default::default()
+    };
+    display.draw(&t, &mut b, r, &Appearance::default(), true, true, true);
+    for cell in &b.content {
+        assert_eq!(cell.fg, Color::Reset);
+        assert_eq!(cell.bg, Color::Reset);
+        assert!(
+            (cell.modifier - (Modifier::BOLD | Modifier::UNDERLINED | Modifier::REVERSED))
+                .is_empty(),
+            "unexpected modifier in T0: {:?}",
+            cell.modifier
+        );
+    }
+    assert_eq!(b[(0, 1)].modifier, Modifier::BOLD);
+    assert_eq!(b[(1, 1)].modifier, Modifier::UNDERLINED);
+    assert_eq!(b[(2, 1)].modifier, Modifier::REVERSED);
+    assert_eq!(b[(3, 1)].modifier, Modifier::empty());
 }

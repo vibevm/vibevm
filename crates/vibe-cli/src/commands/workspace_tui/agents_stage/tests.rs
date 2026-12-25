@@ -483,3 +483,116 @@ fn pane_find_keeps_row_zero_and_steps() {
     s.key(KeyEvent::new(K::Esc, M::NONE), &km, None);
     assert!(s.sessions[&id].display.find.is_none());
 }
+
+#[test]
+fn presets_catalog_top_strip_and_cyrillic_slot_prefix() {
+    use ratatui_crossterm::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use unicode_width::UnicodeWidthStr;
+    use vibe_settings::agents::{Kind, Origin, Preset as Slot, PresetScope};
+    let (mut s, a, b) = stage();
+    s.layout.area = Rect::new(35, 1, 85, 32);
+    s.sessions.get_mut(&a).unwrap().title = "auth-retry".into();
+    s.sessions.get_mut(&a).unwrap().attention = Some(vibe_agents::AttentionState::Idle);
+    s.sessions.get_mut(&b).unwrap().title = "search".into();
+    s.sessions.get_mut(&b).unwrap().shell = true;
+    s.slots.insert(
+        'а',
+        Slot {
+            slot: 'а',
+            id: "review".into(),
+            label: "Проверь изменения".into(),
+            kind: Kind::AgentPrompt,
+            text: "Проверь изменения".into(),
+            scope: PresetScope::Global,
+            enter: Some(false),
+            origin: Origin::Project,
+        },
+    );
+    s.place(a.clone(), 1, false);
+    s.layout.rail = false;
+    let km = WorkspaceActionBundle::build().keymap;
+
+    s.action("agents.composer.open", None);
+    assert!(s.message.take().is_some());
+    s.action("agents.karman.open", None);
+    assert_eq!(s.dialog.take().unwrap().title, "Карман · Недавние");
+    s.action("agents.presets.open", None);
+    assert_eq!(s.dialog.take().unwrap().title, "Заготовки");
+
+    let hit = s.presets_hit_rect().unwrap();
+    assert_eq!(hit.y, 0);
+    assert!(!s.mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: s.layout.area.x + 2,
+        row: 0,
+        modifiers: M::NONE,
+    }));
+    assert!(s.dialog.is_none());
+    assert!(s.mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: hit.x + 1,
+        row: hit.y,
+        modifiers: M::NONE,
+    }));
+    assert_eq!(s.dialog.take().unwrap().title, "Заготовки");
+
+    assert!(s.key(KeyEvent::new(K::Char('Э'), M::SHIFT), &km, None));
+    assert!(s.prefix);
+    assert_eq!(s.status, "Заготовки · буква · Esc отмена");
+    assert!(s.key(KeyEvent::new(K::Esc, M::NONE), &km, None));
+    assert!(!s.prefix && s.status.is_empty());
+
+    assert!(s.key(KeyEvent::new(K::Char('Э'), M::NONE), &km, None));
+    assert!(s.key(KeyEvent::new(K::Char('а'), M::NONE), &km, None));
+    assert_eq!(
+        s.status,
+        "Заготовка «Проверь изменения»: auth-retry — вставлено"
+    );
+    assert!(!s.status.contains("->") && !s.status.starts_with('"'));
+
+    s.place(b, 1, false);
+    s.layout.rail = false;
+    assert!(s.key(KeyEvent::new(K::Char('"'), M::NONE), &km, None));
+    assert!(s.key(KeyEvent::new(K::Char('f'), M::NONE), &km, None));
+    assert_eq!(
+        s.status,
+        "Заготовка «Проверь изменения»: search — пропущено (оболочка)"
+    );
+
+    let combined_ru = preset_dispatch_status(
+        true,
+        "Проверь изменения",
+        &[
+            ("auth-retry", PresetOutcome::Inserted),
+            ("search", PresetOutcome::SkippedShell),
+        ],
+    );
+    assert_eq!(
+        combined_ru,
+        "Заготовка «Проверь изменения»: auth-retry — вставлено · search — пропущено (оболочка)"
+    );
+    assert!("[Пульт] | Агент - ".width() + combined_ru.width() <= 120);
+
+    s.ru = false;
+    let en_hit = s.presets_hit_rect().unwrap();
+    assert!(s.mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: en_hit.x + 3,
+        row: en_hit.y,
+        modifiers: M::NONE,
+    }));
+    assert_eq!(s.dialog.take().unwrap().title, "Presets");
+    let combined_en = preset_dispatch_status(
+        false,
+        "Review changes",
+        &[
+            ("auth-retry", PresetOutcome::Inserted),
+            ("search", PresetOutcome::SkippedShell),
+        ],
+    );
+    assert_eq!(
+        combined_en,
+        "Preset \"Review changes\": auth-retry — inserted · search — skipped (shell)"
+    );
+    assert!("[Desk] | Agent - ".width() + combined_en.width() <= 120);
+}

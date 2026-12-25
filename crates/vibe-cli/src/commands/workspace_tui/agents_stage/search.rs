@@ -3,12 +3,57 @@ use super::super::{
     Screen, WorkspaceApp, return_stack::NavReturnReason, search_everywhere::Target as SearchTarget,
 };
 use super::*;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use vibe_settings::agents::{Kind, Preset as Slot, PresetScope};
-impl Stage {
-    pub(super) fn slot_allowed(&self, p: &Slot, s: &Session) -> bool {
-        if s.shell != (p.kind == Kind::ShellCommand) {
-            return false;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PresetOutcome {
+    Inserted,
+    SkippedShell,
+    SkippedAgent,
+}
+
+fn clamp_cols(text: &str, max_cols: usize) -> String {
+    if text.width() <= max_cols {
+        return text.to_owned();
+    }
+    let mut left = max_cols.saturating_sub(1);
+    let mut out = String::new();
+    for ch in text.chars() {
+        let w = ch.width().unwrap_or(0);
+        if w > left {
+            break;
         }
+        left -= w;
+        out.push(ch);
+    }
+    out.push('…');
+    out
+}
+
+pub fn preset_dispatch_status(ru: bool, title: &str, outcomes: &[(&str, PresetOutcome)]) -> String {
+    let parts: Vec<String> = outcomes
+        .iter()
+        .map(|(pane, outcome)| match (ru, outcome) {
+            (true, PresetOutcome::Inserted) => format!("{pane} — вставлено"),
+            (true, PresetOutcome::SkippedShell) => format!("{pane} — пропущено (оболочка)"),
+            (true, PresetOutcome::SkippedAgent) => format!("{pane} — пропущено (агент)"),
+            (false, PresetOutcome::Inserted) => format!("{pane} — inserted"),
+            (false, PresetOutcome::SkippedShell) => format!("{pane} — skipped (shell)"),
+            (false, PresetOutcome::SkippedAgent) => format!("{pane} — skipped (agent)"),
+        })
+        .collect();
+    let joined = parts.join(" · ");
+    let line = if ru {
+        format!("Заготовка «{title}»: {joined}")
+    } else {
+        format!("Preset \"{title}\": {joined}")
+    };
+    clamp_cols(&line, 102)
+}
+
+impl Stage {
+    fn slot_in_scope(&self, p: &Slot, s: &Session) -> bool {
         match &p.scope {
             PresetScope::Global => true,
             PresetScope::Project {
@@ -20,6 +65,9 @@ impl Stage {
             }
         }
     }
+    pub(super) fn slot_allowed(&self, p: &Slot, s: &Session) -> bool {
+        s.shell == (p.kind == Kind::ShellCommand) && self.slot_in_scope(p, s)
+    }
     pub(super) fn run_slot(&mut self, key: char) {
         let Some(id) = self.layout.current().cloned() else {
             return;
@@ -27,9 +75,20 @@ impl Stage {
         let Some(s) = self.sessions.get(&id) else {
             return;
         };
-        let Some(p) = self.slots.get(&key).filter(|p| self.slot_allowed(p, s)) else {
+        let Some(p) = self.slots.get(&key).filter(|p| self.slot_in_scope(p, s)) else {
             return;
         };
+        let label = p.label.clone();
+        let pane_name = self.title(&id).to_owned();
+        if s.shell != (p.kind == Kind::ShellCommand) {
+            let outcome = if s.shell {
+                PresetOutcome::SkippedShell
+            } else {
+                PresetOutcome::SkippedAgent
+            };
+            self.status = preset_dispatch_status(self.ru, &label, &[(&pane_name, outcome)]);
+            return;
+        }
         if s.shell {
             let q = menu::Quick {
                 id: p.id.clone(),
@@ -56,6 +115,8 @@ impl Stage {
                 self.requests.push_back(Request::Delivery(self.target(&id),"delivery.send",serde_json::json!({"text":text,"state":state,"human":true,"submit":submit,"threshold":self.settings.threshold})));
             }
         }
+        self.status =
+            preset_dispatch_status(self.ru, &label, &[(&pane_name, PresetOutcome::Inserted)]);
     }
 }
 impl WorkspaceApp {

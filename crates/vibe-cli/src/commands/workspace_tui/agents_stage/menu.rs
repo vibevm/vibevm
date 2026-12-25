@@ -159,7 +159,7 @@ impl Dialog {
                 "Передать Ctrl+] в панель",
             ),
             ("paste", "Paste", "Вставить"),
-            ("quick", "Quick commands", "Быстрые команды"),
+            ("quick", "Presets", "Заготовки"),
             ("context", "Copy context", "Копировать контекст"),
             ("fork", "Fork to new worktree…", "Ответвить в новое дерево…"),
             ("stage.pane.place", "Place in pane…", "Поставить в панель…"),

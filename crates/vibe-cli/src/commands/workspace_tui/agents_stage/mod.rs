@@ -28,6 +28,7 @@ use ratatui_core::layout::Rect;
 use ratatui_crossterm::crossterm::event::{
     Event, KeyCode as K, KeyEvent, KeyEventKind, KeyModifiers as M,
 };
+pub use search::{PresetOutcome, preset_dispatch_status};
 use std::{
     collections::{BTreeMap, VecDeque},
     path::PathBuf,
@@ -93,6 +94,7 @@ pub enum Request {
 #[derive(Default)]
 pub struct Stage {
     pub slots: BTreeMap<char, vibe_settings::agents::Preset>,
+    pub presets_rect: Option<Rect>,
     pub prefix: bool,
     pub hints: Option<hint_mode::Hints>,
     pub link: Option<hint_mode::Hit>,

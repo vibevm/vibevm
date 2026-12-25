@@ -8,7 +8,7 @@ impl Stage {
             self.compose_key(k);
             return true;
         }
-        if k.kind == KeyEventKind::Press {
+        if k.kind == KeyEventKind::Press && !(self.prefix && matches!(k.code, K::Modifier(_))) {
             self.status.clear();
         }
         if k.kind == KeyEventKind::Release
@@ -116,16 +116,20 @@ impl Stage {
         }
         if !self.agent && self.dialog.is_none() && !self.layout.rail {
             if self.prefix {
+                if matches!(k.code, K::Modifier(_)) {
+                    return true;
+                }
                 self.prefix = false;
                 if let K::Char(c) = k.code
+                    && (k.modifiers - M::SHIFT).is_empty()
                     && let Some(slot) = vibe_agents::transfer::presets::slot_key(c)
                 {
                     self.run_slot(slot);
                 }
                 return true;
             }
-            if matches!(k.code, K::Char('"' | 'Э'))
-                || k.code == K::Char('\u{27}') && k.modifiers == M::SHIFT
+            if (matches!(k.code, K::Char('"' | 'Э')) && (k.modifiers - M::SHIFT).is_empty())
+                || (matches!(k.code, K::Char('\u{27}' | 'э')) && k.modifiers == M::SHIFT)
             {
                 self.prefix = true;
                 self.status = if self.ru {
@@ -284,6 +288,16 @@ impl Stage {
         let locked = self.agent && self.pass_all;
         let (x, y) = (m.column, m.row);
         match m.kind {
+            Mouse::Down(B::Left)
+                if !locked
+                    && !self.agent
+                    && self
+                        .presets_hit_rect()
+                        .is_some_and(|r| r.contains((x, y).into())) =>
+            {
+                self.action("agents.presets.open", None);
+                return true;
+            }
             Mouse::Down(B::Left) if !locked && self.layout.toggle.contains((x, y).into()) => {
                 if self.agent {
                     self.agent = false;
@@ -477,6 +491,55 @@ impl Stage {
             _ => (),
         }
         true
+    }
+    pub fn presets_hit_rect(&self) -> Option<Rect> {
+        if self.agent || (!self.activated && self.layout.view.slots.is_empty()) {
+            return None;
+        }
+        if let Some(r) = self.presets_rect {
+            return (!r.is_empty()).then_some(r);
+        }
+        let area = self.layout.area;
+        if area.y == 0 || area.width == 0 {
+            return None;
+        }
+        let tr = |en: &'static str, ru: &'static str| if self.ru { ru } else { en };
+        let label = match self.layout.view.preset {
+            Preset::Focus => tr("Focus", "Фокус"),
+            Preset::Pair(axis) => {
+                if axis.map_or(area.width >= 160, |a| a == layout::Axis::Across) {
+                    tr("Pair · [side] / stack", "Пара · [рядом] / стопкой")
+                } else {
+                    tr("Pair · side / [stack]", "Пара · рядом / [стопкой]")
+                }
+            }
+            Preset::Main(_) => tr("Main", "Главный"),
+            Preset::Grid(_) => tr("Grid", "Сетка"),
+            Preset::Custom => tr("Custom layout", "Своя раскладка"),
+        };
+        let prefix = if self.layout.zoomed() {
+            format!(
+                "{} · {label} · ",
+                tr("Zoomed · Z — restore", "Развёрнуто · Z — вернуть")
+            )
+        } else {
+            format!(
+                "{label} · {} · Ctrl+E · Z · Shift+F10 · ",
+                tr("Desk · V View", "Пульт · V Вид")
+            )
+        };
+        let offset = prefix.chars().count() as u16;
+        if offset >= area.width {
+            return None;
+        }
+        let item_len = tr("Presets", "Заготовки").chars().count() as u16;
+        let slack = if !self.ru && !self.layout.zoomed() {
+            3
+        } else {
+            0
+        };
+        let w = (item_len + slack).min(area.width - offset);
+        Some(Rect::new(area.x + offset, area.y - 1, w, 1))
     }
     pub fn paste_hint(&mut self) {
         self.status = if self.ru {

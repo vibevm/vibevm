@@ -152,6 +152,81 @@ impl Stage {
                     }
                 }
             }
+            "pocket" | "agents.karman.open" => {
+                let mut d = Dialog::new(tr("Pocket · Recent", "Карман · Недавние"));
+                for (index, f) in self.pocket.search(None, None, "").enumerate() {
+                    let source = f.provenance.terminal_title.as_deref().unwrap_or_default();
+                    let preview: String = f
+                        .text
+                        .chars()
+                        .filter(|c| !c.is_control())
+                        .take(48)
+                        .collect();
+                    d.add(format!("{source} · {preview}"), Item::Pocket(index));
+                }
+                if d.rows.is_empty() {
+                    d.add(tr("Empty", "Пусто"), Item::Cancel);
+                }
+                self.dialog = Some(d);
+            }
+            "quick" | "agents.presets.open" => {
+                let mut d = Dialog::new(tr("Presets", "Заготовки"));
+                if let Some(id) = current.or(target)
+                    && let Some(s) = self.sessions.get(&id)
+                {
+                    let target = self.target(&id);
+                    for (&key, preset) in &self.slots {
+                        if self.slot_allowed(preset, s) {
+                            let source = if preset.origin == vibe_settings::agents::Origin::Project
+                            {
+                                tr("project", "проект")
+                            } else {
+                                tr("user", "личная")
+                            };
+                            d.add(
+                                format!(
+                                    "[{}] {} · {source}",
+                                    if self.ru {
+                                        key
+                                    } else {
+                                        "qwertyuiop[]asdfghjkl;\u{27}zxcvbnm,."
+                                            .chars()
+                                            .find(|c| {
+                                                vibe_agents::transfer::presets::slot_key(*c)
+                                                    == Some(key)
+                                            })
+                                            .unwrap_or(key)
+                                    },
+                                    preset.label
+                                ),
+                                Item::Slot(key),
+                            );
+                        }
+                    }
+                    for q in &self.commands {
+                        if q.bytes(s).is_some() {
+                            d.add(q.label.clone(), Item::Run(target.clone(), q.clone()))
+                        }
+                    }
+                }
+                if d.rows.is_empty() {
+                    d.add(tr("Empty", "Пусто"), Item::Cancel);
+                }
+                self.dialog = Some(d)
+            }
+            "message" | "agents.composer.open" => {
+                if let Some(id) = current.or(target)
+                    && self.sessions.contains_key(&id)
+                {
+                    let recipient = self.target(&id);
+                    self.compose(None);
+                    if let Some(m) = &mut self.message
+                        && m.recipient.is_none()
+                    {
+                        m.recipient = Some(recipient);
+                    }
+                }
+            }
             _ => {
                 let Some(id) = current else { return };
                 let Some(s) = self.sessions.get(&id) else {
@@ -172,24 +247,6 @@ impl Stage {
                         d.add(tr("Restart", "Перезапустить"), Item::Restart(target, false));
                         self.dialog = Some(d);
                     }
-                    "message" => self.compose(None),
-                    "pocket" => {
-                        let mut d = Dialog::new(tr("Pocket · Recent", "Карман · Недавние"));
-                        for (index, f) in self.pocket.search(None, None, "").enumerate() {
-                            let source = f.provenance.terminal_title.as_deref().unwrap_or_default();
-                            let preview: String = f
-                                .text
-                                .chars()
-                                .filter(|c| !c.is_control())
-                                .take(48)
-                                .collect();
-                            d.add(format!("{source} · {preview}"), Item::Pocket(index));
-                        }
-                        if d.rows.is_empty() {
-                            d.add(tr("Empty", "Пусто"), Item::Cancel);
-                        }
-                        self.dialog = Some(d);
-                    }
                     "send-exit" => self.write(&id, vec![vec![29]]),
                     "pane.menu" => {
                         let mut d = Dialog::pane(s, self.ru);
@@ -207,47 +264,6 @@ impl Stage {
                         } else {
                             self.paste_hint()
                         }
-                    }
-                    "quick" => {
-                        let mut d = Dialog::new(if self.ru {
-                            "Быстрые команды"
-                        } else {
-                            "Quick commands"
-                        });
-                        for (&key, preset) in &self.slots {
-                            if self.slot_allowed(preset, s) {
-                                let source =
-                                    if preset.origin == vibe_settings::agents::Origin::Project {
-                                        tr("project", "проект")
-                                    } else {
-                                        tr("user", "личная")
-                                    };
-                                d.add(
-                                    format!(
-                                        "[{}] {} · {source}",
-                                        if self.ru {
-                                            key
-                                        } else {
-                                            "qwertyuiop[]asdfghjkl;\u{27}zxcvbnm,."
-                                                .chars()
-                                                .find(|c| {
-                                                    vibe_agents::transfer::presets::slot_key(*c)
-                                                        == Some(key)
-                                                })
-                                                .unwrap_or(key)
-                                        },
-                                        preset.label
-                                    ),
-                                    Item::Slot(key),
-                                );
-                            }
-                        }
-                        for q in &self.commands {
-                            if q.bytes(s).is_some() {
-                                d.add(q.label.clone(), Item::Run(target.clone(), q.clone()))
-                            }
-                        }
-                        self.dialog = Some(d)
                     }
                     "rename" => {
                         let mut d = Dialog::new(tr("Rename", "Переименовать"));
