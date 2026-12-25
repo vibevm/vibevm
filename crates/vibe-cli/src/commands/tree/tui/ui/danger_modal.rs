@@ -3,7 +3,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#dialogs");
 
 use super::super::theme::{Role, Theme, Tier};
-use super::danger_modal_rich::{ConfirmTone, DangerRow};
+pub use super::danger_modal_rich::{ConfirmTone, DangerRow};
 use super::hit_map::{HitMap, HitTarget};
 use super::modal_frame::{
     MODAL_BUTTON_GAP, ModalAir, ModalButton, popup_size, render_centered_buttons,

@@ -135,7 +135,11 @@ impl WorkspaceApp {
         };
         let end = if agents {
             let name = &self.header_coords.get().repo_name;
-            let project = if self.roster.fixture
+            #[cfg(test)]
+            let fixture = self.roster.fixture;
+            #[cfg(not(test))]
+            let fixture = false;
+            let project = if fixture
                 || self.root.starts_with(std::env::temp_dir())
                 || name.starts_with(".tmp")
             {
