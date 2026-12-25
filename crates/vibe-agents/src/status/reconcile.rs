@@ -37,7 +37,12 @@ impl Slot {
             }
             Tier1Agent::Agy if base == Working && target == Waiting => true,
             Tier1Agent::Agy if base == Working && target == Done && h.lead.state == Done => {
-                elapsed >= if mode.is_some() { LIVE_MS } else { 2000 }
+                elapsed
+                    >= if mode == Some(WorkingMode::Monitoring) {
+                        LIVE_MS
+                    } else {
+                        2000
+                    }
             }
             _ => base != target && elapsed >= 120_000,
         };

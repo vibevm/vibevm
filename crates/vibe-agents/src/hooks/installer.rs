@@ -217,7 +217,7 @@ fn writable(path: &Path) -> io::Result<()> {
     }
     Ok(())
 }
-fn change(t: &Target, a: Action) -> io::Result<&'static str> {
+fn change(t: &Target, a: Action, edits: &mut Vec<Edit>) -> io::Result<&'static str> {
     let path = &t.path;
     let existing = read(path)?;
     let remove = a == Action::Remove;
@@ -252,8 +252,11 @@ fn change(t: &Target, a: Action) -> io::Result<&'static str> {
             };
         }
         if remove {
-            writable(path)?;
-            fs::remove_file(path)?;
+            edits.push(Edit {
+                path: path.clone(),
+                before: existing,
+                after: None,
+            });
             return Ok("not_installed");
         }
         script.to_owned()
@@ -283,20 +286,98 @@ fn change(t: &Target, a: Action) -> io::Result<&'static str> {
         }
     };
     if !inspect && next != raw {
-        writable(path)?;
-        fs::create_dir_all(path.parent().ok_or_else(invalid)?)?;
         if !blank && !raw.trim().is_empty() {
-            regular(&backup)?;
-            atomic(&backup, raw.as_bytes())?
+            edits.push(Edit {
+                before: read(&backup)?,
+                path: backup,
+                after: Some(raw.into()),
+            });
         }
-        if read(path)? != existing {
-            return Err(io::ErrorKind::WouldBlock.into());
-        }
-        atomic(path, next.as_bytes())?
+        edits.push(Edit {
+            path: path.clone(),
+            before: existing,
+            after: Some(next),
+        });
     }
     Ok(if remove { "not_installed" } else { "installed" })
 }
+#[derive(Serialize)]
+struct Edit {
+    path: PathBuf,
+    before: Option<String>,
+    after: Option<String>,
+}
+#[derive(Serialize)]
+pub struct PlannedEdits {
+    pub plan_hash: String,
+    pub edits: Vec<Value>,
+    #[serde(skip)]
+    writes: Vec<Edit>,
+}
+fn apply_edits(edits: &[Edit]) -> io::Result<()> {
+    for edit in edits {
+        if read(&edit.path)? != edit.before {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        writable(&edit.path)?;
+    }
+    for edit in edits {
+        if let Some(after) = &edit.after {
+            fs::create_dir_all(edit.path.parent().ok_or_else(invalid)?)?;
+            atomic(&edit.path, after.as_bytes())?;
+        } else {
+            fs::remove_file(&edit.path)?;
+        }
+    }
+    Ok(())
+}
 impl ConsentPlan {
+    pub fn preview(&self, action: Action) -> io::Result<PlannedEdits> {
+        use sha2::{Digest, Sha256};
+        let mut edits = Vec::new();
+        let mut inputs = Vec::new();
+        for target in self.targets.iter().filter(|t| t.selected) {
+            inputs.push((&target.path, read(&target.path)?));
+            change(target, action, &mut edits)?;
+        }
+        let operation = match action {
+            Action::Install => "install",
+            Action::Remove => "remove",
+            Action::Refresh => "refresh",
+            Action::Inspect => "inspect",
+        };
+        let bytes = serde_json::to_vec(&(operation, &self.targets, &inputs, &edits))?;
+        Ok(PlannedEdits {
+            plan_hash: format!("sha256:{:x}", Sha256::digest(bytes)),
+            // Hash exact contents, but never print unrelated settings or secrets.
+            edits: edits
+                .iter()
+                .map(|edit| {
+                    let kind = match (&edit.before, &edit.after) {
+                        (_, None) => "delete",
+                        (None, _) => "create",
+                        _ => "replace",
+                    };
+                    serde_json::json!({"path": edit.path, "operation": kind,
+                    "before_bytes": edit.before.as_ref().map(String::len),
+                    "after_bytes": edit.after.as_ref().map(String::len)})
+                })
+                .collect(),
+            writes: edits,
+        })
+    }
+    /// Recompute under the installer lock; never apply a stale approval.
+    pub fn apply(&self, action: Action, hash: &str) -> io::Result<bool> {
+        let _queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = lock(&self.home)?;
+        let plan = self.preview(action)?;
+        if plan.plan_hash != hash {
+            return Ok(false);
+        }
+        apply_edits(&plan.writes)?;
+        Ok(true)
+    }
+
     pub fn targets(&self) -> &[Target] {
         &self.targets
     }
@@ -368,7 +449,13 @@ impl ConsentPlan {
             } else {
                 let res = match &guard {
                     Some(Err(e)) => Err(io::Error::from(e.kind())),
-                    _ => change(t, a),
+                    _ => {
+                        let mut edits = Vec::new();
+                        change(t, a, &mut edits).and_then(|state| {
+                            apply_edits(&edits)?;
+                            Ok(state)
+                        })
+                    }
                 };
                 match res {
                     Ok(s) => {

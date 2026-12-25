@@ -15,6 +15,7 @@ use anyhow::{Context, Result, ensure};
 use std::path::PathBuf;
 
 #[derive(Debug, clap::Args)]
+#[command(after_help = "Exit codes: 8 = foreign-file consent required; 9 = script trust required.")]
 pub struct Args {
     #[command(subcommand)]
     command: Command,

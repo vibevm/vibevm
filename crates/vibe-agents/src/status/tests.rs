@@ -311,6 +311,22 @@ fn freshness_mirror() {
 }
 #[test]
 fn persistence() {
+    fn reopen(path: &std::path::Path, now: u64) -> (store::Store, StatusEngine) {
+        // Parallel PTY tests may briefly inherit the lock across fork/exec.
+        // Keep the explicit live-lock refusal below; wait only after our close.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        loop {
+            let (store, engine) = store::Store::open(path, now, |_| false);
+            if !store.disabled() {
+                return (store, engine);
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "closed store remained locked or unreadable"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("cache");
     let (mut store, _) = store::Store::open(&path, 0, |_| false);
@@ -324,7 +340,7 @@ fn persistence() {
     assert!(disabled.disabled());
     assert!(!disabled.flush(&setup(Pi), 2));
     drop(store);
-    let (mut store, mut engine) = store::Store::open(&path, 3, |_| false);
+    let (mut store, mut engine) = reopen(&path, 3);
     assert_eq!(
         row(&engine).lead.details.prompt.as_deref(),
         Some("protected original")
@@ -339,10 +355,10 @@ fn persistence() {
     assert!(engine.snapshot().rows.is_empty());
     assert!(store.flush(&engine, 4));
     drop(store);
-    let (_, engine) = store::Store::open(&path, 4, |_| false);
+    let (_, engine) = reopen(&path, 4);
     assert!(engine.snapshot().rows.is_empty());
     assert!(row(&engine).resume_kept);
-    let (_, engine) = store::Store::open(&path, 604800003, |_| false);
+    let (_, engine) = reopen(&path, 604800003);
     assert!(engine.get(&id()).is_none())
 }
 #[test]
@@ -448,4 +464,29 @@ fn cold_snapshot_omits_quit() {
     assert_eq!(snapshot.rows.len(), 1);
     assert_eq!(snapshot.rows[0].owner.id.0, "b");
     assert!(snapshot.rows[0].restored_unconfirmed)
+}
+
+#[test]
+fn background_reason_survives_fold_and_labels() {
+    let mut engine = setup(Claude);
+    let mut e = event(Claude, Working, Update);
+    engine.ingest_hook(e.clone(), 1);
+    assert_eq!(row(&engine).label().en, "working");
+    assert_eq!(row(&engine).label().ru, "работает");
+    e.lead.details.background_commands.push("build".into());
+    assert_eq!(fold(&e.lead).2, Some(WorkingMode::Background));
+    engine.ingest_hook(e.clone(), 2);
+    assert_eq!(row(&engine).label().en, "working · in background");
+    e.lead = LeadStatus::new(Done);
+    e.lead
+        .details
+        .children
+        .push(child(ChildKind::Agent, Some(Residency::Background)));
+    assert_eq!(
+        fold(&e.lead),
+        (Working, None, Some(WorkingMode::Background))
+    );
+    e.edge = Stop;
+    engine.ingest_hook(e, 3);
+    assert_eq!(row(&engine).label().ru, "работает · в фоне");
 }

@@ -61,6 +61,7 @@ fn health(socket: Option<&Path>) -> Result<Value> {
     let dir = root()?;
     match local::call(&dir, socket, "service.health", json!({})) {
         Ok(v) => Ok(v),
+        Err(e) if e.get_ref().is_some_and(|e| e.is::<local::HostFailure>()) => Err(local_error(e)),
         Err(e) => Ok(
             json!({"running":false,"reason":e.to_string(),"count":0,"source":Limit::environment()?.source,"ceiling":Limit::environment()?.count,"recovery":local::recovery(&dir)}),
         ),
@@ -306,6 +307,14 @@ pub(crate) fn refusal(code: &str, lang: UiLang) -> &'static str {
     }
 }
 fn local_error(e: io::Error) -> anyhow::Error {
+    if let Some(host) = e
+        .get_ref()
+        .and_then(|e| e.downcast_ref::<local::HostFailure>())
+    {
+        let code = host.0["error"]["code"].as_str().unwrap_or_default();
+        let message = refusal(code, current_lang());
+        return anyhow::Error::new(e).context(message);
+    }
     match e.to_string().as_str() {
         code @ ("cyclic_attach" | "pty_missing" | "stop_live_sessions_first") => {
             anyhow::anyhow!(refusal(code, current_lang()))

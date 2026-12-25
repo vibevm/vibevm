@@ -62,6 +62,17 @@ impl Rig {
             .unwrap();
         decode(o)
     }
+    fn apply_hooks(&self, action: &str, agents: &str) -> Value {
+        let plan = self.json(&["hooks", action, "--agents", agents, "--dry-run"]);
+        self.json(&[
+            "hooks",
+            action,
+            "--agents",
+            agents,
+            "--apply",
+            plan["plan_hash"].as_str().unwrap(),
+        ])
+    }
     fn mcp(&self, name: &str, args: Value) -> Value {
         let mut c = self
             .cmd()
@@ -237,21 +248,21 @@ fn consent_foreign_bytes_and_private_qwen() {
     let plan = r.json(&["hooks", "plan", "--agents", "claude,qwen"]);
     assert_eq!(
         plan,
-        r.json(&["hooks", "install", "--agents", "claude,qwen"])
+        r.json(&["hooks", "install", "--agents", "claude,qwen", "--dry-run"])
     );
     assert_eq!(fs::read_to_string(&path).unwrap(), old);
     let q = r.root().join("state/qwen-settings.json");
     assert_eq!(plan["QWEN_CODE_SYSTEM_SETTINGS_PATH"], json!(q));
     assert!(!q.exists());
-    r.json(&["hooks", "install", "--yes", "--agents", "claude,qwen"]);
+    r.apply_hooks("install", "claude,qwen");
     assert!(fs::read_to_string(&q).unwrap().contains("hook-emit qwen"));
     assert!(fs::read_to_string(&path).unwrap().contains("foreign"));
-    r.json(&["hooks", "refresh", "--agents", "claude,qwen"]);
+    r.apply_hooks("refresh", "claude,qwen");
     assert_eq!(
         r.json(&["hooks", "status"]),
         r.mcp("vibe_agents_hooks_status", json!({}))
     );
-    r.json(&["hooks", "remove", "--agents", "claude,qwen"]);
+    r.apply_hooks("remove", "claude,qwen");
     assert_eq!(fs::read_to_string(&path).unwrap(), old);
     assert!(!r.root().join("work/.qwen").exists());
     assert!(!r.root().join("home/.qwen").exists());
@@ -304,17 +315,25 @@ fn read_only_feedback() {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(&path, "{}").unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o400)).unwrap();
+    let plan = r.json(&["hooks", "install", "--agents", "codex", "--dry-run"]);
     let o = r
         .cmd()
         .args([
-            "agents", "hooks", "install", "--agents", "codex", "--yes", "--json",
+            "agents",
+            "hooks",
+            "install",
+            "--agents",
+            "codex",
+            "--apply",
+            plan["plan_hash"].as_str().unwrap(),
+            "--json",
         ])
         .output()
         .unwrap();
     assert!(!o.status.success());
-    let v: Value = serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{e}: {o:?}"));
+    let v: Value = serde_json::from_slice(&o.stderr).unwrap_or_else(|e| panic!("{e}: {o:?}"));
     assert_eq!(v["ok"], false);
-    assert!(v["results"].to_string().contains("permissions"));
+    assert!(v["error"].to_string().to_lowercase().contains("permission"));
     assert_eq!(fs::read_to_string(path).unwrap(), "{}");
 }
 

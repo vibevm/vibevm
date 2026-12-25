@@ -27,7 +27,7 @@ SignalSource{ManagedHook,Osc7501,CorrelatedNotify,Osc9Hint,ScreenHint,ProcessAct
 Confidence{High,Medium,Low}
 ChildKind{Command,Agent,Monitor}
 Residency{Foreground,Background}
-WorkingMode{Monitoring}
+WorkingMode{Monitoring,Background}
 ProgramState{Working,Blocked,Done,Idle,Error,Clear}
 ProgramKind{Auth,Permission,Question}
 HookEdge{SessionStart,TurnStart,Update,ToolEnd,Stop,StopFailure,Interrupt,Cancel,Supersede,Quit,SessionEnd}
@@ -272,6 +272,23 @@ impl AgentStatusRecord {
                 '✓',
                 G::ReadyForReview,
             ),
+            Working
+                if self.working_mode == Some(WorkingMode::Background)
+                    || self.lead.details.working_mode == Some(WorkingMode::Background)
+                    || !self.lead.details.background_commands.is_empty()
+                    || self.lead.details.children.iter().any(|c| {
+                        c.state == BaseState::Working
+                            && (self.lead.state != BaseState::Working
+                                || c.residency == Some(Residency::Background))
+                    }) =>
+            {
+                (
+                    "работает · в фоне",
+                    "working · in background",
+                    '●',
+                    G::Working,
+                )
+            }
             Working => ("работает", "working", '●', G::Working),
             Unknown => ("неизвестно", "unknown", '?', G::Working),
             Idle => ("простаивает", "idle", '○', G::Finished),
