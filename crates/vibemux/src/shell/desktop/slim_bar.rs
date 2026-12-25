@@ -313,7 +313,7 @@ pub(crate) fn live(
             LayerHit::Tab(links[i].window),
         ));
     }
-    if x < end {
+    if x + 2 <= end {
         paint(x, 1, "+", t.slim_bar);
         hits.push((R::new(x, 0, 1, 1), LayerHit::Overlay(1)));
     }

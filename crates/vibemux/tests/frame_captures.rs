@@ -116,7 +116,8 @@ fn desktop(
     let p = projection(&resized);
     let mut panes = vec![];
     let mut slots = vec![];
-    for tile in &p.tiles {
+    let base = if scene == 25 { &initial } else { &p };
+    for tile in &base.tiles {
         let rect = tile.rect();
         slots.push(Rect::new(rect.x, rect.y, rect.width, rect.height));
         let ProjectedTile::Window { id, floating, .. } = *tile else { continue };
@@ -259,9 +260,15 @@ fn search(d: Display, b: &Buffer, m: &ModelSnapshot) {
             last_started:matches!(key,"lazygit"|"k9s").then(||"2026-12-01T12:35:00Z".into()),
             target:Target::InstalledTui });
     }
-    let mut fresh = entries.clone();
+    let path_count = catalog.entries.iter().filter(|e| !e.terminal).count().to_string();
+    let mut fresh: Vec<_> = entries
+        .iter()
+        .filter(|e| e.key == "gitui" || matches!(e.target, Target::System(_)))
+        .cloned()
+        .collect();
     for entry in &mut fresh { entry.favorite=false; entry.last_started=None; }
     s.launcher = Launcher::from_snapshot(fresh.into());
+    s.launcher.path_commands = Some(path_count.clone());
     s.set(Scope::Launch,"",&items,d.lang);
     capture(d,"24-launcher-first-run",&s.compose(b.clone(),d.tier,d.lang));
     s.launcher = Launcher::from_snapshot(entries.into());
@@ -269,7 +276,7 @@ fn search(d: Display, b: &Buffer, m: &ModelSnapshot) {
         version:Some("0.26.3".into()), tui:true,
         description:d.lang.tr("Terminal interface for Git","Терминальный интерфейс для Git").into(),
     });
-    s.launcher.path_commands=Some(catalog.entries.iter().filter(|e|!e.terminal).count().to_string());
+    s.launcher.path_commands = Some(path_count);
     s.launcher.recent_labels.insert("git".into(),d.lang.tr("desktop 1 · 5 min ago","стол 1 · 5 мин назад").into());
     for (name, scope, q) in [
         ("06-search", Scope::All, "git"),
@@ -364,7 +371,7 @@ fn workflows(d: Display, b: &Buffer, m: &ModelSnapshot, _slots: &[Rect]) {
     }).collect()).collect();
     let desks:Vec<_>=m.windows.values().zip(&layouts).map(|(w,windows)| Desktop{name:&w.name,size:FULL,windows}).collect();
     let rows = [Running {id:SID,name,path:APP,desktops:&desks[..4],clients:&[],
-        detached_since:lang.tr("2 h 14 min ago","2 ч 14 мин назад"),
+        detached_since:lang.tr(" · detached 2 h 14 min ago"," · отключились 2 ч 14 мин назад"),
         activity:lang.tr("since then: output in 3 windows · 1 bell · 1 failed","с тех пор: вывод в 3 окнах · 1 звонок · 1 упал")},
         Running{id:INFRA,name:"infra",path:OPS,desktops:&desks[4..],clients:&["212×58 · ssh"],detached_since:"",activity:""}];
     let mut picker=SessionPicker::default();
