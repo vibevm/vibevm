@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The trust set end to end (`PROP-068#proxy`): what the configured extra
 //! certificates are read from, that they are *added* to the operating
 //! system's own verifier rather than replacing it, that an incomplete
@@ -282,6 +283,10 @@ fn the_bundle_a_child_git_reads_carries_the_machines_own_certificates_too() {
         .collect::<Result<Vec<rustls::pki_types::CertificateDer<'static>>, _>>()
         .unwrap();
     let (system, _) = vibe_net::trust::system_certificates();
+    assert!(
+        system.windows(2).all(|pair| pair[0] < pair[1]),
+        "system certificates must be strictly sorted and deduplicated"
+    );
     assert_eq!(
         certificates.len(),
         system.len() + 1,

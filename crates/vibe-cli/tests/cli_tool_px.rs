@@ -1,3 +1,5 @@
+#![deny(unsafe_code)]
+#![cfg(target_os = "linux")]
 //! `vibe tool px exec|serve|status` through the real CLI
 //! (`PROP-068#proxy-tool`) in an isolated settings home: the child sees
 //! the proxy environment, reaches a loopback server through px, and its
@@ -8,7 +10,6 @@
 //! and every request it forwards, so "the child went through px" is read
 //! from px's own log rather than inferred.
 
-#![cfg(target_os = "linux")]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-068#proxy-tool");
 
 mod common;
@@ -53,36 +54,48 @@ fn gone(pid: u32) -> bool {
     false
 }
 
+struct ChildGuard(std::process::Child);
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 struct World {
     user: UserScratch,
     dir: tempfile::TempDir,
     log: PathBuf,
-    /// A plain HTTP server the child fetches through px.
+    /// A plain HTTP server the child fetches through px, killed and reaped on drop.
+    _server: Option<ChildGuard>,
     port: u16,
     bin: PathBuf,
 }
 
 /// A loopback HTTP server that answers one line, and its port.
-fn http_server(dir: &Path) -> (u16, std::process::Child) {
+fn http_server(dir: &Path) -> (u16, ChildGuard) {
     let root = dir.join("www");
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("hello.txt"), "through-px\n").unwrap();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     drop(listener);
-    let child = std::process::Command::new("python3")
-        .args([
-            "-m",
-            "http.server",
-            &port.to_string(),
-            "--bind",
-            "127.0.0.1",
-        ])
-        .current_dir(&root)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
+    let guard = ChildGuard(
+        std::process::Command::new("python3")
+            .args([
+                "-m",
+                "http.server",
+                &port.to_string(),
+                "--bind",
+                "127.0.0.1",
+            ])
+            .current_dir(&root)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
         if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
@@ -90,7 +103,7 @@ fn http_server(dir: &Path) -> (u16, std::process::Child) {
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    (port, child)
+    (port, guard)
 }
 
 /// A directory holding the little programs `exec` is asked to run, and
@@ -120,15 +133,13 @@ fn world(proxy_table: &str) -> World {
             .replace("{log}", &log.display().to_string()),
     )
     .unwrap();
-    let (port, _server) = http_server(dir.path());
-    // The server is a child of this test process; it is killed with the
-    // temporary directory at the end of the test.
-    std::mem::forget(_server);
+    let (port, server) = http_server(dir.path());
     let bin = tools(dir.path());
     World {
         user,
         dir,
         log,
+        _server: Some(server),
         port,
         bin,
     }
@@ -192,6 +203,7 @@ fn px_exec_no_proxy_has_code_and_fix() {
     let w = World {
         bin: tools(dir.path()),
         log: dir.path().join("px.log"),
+        _server: None,
         port: 0,
         user,
         dir,
@@ -461,21 +473,23 @@ fn serve_reports_the_address_and_stops_with_the_invocation() {
     // The document is printed only after px accepts connections, so
     // reading it is how the test knows px is serving — waiting for px's
     // own start line would race the readiness poll.
-    let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin("vibe"))
-        .args([
-            "--json",
-            "--stop-file",
-            stop.to_str().unwrap(),
-            "tool",
-            "px",
-            "serve",
-        ])
-        .envs(env_of(&w))
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut stdout = std::io::BufReader::new(child.stdout.take().unwrap());
+    let mut child = ChildGuard(
+        std::process::Command::new(assert_cmd::cargo::cargo_bin("vibe"))
+            .args([
+                "--json",
+                "--stop-file",
+                stop.to_str().unwrap(),
+                "tool",
+                "px",
+                "serve",
+            ])
+            .envs(env_of(&w))
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut stdout = std::io::BufReader::new(child.0.stdout.take().unwrap());
     let mut document = String::new();
     let deadline = Instant::now() + Duration::from_secs(30);
     while !document.contains('}') && Instant::now() < deadline {
@@ -501,10 +515,10 @@ fn serve_reports_the_address_and_stops_with_the_invocation() {
     let status = {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
-            match child.try_wait().unwrap() {
+            match child.0.try_wait().unwrap() {
                 Some(status) => break status,
                 None if Instant::now() > deadline => {
-                    let _ = child.kill();
+                    let _ = child.0.kill();
                     panic!("`serve` did not end when the invocation was stopped");
                 }
                 None => std::thread::sleep(Duration::from_millis(50)),

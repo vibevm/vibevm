@@ -93,7 +93,16 @@ impl HookServer {
     ) -> io::Result<()> {
         let mut q = self.queue.lock().map_err(|_| invalid())?;
         if self.endpoint.is_some() && self.enabled.load(Ordering::Acquire) {
-            spool::drain(&self.state.join("spool"), |e| Ok(sink(e)))?;
+            if let Err(err) = spool::drain(&self.state.join("spool"), |e| Ok(sink(e))) {
+                if err.kind() == io::ErrorKind::WouldBlock {
+                    eprintln!(
+                        "vibe-agents: hook spool lock timed out during attach ({}): {err}",
+                        self.state.display()
+                    );
+                } else {
+                    return Err(err);
+                }
+            }
             for e in q.held.drain(..) {
                 sink(e);
             }
@@ -129,8 +138,16 @@ impl HookServer {
         };
         if self.enabled.load(Ordering::Acquire)
             && let Some(s) = self.queue.lock().map_err(|_| invalid())?.sink.as_mut()
+            && let Err(err) = spool::drain(&self.state.join("spool"), |e| Ok(s(e)))
         {
-            spool::drain(&self.state.join("spool"), |e| Ok(s(e)))?;
+            if err.kind() == io::ErrorKind::WouldBlock {
+                eprintln!(
+                    "vibe-agents: hook spool lock timed out during open ({}): {err}",
+                    self.state.display()
+                );
+            } else {
+                return Err(err);
+            }
         }
         let mut tmp = tempfile::NamedTempFile::new_in(&self.state)?;
         serde_json::to_writer(&mut tmp, &ep)?;

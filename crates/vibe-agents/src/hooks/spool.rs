@@ -2,11 +2,40 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A04-hooks#transport");
 use super::*;
 use std::{
-    fs::File,
+    fs::{File, TryLockError},
     io::{Read, Seek, SeekFrom},
-    time::SystemTime,
+    thread,
+    time::{Duration, Instant, SystemTime},
 };
 const MAX: u64 = 8 * 1024 * 1024;
+const LOCK_BOUND: Duration = Duration::from_millis(3000);
+
+fn lock_bounded(file: &File, path: &Path) -> io::Result<()> {
+    let start = Instant::now();
+    let jitter = u64::from(std::process::id() & 3);
+    let mut wait_ms = 2u64;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(()),
+            Err(TryLockError::WouldBlock) => {
+                let elapsed = start.elapsed();
+                if elapsed >= LOCK_BOUND {
+                    let err = io::Error::from(TryLockError::WouldBlock);
+                    eprintln!(
+                        "vibe-agents: hook spool lock timed out: {} ({err})",
+                        path.display()
+                    );
+                    return Err(err);
+                }
+                let step =
+                    Duration::from_millis((wait_ms + jitter).min(10)).min(LOCK_BOUND - elapsed);
+                thread::sleep(step);
+                wait_ms = (wait_ms * 2).min(8);
+            }
+            Err(TryLockError::Error(err)) => return Err(err),
+        }
+    }
+}
 fn now() -> u64 {
     SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
@@ -39,7 +68,7 @@ fn locked(path: &Path) -> io::Result<File> {
         opts.mode(0o600);
     }
     let mut file = opts.open(path)?;
-    file.try_lock().map_err(io::Error::from)?;
+    lock_bounded(&file, path)?;
     let pending = path.with_extension("pending");
     regular(&pending)?;
     if pending.try_exists()? {
@@ -90,13 +119,14 @@ pub fn drain(
     if !dir.try_exists()? {
         return Ok(0);
     }
-    regular(&dir.join("drain.lock"))?;
+    let lock_path = dir.join("drain.lock");
+    regular(&lock_path)?;
     let guard = File::options()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(dir.join("drain.lock"))?;
-    guard.try_lock().map_err(io::Error::from)?;
+        .open(&lock_path)?;
+    lock_bounded(&guard, &lock_path)?;
     let mut paths = Vec::new();
     for item in fs::read_dir(dir)? {
         let item = item?;

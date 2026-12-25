@@ -309,8 +309,23 @@ fn emit(
     }
     #[cfg(windows)]
     let bytes = if notify { bytes } else { form_body(&e, env)? };
-    if post(port, &token, &bytes, &e).is_err() && path.is_absolute() && regular(path).is_ok() {
-        spool::append(&path.parent()?.join("spool"), e).ok()?
+    if let Err(post_err) = post(port, &token, &bytes, &e) {
+        if path.is_absolute()
+            && regular(path).is_ok()
+            && let Some(parent) = path.parent()
+        {
+            let spool_dir = parent.join("spool");
+            if let Err(err) = spool::append(&spool_dir, e) {
+                eprintln!(
+                    "vibe-agents: hook spool append failed ({}): {err}",
+                    spool_dir.display()
+                );
+                return None;
+            }
+        } else {
+            eprintln!("vibe-agents: hook delivery failed without valid spool endpoint: {post_err}");
+            return None;
+        }
     }
     Some(())
 }

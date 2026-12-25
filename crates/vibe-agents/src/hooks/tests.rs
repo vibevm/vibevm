@@ -386,3 +386,97 @@ fn veto() {
     assert_eq!(run_hook_emit(Forbidden, &mut out, &env), 0);
     assert_eq!(out, b"{}\r\n")
 }
+
+#[test]
+fn spool_contention_across_threads_and_subprocesses() {
+    if let Ok(dir) = std::env::var("VIBE_TEST_SPOOL_CHILD_DIR") {
+        let base: u64 = std::env::var("VIBE_TEST_SPOOL_CHILD_BASE")
+            .unwrap()
+            .parse()
+            .unwrap();
+        let spool_dir = Path::new(&dir);
+        for offset in 0..16 {
+            spool::append(spool_dir, event(Claude, json!({"seq": base + offset}))).unwrap();
+        }
+        return;
+    }
+    let (_tmp, root) = temp_root();
+    let state = root.join("state");
+    let spool_dir = state.join("spool");
+    let seen = Arc::new(Mutex::new(std::collections::BTreeSet::<u64>::new()));
+    let exe = std::env::current_exe().unwrap();
+    let mut children = Vec::new();
+    for proc_idx in 0..3u64 {
+        children.push(
+            std::process::Command::new(&exe)
+                .args([
+                    "--exact",
+                    "hooks::tests::spool_contention_across_threads_and_subprocesses",
+                    "--nocapture",
+                ])
+                .env("VIBE_TEST_SPOOL_CHILD_DIR", &spool_dir)
+                .env("VIBE_TEST_SPOOL_CHILD_BASE", (proc_idx * 16).to_string())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+    }
+    std::thread::scope(|scope| {
+        for thread_idx in 0..4u64 {
+            let dir = &spool_dir;
+            let base = 48 + thread_idx * 16;
+            scope.spawn(move || {
+                for offset in 0..16 {
+                    spool::append(dir, event(Claude, json!({"seq": base + offset}))).unwrap();
+                }
+            });
+        }
+        let dir = &spool_dir;
+        let seen_drain = seen.clone();
+        scope.spawn(move || {
+            for _ in 0..12 {
+                spool::drain(dir, |e| {
+                    let seq = e.payload["seq"].as_u64().unwrap();
+                    assert!(seen_drain.lock().unwrap().insert(seq), "duplicate {seq}");
+                    Ok(true)
+                })
+                .unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        });
+        let state_ref = &state;
+        let seen_srv = seen.clone();
+        scope.spawn(move || {
+            for _ in 0..4 {
+                let mut srv = HookServer::held(state_ref.clone());
+                let bag = seen_srv.clone();
+                srv.attach(move |e| {
+                    let seq = e.payload["seq"].as_u64().unwrap();
+                    assert!(bag.lock().unwrap().insert(seq), "duplicate {seq}");
+                    true
+                })
+                .unwrap();
+                srv.open().unwrap();
+                srv.stop();
+            }
+        });
+    });
+    for child in children {
+        let out = child.wait_with_output().unwrap();
+        assert!(
+            out.status.success(),
+            "child failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    spool::drain(&spool_dir, |e| {
+        let seq = e.payload["seq"].as_u64().unwrap();
+        assert!(seen.lock().unwrap().insert(seq), "duplicate {seq}");
+        Ok(true)
+    })
+    .unwrap();
+    let final_set = seen.lock().unwrap();
+    let expected: std::collections::BTreeSet<u64> = (0..(3 + 4) * 16).collect();
+    assert_eq!(*final_set, expected);
+}

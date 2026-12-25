@@ -43,6 +43,12 @@ pub(crate) fn to_pem<'a>(certificates: impl Iterator<Item = &'a [u8]>) -> Vec<u8
     out
 }
 
+fn canonicalize_der(mut certificates: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
+    certificates.sort();
+    certificates.dedup();
+    certificates
+}
+
 /// Every certificate this operating system's stores hold, in DER.
 ///
 /// On Windows that is `ROOT` and `CA` of both `CurrentUser` and
@@ -58,10 +64,7 @@ pub fn system_certificates() -> (Vec<Vec<u8>>, Vec<String>) {
         |store: Result<schannel::cert_store::CertStore, std::io::Error>, name: &str| match store {
             Ok(store) => {
                 for certificate in store.certs() {
-                    let der = certificate.to_der().to_vec();
-                    if !certificates.contains(&der) {
-                        certificates.push(der);
-                    }
+                    certificates.push(certificate.to_der().to_vec());
                 }
             }
             Err(error) => errors.push(format!("{name}: {error}")),
@@ -76,7 +79,7 @@ pub fn system_certificates() -> (Vec<Vec<u8>>, Vec<String>) {
             &format!("LocalMachine\\{name}"),
         );
     }
-    (certificates, errors)
+    (canonicalize_der(certificates), errors)
 }
 
 /// Every certificate this operating system's stores hold, in DER.
@@ -85,14 +88,12 @@ pub fn system_certificates() -> (Vec<Vec<u8>>, Vec<String>) {
 pub fn system_certificates() -> (Vec<Vec<u8>>, Vec<String>) {
     let native = rustls_native_certs::load_native_certs();
     let errors = native.errors.iter().map(ToString::to_string).collect();
-    let mut certificates: Vec<Vec<u8>> = Vec::new();
-    for certificate in native.certs {
-        let der = certificate.as_ref().to_vec();
-        if !certificates.contains(&der) {
-            certificates.push(der);
-        }
-    }
-    (certificates, errors)
+    let certificates = native
+        .certs
+        .into_iter()
+        .map(|certificate| certificate.as_ref().to_vec())
+        .collect();
+    (canonicalize_der(certificates), errors)
 }
 
 /// The system's certificates followed by the configured extra ones, as one
@@ -212,5 +213,26 @@ mod tests {
         } else {
             assert!(UNTRUSTED_HELP.contains("update-ca-certificates"));
         }
+    }
+
+    #[test]
+    fn shuffled_certificate_lists_produce_the_exact_same_bundle_digest() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = b"cert-alpha-der".to_vec();
+        let b = b"cert-bravo-der".to_vec();
+        let c = b"cert-charlie-der".to_vec();
+        let order_one = canonicalize_der(vec![c.clone(), a.clone(), b.clone(), a.clone()]);
+        let order_two = canonicalize_der(vec![b.clone(), c.clone(), a.clone(), c.clone()]);
+        assert_eq!(order_one, vec![a, b, c]);
+        assert_eq!(order_one, order_two);
+
+        let pem_one = to_pem(order_one.iter().map(Vec::as_slice));
+        let pem_two = to_pem(order_two.iter().map(Vec::as_slice));
+        assert_eq!(pem_one, pem_two);
+
+        let path_one = cached_in(dir.path(), &pem_one).unwrap();
+        let path_two = cached_in(dir.path(), &pem_two).unwrap();
+        assert_eq!(path_one, path_two);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }
