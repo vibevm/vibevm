@@ -8,7 +8,10 @@ use ratatui_core::{
     layout::Rect,
     style::{Color, Modifier, Style},
 };
-use vibe_mux::wm::{ExclusiveZones, WindowPlacement};
+use vibe_mux::{
+    term::{Color as Ink, Grid},
+    wm::{ExclusiveZones, WindowPlacement},
+};
 use vibe_tui_kit::theme::{UiTier, UiTokens, palette::*};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -285,6 +288,42 @@ fn shadow(mask: &mut [u8], area: Rect, r: Rect, floating: bool) {
         for x in r.x + 1..=r.right().min(area.width - 1) {
             shade(x, r.bottom());
         }
+    }
+}
+
+/// Decode a terminal surface grid into a window buffer inside `margin`.
+pub fn blit_grid(grid: &Grid, margin: u16, active: bool, buf: &mut Buffer) {
+    let inner_w = buf.area.width.saturating_sub(2 * margin) as usize;
+    let inner_h = buf.area.height.saturating_sub(2 * margin) as usize;
+    let start = (grid.y + 1).saturating_sub(inner_h);
+    let ink = |c: Ink| match c {
+        Ink::Default => Color::Reset,
+        Ink::Indexed(i) => Color::Indexed(i),
+        Ink::Rgb(r, g, b) => Color::Rgb(r, g, b),
+    };
+    for (y, row) in grid.rows.iter().skip(start).take(inner_h).enumerate() {
+        for (x, c) in row.cells.iter().take(inner_w).enumerate() {
+            let cell = &mut buf[(x as u16 + margin, y as u16 + margin)];
+            let s = c.style;
+            cell.set_symbol(&c.text).set_fg(ink(s.fg)).set_bg(ink(s.bg));
+            for (yes, flag) in [
+                (s.bold, Modifier::BOLD),
+                (s.dim, Modifier::DIM),
+                (s.italic, Modifier::ITALIC),
+                (s.underline, Modifier::UNDERLINED),
+                (s.reverse, Modifier::REVERSED),
+                (s.strike, Modifier::CROSSED_OUT),
+            ] {
+                if yes {
+                    cell.modifier.insert(flag);
+                }
+            }
+        }
+    }
+    if active && grid.x < inner_w && grid.y.saturating_sub(start) < inner_h {
+        buf[(grid.x as u16 + margin, (grid.y - start) as u16 + margin)]
+            .modifier
+            .insert(Modifier::REVERSED);
     }
 }
 
