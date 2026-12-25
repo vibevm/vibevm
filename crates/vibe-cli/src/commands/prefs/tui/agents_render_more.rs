@@ -15,7 +15,7 @@ struct Page<'a> {
 }
 impl Page<'_> {
     fn at_words(&mut self, x: u16, y: u16, text: &str, style: Style) {
-        let max = usize::from(self.r.width.saturating_sub(x + 3));
+        let max = usize::from(self.r.width.saturating_sub(x + 5));
         self.at(x, y, clip_words(text, max, self.t.tier()), style);
     }
     fn at(&mut self, x: u16, y: u16, text: impl Into<String>, style: Style) {

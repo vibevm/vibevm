@@ -472,7 +472,7 @@ mod panel_tests {
         let mut p = fixture();
         p.stage.compose(None);
         let text = render(&mut p);
-        assert!(text.contains("| Message - F2"));
+        assert!(text.contains("+ Message - F2"));
         assert!(text.contains("| To: "));
     }
     #[test]
