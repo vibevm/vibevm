@@ -1,5 +1,5 @@
 //! Explicit rendering capabilities and semantic styles.
-use ratatui_core::style::{Color, Style};
+use ratatui_core::style::{Color, Modifier, Style};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum UiTier {
@@ -66,6 +66,15 @@ pub mod palette {
     pub const ORANGE: Color = Color::Rgb(0xf5, 0xa6, 0x6b);
 }
 
+pub fn mix_color(from: Color, to: Color, t: f32) -> Color {
+    let (Color::Rgb(r1, g1, b1), Color::Rgb(r2, g2, b2)) = (from, to) else {
+        return from;
+    };
+    let k = t.clamp(0.0, 1.0);
+    let mix = |a: u8, b: u8| ((a as f32) * (1.0 - k) + (b as f32) * k).round() as u8;
+    Color::Rgb(mix(r1, r2), mix(g1, g2), mix(b1, b2))
+}
+
 impl UiTokens {
     pub fn for_tier(tier: UiTier) -> Self {
         match tier {
@@ -85,12 +94,12 @@ impl UiTokens {
             minimize: paint(AMBER, PANEL),
             maximize: paint(GREEN, PANEL),
             ribbon: paint(TXT, BAR),
-            key_tip: paint(BG, AMBER),
+            key_tip: paint(BG, ACC).add_modifier(Modifier::BOLD),
             slim_bar: paint(DIM, BAR),
             dock: paint(TXT, BAR),
             dock_active: paint(ACC, CARD2),
             overlay: paint(TXT, CARD),
-            hud: paint(PINK, BAR),
+            hud: paint(TXT, CARD2),
             search: paint(TEAL, BG),
             launcher: paint(TXT, PANEL),
             selection: paint(TXT, SEL),

@@ -75,7 +75,7 @@ fn renders_primitives_t3_and_t0() {
             let hits = window.render_with_hits(a, &mut b);
             assert_eq!(
                 [hits.close.x, hits.minimize.x, hits.menu_or_zoom.x],
-                [1, 3, 5]
+                [2, 4, 6]
             );
             assert_eq!(hits.shadow_offset.is_some(), tier == UiTier::T3);
             assert_eq!(
@@ -122,7 +122,7 @@ fn renders_primitives_t3_and_t0() {
                         1
                     }
                 );
-                check(&b, tier, "[1]F");
+                check(&b, tier, " 1 F");
             }
             SlimBar {
                 tier,

@@ -54,33 +54,50 @@ impl WindowFrame<'_> {
             b[(right, bottom)].set_symbol(br);
         }
         let mut line = Rect::new(a.x + 1, a.y, a.width - 2, 1);
-        let mut button = |ch: char, style: Style| {
+        let pad_style = if self.tier == UiTier::T3 {
+            Style::default().bg(crate::theme::palette::PANEL)
+        } else {
+            Style::default()
+        };
+        let muted = if self.tier == UiTier::T3 {
+            Style::default()
+                .fg(crate::theme::palette::FAINT)
+                .bg(crate::theme::palette::PANEL)
+        } else {
+            Style::default()
+        };
+        let mut button = |ch: char, active_style: Style| {
+            let gap = take(&mut line, 1);
+            label(b, gap, " ", pad_style);
             let hit = take(&mut line, 1);
-            label(b, hit, &ch.to_string(), style);
-            take(&mut line, 1);
+            let st = if self.active { active_style } else { muted };
+            label(b, hit, &ch.to_string(), st);
             hit
         };
         let hits = WindowHits {
             content,
             close: button(g.close, t.close),
             minimize: button(g.minimize, t.minimize),
-            menu_or_zoom: button(
-                g.maximize,
-                if self.tier == UiTier::T3 {
-                    t.maximize.fg(Color::Rgb(105, 210, 149))
-                } else {
-                    t.maximize
-                },
-            ),
+            menu_or_zoom: button(g.maximize, t.maximize),
             shadow_offset: (self.tier == UiTier::T3).then_some((1, 1)),
         };
+        let gap = take(&mut line, 1);
+        label(b, gap, " ", pad_style);
         if let Some(lock) = self.lock_badge {
-            let space = line.width.saturating_sub(width(lock));
-            let title = take(&mut line, space);
-            label(b, line, lock, s);
-            line = title;
+            let lock_w = width(lock).saturating_add(2);
+            if line.width > lock_w {
+                let keep = line.width - lock_w;
+                let badge_rect = Rect::new(line.x + keep, line.y, lock_w, 1);
+                label(b, badge_rect, &format!(" {lock} "), s);
+                line.width = keep;
+            }
         }
-        label(b, line, self.title, s);
+        if !self.title.is_empty() && line.width > 0 {
+            let title_str = format!("{} ", self.title);
+            let tw = width(&title_str).min(line.width);
+            let title_rect = Rect::new(line.x, line.y, tw, 1);
+            label(b, title_rect, &title_str, s);
+        }
         hits
     }
 }
@@ -103,7 +120,8 @@ fn monochrome_focus() {
         }
         .render_with_hits(area, &mut b);
         assert_eq!(b[(0, 0)].symbol(), corner);
-        assert_eq!(b[(7, 0)].symbol(), "t");
-        assert_eq!(b[(7, 0)].modifier.contains(Modifier::BOLD), active);
+        assert_eq!(b[(8, 0)].symbol(), "t");
+        assert_eq!(b[(8, 0)].modifier.contains(Modifier::BOLD), active);
+        assert_eq!(b[(15, 0)].symbol(), if active { "━" } else { "─" });
     }
 }

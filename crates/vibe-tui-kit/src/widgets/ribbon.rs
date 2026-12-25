@@ -56,7 +56,7 @@ impl Ribbon<'_> {
         let mut strip = |mut line: Rect, items: &[RibbonItem<'_>], tabs: bool| {
             for (i, item) in items.iter().enumerate() {
                 let tip = if self.show_tips && !item.key_tip.is_empty() {
-                    format!("[{}]", item.key_tip)
+                    format!(" {} ", item.key_tip)
                 } else {
                     String::new()
                 };
