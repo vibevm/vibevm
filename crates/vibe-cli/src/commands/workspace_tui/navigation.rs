@@ -65,6 +65,20 @@ impl WorkspaceApp {
             ));
             return false;
         }
+        if let return_stack::NavReturnReason::Pane(slot) = frame.reason {
+            let stage = &mut self.roster.pult.stage;
+            stage.layout.focus(slot);
+            stage.adjacent = None;
+            if let Some((target, top)) = stage.log_anchor.take()
+                && stage.valid(&target)
+                && let Some(s) = stage.sessions.get_mut(&target.0)
+                && let Some(term) = &s.terminal
+                && let Ok(t) = term.lock()
+            {
+                s.display.scroll = t.grid().history.len().saturating_sub(top);
+            }
+            self.roster.inbox_active = false;
+        }
         match frame.screen {
             Screen::Log => self.log.restore(
                 frame
@@ -174,6 +188,9 @@ impl WorkspaceApp {
     }
     pub(super) fn navigate(&mut self, target: Screen, intent: NavIntent) -> bool {
         let cross = self.active != target;
+        if cross && target == Screen::Agents {
+            self.roster.inbox_active = false;
+        }
         let project = matches!(intent, NavIntent::OpenProject(_));
         if (project || cross && self.active == Screen::Settings)
             && self

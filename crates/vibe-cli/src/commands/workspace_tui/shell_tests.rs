@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 
 use super::*;
@@ -73,14 +74,17 @@ fn disabled_tree_and_notice_are_localized() -> Result<()> {
         (UiLang::Ru, "Дерево", "В текущей директории"),
     ] {
         let mut app = app(None, lang);
-        let text = snapshot_headless(&mut app, 160, 24, &[key(KeyCode::Char('7'))])?;
+        let text = snapshot_headless(
+            &mut app,
+            160,
+            24,
+            &[key(KeyCode::Char(Screen::Tree.digit()))],
+        )?;
         assert_eq!(app.active, Screen::Repos);
         assert!(text.contains(label));
         assert!(text.contains(notice));
         let _ = shell::handle(&key(KeyCode::F(4)), &mut app)?;
         assert_eq!(app.active, Screen::Network);
-        let _ = shell::handle(&key(KeyCode::F(4)), &mut app)?;
-        assert_eq!(app.active, Screen::Settings);
         let _ = shell::handle(&key(KeyCode::F(4)), &mut app)?;
         assert_eq!(app.active, Screen::Projects);
         let _ = shell::handle(&key(KeyCode::F(4)), &mut app)?;
@@ -123,7 +127,7 @@ fn settings_switches_and_propagates_language_and_theme() -> Result<()> {
     let _ = shell::handle(&key(KeyCode::Right), &mut app)?;
     assert_eq!(app.theme.palette_name(), "catppuccin-mocha");
     let _ = shell::handle(&ctrl_s, &mut app)?;
-    let _ = shell::handle(&key(KeyCode::Char('8')), &mut app)?;
+    let _ = shell::handle(&key(KeyCode::Char(Screen::Repos.digit())), &mut app)?;
     assert_eq!(app.active, Screen::Repos);
     assert_eq!(
         app.theme.palette_name(),
@@ -139,7 +143,7 @@ fn settings_switches_and_propagates_language_and_theme() -> Result<()> {
 fn available_tree_switches_and_search_captures_digits() -> Result<()> {
     for lang in [UiLang::En, UiLang::Ru] {
         let mut app = app(Some(tree()), lang);
-        let _ = shell::handle(&key(KeyCode::Char('7')), &mut app)?;
+        let _ = shell::handle(&key(KeyCode::Char(Screen::Tree.digit())), &mut app)?;
         assert_eq!(app.active, Screen::Tree);
         let _ = shell::handle(&key(KeyCode::F(4)), &mut app)?;
         assert_eq!(app.active, Screen::Repos);
@@ -147,12 +151,12 @@ fn available_tree_switches_and_search_captures_digits() -> Result<()> {
         assert_eq!(app.active, Screen::Repos);
         let _ = shell::handle(&key(KeyCode::Char('/')), &mut app)?;
         assert!(app.repos.captures_keys());
-        let _ = shell::handle(&key(KeyCode::Char('7')), &mut app)?;
+        let _ = shell::handle(&key(KeyCode::Char(Screen::Tree.digit())), &mut app)?;
         assert_eq!(app.active, Screen::Repos);
         let _ = shell::handle(&key(KeyCode::Esc), &mut app)?;
-        let _ = shell::handle(&key(KeyCode::Char('7')), &mut app)?;
+        let _ = shell::handle(&key(KeyCode::Char(Screen::Tree.digit())), &mut app)?;
         assert_eq!(app.active, Screen::Tree);
-        let _ = shell::handle(&key(KeyCode::Char('8')), &mut app)?;
+        let _ = shell::handle(&key(KeyCode::Char(Screen::Repos.digit())), &mut app)?;
         assert_eq!(app.active, Screen::Repos);
     }
     Ok(())
@@ -160,3 +164,6 @@ fn available_tree_switches_and_search_captures_digits() -> Result<()> {
 
 #[path = "vfs3_tests.rs"]
 mod vfs3_tests;
+
+#[path = "tab_layout_tests.rs"]
+mod tab_layout_tests;

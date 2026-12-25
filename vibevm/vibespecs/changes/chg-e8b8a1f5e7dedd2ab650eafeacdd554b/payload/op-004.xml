@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W2-PEX-SEC title="Hardened Provider CLI Process Execution and Reaping">
+    <p><W2-PEX-SEC-RULE fact="true" status="spec/plan">Native POSIX gated-exec launcher, Linux subreaper ownership, inherited file-descriptor sanitization, bounded stdin/SIGTERM grace ladders with output drain, and explicit process-group exit verdicts.</W2-PEX-SEC-RULE></p>
+    <W2-PEX-01 title="Native POSIX gated-exec launcher, Linux subreaper, and inherited-FD sanitization" kind="req" key="W2-PEX-01">
+      <p><W2-PEX-01-RULE fact="true" status="spec/plan">Building on standard supervised child spawning, POSIX provider CLI launches traversing the process launch seam (spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam.xml#W1-LAUNCH-SEAM) MUST invoke a native gated-exec parent helper that becomes a Linux subreaper, forks a new-session CLI leader and a same-session owner-pipe watcher, closes all inherited file descriptors above the fixed protocol descriptors in subreaper, watcher, and leader before exec, reports leader and watcher PIDs on the status descriptor, waits for an explicit parent release signal on the gate descriptor before execing the target binary with its argv, sanitized environment (stripping `APPIMAGE`, `APPDIR`, `ARGV0`, `OWD`, and `APPIMAGE_LIBRARY_PATH` and duplicate Windows PATH case aliases), and signal dispositions intact, and reports exact wait status on a dedicated outcome descriptor. On Linux, the helper MUST also provide a fail-closed mode that runs the command with every inherited descriptor above 2 marked close-on-exec (preserving only an optional validated IPC channel descriptor) and exits with code 64 or 71 without execing if cleanup cannot be verified.</W2-PEX-01-RULE></p>
+      <W2-PEX-01-S1 title="Linux gated-exec closes inherited descriptors above protocol fds across all three processes" kind="scenario" key="W2-PEX-01-S1">
+        <list ordered="false">
+          <item>**WHEN** Spawn the native gated-exec helper on Linux with an open file descriptor to `profile-lock.db` passed at fd 8 (above the fixed protocol descriptors), read the watcher PID `4200` and leader PID `4201` from the status pipe, then send a release signal on the gate pipe.</item>
+          <item>**THEN** None of the helper parent, watcher (`/proc/4200/fd`), or exec'd leader (`/proc/4201/fd`) have `profile-lock.db` open.</item>
+        </list>
+      </W2-PEX-01-S1>
+      <W2-PEX-01-S2 title="Fail-closed descriptor-sanitization mode rejects malformed channel descriptor" kind="scenario" key="W2-PEX-01-S2">
+        <list ordered="false">
+          <item>**WHEN** Invoke the fail-closed descriptor-sanitization exec mode with target `/bin/true` on Linux while the optional IPC channel fd environment variable is set to an unopened or non-numeric descriptor value.</item>
+          <item>**THEN** Helper writes diagnostic to stderr and exits with code `64` without executing `/bin/true`.</item>
+        </list>
+      </W2-PEX-01-S2>
+    </W2-PEX-01>
+    <W2-PEX-02 title="Bounded stdin/SIGTERM teardown ladder, orphan-tree sweep, and exit verdicts" kind="req" key="W2-PEX-02">
+      <p><W2-PEX-02-RULE fact="true" status="spec/plan">Provider CLI teardown MUST advance monotonically through idle, stdin-close, SIGTERM, and reap stages under strict bounded grace windows (stdin-end grace capped at 1,000 ms for session lifetimes, `SIGTERM` grace capped at 3,000 ms, plus bounded reap verification), triggered either by explicit API stop commands (stdin close, SIGTERM, reap, or leader exit) or owner-pipe EOF. The watcher MUST sweep both the CLI process group and orphaned descendants that left the session—proved via Linux subreaper adoption (or via an inherited provider-tree environment tag on macOS while excluding independent `LaunchServices` app jobs)—without signalling unrelated external processes. Before reporting completion through the API, the supervisor MUST drain buffered stdout/stderr and emit an explicit process-group exit verdict: exited (on group-absent completion or verified group absence), unverifiable (on unverifiable group status or deadline expiry), or live.</W2-PEX-02-RULE></p>
+      <W2-PEX-02-S1 title="Teardown sweeps detached orphan tools proved by subreaper without killing external processes" kind="scenario" key="W2-PEX-02-S1">
+        <list ordered="false">
+          <item>**WHEN** On Linux, gated-exec launches a provider CLI that spawns a detached shell which spawns tagged and untagged background tools and exits, while an unrelated external `sleep 1000` runs; owner sends a terminate request on the control pipe.</item>
+          <item>**THEN** Watcher reports group absent (verdict exited), all orphaned tools under the subreaper terminate, and the unrelated external `sleep 1000` remains alive.</item>
+        </list>
+      </W2-PEX-02-S1>
+    </W2-PEX-02>
+  </W2-PEX-SEC>
+</spec>

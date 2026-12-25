@@ -1,0 +1,35 @@
+[package]
+name = "vibe-mux"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+description = "Portable terminal emulator and multiplexer runtime"
+
+[dependencies]
+regex.workspace = true
+icu_normalizer.workspace = true
+vte = "0.15.0"
+unicode-width = "0.2.2"
+unicode-segmentation = "1.13.3"
+getrandom.workspace = true
+sha2.workspace = true
+subtle = "2.6.1"
+base64.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+specmark.workspace = true
+tempfile.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.30.1", features = ["signal", "process", "term", "fs", "user", "poll"] }
+peer = { package = "nix", version = "0.29", features = ["socket", "user"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Threading", "Win32_Storage_FileSystem", "Win32_System_IO"] }

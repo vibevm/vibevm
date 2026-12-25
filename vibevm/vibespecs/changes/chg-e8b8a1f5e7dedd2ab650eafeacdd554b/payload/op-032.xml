@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W4-ODB-SEC title="Orchestration persistence, migrations, and mutation recovery">
+    <p><W4-ODB-SEC-RULE fact="true" status="spec/plan">Durable local persistence of orchestration runs, tasks, dispatches, mailbox records, questions, decision gates, and delegation facts with atomic schema migration, corruption quarantine, and idempotent mutation recovery.</W4-ODB-SEC-RULE></p>
+    <W4-ODB-001 title="Transactional stepwise schema migration with version-skew tolerance" kind="req" key="W4-ODB-001">
+      <p><W4-ODB-001-RULE fact="true" status="spec/plan">The orchestration store persists runs, tasks, dispatches, deliveries, mailbox records, questions, decision gates, and worker delegation facts in a local SQLite database at the current schema version. On open, any database with an older `user_version` drops derived delivery views and triggers, applies all required stepwise migrations inside a single `BEGIN IMMEDIATE` transaction, recreates the derived views and triggers, and advances `user_version` atomically; any failure rolls back the entire transaction. When opening a database stamped ahead of the runtime schema version, the store tolerates missing optional columns without downgrading `user_version`. Worker terminal authority records persist the process incarnation alongside the pane key so host restarts can validate live process ownership before accepting lifecycle claims or releasing terminals.</W4-ODB-001-RULE></p>
+      <W4-ODB-001-S1 title="Migrate older database and tolerate ahead-stamped database" kind="scenario" key="W4-ODB-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Open a seeded orchestration database whose dispatch-context table lacks the answer-delivery identifier column and whose SQLite `user_version` is stamped below the current schema version, then open a second database lacking that column with `user_version` stamped ahead of the current schema version.</item>
+          <item>**THEN** The first database migrates atomically to the current `user_version` while preserving existing connector-originated dispatch rows with a null answer-delivery identifier; the second database opens successfully, keeps its ahead `user_version` unchanged, and reads existing rows with a null answer-delivery identifier.</item>
+        </list>
+      </W4-ODB-001-S1>
+    </W4-ODB-001>
+    <W4-ODB-002 title="Owner-only database permissions, corrupt file quarantine, and recovery high-water mark" kind="req" key="W4-ODB-002">
+      <p><W4-ODB-002-RULE fact="true" status="spec/plan">On POSIX hosts, the orchestration database file and its live WAL (`-wal`) and SHM (`-shm`) sidecars are restricted to owner-only permissions (`0o600`). When opening a corrupt or unreadable database file, or when migration fails with a malformed-database error, the runtime moves the corrupt database and its byte-for-byte WAL sidecar aside under `&lt;db&gt;.corrupt-&lt;timestamp&gt;` (and `&lt;db&gt;.corrupt-&lt;timestamp&gt;-wal`) and initializes a fresh database. Transient lock or busy errors (`EBUSY`, `SQLITE_BUSY`) never trigger quarantine. The runtime also scans the database directory for `&lt;db&gt;.corrupt-&lt;timestamp&gt;` quarantine files with non-negative 64-bit integer millisecond timestamps to compute the latest corruption-recovery high-water mark (returning `0` when none exist or for an in-memory database); because a replacement database may have lost worker or teammate ownership records, any chat session whose lineage root was created at or before that recovery timestamp (or has an unknown creation time) is conservatively withheld from receiving owner-only project environment variables and secrets.</W4-ODB-002-RULE></p>
+      <W4-ODB-002-S1 title="Quarantine corrupted database with WAL and verify 0o600 permissions" kind="scenario" key="W4-ODB-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Corrupt the first 16 header bytes of the orchestration database file that has a companion `-wal` file containing uncommitted rows, then open the store on Linux.</item>
+          <item>**THEN** The damaged file and its exact WAL bytes are moved aside to `orch.db.corrupt-1700000005000` and `orch.db.corrupt-1700000005000-wal`, a fresh usable database is created at `orch.db`, and `orch.db`, `orch.db-wal`, and `orch.db-shm` all have mode `0o600`.</item>
+        </list>
+      </W4-ODB-002-S1>
+      <W4-ODB-002-S2 title="Derive recovery high-water mark from quarantine files and withhold project secrets from pre-recovery chats" kind="scenario" key="W4-ODB-002-S2">
+        <list ordered="false">
+          <item>**WHEN** The database directory contains quarantine files `orch.db.corrupt-1700000001000` and `orch.db.corrupt-1700000005000` alongside an ignored non-numeric `orch.db.corrupt-bad` file; evaluate project environment eligibility for Chat A created at `1700000005000` and Chat B created at `1700000005001`.</item>
+          <item>**THEN** The latest corruption-recovery timestamp is `1700000005000`; Chat A (created at or before recovery) is denied owner-only project environment variables and secrets, while Chat B (created strictly after recovery) passes the recovery check.</item>
+        </list>
+      </W4-ODB-002-S2>
+    </W4-ODB-002>
+    <W4-ODB-003 title="Idempotent mutation request keys, `vibe agents orchestration request-show`, and credential-redacted recovery" kind="req" key="W4-ODB-003">
+      <p><W4-ODB-003-RULE fact="true" status="spec/plan">Every mutating `vibe agents orchestration …` command (`run-create`, `run-use`, `send`, `reply`, `task-create`, `task-update`, `worker-start`, `worker-stop`, worker release, `worker-keep-open`, `worker-abandon`, `approve`, `deny`, `ask`, `gate-create`, `gate-resolve`, `reset`, and consuming `check`) carries a caller-generated idempotency request key so interrupted or timed-out calls can be inspected via `vibe agents orchestration request-show --request &lt;id&gt;` or retried safely without duplicating tasks, mail, or workers. When generating timeout recovery instructions, if the original command carried a credential or other secret-bearing flag (split or `=` form), recovery is blocked, the original and retry commands are omitted, and the secret value never appears in the error message or structured recovery output.</W4-ODB-003-RULE></p>
+      <W4-ODB-003-S1 title="Block recovery and strip secrets when timed-out command carried a secret-bearing flag" kind="scenario" key="W4-ODB-003-S1">
+        <list ordered="false">
+          <item>**WHEN** A timed-out `vibe agents orchestration send` call carrying a secret-bearing flag with value `"dummy-token-1"`, `--subject status`, and request key `"request_secret"`.</item>
+          <item>**THEN** The returned recovery error reports that recovery is blocked for request `"request_secret"`, omits both original and retry commands, and does not contain `"dummy-token-1"` anywhere in the message or structured output.</item>
+        </list>
+      </W4-ODB-003-S1>
+    </W4-ODB-003>
+  </W4-ODB-SEC>
+</spec>

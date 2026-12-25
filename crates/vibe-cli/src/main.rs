@@ -1,8 +1,7 @@
+#![deny(unsafe_code)]
 //! The `vibe` CLI entry point. Keeps this file thin: parse args, dispatch.
 //!
 //! Spec: `VIBEVM-SPEC.md` §9.
-
-#![deny(unsafe_code)]
 
 specmark::scope!("spec://org.vibevm.core/vibevm/VIBEVM-SPEC#cli-surface");
 
@@ -28,6 +27,9 @@ use exit_code::as_exit_code;
 pub(crate) use composition::promoted_env_names;
 
 fn main() -> ExitCode {
+    if commands::agents::hook_emit::early() {
+        return ExitCode::SUCCESS;
+    }
     // The hidden native helper mode precedes every ordinary boot step.
     if let Some(exit) = composition::native_helper::entry() {
         return exit;
@@ -373,6 +375,7 @@ fn run() -> ExitCode {
             Command::Shell(args) => commands::shell::run(&ctx, args),
             Command::Hook(args) => commands::hook::run(&ctx, args),
             Command::Storage(args) => commands::storage::run(&ctx, args),
+            Command::Agents(args) => commands::agents::run(&ctx, args),
             Command::Agent(args) => {
                 match commands::agent::run(&ctx, args, composition::vvm_offline(cli.offline)) {
                     Ok(0) => Ok(()),

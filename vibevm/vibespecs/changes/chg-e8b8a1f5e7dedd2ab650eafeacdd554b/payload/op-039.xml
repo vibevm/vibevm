@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W4-WOB-SEC title="Worker liveness inspection, attention verdicts, and output tailing">
+    <p><W4-WOB-SEC-RULE fact="true" status="spec/plan">Extending vibevm's read-only worktree fanout summary with independent agent liveness verdicts, attention categories, next-action guidance, and multi-source cursor-paginated worker output reads.</W4-WOB-SEC-RULE></p>
+    <W4-WOB-001 title="Worker inspection with independent agent liveness, attention categories, and next actions" kind="req" key="W4-WOB-001">
+      <p><W4-WOB-001-RULE fact="true" status="spec/plan">Extending vibevm's read-only worktree fanout summary and status command (`vwt status`), `vibe agents orchestration worker-show --dispatch &lt;id&gt;` (surfaced in "Agent Inspector" / «Инспектор агента» and `⇧2` "Inbox" / «Входящие») inspects a worker. Inspection combines terminal state with an independent agent liveness verdict (distinguishing a live shell whose agent exited), interactive human-wait status (distinguishing an evaluated non-waiting result from unevaluated absence), stalled model-wait indicators, attention categories, and a recommended next-action command. A deliberate coordinator `vibe agents orchestration worker-stop` settles to a stopped outcome with empty attention categories, whereas an unexplained missing-terminal exit or circuit-broken exit reports a failed outcome with a failure attention category.</W4-WOB-001-RULE></p>
+      <W4-WOB-001-S1 title="Distinguish intentional coordinator stop from unexplained terminal exit" kind="scenario" key="W4-WOB-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Inspect three workers via `vibe agents orchestration worker-show --dispatch d1`: W1 stopped deliberately by coordinator `vibe agents orchestration worker-stop`, W2 whose terminal disappeared unexpectedly, and W3 whose disappearance tripped the circuit breaker.</item>
+          <item>**THEN** W1 reports a stopped outcome with no attention categories; W2 and W3 both report a failed outcome carrying the failure attention category.</item>
+        </list>
+      </W4-WOB-001-S1>
+    </W4-WOB-001>
+    <W4-WOB-002 title="Multi-source paginated worker output tailing and cached unreachable-host snapshot" kind="req" key="W4-WOB-002">
+      <p><W4-WOB-002-RULE fact="true" status="spec/plan">Extending vibevm's status inspection, `vibe agents orchestration worker-read --dispatch &lt;id&gt;` tails worker output supporting `--source auto|transcript|terminal`, numeric or opaque string cursors (`--cursor`), and positive integer `--limit`. Empty `--cursor`, `--source`, or `--limit` values, or any `--source` outside `auto|transcript|terminal`, fail client-side with an invalid-argument error before any host call; unknown dispatch IDs fail with a not-found error. When `auto` falls back from structured transcript to terminal output, the output records an explicit fallback reason (provider unsupported, session not reported, transcript empty, transcript missing, transcript unreadable, transcript parse failed, or remote transcript unavailable). When a worker's remote execution host is unreachable (the remote hosts specification), `vibe agents orchestration worker-show` returns the local cached record stamped with the server observation time and last report.</W4-WOB-002-RULE></p>
+      <W4-WOB-002-S1 title="Reject invalid --source and empty --cursor/--limit before RPC" kind="scenario" key="W4-WOB-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Invoke `vibe agents orchestration worker-read --dispatch d` with `--source ""`, `--cursor ""`, `--limit ""`, and `--source logs`.</item>
+          <item>**THEN** Every call fails client-side with an invalid-argument error (explaining for `--source logs` that `--source` must be `auto`, `transcript`, or `terminal`) and zero host calls are issued.</item>
+        </list>
+      </W4-WOB-002-S1>
+    </W4-WOB-002>
+  </W4-WOB-SEC>
+</spec>

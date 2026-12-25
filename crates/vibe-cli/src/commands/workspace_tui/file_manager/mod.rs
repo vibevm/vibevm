@@ -4,6 +4,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FIL
 mod compare_nodes;
 #[cfg(test)]
 mod comparison_tests;
+mod copy_path;
 mod dialog;
 mod history_ux;
 mod hotlist;
@@ -114,6 +115,9 @@ impl FileManagerWidget {
     }
     pub(crate) fn history_sink(&self) -> Arc<dyn HistorySink> {
         Arc::clone(&self.history_sink)
+    }
+    pub(crate) fn focus_path_on_load(&mut self, path: PathBuf) {
+        self.panes[self.focus].pending_focus = Some(path);
     }
     pub(crate) fn focus_index(&self) -> usize {
         self.focus

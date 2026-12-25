@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Warm editorial light and dark palettes.
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#palette-tokens");
@@ -11,7 +12,7 @@ pub struct MisanthropicLight;
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct MisanthropicDark;
 
-fn color(role: Role, colors: [Rgb; 12]) -> Rgb {
+fn color(role: Role, colors: [Rgb; 13]) -> Rgb {
     match role {
         Role::Base => colors[0],
         Role::Surface0 | Role::Paper => colors[1],
@@ -21,6 +22,7 @@ fn color(role: Role, colors: [Rgb; 12]) -> Rgb {
         Role::Text => colors[5],
         Role::Accent | Role::Selection | Role::ButtonOn => colors[6],
         Role::Love => colors[7],
+        Role::Iris => colors[12],
         Role::Gold => colors[8],
         Role::Foam => colors[9],
         Role::Rose => colors[10],
@@ -28,7 +30,7 @@ fn color(role: Role, colors: [Rgb; 12]) -> Rgb {
     }
 }
 
-const LIGHT: [Rgb; 12] = [
+const LIGHT: [Rgb; 13] = [
     Rgb(250, 249, 245),
     Rgb(240, 238, 230),
     Rgb(229, 226, 215),
@@ -41,8 +43,9 @@ const LIGHT: [Rgb; 12] = [
     Rgb(47, 111, 109),
     Rgb(217, 119, 87),
     Rgb::hex(0x9e501e),
+    Rgb(55, 0, 175),
 ];
-const DARK: [Rgb; 12] = [
+const DARK: [Rgb; 13] = [
     Rgb(20, 20, 19),
     Rgb(34, 33, 30),
     Rgb(50, 48, 43),
@@ -55,6 +58,7 @@ const DARK: [Rgb; 12] = [
     Rgb(127, 181, 168),
     Rgb(232, 155, 126),
     Rgb::hex(0xe7a269),
+    Rgb(175, 175, 255),
 ];
 
 #[specmark::spec(
@@ -133,6 +137,8 @@ mod tests {
             Role::Gold,
             Role::Foam,
             Role::Rose,
+            Role::VibeOrange,
+            Role::Iris,
         ];
         for (palette, expected) in [
             (&MisanthropicLight as &dyn Palette, LIGHT),

@@ -7,12 +7,13 @@ use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use vibe_publish::DistributionComponentName;
 
-pub(super) const COMPONENTS: [DistributionComponentName; 5] = [
+pub(super) const COMPONENTS: [DistributionComponentName; 6] = [
     DistributionComponentName::Vibe,
     DistributionComponentName::VibeIndex,
     DistributionComponentName::VibeAppProxy,
     DistributionComponentName::Vwt,
     DistributionComponentName::Jsonslug,
+    DistributionComponentName::Vibemux,
 ];
 
 #[derive(Deserialize)]
@@ -30,7 +31,7 @@ struct CargoTarget {
     kind: Vec<String>,
 }
 
-pub(super) fn select_binaries(stdout: &[u8]) -> Result<BTreeMap<String, PathBuf>> {
+pub(in crate::dist) fn select_binaries(stdout: &[u8]) -> Result<BTreeMap<String, PathBuf>> {
     let mut selected = BTreeMap::new();
     for line in stdout
         .split(|byte| *byte == b'\n')

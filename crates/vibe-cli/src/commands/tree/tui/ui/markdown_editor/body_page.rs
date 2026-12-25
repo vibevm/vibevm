@@ -450,7 +450,7 @@ impl MarkdownEditor {
             if r.virtual_gap && !r.virtual_cells.is_empty() {
                 continue;
             }
-            if !reading {
+            {
                 for dx in 0..w {
                     let col = r.column(dx + left);
                     let x = area.x + dx as u16;
@@ -469,6 +469,9 @@ impl MarkdownEditor {
                         });
                     }
                 }
+            }
+            if reading {
+                self.preview_button(r.source, Rect::new(area.x, y, w as u16, 1), buf, t);
             }
             let overflow = r.grid || !p.soft_wrap && (!reading || r.code);
             if self.page.chrome.blame > 0 && r.first && !r.virtual_gap {

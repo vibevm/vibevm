@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W1-ATTN title="Agent attention routing and notification delivery">
+    <p><W1-ATTN-RULE fact="true" status="spec/plan">Normative behavior for agent attention routing: evaluating agent turn transitions and terminal bell signals to write unread markers, emit attention events, and dispatch local-client and remote notifications with focus and presence gating.</W1-ATTN-RULE></p>
+    <W1-ATTN-001 title="Evaluate attention admission gates in fixed order before writing unread markers or dispatching notifications" kind="req" key="W1-ATTN-001">
+      <p><W1-ATTN-001-RULE fact="true" status="spec/plan">When an agent transitions to an actionable canonical attention state (`Asking`, `Failed`, or `Review`, never inferring approvals from terminal titles), the core attention gate MUST evaluate rejections in strict order: (1) workspace muted by active visibility filters, (2) coordinator-only dispatched worker completion, (3) non-top-level worker sub-workspace below a managed parent workspace (excluding explicit top-level placements), (4) no live session and no fresh activity evidence, and (5) surface validation rejecting unknown or superseded surfaces. When admitted, the core MUST emit and persist the unread inbox item before requesting delivery, writing an unread marker only when the event settles a turn, the target surface or workspace is not currently viewed, and the event is not list-only news. A user's per-workspace notification mute MUST suppress interruption delivery (terminal bell, OSC 9/777, push, and GUI banners/tray indicator — GUI banners and tray indicator are deferred until the GUI client exists) while still recording unread state.</W1-ATTN-001-RULE></p>
+      <W1-ATTN-001-S1 title="Approval-shaped terminal title never overrides canonical attention state during routing" kind="scenario" key="W1-ATTN-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Agent status update on non-viewed workspace `wt-1`, pane `tab-1:11111111-1111-4111-8111-111111111111`, terminal title `"Claude Code - action required"`, and fresh hook snapshot for agent `claude` in canonical state `done` with `interruption` outcome (`AttentionState::Failed`) and prompt `"fix the parser"`, versus a snapshot in canonical state `waiting` (`AttentionState::Asking`, `ask_kind: permission`)</item>
+          <item>**THEN** The `done` + `interruption` snapshot is routed strictly as `Failed` (`interrupted` / `прерван`) and is NOT upgraded to `Asking` by the terminal title, whereas the canonical `waiting` snapshot admits and delivers as `Asking` (`waiting for you · permission` / `ждёт вас · разрешение`).</item>
+        </list>
+      </W1-ATTN-001-S1>
+      <W1-ATTN-001-S2 title="Managed worker sub-workspaces are muted while explicit top-level workspaces remain unmuted" kind="scenario" key="W1-ATTN-001-S2">
+        <list ordered="false">
+          <item>**WHEN** Non-top-level worker worktree (and its unstamped lineage child) below a managed parent workspace vs. a worker worktree or folder workspace placed at top level (and its lineage child)</item>
+          <item>**THEN** Non-top-level worker sub-workspaces classify as below-parent and reject attention, whereas explicit top-level workspaces, removed-parent stamps, and regular user workspaces admit attention.</item>
+        </list>
+      </W1-ATTN-001-S2>
+    </W1-ATTN-001>
+    <W1-ATTN-002 title="Gate terminal bell signals and arbitrate them against same-burst agent completions" kind="req" key="W1-ATTN-002">
+      <p><W1-ATTN-002-RULE fact="true" status="spec/plan">When a live terminal pane emits a `BEL` signal, the core MUST immediately mark the workspace and tab unread with a terminal-bell reason unless the tab is currently on screen or muted by active visibility filters. Notification delivery for a bare `BEL` MUST be delayed by a `250` ms grace window (with a `1,500` ms hard wait cap for hook detail on completion bursts) so a same-burst agent task-completion notification supersedes the bell; if a hook-owned idle absorbs the bell or a pending completion notification is active when the grace timer fires, the bell notification MUST be suppressed. A bare `BEL` notification MUST carry the resolved live pane title without attaching an agent-state field.</W1-ATTN-002-RULE></p>
+      <W1-ATTN-002-S1 title="Bell notification omits agent state and resolves live pane title for sparse terminal splits" kind="scenario" key="W1-ATTN-002-S1">
+        <list ordered="false">
+          <item>**WHEN** A terminal-bell event for pane `tab-sparse:33333333-3333-4333-8333-333333333333` mapped to sparse PTY slot 3 with live pane title `"Live C"` (and stale persisted title `"Stale C"`), or under an approval title `"Claude Code - action required"`</item>
+          <item>**THEN** Delivery payload omits agent state and carries live terminal title `"Live C"`.</item>
+        </list>
+      </W1-ATTN-002-S1>
+      <W1-ATTN-002-S2 title="Same-burst completion within 250 ms grace window supersedes bell delivery" kind="scenario" key="W1-ATTN-002-S2">
+        <list ordered="false">
+          <item>**WHEN** non-viewed terminal pane emits `BEL` at `t=0`, followed by an agent task-completion signal at `t=100` ms while completion notifications are enabled</item>
+          <item>**THEN** workspace and tab receive unread marker at `t=0`; bell delivery timer waits `250` ms, sees pending completion, and suppresses the bare bell notification so only the richer completion notification dispatches.</item>
+        </list>
+      </W1-ATTN-002-S2>
+    </W1-ATTN-002>
+    <W1-ATTN-003 title="Format notification titles, bodies, status text, and enforce per-target burst cooldown" kind="req" key="W1-ATTN-003">
+      <p><W1-ATTN-003-RULE fact="true" status="impl/work">Notification dispatch via the unified API MUST format canonical bilingual English/Russian status labels from the agent status record: `"waiting for you · question"` / `"ждёт вас · вопрос"` (`Asking`, `question`), `"waiting for you · permission"` / `"ждёт вас · разрешение"` (`Asking`, `permission`), `"waiting for you · input"` / `"ждёт вас · ввод"` (`Asking`, other), `"interrupted"` / `"прерван"` (`Failed`, `interruption`), `"model refusal"` / `"отказ модели"` (`Failed`, `refusal`), `"hit output limit"` / `"упёрся в лимит ответа"` (`Failed`, `output_limit`), `"account usage limit"` / `"лимит аккаунта"` (`Failed`, `usage_limit`), `"failed"` / `"упал"` (`Failed`, other), `"ready for review"` / `"готов к проверке"` (`Review`), `"working"` / `"работает"` (`Working`), `"unknown"` / `"неизвестно"` (`Unknown`), `"idle"` / `"простаивает"` (`Idle`), and `"exited"` / `"завершён"` (`Exited`). Rich reply and pending-question bodies MUST scan at most `4,096` code units, strip Markdown formatting, normalize whitespace, and truncate to `180` characters ending with `…` (falling back to the provider display name plus localized status label, e.g. `"Claude Code ready for review."` / `"Claude Code готов к проверке."`, never stale tool lines, when markup-only text becomes empty). Non-test notifications MUST enforce a `5,000` ms burst cooldown keyed by host, agent, turn, session, and attention state across at most `50` recent keys, suppressing repeat bursts as in cooldown. Today, AgentStatusRecord::label() formats the canonical bilingual English/Russian status labels across vibe agents status, the TUI Console rail/stage, Inbox, and Search Everywhere, while notification body formatting, 5,000 ms burst cooldown, and the attention Router service path (AgentsService) are not yet wired in vibe-cli.</W1-ATTN-003-RULE></p>
+      <W1-ATTN-003-S1 title="Markdown stripping, 180-character truncation, and markup-only fallback" kind="scenario" key="W1-ATTN-003-S1">
+        <list ordered="false">
+          <item>**WHEN** An agent task-completion notification (agent `claude`, canonical state `Review`) with last assistant message `"## Summary\n- **Next:** review [the report](https://example.com/.../report) and check `foo_bar_baz`"`, a 260-character bold reply, and a markup-only reply `"---"`</item>
+          <item>**THEN** Bodies produce `"Summary Next: review the report and check foo_bar_baz"`, a 180-character string ending in `"…"`, and fallback `"Claude Code ready for review."` (Russian: `"Claude Code готов к проверке."`) respectively.</item>
+        </list>
+      </W1-ATTN-003-S1>
+      <W1-ATTN-003-S2 title="Burst cooldown suppresses identical repeats within 5,000 ms while admitting new turns or state escalations" kind="scenario" key="W1-ATTN-003-S2">
+        <list ordered="false">
+          <item>**WHEN** Route actionable notifications for agent `"a"` (host `"h"`, turn `"t"`, session `"session"`) in state `Asking` at `t = 0` ms, repeat the same key at `t = 4999` ms and `t = 5000` ms, then route a new turn `"2"` at `t = 5001` ms and an escalation to `Failed` at `t = 5004` ms</item>
+          <item>**THEN** Delivery succeeds at `t = 0` ms, is suppressed as in cooldown at `t = 4999` ms, succeeds again at `t = 5000` ms, and immediately delivers the new turn at `t = 5001` ms and state escalation to `Failed` at `t = 5004` ms.</item>
+        </list>
+      </W1-ATTN-003-S2>
+    </W1-ATTN-003>
+    <W1-ATTN-004 title="Apply focus suppression, tray/remote fanout ordering, and bounded native notification retention" kind="req" key="W1-ATTN-004">
+      <p><W1-ATTN-004-RULE fact="true" status="spec/plan">During unified notification delivery, the core MUST reject already-read items, raise GUI tray attention whenever the target window is not visible (deferred until the GUI client exists), and fan out remote/mobile push events before applying local-client enablement, host-mute, or focus-suppression gates. When focus-suppression is enabled and the target workspace is active in a visible, focused surface, local alert delivery MUST suppress local bell/OSC alerts (and GUI banners, deferred until the GUI client exists) as focus-suppressed while keeping any previously written unread marker intact. Native GUI notifications MUST retain click handlers up to `256` active entries, closing and releasing the oldest entry when entry `257` is added (deferred until the GUI client exists). On macOS, denied or not-determined OS authorization MUST report blocked-by-system so the surface can show an in-app fallback, and on Windows, a timed-out banner close MUST keep the handler retained in Action Center until explicit close or eviction (both deferred until the GUI client exists).</W1-ATTN-004-RULE></p>
+      <W1-ATTN-004-S1 title="Focused visible active workspace suppresses local-client banner without losing unread or remote fanout" kind="scenario" key="W1-ATTN-004-S1">
+        <list ordered="false">
+          <item>**WHEN** Notification dispatch with focus-suppression enabled, the target workspace active in a visible and focused surface, and a connected remote phone subscriber (phone client UI deferred until the phone client exists)</item>
+          <item>**THEN** Remote fanout emits the notification event, while local alert delivery is suppressed by focus (GUI native banners are deferred until the GUI client exists).</item>
+        </list>
+      </W1-ATTN-004-S1>
+      <W1-ATTN-004-S2 title="Retained native notification history evicts and closes the oldest entry past 256" kind="scenario" key="W1-ATTN-004-S2">
+        <list ordered="false">
+          <item>**WHEN** On a future GUI client (deferred until the GUI client exists), 257 native notifications are retained sequentially</item>
+          <item>**THEN** notification index 0 is closed and released, notification index 1 remains open, and the retained notification set size equals `256`.</item>
+        </list>
+      </W1-ATTN-004-S2>
+    </W1-ATTN-004>
+    <W1-ATTN-005 title="Auto-acknowledge viewed surfaces on confirmed presence and route notification activations to the exact target" kind="req" key="W1-ATTN-005">
+      <p><W1-ATTN-005-RULE fact="true" status="spec/plan">When a workspace and its visible tab or split pane are on screen in a foreground focused surface, the client MUST auto-acknowledge unread markers and current agent turns (keyed by the turn's state-start timestamp, never the heartbeat update timestamp, so heartbeat pings cannot retrigger acknowledgement) only after user presence is confirmed via trusted input within the `180` s client away threshold. An explicit manual-unread mark MUST be protected from auto-acknowledgement on the unchanged active subject and turn, lapsing only when the user switches to another active agent subject or a new turn begins. Activating a native GUI notification click MUST dismiss workspace overlays and focus the target workspace and exact split pane leaf (or structured chat tab as a user-initiated focus), acknowledging the notified pane on focus and dismissing retired native or remote notifications (GUI click activation, overlay dismissal, and native banner dismissal are deferred until the GUI client exists).</W1-ATTN-005-RULE></p>
+      <W1-ATTN-005-S1 title="Chat notification activation dismisses overlays and focuses the target session tab" kind="scenario" key="W1-ATTN-005-S1">
+        <list ordered="false">
+          <item>**WHEN** On a future GUI client (deferred until the GUI client exists), click activation for a notification targeting folder workspace `"workspace-alpha"` and the structured chat pane for `"session-1"`</item>
+          <item>**THEN** Selects workspace `"workspace-alpha"` with focus, dispatches workspace overlay dismissal, and focuses the structured chat tab for `"workspace-alpha"` / `"session-1"` as user-initiated.</item>
+        </list>
+      </W1-ATTN-005-S1>
+      <W1-ATTN-005-S2 title="Away client user retains unread attention until trusted input confirms presence" kind="scenario" key="W1-ATTN-005-S2">
+        <list ordered="false">
+          <item>**WHEN** foreground focused window displays an unread agent pane while OS idle time exceeds `180` s (`away` is `true` or unknown)</item>
+          <item>**THEN** auto-acknowledgement scan leaves unread markers and turn unacknowledged until trusted pointer/wheel/keyboard input stamps presence, at which point the rescan acknowledges the viewed subject and clears on-screen markers.</item>
+        </list>
+      </W1-ATTN-005-S2>
+    </W1-ATTN-005>
+  </W1-ATTN>
+</spec>

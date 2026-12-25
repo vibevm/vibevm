@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! `vibe mcp` — Model Context Protocol surface.
 //!
 //! Spec: PROP-004 §5.1 + ROADMAP §M1.7. Subcommands today (slice 5):
@@ -400,6 +401,9 @@ fn run_serve(args: McpServeArgs, runtime: McpRuntime) -> Result<()> {
         None => server_ctx,
     };
     let mut server = Server::stdio(server_ctx);
+    for tool in super::agents::mcp::tools() {
+        server.register_tool(tool);
+    }
     server.run().context("MCP server I/O error")?;
     Ok(())
 }

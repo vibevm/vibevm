@@ -172,11 +172,35 @@ fn preview_distinguishes_all_target_kinds() {
             path: "/root".into(),
         },
         Target::Tree("root".into()),
-        Target::Action(Action::Publish),
+        Target::Torrent {
+            info_hash: "hash".into(),
+        },
+        Target::Contrib {
+            area: "area".into(),
+            package: None,
+        },
     ];
-    for target in targets {
-        assert!(target_hint(&target, UiLang::En).starts_with("Enter:"));
-        assert!(target_hint(&target, UiLang::Ru).starts_with("Enter:"));
+    let screens = [
+        Screen::Repos,
+        Screen::Repos,
+        Screen::Network,
+        Screen::Settings,
+        Screen::Files,
+        Screen::Worktrees,
+        Screen::Tree,
+        Screen::Network,
+        Screen::Contribute,
+    ];
+    for lang in [UiLang::En, UiLang::Ru] {
+        for (target, screen) in targets.iter().zip(screens) {
+            let hint = target_hint(target, lang);
+            assert!(
+                hint.starts_with("Enter:") && hint.contains(&format!("[{}]", screen.digit())),
+                "{hint}"
+            );
+        }
+        let action = target_hint(&Target::Action(Action::Publish), lang);
+        assert!(action.starts_with("Enter:") && !action.contains('['));
     }
 }
 
@@ -359,5 +383,29 @@ fn editor_paths_use_remaining_cells_at_64_columns() {
                 .any(|r| r.contains(title) && r.contains(label) && !r.contains("F9 Р 1")),
             "{rows:?}"
         );
+    }
+}
+
+#[test]
+fn roster_hint_tracks_screen_digit() {
+    for lang in [UiLang::Ru, UiLang::En] {
+        assert_eq!(Category::Agents.screen(), Some(Screen::Agents));
+        assert!(
+            super::super::agents_search::hint(lang)
+                .contains(&format!("[{}]", Screen::Agents.digit()))
+        );
+    }
+}
+
+#[test]
+fn agent_chips_are_never_cut_in_half() {
+    for (ascii, sep, dots) in [(true, "  |  ", "..."), (false, "  ·  ", "…")] {
+        let full = format!("1м{sep}[remote]{sep}[project]");
+        for cap in 3..30 {
+            let detail = fit_agent_detail(full.clone(), cap, ascii);
+            assert!(Span::raw(&detail).width() <= cap);
+            assert_eq!(detail.matches('[').count(), detail.matches(']').count());
+            assert!(detail == full || detail.ends_with(dots));
+        }
     }
 }

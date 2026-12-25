@@ -55,6 +55,8 @@ pub(super) enum SourceOverlay {
     },
 }
 pub(super) struct SourceEditor {
+    pub(super) primary_due: Option<std::time::Instant>,
+    pub(super) remote_link: bool,
     pub(super) widget: TextEditorWidget,
     pub(super) zen: bool,
     pub(super) review_chrome:
@@ -94,6 +96,41 @@ pub(super) struct SourceEditor {
     pub(super) active_search_line: Option<usize>,
 }
 impl SourceEditor {
+    pub(super) fn publish_primary(&mut self) {
+        if !self
+            .primary_due
+            .is_some_and(|when| when <= std::time::Instant::now())
+        {
+            return;
+        }
+        self.primary_due = None;
+        if !cfg!(target_os = "linux") {
+            return;
+        }
+        let mut ranges = self
+            .widget
+            .selections()
+            .iter()
+            .map(|s| s.range())
+            .collect::<Vec<_>>();
+        ranges.sort_by_key(|r| r.start);
+        let eol = if self.document().eol() == encoding::Eol::CrLf {
+            "\r\n"
+        } else {
+            "\n"
+        };
+        if ranges.iter().any(|r| r.is_empty())
+            || ranges.iter().map(|r| r.len()).sum::<usize>() > 65536
+        {
+            return;
+        }
+        let joined = ranges
+            .into_iter()
+            .map(|r| self.document().rope().slice(r).to_string())
+            .collect::<Vec<_>>()
+            .join(eol);
+        let _ = super::clipboard::primary(&joined);
+    }
     pub(super) fn set_lang(&mut self, lang: UiLang) {
         self.lang = lang;
     }
@@ -107,6 +144,7 @@ impl SourceEditor {
         self.widget.position(0)
     }
     pub(super) fn restore_position(&mut self, mut pos: EditorPosition) {
+        self.primary_due = None;
         pos.line = pos.line.min(self.document().len_lines() - 1);
         pos.scroll_top = pos
             .scroll_top

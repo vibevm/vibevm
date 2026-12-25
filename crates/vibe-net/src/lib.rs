@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The one owner of vibevm's network route (`PROP-068#proxy`).
 //!
 //! [`vibe_core::net`] decides where a URL goes. This crate acts on that
@@ -23,17 +24,23 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-068#proxy");
 
+pub mod address;
 pub mod doctor;
 pub mod git;
 pub mod http;
+pub mod preview;
 pub mod probe;
+pub mod proxy_policy;
 mod px;
 pub mod px_store;
 #[cfg(test)]
 mod px_tests;
 mod session;
+#[cfg_attr(windows, allow(unsafe_code))] // Existing WinHTTP FFI.
 pub mod system_proxy;
 pub mod trust;
+pub mod ws_queue;
+pub mod ws_route;
 
 pub use px::{PX_EXE, PX_READY_TIMEOUT, PxError, bundled_px_candidates, locate as locate_px};
 pub use session::{NetworkGuard, NetworkSession, current, enter};

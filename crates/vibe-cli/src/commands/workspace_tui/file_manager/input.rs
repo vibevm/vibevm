@@ -43,6 +43,16 @@ impl FileManagerWidget {
         } else {
             event
         };
+        if let Event::Key(k) = event
+            && k.kind == KeyEventKind::Press
+            && !self.captures()
+            && !self.cmdline_active
+            && matches!(k.code, K::Char('c' | 'C'))
+            && (k.modifiers == M::ALT | M::SHIFT || k.modifiers == M::ALT | M::SHIFT | M::CONTROL)
+        {
+            self.copy_path(k.modifiers.contains(M::CONTROL));
+            return None;
+        }
         let action = self.handle_inner(event, cache);
         self.sync_slots();
         action
@@ -359,6 +369,11 @@ impl FileManagerWidget {
             (_, K::Enter) if k.modifiers.contains(M::ALT) => self.append_name(),
             (_, K::Char(':')) => self.cmdline_active = true,
             (M::ALT, K::Char(c @ ('b' | 'r'))) => self.pick_revision(c == 'b'),
+            (M::ALT, K::Home) => {
+                if let Some(home) = dirs::home_dir() {
+                    self.panes[self.focus].enter(home)
+                }
+            }
             (M::ALT, K::Char('t')) => {
                 p.view = match p.view {
                     Full => Brief,
@@ -434,11 +449,6 @@ impl FileManagerWidget {
             K::Backspace => {
                 if let Some(root) = p.root.parent() {
                     p.enter(root.into())
-                }
-            }
-            K::Char('~') => {
-                if let Some(home) = dirs::home_dir() {
-                    p.enter(home)
                 }
             }
             K::Char('/') => self.modal = Modal::Filter,

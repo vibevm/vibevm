@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <LAYOUT title="Layout">
+    <p>SplitNode is a pane identity leaf or a binary split with axis, finite interior ratio and two child nodes. Horizontal partitions width, vertical partitions height. Reserve a divider cell and enforce minimum sizes. Client focus, search, scroll and selection do not belong to the shared terminal.</p>
+  </LAYOUT>
+</spec>

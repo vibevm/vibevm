@@ -280,7 +280,7 @@ impl Paint<'_, '_> {
         let gutter = u16::from(
             !(tab.physical() == Some('H') && (g.ascii() || g.undo.is_empty() || rows == 1)),
         );
-        let measure = |compact: bool| {
+        let measure = |compact: bool, extras: bool| {
             let mut start = 0;
             let mut groups = Vec::new();
             for group in &tab.groups {
@@ -291,7 +291,8 @@ impl Paint<'_, '_> {
                     .first()
                     .map_or("", |c| c.action.rsplit('/').next().unwrap_or_default());
                 let split = match first {
-                    "paste" if group.commands.len() == 5 => 2,
+                    "paste" if tab.physical() == Some('H') => 2,
+                    "paste" => 3,
                     "bold" => 4,
                     "last.edit.location" | "goto.open" => 1,
                     "table.row.above" => 2,
@@ -304,12 +305,20 @@ impl Paint<'_, '_> {
                     let j = if editing { [0, 2, 1][pos] } else { pos };
                     let c = &group.commands[j];
                     // Move optional variants to All Commands before losing a core group.
-                    if compact
+                    if !extras
                         && focused != Some(start + j)
                         && match c.action.rsplit('/').next() {
-                            Some("underline" | "spoiler") => rows == 1 || g.mono,
-                            Some("task.toggle") => rows == 1,
-                            Some("list.task" | "toggle.marks") => rows == 1 && g.mono,
+                            Some(
+                                "copy.with.context"
+                                | "paste.plain"
+                                | "preview.quote_selection"
+                                | "gutter.copy.abs"
+                                | "gutter.copy.rel"
+                                | "gutter.copy.remote_url",
+                            ) => true,
+                            Some("underline" | "spoiler") => compact && (rows == 1 || g.mono),
+                            Some("task.toggle") => compact && rows == 1,
+                            Some("list.task" | "toggle.marks") => compact && rows == 1 && g.mono,
                             _ => false,
                         }
                     {
@@ -401,11 +410,14 @@ impl Paint<'_, '_> {
             }
             groups
         };
-        let full = measure(false);
+        let mut full = measure(false, true);
+        if full.iter().map(|g| g.1 + 1).sum::<u16>() > a.width {
+            full = measure(false, false)
+        }
         let compact = full.iter().map(|g| g.1 + 1).sum::<u16>() > a.width
             && matches!(tab.physical(), Some('H' | 'K'));
         let (mut groups, original) = if compact {
-            (measure(true), Some(full))
+            (measure(true, false), Some(full))
         } else {
             (full, None)
         };

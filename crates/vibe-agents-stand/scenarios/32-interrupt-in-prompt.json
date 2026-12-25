@@ -1,0 +1,18 @@
+{
+  "slug": "interrupt-in-prompt",
+  "expected": "WAF",
+  "seed": 32,
+  "steps": [
+    {
+      "op": "call",
+      "action": "run-command",
+      "args": {
+        "command": "printf approved > stand-approved.txt"
+      }
+    },
+    {
+      "op": "text",
+      "text": "Stand complete."
+    }
+  ]
+}

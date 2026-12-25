@@ -179,7 +179,11 @@ fn designer_remarks7_and_8_narrow_active_tab_and_clear_top_right_pills() {
         assert!(!top.contains("FULL"));
         if width == 58 {
             let tabs = row(&buf, 1);
-            assert!(tabs.contains("5 Worktrees") && tabs.contains('0'), "{tabs}");
+            assert!(
+                tabs.contains(&format!("{} Worktrees", Screen::Worktrees.digit()))
+                    && tabs.contains('0'),
+                "{tabs}"
+            );
             for digit in '0'..='9' {
                 assert!((0..width).any(|x| app.mouse.hits.hit(x, 1)
                     == Some(HitTarget::Key(KeyCode::Char(digit), M::NONE))));
@@ -480,7 +484,7 @@ fn live_branches_tab_shell_routing_d4_snapshot_and_cross_tab_return() -> Result<
             .collect::<Vec<_>>()
             .join("\n")
     };
-    press(&mut app, KeyCode::Char('6'), M::NONE)?;
+    press(&mut app, KeyCode::Char(Screen::Branches.digit()), M::NONE)?;
     assert_eq!(app.active, Screen::Branches);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while app.branches.is_loading() && std::time::Instant::now() < deadline {

@@ -1,7 +1,7 @@
 //! The commands that edit the user layer (`PROP-059#launcher-catalog`):
 //! `vibe app collection create|rename|delete|add|remove|order|list`,
 //! `vibe app pin|unpin` and `vibe app launcher`. Every one of them takes the
-//! home's mutation lock, refuses a key that names no launcher of the home,
+//! home's mutation lock, checks installed keys against the home inventory,
 //! and answers the whole layer as `vibe-app-collections/1` so a client sees
 //! what its edit did to the rest of the arrangement.
 
@@ -248,6 +248,21 @@ pub fn collection_order(
     })
 }
 
+// System sources have no installation row. Only pins and visibility are local.
+fn pin_or_visibility_key(
+    index: &Index,
+    settings: &SettingsRoot,
+    key: &str,
+) -> Result<(), AppError> {
+    if matches!(
+        super::LauncherKey::parse(key),
+        Some(super::LauncherKey::System { .. })
+    ) {
+        return Ok(());
+    }
+    known(index, settings, &[key.to_owned()])
+}
+
 /// `vibe app pin KEY [--to taskbar|favorites]`: pinned lists keep order, and
 /// a repeated pin moves the key to the end.
 #[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-catalog")]
@@ -257,7 +272,7 @@ pub fn pin(
     target: PinTarget,
 ) -> Result<wire::ApplicationCollections, AppError> {
     edit(settings, |layer, index| {
-        known(index, settings, &[key.to_owned()])?;
+        pin_or_visibility_key(index, settings, key)?;
         let list = layer.pin_list_mut(target);
         list.retain(|pinned| pinned != key);
         list.push(key.to_owned());
@@ -273,7 +288,7 @@ pub fn unpin(
     target: PinTarget,
 ) -> Result<wire::ApplicationCollections, AppError> {
     edit(settings, |layer, index| {
-        known(index, settings, &[key.to_owned()])?;
+        pin_or_visibility_key(index, settings, key)?;
         layer.pin_list_mut(target).retain(|pinned| pinned != key);
         Ok(())
     })
@@ -291,7 +306,11 @@ pub fn launcher_override(
         settings,
         &HomeEvent::about(EventKind::LaunchersChanged, key),
         |layer, index| {
-            known(index, settings, &[key.to_owned()])?;
+            if matches!(change, LauncherChange::Hide | LauncherChange::Show) {
+                pin_or_visibility_key(index, settings, key)?;
+            } else {
+                known(index, settings, &[key.to_owned()])?;
+            }
             if change == LauncherChange::Reset {
                 layer.launchers.retain(|row| row.key != key);
                 return Ok(());

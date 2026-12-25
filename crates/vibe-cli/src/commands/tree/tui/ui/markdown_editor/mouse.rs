@@ -21,6 +21,9 @@ impl MarkdownEditor {
         let point = (event.column, event.row).into();
         match event.kind {
             MouseEventKind::Down(MouseButton::Left) | MouseEventKind::Drag(MouseButton::Left) => {
+                if matches!(event.kind, MouseEventKind::Down(_)) && self.copy_at(point) {
+                    return EditorOutcome::Keep;
+                }
                 let drag = matches!(event.kind, MouseEventKind::Drag(_));
                 if let Some((_, key)) = self
                     .mouse_keys
@@ -30,7 +33,6 @@ impl MarkdownEditor {
                     return self.handle_key(*key);
                 }
                 if !self.search.open
-                    && self.mode != PreviewMode::Reading
                     && let Some((_, row, col)) = self
                         .mouse_cells
                         .iter()
@@ -65,6 +67,7 @@ impl MarkdownEditor {
                                 self.cursor_row = rows.end - 1;
                                 self.cursor_col = self.line_text(self.cursor_row).chars().count();
                             }
+                            _ if self.mode == PreviewMode::Reading => {}
                             _ => {
                                 let line = self.line_text(hit.0);
                                 let pad = line.len() - line.trim_start().len();

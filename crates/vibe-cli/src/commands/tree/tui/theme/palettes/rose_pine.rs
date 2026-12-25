@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The **Rosé Pine** palette — the canonical-locked dark default (PROP-037
 //! §2.2.1 `#palette-tokens`). A violet, cosmic-dark look: a purple-tinted base
 //! with an iris/lavender accent. The eleven base-role hexes here are the exact
@@ -20,7 +21,7 @@ pub struct RosePine;
 /// first eleven rows are the canonical base roles; the last five are the
 /// derived composition tokens (PROP-037 §2.2.1). Read by the [`Palette`] impl
 /// and the fidelity snapshot test below — so the hex appears exactly once.
-const TABLE: [(Role, Rgb); 17] = [
+const TABLE: [(Role, Rgb); 18] = [
     (Role::Base, Rgb(25, 23, 36)),       // #191724
     (Role::Surface0, Rgb(31, 29, 46)),   // #1f1d2e
     (Role::Surface1, Rgb(38, 35, 58)),   // #26233a
@@ -29,9 +30,10 @@ const TABLE: [(Role, Rgb); 17] = [
     (Role::Text, Rgb(224, 222, 244)),    // #e0def4
     (Role::Accent, Rgb(196, 167, 231)),  // #c4a7e7  (iris)
     (Role::Love, Rgb(235, 111, 146)),    // #eb6f92
-    (Role::Gold, Rgb(246, 193, 119)),    // #f6c177
-    (Role::Foam, Rgb(156, 207, 216)),    // #9ccfd8
-    (Role::Rose, Rgb(235, 188, 186)),    // #ebbcba
+    (Role::Iris, Rgb(175, 175, 255)),
+    (Role::Gold, Rgb(246, 193, 119)), // #f6c177
+    (Role::Foam, Rgb(156, 207, 216)), // #9ccfd8
+    (Role::Rose, Rgb(235, 188, 186)), // #ebbcba
     // --- derived composition tokens -----------------------------------------
     (Role::Selection, Rgb(196, 167, 231)), // = Accent
     (Role::Border, Rgb(110, 106, 134)),    // = Muted
@@ -131,6 +133,7 @@ mod tests {
             Role::Accent,
             Role::Love,
             Role::Gold,
+            Role::Iris,
             Role::Foam,
             Role::Rose,
             Role::Selection,
@@ -143,6 +146,6 @@ mod tests {
         for r in all {
             let _ = RosePine.role(r);
         }
-        assert_eq!(TABLE.len(), 17);
+        assert_eq!(TABLE.len(), 18);
     }
 }

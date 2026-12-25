@@ -1,0 +1,6 @@
+{
+  "change": "chg-5e099d14d60d166174b179dba2babedc",
+  "reason": "Superseded by the full 10-document vibemux specification (PROP-M01..M10) landed on campaign/vibemux-2026-12",
+  "delta_identity": "sha256:bb73111047ccbcb8d959191274fce371c3326efcd58a7f9f72064555625f70af",
+  "intent_digest": "sha256:d621936091c55744d74b8c1b84c7e4b9cd1c24c121c2d7480f8f8630e92b8223"
+}

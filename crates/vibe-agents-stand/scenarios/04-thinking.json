@@ -1,0 +1,15 @@
+{
+  "slug": "thinking",
+  "expected": "WI",
+  "seed": 4,
+  "steps": [
+    {
+      "op": "thinking",
+      "text": "Checking the fixture."
+    },
+    {
+      "op": "text",
+      "text": "Stand complete."
+    }
+  ]
+}

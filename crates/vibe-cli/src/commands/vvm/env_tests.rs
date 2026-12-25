@@ -1,6 +1,6 @@
 use super::*;
 use crate::commands::vvm::store::{
-    BINARY_NAME, INDEX_BINARY_NAME, JSONSLUG_BINARY_NAME, VWT_BINARY_NAME,
+    BINARY_NAME, INDEX_BINARY_NAME, JSONSLUG_BINARY_NAME, VIBEMUX_BINARY_NAME, VWT_BINARY_NAME,
 };
 use specmark::verifies;
 use std::io::{self, Write};
@@ -116,6 +116,7 @@ fn shims_read_the_current_pointer() {
         ("vibe-index", INDEX_BINARY_NAME),
         ("vwt", VWT_BINARY_NAME),
         ("jsonslug", JSONSLUG_BINARY_NAME),
+        ("vibemux", VIBEMUX_BINARY_NAME),
     ] {
         let posix = fs::read_to_string(bin_dir.join(command)).unwrap();
         assert!(posix.contains("vibevm/current"), "reads the live pointer");
@@ -138,6 +139,7 @@ fn shims_read_the_current_pointer() {
             ("vibe-index", INDEX_BINARY_NAME),
             ("vwt", VWT_BINARY_NAME),
             ("jsonslug", JSONSLUG_BINARY_NAME),
+            ("vibemux", VIBEMUX_BINARY_NAME),
         ] {
             let cmd = fs::read_to_string(bin_dir.join(format!("{command}.cmd"))).unwrap();
             assert!(cmd.contains("current"));

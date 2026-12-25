@@ -75,7 +75,8 @@ fn every_default_has_metadata_and_round_trips() {
                 BindingPolicy::Protected
             }
             _ if b.is_two_key_chord(addr) => BindingPolicy::ReadOnly,
-            "files"
+            "agents"
+            | "files"
             | "files.compare"
             | "commit"
             | "commit.staging"
@@ -103,6 +104,7 @@ fn every_default_has_metadata_and_round_trips() {
             | "network.item"
             | "editor.markdown"
             | "everywhere"
+            | "everywhere.worktree_tabs"
             | "everywhere.project"
             | "tree"
             | "settings"
@@ -138,7 +140,14 @@ fn shell_routes_all_aliases_and_opens_search() {
     let root = tempfile::tempdir().unwrap();
     let mut app = WorkspaceApp::new(Screen::Projects, None, root.path().into(), None, true);
     for addr in app.actions.order.iter().filter(|a| a.group() == "core") {
-        app.active = if addr.name() == "subshell" {
+        app.active = if matches!(addr.name(), "screen.branches" | "subtab.worktrees") {
+            Screen::Worktrees
+        } else if matches!(
+            addr.name(),
+            "screen.projects" | "screen.bookmarks" | "screen.contributions"
+        ) {
+            Screen::Projects
+        } else if addr.name() == "subshell" {
             Screen::Files
         } else {
             Screen::Tree
@@ -357,8 +366,8 @@ fn intentional_shadows_distinguish_scope_conflicts_from_focus_guards() {
             "Alt+5",
             &["editor.markdown", "tree"],
         ),
-        ("core", "screen.branches", "Alt+6", &["editor.markdown"]),
-        ("core", "screen.repos", "Alt+8", &["editor.shell"]),
+        ("core", "screen.tree", "Alt+6", &["editor.markdown"]),
+        ("core", "screen.network", "Alt+8", &["editor.shell"]),
         (
             "core",
             "next",

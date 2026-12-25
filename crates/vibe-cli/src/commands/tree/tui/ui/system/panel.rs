@@ -13,6 +13,31 @@ pub(crate) struct PanelLayout {
 }
 pub(crate) struct Panel;
 impl Panel {
+    fn bordered(ascii: bool, focused: bool) -> Block<'static> {
+        let mut block = Block::bordered();
+        if ascii {
+            let h = if focused { "=" } else { "-" };
+            block = block.border_set(Set {
+                top_left: "+",
+                top_right: "+",
+                bottom_left: "+",
+                bottom_right: "+",
+                vertical_left: "|",
+                vertical_right: "|",
+                horizontal_top: h,
+                horizontal_bottom: h,
+            });
+        }
+        block
+    }
+    pub fn paint_plain(area: Rect, ascii: bool, theme: &Theme, buf: &mut Buffer) -> Rect {
+        use ratatui_widgets::block::Padding;
+        let block = Self::bordered(ascii, false).padding(Padding::horizontal(1));
+        let inner = block.inner(area);
+        fill(area, theme.panel(), buf);
+        block.render(area, buf);
+        inner
+    }
     pub fn layout(outer: Rect, min_content_width: u16) -> PanelLayout {
         let pad = match outer.width {
             20.. => 2,
@@ -52,20 +77,8 @@ impl Panel {
         let outer = outer.intersection(buf.area);
         let s = SystemStyle(theme);
         let focused = spec.focused;
-        let mut block = Block::bordered().border_style(s.panel_border(focused));
-        if s.mono() {
-            let h = if focused { "=" } else { "-" };
-            block = block.border_set(Set {
-                top_left: "+",
-                top_right: "+",
-                bottom_left: "+",
-                bottom_right: "+",
-                vertical_left: "|",
-                vertical_right: "|",
-                horizontal_top: h,
-                horizontal_bottom: h,
-            });
-        } else {
+        let mut block = Self::bordered(s.mono(), focused).border_style(s.panel_border(focused));
+        if !s.mono() {
             block = block.border_type(BorderType::Rounded);
         }
         if outer.width > 4 && !spec.title.is_empty() {

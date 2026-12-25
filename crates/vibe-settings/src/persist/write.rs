@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The comment-preserving atomic write engine (PROP-040 §3 `#role-marker`, §6
 //! `#diff-from-default`).
 //!
@@ -27,10 +28,7 @@ use crate::loader::Layer;
 /// body rewrite; the body is replaced with the given table and installed via a
 /// sibling `.tmp` + `rename` (crash-safe atomic install). A **new** file is
 /// created with the layer's role-marker header + the pretty-TOML body. A
-/// malformed existing file is recovered: the loader had already warned and
-/// treated it as absent (§3 `#missing-is-default`), so a fresh header + valid
-/// body replaces the bad bytes.
-///
+/// malformed existing file is never overwritten.
 /// ```
 /// use std::fs;
 ///
@@ -62,30 +60,27 @@ use crate::loader::Layer;
     implements = "spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-040#role-marker"
 )]
 pub fn write_layer(path: &Path, table: &toml::Table, layer: Layer) -> Result<(), PersistError> {
-    // Ensure the parent directory (e.g. `.vibe/`) exists before we stage the
-    // temp file beside the target.
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent).map_err(|source| PersistError::Io {
-            path: parent.to_path_buf(),
-            source,
-        })?;
-    }
-
-    let existing = match std::fs::read_to_string(path) {
-        Ok(text) => Some(text),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
-        Err(source) => {
-            return Err(PersistError::Io {
-                path: path.to_path_buf(),
-                source,
-            });
-        }
+    let io = |source| PersistError::Io {
+        path: path.into(),
+        source,
     };
-
-    let rendered = render_layer(existing.as_deref(), table, layer, path)?;
-    atomic_install(path, &rendered)
+    let rev = super::patch::read(path).map_err(io)?;
+    let old = rev.0.as_deref();
+    let previous = toml::from_str::<toml::Table>(old.unwrap_or_default())
+        .map_err(|e| io(std::io::Error::new(std::io::ErrorKind::InvalidData, e)))?;
+    let mut next = table.clone();
+    // Generic saves must never erase the independently patched portable namespace.
+    if let Some(agents) = previous.get("agents") {
+        next.insert("agents".into(), agents.clone());
+    } else if next.contains_key("agents") {
+        return Err(io(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "use portable layer patch",
+        )));
+    }
+    let rendered = render_layer(old, &next, layer, path)?;
+    super::patch::install(path, &rev, rendered).map_err(io)?;
+    Ok(())
 }
 
 /// Compose the final file text: a fresh header + body when there is no usable
@@ -118,14 +113,6 @@ fn render_layer(
         // No prior file — seed it with the role-marker header + pretty body.
         return Ok(format!("{}\n\n{body}\n", layer.role_marker()));
     };
-
-    // Load the existing file as a `toml_edit::DocumentMut`. A parse failure means
-    // the file is malformed — the loader already warned (§3 #missing-is-default)
-    // and treated the layer as absent, so we cannot trust its bytes; write a
-    // fresh header + valid body (a recovery, not a loss of intent).
-    if existing.parse::<toml_edit::DocumentMut>().is_err() {
-        return Ok(format!("{}\n\n{body}\n", layer.role_marker()));
-    }
 
     // Preserve the operator's leading header (role-marker + any notes) and
     // trailing footer by lifting the contiguous comment blocks from the raw
@@ -235,26 +222,6 @@ fn trailing_comments(text: &str) -> String {
     lines.join("\n")
 }
 
-/// Write `content` to a sibling `<name>.tmp`, then rename it over `path` — the
-/// crash-safe atomic install (a half-written file is never observed at `path`).
-fn atomic_install(path: &Path, content: &str) -> Result<(), PersistError> {
-    let tmp = path.with_file_name(format!(
-        "{}.tmp",
-        path.file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("settings")
-    ));
-    std::fs::write(&tmp, content).map_err(|source| PersistError::Io {
-        path: tmp.clone(),
-        source,
-    })?;
-    std::fs::rename(&tmp, path).map_err(|source| PersistError::Io {
-        path: path.to_path_buf(),
-        source,
-    })?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -300,19 +267,15 @@ mod tests {
     }
 
     #[test]
-    fn write_layer_recovers_malformed_existing_file() {
+    fn write_layer_refuses_malformed_existing_file() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("settings.toml");
         fs::write(&path, "not = valid = toml\n").unwrap();
 
         let mut table = toml::Table::new();
         table.insert("k".to_string(), toml::Value::Integer(1));
-        write_layer(&path, &table, Layer::L2).unwrap();
-
-        let after = fs::read_to_string(&path).unwrap();
-        assert!(after.starts_with("# L2"), "fresh header written");
-        assert!(after.contains("k = 1"));
-        assert!(!after.contains("not = valid"), "bad bytes replaced");
+        assert!(write_layer(&path, &table, Layer::L2).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "not = valid = toml\n");
     }
 
     #[test]

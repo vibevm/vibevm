@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W1-NEXT-SEC title="Attention-Ordered Agent Ranking and Next-Waiting Navigation">
+    <p><W1-NEXT-SEC-RULE fact="true" status="impl/work">Covers canonical waiting-order ranking (`waiting_order`) and global keyboard navigation across waiting agents (with GUI workspace stepping deferred until the GUI client exists; Inbox list keys are defined in `W1-FEED-005`). Today's code implements canonical waiting_order ranking and TUI grave/ё and tilde/Ё cycling scoped to the active set, while GUI workspace stepping (Mod+Shift+ArrowUp/Down) is deferred until the GUI client exists.</W1-NEXT-SEC-RULE></p>
+    <W1-NEXT-01 title="Order waiting and unseen-review agents deterministically via waiting_order" kind="req" key="W1-NEXT-01">
+      <p><W1-NEXT-01-RULE fact="true" status="impl/done">Canonical next-waiting order (`waiting_order`) MUST deduplicate records by `AgentId`, enforce the optional active `SetScope` (never escaping the selected set), and rank `AttentionState::Asking` (rank 0) before `AttentionState::Failed` (rank 1), oldest-first by `state_started_ms` (breaking ties by `AgentId`). Unseen `AttentionState::Review` records (rank 2, oldest-first) MUST appear ONLY as a fallback when zero `Asking` or `Failed` agents exist in the active scope; `Working`, `Unknown`, `Idle`, `Exited`, and seen `Review` records MUST NOT enter `waiting_order`. Inbox visit-scoped ordering is governed by `W1-FEED-001`.</W1-NEXT-01-RULE></p>
+      <W1-NEXT-01-S1 title="waiting_order ranks Asking oldest-first before Failed and falls back to unseen Review only when no waits remain" kind="scenario" key="W1-NEXT-01-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) snapshot records `[a1(Asking, t=200), a2(Asking, t=100), a3(Failed, t=50), a4(Review, unseen=true, t=10), a5(Working, t=5)]`; (b) second snapshot with only `[a4(Review, unseen=true, t=20), a6(Review, unseen=true, t=10), a7(Review, unseen=false, t=5)]`</item>
+          <item>**THEN** (a) `waiting_order` returns `["a2", "a1", "a3"]` (`Asking` oldest-first before `Failed`, omitting `a4` while waits exist); (b) `waiting_order` falls back to unseen reviews oldest-first `["a6", "a4"]`, excluding seen `a7`.</item>
+        </list>
+      </W1-NEXT-01-S1>
+      <W1-NEXT-01-S2 title="waiting_order never escapes an active SetScope even when an outside agent is waiting" kind="scenario" key="W1-NEXT-01-S2">
+        <list ordered="false">
+          <item>**WHEN** snapshot `[agt-rev (Review, unseen=true, t=100), agt-ask (Asking, t=50)]` evaluated with `SetScope = {"agt-rev"}` vs unscoped (`None`)</item>
+          <item>**THEN** scoped to `{"agt-rev"}`, `waiting_order` returns `["agt-rev"]` without escaping to `agt-ask`; unscoped (`None`), it returns `["agt-ask"]` and suppresses `agt-rev`.</item>
+        </list>
+      </W1-NEXT-01-S2>
+    </W1-NEXT-01>
+    <W1-NEXT-02 title="Cycle waiting agents globally by keyboard with bilingual empty notices and deferred GUI workspace stepping" kind="req" key="W1-NEXT-02">
+      <p><W1-NEXT-02-RULE fact="true" status="impl/work">Where tab-digit shortcuts are active (outside text fields and Agent mode, with no non-Shift modifiers), pressing the grave/backtick key (grave or ё on Russian layout) MUST cycle forward to the next waiting agent—and tilde (~ or Ё, or Shift+grave/ё) backward—along `waiting_order` (`W1-NEXT-01`), scoped to the active set when one is selected. When no target exists in scope, cycling MUST leave focus unchanged and display «No agents waiting» / «Никто не ждёт» (or «None waiting in set · outside set: N» / «В подборке никто не ждёт · вне подборки: N» when scoped to a set). Inbox list keyboard controls are defined in `W1-FEED-005`. On desktop GUI clients that expose workspace stepping (deferred until the GUI client exists), global workspace stepping MUST be bound by default to `Mod+Shift+ArrowUp` (previous workspace) and `Mod+Shift+ArrowDown` (next workspace) on all platforms, cycling deterministically through visible workspace order and acting as a no-op when empty. Today's code implements TUI grave/ё and tilde/Ё cycling with bilingual waiting notices in the TUI agent-navigation handler, while GUI Mod+Shift+ArrowUp/Down workspace stepping is deferred until the GUI client exists.</W1-NEXT-02-RULE></p>
+      <W1-NEXT-02-S1 title="GUI client (deferred until the GUI client exists): global workspace cycle steps deterministically and no-ops on empty list" kind="scenario" key="W1-NEXT-02-S1">
+        <list ordered="false">
+          <item>**WHEN** On a desktop GUI client (deferred until the GUI client exists), press `Mod+Shift+ArrowDown` with visible ordered workspace targets `[ws-waiting, ws-done, ws-idle]` and active `ws-waiting`, then repeat with empty target list `[]`</item>
+          <item>**THEN** first `Mod+Shift+ArrowDown` activates `ws-done`; empty target list performs a no-op without mutating active view or focus (deferred until the GUI client exists).</item>
+        </list>
+      </W1-NEXT-02-S1>
+      <W1-NEXT-02-S2 title="TUI grave/ё and tilde/Ё cycling wraps waiting_order and emits bilingual notices when empty" kind="scenario" key="W1-NEXT-02-S2">
+        <list ordered="false">
+          <item>**WHEN** (a) tab digits active, unscoped `waiting_order = ["a1", "a2"]`, current `"a1"`: press grave (or ё), then tilde (or Ё); (b) empty unscoped snapshot; (c) active `SetScope` with 0 waiting inside and 2 waiting outside</item>
+          <item>**THEN** (a) forward moves to `"a2"`, backward returns to `"a1"`; (b) leaves focus unchanged and emits «No agents waiting» / «Никто не ждёт»; (c) leaves focus unchanged and emits «None waiting in set · outside set: 2» / «В подборке никто не ждёт · вне подборки: 2».</item>
+        </list>
+      </W1-NEXT-02-S2>
+    </W1-NEXT-02>
+  </W1-NEXT-SEC>
+</spec>

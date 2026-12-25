@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W2-PARK-SEC title="Worktree Terminal Parking, Agent Pane Hibernation, Prewarming, and Reattach Restore">
+    <p><W2-PARK-SEC-RULE fact="true" status="spec/plan">Covers memory and resource conservation for inactive workspaces: automatic and manual GUI terminal view parking with live PTY retention (deferred until the GUI client exists), completed-agent hibernation (sleep) with in-memory resume records, GUI hover/neighbor workspace prewarming (deferred until the GUI client exists), and hidden-output snapshot/tail restore.</W2-PARK-SEC-RULE></p>
+    <p><W2-PARK-D1 fact="true" status="impl/done">**TUI always-live cell-buffer panes versus GUI view unmounting** In vibevm's TUI, pane grids are cell buffers in memory with no GPU canvas overhead, so daemon-backed PTYs remain live continuously and only agent-process hibernation (sleep with an in-memory resume record) carries semantic value. GUI clients may unmount off-screen terminal canvas surfaces, transfer lightweight byte watchers to save GPU memory, and use hover/neighbor prewarming to hide canvas re-initialization latency (deferred until the GUI client exists).</W2-PARK-D1></p>
+    <W2-PARK-01 title="Worktree terminal view parking with eviction-exempt tabs and parked byte-watcher ownership" kind="req" key="W2-PARK-01">
+      <p><W2-PARK-01-RULE fact="true" status="spec/plan">On GUI clients (deferred until the GUI client exists), the workspace parking controller MUST allow inactive workspace terminal views to be parked (automatically or on explicit manual park request) while keeping underlying daemon PTYs alive, exempting any tab that holds an unrestorable live PTY or an in-flight in-place resume/start (per-tab retention across all split leaves). While a GUI tab is parked (deferred until the GUI client exists), a lightweight parked byte watcher MUST observe raw PTY side effects (such as OSC title/status updates); if another parked tab sharing the same PTY assumes watcher ownership, the demoted standby tab MUST immediately clear its stale runtime title so background status never leaks. In vibevm's TUI, rendering inactive panes is cheap and all panes stay live under the daemon, so view parking is an optional GUI-client optimization (deferred until the GUI client exists) rather than a TUI requirement.</W2-PARK-01-RULE></p>
+      <W2-PARK-01-S1 title="Force-park keeps a tab mounted while its pane has an in-place start in flight" kind="scenario" key="W2-PARK-01-S1">
+        <list ordered="false">
+          <item>**WHEN** (GUI view parking is deferred until the GUI client exists.) Tab 'tab-1' holds live PTY 'wt-1@@a1'; in-place resume hold is acquired, old PTY binding is cleared from tab/layout, then hold is released.</item>
+          <item>**THEN** Eviction-exempt tab set includes 'tab-1' both while bound and while in-place resume hold is active, and becomes empty only after release.</item>
+        </list>
+      </W2-PARK-01-S1>
+      <W2-PARK-01-S2 title="Demoted parked byte watcher clears stale working title on ownership handoff" kind="scenario" key="W2-PARK-01-S2">
+        <list ordered="false">
+          <item>**WHEN** (GUI view parking is deferred until the GUI client exists.) Parked tab `'tab-standby'` receives an OSC 0 title update for Claude Code (spinner plus agent name) on `'pty-shared'`; `'tab-active'` then starts a byte watcher for `'pty-shared'`.</item>
+          <item>**THEN** `'tab-standby'` is demoted and its runtime title entry is cleared (absent) while `'tab-active'` becomes the active watcher owner.</item>
+        </list>
+      </W2-PARK-01-S2>
+    </W2-PARK-01>
+    <W2-PARK-02 title="Completed agent pane hibernation (sleep) settings, ownership/orchestration admission, and rollback safety" kind="req" key="W2-PARK-02">
+      <p><W2-PARK-02-RULE fact="true" status="spec/plan">Global settings MUST support `SET-EXPERIMENTAL-IDLE-AGENT-SLEEP` (boolean; default `false`) and `SET-EXPERIMENTAL-IDLE-AGENT-SLEEP-MINUTES` (integer; default `30` minutes = `1800000` ms; allowed `1` to `1440` minutes = `60000` to `86400000` ms in steps of 1 minute). Before stopping a completed agent pane's PTY for hibernation, the host MUST verify: (1) unambiguous terminal ownership (rejecting with a typed ambiguous-owner refusal), (2) exact tab/leaf/PTY binding match (rejecting with a typed pane-binding-mismatch refusal), (3) host orchestration sleep admission (rejecting with a typed orchestration-busy refusal), (4) a post-admission eligibility re-check so returning user focus aborts before kill (rejecting with a typed candidate-changed refusal), and (5) capture of a durable sleeping-session resume record persisted BEFORE stopping the PTY (rejecting with a typed missing-capture refusal and rolling back state if stop fails). Completed-agent hibernation is exposed as an ordinary user setting without experimental toggle gates, and sleeping workspaces MUST wake only on explicit user action.</W2-PARK-02-RULE></p>
+      <W2-PARK-02-S1 title="Returning to a pane while sleep admission is in flight aborts hibernation without killing PTY" kind="scenario" key="W2-PARK-02-S1">
+        <list ordered="false">
+          <item>**WHEN** Hibernation shutdown is invoked for bound pane `'tab-1:11111111-1111-4111-8111-111111111111'` (`'pty-1'`); host sleep admission admits sleep, then the post-admission eligibility re-check reports ineligible because focus returned.</item>
+          <item>**THEN** Operation rejects with a typed candidate-changed refusal and the PTY is never killed.</item>
+        </list>
+      </W2-PARK-02-S1>
+      <W2-PARK-02-S2 title="Orchestration-busy or missing resume capture fails closed without stopping PTY" kind="scenario" key="W2-PARK-02-S2">
+        <list ordered="false">
+          <item>**WHEN** Hibernation shutdown called when (a) host orchestration sleep admission refuses, (b) sleeping-session record collection returns no record for the pane key.</item>
+          <item>**THEN** (a) rejects with a typed orchestration-busy refusal; (b) rejects with a typed missing-capture refusal; PTY remains alive in both cases.</item>
+        </list>
+      </W2-PARK-02-S2>
+    </W2-PARK-02>
+    <W2-PARK-03 title="Hover and keyboard-neighbor workspace prewarming with fixed budget and live-session confirmation" kind="req" key="W2-PARK-03">
+      <p><W2-PARK-03-RULE fact="true" status="spec/plan">On GUI clients (deferred until the GUI client exists), the prewarm scheduler MUST maintain a bounded budget of at most 3 extra mounted workspaces split across two clients (1 pointer-hovered workspace and 2 keyboard-adjacent workspaces), staging mount, layout, and focused-readiness in separate tasks so rapid pointer sweeps never stall a single frame. The GUI prewarm tab mount planner (deferred until the GUI client exists) MUST admit already-live tabs and only daemon-confirmed live, non-sleeping reveal tabs, deferring non-reveal restorable siblings so prewarming NEVER spawns a new shell or wakes a sleeping agent. Releasing a GUI prewarm lease (deferred until the GUI client exists) MUST undo tab narrowing only if activation has not superseded that restriction. Hover/neighbor view prewarming applies only to GUI clients to hide GPU mount latency (deferred until the GUI client exists) and is unneeded in a TUI where panes stay live.</W2-PARK-03-RULE></p>
+      <W2-PARK-03-S1 title="Prewarm admits only confirmed live reveal tabs and refuses to wake sleeping tabs" kind="scenario" key="W2-PARK-03-S1">
+        <list ordered="false">
+          <item>**WHEN** (GUI workspace prewarming is deferred until the GUI client exists.) Prewarm mount planner runs on workspace with tabs `[t1 (reveal, restorable, sleeping), t2 (reveal, restorable, live and confirmed), t3 (non-reveal, restorable, live and confirmed)]`.</item>
+          <item>**THEN** Allows only tab `'t2'` and defers tab `'t3'`; sleeping tab `t1` is neither admitted nor woken.</item>
+        </list>
+      </W2-PARK-03-S1>
+    </W2-PARK-03>
+    <W2-PARK-04 title="Hidden-output snapshot replay, tail catch-up, bounded recovery timeouts, and snapshot-covered query handling" kind="req" key="W2-PARK-04">
+      <p><W2-PARK-04-RULE fact="true" status="spec/plan">When a hidden or parked pane is revealed after dropped output, the restore pipeline MUST prefer a fast hidden-output tail replay when contiguous and otherwise request an authoritative buffer snapshot from the host under bounded limits: 512 KiB (`524,288` chars) pending live-chunk buffer, `750 ms` foreground snapshot deadline, `50 ms` deferred retry (up to 3 retries), `2,000 ms` flood suppression, up to 5 quiet repaint re-arms, 7 remote host-decline attempts, and 30 local-gate attempts. On permanent unavailability, the pane MUST disclose a visible warning line in the buffer (indicating that vibevm skipped hidden terminal output because recovery was unavailable or could not restore the terminal's history from its host). Terminal capability queries (such as DA1 `\x1b[c` split across chunks or covered by a restored snapshot baseline) MUST be answered once in order without re-painting already-covered display text while preserving newer post-baseline display bytes. vibevm advertises only what it renders, so DA1 replies omit Sixel and Kitty graphics whenever the surface does not render them.</W2-PARK-04-RULE></p>
+      <W2-PARK-04-S1 title="Snapshot-covered split DA1 query is answered once without duplicating covered text" kind="scenario" key="W2-PARK-04-S1">
+        <list ordered="false">
+          <item>**WHEN** Pane with restored snapshot baseline seq=100 has queued chunks 'prior text\x1b[' (seq=99) and 'c' (seq=100), then receives live chunk 'old\x1b[cnew' (seq=103, 9 raw bytes).</item>
+          <item>**THEN** Draining queued chunks emits single DA1 reply '\x1b[?1;2c' with zero screen writes; reconciling live chunk emits DA1 reply '\x1b[?1;2c' and writes only 'new' to the terminal.</item>
+        </list>
+      </W2-PARK-04-S1>
+      <W2-PARK-04-S2 title="Hidden-output restore enforces 750 ms foreground deadline and 512 KiB pending buffer cap" kind="scenario" key="W2-PARK-04-S2">
+        <list ordered="false">
+          <item>**WHEN** Revealed pane requests host buffer snapshot while live redraw chunks arrive; snapshot takes 1,200 ms (&gt; 750 ms foreground timeout).</item>
+          <item>**THEN** Restore pipeline enforces 750 ms foreground timeout and 524,288-char pending cap, and discloses gap/unavailable warning only if recovery is exhausted.</item>
+        </list>
+      </W2-PARK-04-S2>
+    </W2-PARK-04>
+  </W2-PARK-SEC>
+</spec>

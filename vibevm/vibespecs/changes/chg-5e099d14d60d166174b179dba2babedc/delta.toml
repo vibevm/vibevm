@@ -1,0 +1,43 @@
+schema = 1
+[[operation]]
+id = "op-001"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#DESKTOP"
+base = "absent"
+parent = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core"
+payload = "payload/op-001.xml"
+[[operation]]
+id = "op-002"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#RESIZE"
+base = "absent"
+parent = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core"
+payload = "payload/op-002.xml"
+[[operation]]
+id = "op-003"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#GRIDS"
+base = "absent"
+parent = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core"
+payload = "payload/op-003.xml"
+[[operation]]
+id = "op-004"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#PASSTHROUGH"
+base = "absent"
+parent = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core"
+payload = "payload/op-004.xml"
+[[operation]]
+id = "op-005"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#CLI"
+base = "absent"
+parent = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core"
+payload = "payload/op-005.xml"
+[[operation]]
+id = "op-006"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#SYSTEM-CATALOG"
+base = "absent"
+parent = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core"
+payload = "payload/op-006.xml"

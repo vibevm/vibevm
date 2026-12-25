@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W2-DPR-SEC title="Multi-Incarnation Daemon Routing, WSL Boot Tracking, Provider Channels, and Tool-Channel Front">
+    <p><W2-DPR-SEC-RULE fact="true" status="impl/work">Multi-incarnation PTY routing and fenced termination, Windows WSL distro boot-ID exit correlation, daemon-hosted structured provider channels with durable spooling, and loopback tool-channel front endpoints. Today, the runtime bridge routes spawn, attach, resize, snapshot, foreground inspection, and idle-fenced pty.terminate within one local daemon incarnation, without multi-incarnation adapters, WSL boot-ID correlation, daemon-hosted structured provider channels, or a loopback tool-channel front.</W2-DPR-SEC-RULE></p>
+    <W2-DPR-001 title="Multi-incarnation daemon PTY routing, fenced termination, and legacy incarnation retirement" kind="req" key="W2-DPR-001">
+      <p><W2-DPR-001-RULE fact="true" status="impl/work">The daemon PTY router MUST route spawn, attach, resize, snapshot, process inspection, and fenced termination across the active daemon and any adopted prior-incarnation daemon adapters, retiring drained prior adapters once all their sessions exit and ensuring a session exit on one incarnation never unroutes a reused session identifier owned by a live incarnation. Fenced termination MUST verify the expected incarnation identifier (refusing without one as unsupported), optional require-no-agent-owner fence, optional require-unattached fence, and optional require-idle fence (confirming via process inspection that no work is running since the requested idle-check timestamp on POSIX, checking agent-owner and attachment fences before inspecting foreground work). When any fence fails, fenced termination MUST refuse with a typed refusal naming the specific reason (replaced, running work, unverifiable, unsupported, etc.) without signaling the PTY; absent sessions MUST report already exited, and verified terminations MUST report ended. Unexpected endpoint loss MUST enter bounded recovery tracking rather than silently dropping preserved workspace sessions. Today, the runtime bridge routes PTY lifecycle operations on a single local daemon and checks only_when_idle via foreground inspection on pty.terminate, without multi-incarnation adapter routing, incarnation-ID verification, or require-no-agent-owner and require-unattached kill fences.</W2-DPR-001-RULE></p>
+      <W2-DPR-001-S1 title="Idle-fenced kill refuses running work while non-idle-fenced kill terminates matching incarnation" kind="scenario" key="W2-DPR-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Live session `pty` with incarnation `I1` has foreground process `sleep` (running work detected); caller sends a fenced-kill request for `pty` expecting incarnation `I1` while requiring no agent owner and requiring idle, then sends a second fenced-kill request expecting incarnation `I1` without requiring idle.</item>
+          <item>**THEN** First request returns a typed running-work refusal (on POSIX) with zero forced terminations; second request terminates the session and reports ended.</item>
+        </list>
+      </W2-DPR-001-S1>
+      <W2-DPR-001-S2 title="Agent-owned pane is refused before foreground work inspection" kind="scenario" key="W2-DPR-001-S2">
+        <list ordered="false">
+          <item>**WHEN** Session `pty` has an active claimed agent owner and caller submits a fenced-kill request for `pty` expecting incarnation `I1` while requiring no agent owner and requiring idle.</item>
+          <item>**THEN** Fence refuses immediately based on active agent ownership without invoking foreground process inspection or terminating the PTY.</item>
+        </list>
+      </W2-DPR-001-S2>
+    </W2-DPR-001>
+    <W2-DPR-002 title="Windows WSL distro boot-ID tracking and exit-cause correlation" kind="req" key="W2-DPR-002">
+      <p><W2-DPR-002-RULE fact="true" status="spec/plan">On Windows hosts running WSL terminals, the daemon provider layer MUST record each WSL distro's boot ID at pane spawn (sharing one cached read per distro boot) and invalidate the cached boot ID synchronously upon any pane exit or confirmed distro stop. When a WSL pane exits, the exit classifier MUST correlate fresh running-distro lists, guest shell exit markers, and post-wake boot IDs to distinguish a WSL distro termination or reboot from an ordinary user shell exit. Background boot-ID probes MUST be gated behind the stop-settlement and confirmation window so background checks never execute `wsl.exe` into a stopped or terminating distro and inadvertently wake it.</W2-DPR-002-RULE></p>
+      <W2-DPR-002-S1 title="Terminating WSL distro exit never executes boot-ID probe during confirm window" kind="scenario" key="W2-DPR-002-S1">
+        <list ordered="false">
+          <item>**WHEN** WSL bridge pane spawned on boot identity `boot-1` exits without a guest shell exit marker while the running-distro list still lists the distro during the stop-confirm window.</item>
+          <item>**THEN** The WSL pane exit classifier queries the running-distro list twice (second query strictly at or after exit time plus the WSL stop-confirm delay), reports running, and makes 0 boot-ID probes so the terminating distro is not woken.</item>
+        </list>
+      </W2-DPR-002-S1>
+      <W2-DPR-002-S2 title="Post-wake boot-ID change identifies WSL distro reboot" kind="scenario" key="W2-DPR-002-S2">
+        <list ordered="false">
+          <item>**WHEN** WSL pane spawned on boot identity `boot-1` exits, a subsequent user action wakes the distro, and the running distro now reports `boot-2`.</item>
+          <item>**THEN** Boot-ID comparison (`boot-2` differs from `boot-1`) reports that the distro rebooted since spawn rather than classifying the exit as a normal shell exit.</item>
+        </list>
+      </W2-DPR-002-S2>
+    </W2-DPR-002>
+    <W2-DPR-003 title="Daemon-hosted structured provider channel with durable spooling and detached caps" kind="req" key="W2-DPR-003">
+      <p><W2-DPR-003-RULE fact="true" status="spec/plan">The daemon MUST host structured agent provider processes via provider-channel control operations (spawn, attach, write, single/batch acknowledge, flow-control credit, close, and list) launching child provider processes through the process launch seam (spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam.xml#W1-LAUNCH-SEAM) so structured provider channels survive UI exit and reconnect (requiring kill-on-close Job Object containment on Windows). Every structured output line MUST be assigned a monotonic sequence number and persisted to a private append-only spool file in a private per-user spool directory under the runtime directory (falling back to in-memory retention if disk writes fail, coalescing up to 8 MiB per write), replaying every unacknowledged line exactly once in sequence order across detach/reattach—including multi-chunk multibyte lines—and deleting the spool file once fully acknowledged and drained. Detached provider channels MUST honor per-channel idle-stop policies (never idle-stopping while unread output remains) and enforce daemon-wide safety caps: spawned channels never attached by a client expire after 60000 ms, and detached channels with unread output or untracked/waiting work expire after 24 hours (`86400000 ms`, retaining their spool) without stopping actively running unblocked turns.</W2-DPR-003-RULE></p>
+      <W2-DPR-003-S1 title="Provider channel spool replays every unacked line once in seq order and deletes file on drain" kind="scenario" key="W2-DPR-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Attached provider channel appends `"a"`, `"b"`, `"c"`; client acknowledges 2 and detaches; channel appends `"d"`, `"e"` to disk spool; client reattaches at ack 1 and channel appends `"f"`; client acknowledges 6 and detaches.</item>
+          <item>**THEN** Reattach delivers exact sequence `["3:c", "4:d", "5:e", "6:f"]` with zero duplicates or gaps; after ack 6 and detach, the spool reports drained and the spool file is unlinked from disk.</item>
+        </list>
+      </W2-DPR-003-S1>
+      <W2-DPR-003-S2 title="Detached provider channel skips idle-stop while unread and enforces 60 s unclaimed / 24 h detached caps" kind="scenario" key="W2-DPR-003-S2">
+        <list ordered="false">
+          <item>**WHEN** Detached provider channel with a 30 min idle-stop window has unread output for 120 min, then transitions to no unread output; separately, a freshly spawned provider channel receives no attach for `60000 ms`.</item>
+          <item>**THEN** Idle-stop does not fire during the 120 min unread period and fires immediately once unread output clears; the unclaimed spawned channel is closed at `60000 ms`.</item>
+        </list>
+      </W2-DPR-003-S2>
+    </W2-DPR-003>
+    <W2-DPR-004 title="Daemon-hosted loopback tool-channel front and kept agent tool grants" kind="req" key="W2-DPR-004">
+      <p><W2-DPR-004-RULE fact="true" status="spec/plan">To let kept agents invoke host tools across UI restarts without the daemon dialing the UI or parsing tool payloads, the daemon MUST provide a loopback TCP tool-channel front (`127.0.0.1`, ephemeral port opened via control RPC). Each accepted agent socket MUST be paused and held up to 30000 ms within bounded descriptor caps (max 64 held, max 128 live pipes, max 64 answering sockets, total 385-FD budget); the daemon MUST emit a tool-channel front-connection stream event carrying a unique front connection identifier, and splice the held agent socket raw only into an authenticated client connection whose handshake presents the tool-channel role and the matching front connection identifier. When no client is serving or a held socket times out, the front MUST reply with plain-text `HTTP/1.1 503 Service Unavailable`, `Retry-After: 5`, and a restarting notice (lingering up to 5000 ms so the peer reads it). Agent tool grants handed to the daemon (optional caller metadata, max 8 grants per channel; malformed or oversized payloads rejected) MUST be held in memory for the channel's lifetime, support per-owner revocation, and prevent daemon idle shutdown while any held call, live pipe, or kept grant exists.</W2-DPR-004-RULE></p>
+      <W2-DPR-004-S1 title="Loopback tool-channel front splices only authenticated matching tool-channel connections" kind="scenario" key="W2-DPR-004-S1">
+        <list ordered="false">
+          <item>**WHEN** Agent opens a TCP connection to `127.0.0.1:49152` and writes a tool request; daemon emits a front-connection event with a unique connection identifier; authenticated client opens a tool-channel socket carrying that connection identifier.</item>
+          <item>**THEN** Daemon splices the two sockets raw so the request and response flow bidirectionally; unauthenticated or mismatched connection identifiers cannot claim the held agent socket; with no serving client, the agent receives `HTTP/1.1 503 Service Unavailable` with `Retry-After: 5`.</item>
+        </list>
+      </W2-DPR-004-S1>
+      <W2-DPR-004-S2 title="Kept tool grants enforce per-owner revocation and reject malformed or oversized payloads" kind="scenario" key="W2-DPR-004-S2">
+        <list ordered="false">
+          <item>**WHEN** Provider channel `s-1` keeps a grant and caller metadata owned by `"scout"`, provider channel `s-2` keeps grants owned by `"host-tools"` and `"scout"`, then owner `"scout"` is revoked; separately, a grant-keep handover receives 9 grants or a non-string token.</item>
+          <item>**THEN** After revoking `"scout"`, `s-1` holds no grants and the active grant list contains only `s-2` with `["host-tools"]`; the 9-grant and non-string-token handovers both fail and store nothing.</item>
+        </list>
+      </W2-DPR-004-S2>
+    </W2-DPR-004>
+  </W2-DPR-SEC>
+</spec>

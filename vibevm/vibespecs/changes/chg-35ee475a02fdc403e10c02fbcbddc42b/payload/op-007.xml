@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W2-ISO-SEC title="Bounded Subprocess Capture and Isolated Utility Worker Hosting">
+    <p><W2-ISO-SEC-RULE fact="true" status="spec/plan">Shared head/tail bounded output capture with overflow kill, 10 s descendant verification barriers, and isolated background worker hosting with reply flow-control budgets and crash-loop latching.</W2-ISO-SEC-RULE></p>
+    <W2-ISO-01 title="Shared bounded head/tail output capture, overflow kill, and descendant barrier" kind="req" key="W2-ISO-01">
+      <p><W2-ISO-01-RULE fact="true" status="spec/plan">The shared subprocess runner, traversing the process launch seam (spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam.xml#W1-LAUNCH-SEAM), MUST capture stdout and stderr independently up to a configured maximum output byte limit in either head (retaining first bytes) or tail (retaining newest bytes) mode without breaking UTF-8 decoding across chunk boundaries, reporting overall, stdout, and stderr truncation flags. When kill-on-output-limit is enabled, overflowing either stream MUST immediately trigger teardown. Non-zero exits MUST resolve with captured status and output while spawn failures reject immediately. When a termination barrier is requested (such as waiting for the POSIX process group), teardown MUST escalate to process-group `SIGKILL` and withhold resolution until descendant exit is verified or a 10,000 ms unverified-exit grace deadline expires.</W2-ISO-01-RULE></p>
+      <W2-ISO-01-S1 title="Bounded tail sink retains exact newest bytes across multi-chunk and oversized writes" kind="scenario" key="W2-ISO-01-S1">
+        <list ordered="false">
+          <item>**WHEN** Create a tail output sink with maximum capacity 4 bytes, write `"abc"`, write `"def"`, then write a 12 MiB zero buffer concatenated with `"tail"`.</item>
+          <item>**THEN** After second write, sink text is `"cdef"` (marked truncated); after oversized write, sink buffer is exact bytes `"tail"` and remains marked truncated.</item>
+        </list>
+      </W2-ISO-01-S1>
+      <W2-ISO-01-S2 title="POSIX termination barrier waits until a SIGTERM-ignoring grandchild stops" kind="scenario" key="W2-ISO-01-S2">
+        <list ordered="false">
+          <item>**WHEN** Run a shell spawning a grandchild that ignores `SIGTERM`, closes stdout/stderr, and executes `sleep 30`; abort the runner with the POSIX process-group termination barrier enabled once the grandchild prints its PID on stderr.</item>
+          <item>**THEN** The runner escalates to process-group `SIGKILL` and settles only after the grandchild process is dead/zombie.</item>
+        </list>
+      </W2-ISO-01-S2>
+    </W2-ISO-01>
+    <W2-ISO-02 title="Isolated background worker hosting with reply budgets, crash-loop latching, and pre-start fallback" kind="req" key="W2-ISO-02">
+      <p><W2-ISO-02-RULE fact="true" status="spec/plan">Heavy background workers MUST run in an isolated helper process communicating over per-worker message channels so worker memory exhaustion fails only hosted workers rather than the main host process. Outbound serialized replies MUST be governed by host-wide and per-worker reply byte budgets using single or batched sequence acknowledgements, permitting each worker's initial readiness message immediately while holding excess replies inside the helper process and failing a worker if a held reply exceeds the 60,000 ms hold limit. Helper boot MUST enforce a 4,000 ms readiness timeout with exponential retry backoff from 1,000 ms to 60,000 ms and MAY fall back to in-process execution only before a worker's first reply when the service is not paused. Repeated helper crashes reaching the configured sliding-window crash cap MUST latch the service paused via API status, reject new spawns with a paused error without moving crash-looping work into the host process, and resume only upon explicit user retry.</W2-ISO-02-RULE></p>
+      <W2-ISO-02-S1 title="Reply byte budget accounting returns to exact zero across mixed single, batched, and duplicate acks" kind="scenario" key="W2-ISO-02-S1">
+        <list ordered="false">
+          <item>**WHEN** Configure reply byte budget limit `128` bytes and offer `1,000` replies of `64` bytes each while interleaving single acknowledgements, batched acknowledgements containing duplicate and unknown sequence numbers, and a final batch acknowledgement.</item>
+          <item>**THEN** All 1,000 replies are delivered in order, zero workers expire, and outstanding charged bytes return to exact 0.</item>
+        </list>
+      </W2-ISO-02-S1>
+      <W2-ISO-02-S2 title="Crash-loop latch pauses worker host until explicit user retry" kind="scenario" key="W2-ISO-02-S2">
+        <list ordered="false">
+          <item>**WHEN** Isolated worker host experiences the configured crash cap of unexpected exits within its sliding time window, then a new spawn is requested before and after invoking explicit user retry.</item>
+          <item>**THEN** After reaching the cap, the service reports a non-null pause message and subsequent spawns throw a paused error without falling back in-process; invoking retry clears the crash window and allows the next spawn to start a fresh helper host.</item>
+        </list>
+      </W2-ISO-02-S2>
+    </W2-ISO-02>
+  </W2-ISO-SEC>
+</spec>

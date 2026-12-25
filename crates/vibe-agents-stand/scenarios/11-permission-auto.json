@@ -1,0 +1,18 @@
+{
+  "slug": "permission-auto",
+  "expected": "WI",
+  "seed": 11,
+  "steps": [
+    {
+      "op": "call",
+      "action": "run-command",
+      "args": {
+        "command": "pwd"
+      }
+    },
+    {
+      "op": "text",
+      "text": "Stand complete."
+    }
+  ]
+}

@@ -25,6 +25,7 @@ pub(super) struct SurfaceSpec {
 }
 
 pub(super) const ALL_SURFACES: &[LatencySurface] = &[
+    Tab(Screen::Agents),
     Tab(Screen::Tree),
     Tab(Screen::Worktrees),
     Tab(Screen::Files),
@@ -47,6 +48,7 @@ pub(super) const ALL_SURFACES: &[LatencySurface] = &[
 
 pub(super) fn surface_spec(surface: LatencySurface) -> SurfaceSpec {
     let name = match surface {
+        Tab(Screen::Agents) => "Agents",
         Tab(Screen::Tree) => "Tree",
         Tab(Screen::Worktrees) => "Worktrees",
         Tab(Screen::Files) => "Files",

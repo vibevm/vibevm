@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Mouse input uses only the last rendered frame; keyboard handlers own actions.
 
 use super::{AppEvent, Screen, WorkspaceApp};
@@ -121,6 +122,18 @@ fn activate(
     }
     let double = app.mouse.double_click(target, Instant::now());
     let result = match target {
+        HitTarget::QuitStop => {
+            if app.active == Screen::Agents && !app.roster.pult.stage.captures() {
+                app.roster.pult.stage.quit_prompt();
+            }
+            return Some(Ok(Control::Changed));
+        }
+        HitTarget::SessionBatch(restart) => {
+            if app.active == Screen::Agents && !app.roster.pult.stage.captures() {
+                app.roster.pult.stage.batch_prompt(restart);
+            }
+            Ok(Control::Changed)
+        }
         HitTarget::SearchTab(i) => {
             if app.omni.search.is_open() {
                 app.omni.search.mouse_tab(i);
@@ -310,6 +323,7 @@ fn focus(app: &mut WorkspaceApp, pane: u8) -> bool {
     match app.active {
         Screen::Files
         | Screen::Worktrees
+        | Screen::Agents
         | Screen::Projects
         | Screen::Bookmarks
         | Screen::Commit
@@ -353,6 +367,7 @@ fn select(app: &mut WorkspaceApp, pane: u8, index: usize) -> bool {
     match app.active {
         Screen::Files
         | Screen::Worktrees
+        | Screen::Agents
         | Screen::Projects
         | Screen::Bookmarks
         | Screen::Commit

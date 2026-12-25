@@ -1,6 +1,43 @@
 #![deny(unsafe_code)]
 
 pub(super) const ROUTES: &str = r#"
+[agents.find vibe.pane.find]
+next Enter
+prev Shift+Enter
+[agents vibe.agents]
+pane.hints ;
+pane.find F7,Ctrl+F
+pane.find.next F3,Ctrl+G
+pane.find.prev Shift+F3,Ctrl+Shift+G
+stage.pass_all F12
+agents.composer.open unbound
+agents.karman.open unbound
+agents.presets.open unbound
+stage.layout.cycle Ctrl+E
+stage.layout.choose v
+stage.focus.left Alt+Left
+stage.focus.right Alt+Right
+stage.focus.up Alt+Up
+stage.focus.down Alt+Down
+stage.focus.next unbound
+stage.focus.prev unbound
+stage.pane.shrink [
+stage.pane.grow ]
+stage.equalize unbound
+stage.pane.zoom z
+agents.shell.new Shift+F2
+stage.pane.remove Ctrl+W
+stage.undo Ctrl+Z
+stage.redo Ctrl+Y
+agents.recent Ctrl+Tab
+agents.interrupt F8
+agents.stop unbound
+pane.copy.clean c,Ctrl+C
+pane.copy.screen Shift+C
+pane.menu Shift+F10
+pane.clear unbound
+stage.pane.place unbound
+agents.mode.exit Ctrl+]
 [worktrees vibe.worktrees]
 up Up,k
 down Down,j

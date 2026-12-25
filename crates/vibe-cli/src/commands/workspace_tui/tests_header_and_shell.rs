@@ -20,7 +20,10 @@ fn p2b1_step0_header_blocks_and_plain_zero_settings() -> Result<()> {
     assert_eq!(app.active, Screen::Settings);
     let snap = snapshot_headless(&mut app, 130, 26, &[])?;
     let lines: Vec<&str> = snap.lines().collect();
-    assert!(lines[1].contains("1 Projects") && lines[1].contains("0 Settings"));
+    assert!(
+        lines[1].contains(&format!("{} Projects", Screen::Projects.digit()))
+            && lines[1].contains(&format!("{} Settings", Screen::Settings.digit()))
+    );
     Ok(())
 }
 
@@ -52,7 +55,7 @@ fn row(buf: &Buffer, y: u16) -> String {
     (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect()
 }
 #[test]
-fn two_line_header_four_block_roles_t0_to_t3_and_projects_subrow() {
+fn two_line_header_five_block_roles_t0_to_t3_and_projects_subrow() {
     use screens::ScreenBlock::*;
     let mut a = app(Screen::Files);
     for tier in [Tier::T0, Tier::T1, Tier::T2, Tier::T3] {
@@ -62,16 +65,21 @@ fn two_line_header_four_block_roles_t0_to_t3_and_projects_subrow() {
         let text = row(&b, 1);
         assert!(text.contains(if tier == Tier::T0 { " | " } else { " │ " }));
         for (label, screen) in [
-            ("1 Projects", Screen::Projects),
-            ("3 Commit", Screen::Commit),
-            ("4 Log", Screen::Log),
-            ("8 Repos", Screen::Repos),
-            ("0 Settings", Screen::Settings),
+            ("Agents", Screen::Agents),
+            ("Projects", Screen::Projects),
+            ("Commit", Screen::Commit),
+            ("Log", Screen::Log),
+            ("Repos", Screen::Repos),
+            ("Settings", Screen::Settings),
         ] {
-            let x = text.find(label).map(|n| text[..n].chars().count()).unwrap() as u16;
+            let x = text
+                .find(&format!("{} {label}", screen.digit()))
+                .map(|n| text[..n].chars().count())
+                .unwrap() as u16;
             assert_eq!(
                 b[(x, 1)].fg,
                 match screen.block() {
+                    Agents => a.theme.color(Role::Iris),
                     Projects => a.theme.color(Role::Gold),
                     Worktrees => a.theme.color(Role::Foam),
                     Packages => a.theme.block3_tab().fg.unwrap(),
@@ -83,7 +91,7 @@ fn two_line_header_four_block_roles_t0_to_t3_and_projects_subrow() {
             }
         }
         let x = text
-            .find("2 Files")
+            .find(&format!("{} Files", Screen::Files.digit()))
             .map(|n| text[..n].chars().count())
             .unwrap() as u16;
         assert!(b[(x, 1)].modifier.contains(Modifier::BOLD));
@@ -103,7 +111,7 @@ fn two_line_header_four_block_roles_t0_to_t3_and_projects_subrow() {
 }
 #[test]
 fn four_layer_shift_digit_dispatch_and_foreign_punctuation_hint() -> Result<()> {
-    let mut a = app(Screen::Files);
+    let mut a = app(Screen::Projects);
     for d in 1..=3 {
         let seq = format!("\u{1b}[167:167:{};2u", b'0' + d);
         for hint in [
@@ -116,18 +124,13 @@ fn four_layer_shift_digit_dispatch_and_foreign_punctuation_hint() -> Result<()> 
                 hint,
                 &mut a,
             )?;
-            assert_eq!(Some(a.active), Screen::from_shift_digit(d));
+            assert_eq!(Some(a.active), Screen::from_shift_digit(d, a.active));
             assert!(a.physical_supported && !a.keyboard_hint_shown);
         }
     }
     a.active = Screen::Files;
-    for expected in [
-        Screen::Contribute,
-        Screen::Projects,
-        Screen::Bookmarks,
-        Screen::Contribute,
-    ] {
-        press(&mut a, KeyCode::Char('1'), M::NONE)?;
+    for expected in [Screen::Projects, Screen::Bookmarks, Screen::Contribute] {
+        press(&mut a, KeyCode::Char(Screen::Projects.digit()), M::NONE)?;
         assert_eq!(a.active, expected);
     }
     a.layout_map = EffectiveLayoutMap::from_ids(&["us".into(), "ru".into()], None);
@@ -153,7 +156,7 @@ fn four_layer_shift_digit_dispatch_and_foreign_punctuation_hint() -> Result<()> 
     press(&mut a, KeyCode::Esc, M::NONE)?;
     for (code, mods, expected, y) in [
         ('0', M::NONE, Screen::Settings, 1),
-        ('1', M::NONE, Screen::Contribute, 1),
+        (Screen::Projects.digit(), M::NONE, Screen::Projects, 1),
         ('2', M::SHIFT, Screen::Bookmarks, 2),
     ] {
         let b = header(&mut a, 160);
@@ -376,7 +379,7 @@ fn p2b4_combined_shell_f4_f9_shift_menu_and_live_relabel_header_coords() -> Resu
     };
     press(&mut a, KeyCode::F(9), M::NONE)?;
     assert_eq!(a.active, Screen::Worktrees);
-    assert!(snapshot_headless(&mut a, 160, 50, &[])?.contains("Shift+1"));
+    assert!(snapshot_headless(&mut a, 160, 50, &[])?.contains("Projects"));
     press(&mut a, KeyCode::Esc, M::NONE)?;
     press(&mut a, KeyCode::F(4), M::NONE)?;
     assert_eq!(a.active, Screen::Worktrees);

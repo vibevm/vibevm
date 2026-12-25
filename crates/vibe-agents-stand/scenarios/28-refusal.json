@@ -1,0 +1,15 @@
+{
+  "slug": "refusal",
+  "expected": "WI",
+  "seed": 28,
+  "steps": [
+    {
+      "op": "text",
+      "text": "I decline."
+    },
+    {
+      "op": "stop",
+      "reason": "refusal"
+    }
+  ]
+}

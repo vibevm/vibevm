@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#palette-tokens");
 
 use super::{Palette, Rgb, Role};
@@ -26,6 +27,7 @@ impl Palette for Midnight {
             Role::Text => Rgb::hex(0xf5faff),
             Role::Accent | Role::Selection | Role::ButtonOn => Rgb::hex(0x00bed6),
             Role::Love => Rgb::hex(0xff6b7a),
+            Role::Iris => Rgb(175, 175, 255),
             Role::Gold => Rgb::hex(0xffe650),
             Role::Foam => Rgb::hex(0x6ef08c),
             Role::Rose => Rgb::hex(0xf0a8ff),

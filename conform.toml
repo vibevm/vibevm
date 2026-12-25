@@ -284,3 +284,23 @@ reason = "PROP-045 S1, provisional — enters the gated list once the IR stabili
 [[rust.exempt]]
 unit = "vibe-exe-runner"
 reason = "minimal std-only native stub with zero external deps including specmark, reads ambient PATH/args, compiled by vibe-exe-runner-kit/build.rs"
+
+[[rust.exempt]]
+unit = "vibemux"
+reason = "campaign/vibemux-2026-12 desktop library and terminal client; Wave-2 drain: bind public seams to stable PROP-M01 anchors, add compiled examples and verify error REQ edges before gating"
+
+[[rust.exempt]]
+unit = "vibe-mux"
+reason = "campaign/vibemux-2026-12 multiplexer core; Wave-2 drain: consolidate ambient environment reads and complete partial specmark coverage against stable PROP-M01 anchors before gating"
+
+[[rust.exempt]]
+unit = "vibe-agents"
+reason = "campaign/vibevm-agentic-2026-12 runtime; Wave-2 drain: review shared seams separately from the eight ambient environment sites, which still require Wave-4 env-root consolidation before gating"
+
+[[rust.exempt]]
+unit = "vibe-agents-stand"
+reason = "campaign/vibevm-agentic-2026-12 standalone verification harness, not a shipped library; Wave-2 drain: audit its four ambient environment sites and distinguish harness setup from reusable seams before gating"
+
+[[rust.exempt]]
+unit = "vibe-tui-kit"
+reason = "campaign/vibemux-2026-12 shared terminal UI primitives; Wave-2 drain: stabilize PROP-M01 anchors and compile public seam examples before gating"

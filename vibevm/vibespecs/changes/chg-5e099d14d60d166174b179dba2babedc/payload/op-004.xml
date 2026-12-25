@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <PASSTHROUGH title="Nested terminal passthrough (D7)">
+    <p>Export VIBEMUX and VIBEMUX_PANE alongside TMUX and TMUX_PANE. For owned windows apply tmux allow-passthrough semantics before unwrapping ESC P tmux ; … ESC \ and decoding doubled escapes for images, OSC 52 and cursor shape. Retain clipboard limits and read refusal.</p>
+  </PASSTHROUGH>
+</spec>

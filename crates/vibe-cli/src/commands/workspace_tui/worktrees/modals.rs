@@ -48,8 +48,15 @@ impl WorkspaceApp {
                                     if key.modifiers == KeyModifiers::SHIFT
                                         && matches!(key.code, K::Char('1'..='3'))
                                     {
-                                        shell::handle(&Event::Key(key), self)
-                                            .unwrap_or(Control::Changed)
+                                        if let K::Char(c) = key.code
+                                            && let Some(target) = Screen::from_shift_digit(
+                                                c as u8 - b'0',
+                                                Screen::Projects,
+                                            )
+                                        {
+                                            self.navigate(target, NavIntent::Plain);
+                                        }
+                                        Control::Changed
                                     } else {
                                         self.worktree_command(key)
                                     },

@@ -79,7 +79,7 @@ Packages & Registry:
 list pkg extensions install package deploy undeploy deployments outdated search uninstall update reinstall registry repo torrent publish cache
 
 Agents & MCP:
-ai tg agent mcp aiui skill agentic prompt
+ai tg agent agents mcp aiui skill agentic prompt
 
 Workspaces & Boot:
 hook remap storage show prefs files workspace wt user

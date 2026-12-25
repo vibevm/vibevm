@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">PROP-A05 — Attention</title>
+  <status stage="impl" state="work"/>
+  <p><routing fact="true" status="spec/plan">Route attention strictly from canonical `AttentionState` values (`Asking`, `Failed`, `Review`) without title-based approval inference, seeding `Router` on startup without replaying prior notifications and gating optional terminal bell, title, and OSC 9/777 alerts behind explicit opt-in.</routing></p>
+  <p><badge fact="true" status="impl/work">Count unique agents in the selected set (`BadgeSummary::compute`), defining waiting as `Asking` plus `Failed`, total attention as the union of waiting, unseen `Review`, and visible unread inbox subjects, and disclosing `outside_set_waiting` separately; keep optional TUI window titles uncapped and omit OS dock or tray badge helpers in TUI mode. Today, BadgeSummary::compute and waiting_order drive CLI and TUI counts and waiting navigation, while format_window_title and unread_workspaces are not yet wired into production callers.</badge></p>
+  <p><marks fact="true" status="impl/done">Track inbox `read`, `clear`, and `snooze` marks on stable `EventId` activity-item records independently of agent `unseen` and `checked` review flags, using shared millisecond epochs for persistent deadlines.</marks></p>
+  <W1-ATTN title="Agent attention routing and notification delivery">
+    <p><W1-ATTN-RULE fact="true" status="spec/plan">Normative behavior for agent attention routing: evaluating agent turn transitions and terminal bell signals to write unread markers, emit attention events, and dispatch local-client and remote notifications with focus and presence gating.</W1-ATTN-RULE></p>
+    <W1-ATTN-001 title="Evaluate attention admission gates in fixed order before writing unread markers or dispatching notifications" kind="req" key="W1-ATTN-001">
+      <p><W1-ATTN-001-RULE fact="true" status="spec/plan">When an agent transitions to an actionable canonical attention state (`Asking`, `Failed`, or `Review`, never inferring approvals from terminal titles), the core attention gate MUST evaluate rejections in strict order: (1) workspace muted by active visibility filters, (2) coordinator-only dispatched worker completion, (3) non-top-level worker sub-workspace below a managed parent workspace (excluding explicit top-level placements), (4) no live session and no fresh activity evidence, and (5) surface validation rejecting unknown or superseded surfaces. When admitted, the core MUST emit and persist the unread inbox item before requesting delivery, writing an unread marker only when the event settles a turn, the target surface or workspace is not currently viewed, and the event is not list-only news. A user's per-workspace notification mute MUST suppress interruption delivery (terminal bell, OSC 9/777, push, and GUI banners/tray indicator — GUI banners and tray indicator are deferred until the GUI client exists) while still recording unread state.</W1-ATTN-001-RULE></p>
+      <W1-ATTN-001-S1 title="Approval-shaped terminal title never overrides canonical attention state during routing" kind="scenario" key="W1-ATTN-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Agent status update on non-viewed workspace `wt-1`, pane `tab-1:11111111-1111-4111-8111-111111111111`, terminal title `"Claude Code - action required"`, and fresh hook snapshot for agent `claude` in canonical state `done` with `interruption` outcome (`AttentionState::Failed`) and prompt `"fix the parser"`, versus a snapshot in canonical state `waiting` (`AttentionState::Asking`, `ask_kind: permission`)</item>
+          <item>**THEN** The `done` + `interruption` snapshot is routed strictly as `Failed` (`interrupted` / `прерван`) and is NOT upgraded to `Asking` by the terminal title, whereas the canonical `waiting` snapshot admits and delivers as `Asking` (`waiting for you · permission` / `ждёт вас · разрешение`).</item>
+        </list>
+      </W1-ATTN-001-S1>
+      <W1-ATTN-001-S2 title="Managed worker sub-workspaces are muted while explicit top-level workspaces remain unmuted" kind="scenario" key="W1-ATTN-001-S2">
+        <list ordered="false">
+          <item>**WHEN** Non-top-level worker worktree (and its unstamped lineage child) below a managed parent workspace vs. a worker worktree or folder workspace placed at top level (and its lineage child)</item>
+          <item>**THEN** Non-top-level worker sub-workspaces classify as below-parent and reject attention, whereas explicit top-level workspaces, removed-parent stamps, and regular user workspaces admit attention.</item>
+        </list>
+      </W1-ATTN-001-S2>
+    </W1-ATTN-001>
+    <W1-ATTN-002 title="Gate terminal bell signals and arbitrate them against same-burst agent completions" kind="req" key="W1-ATTN-002">
+      <p><W1-ATTN-002-RULE fact="true" status="spec/plan">When a live terminal pane emits a `BEL` signal, the core MUST immediately mark the workspace and tab unread with a terminal-bell reason unless the tab is currently on screen or muted by active visibility filters. Notification delivery for a bare `BEL` MUST be delayed by a `250` ms grace window (with a `1,500` ms hard wait cap for hook detail on completion bursts) so a same-burst agent task-completion notification supersedes the bell; if a hook-owned idle absorbs the bell or a pending completion notification is active when the grace timer fires, the bell notification MUST be suppressed. A bare `BEL` notification MUST carry the resolved live pane title without attaching an agent-state field.</W1-ATTN-002-RULE></p>
+      <W1-ATTN-002-S1 title="Bell notification omits agent state and resolves live pane title for sparse terminal splits" kind="scenario" key="W1-ATTN-002-S1">
+        <list ordered="false">
+          <item>**WHEN** A terminal-bell event for pane `tab-sparse:33333333-3333-4333-8333-333333333333` mapped to sparse PTY slot 3 with live pane title `"Live C"` (and stale persisted title `"Stale C"`), or under an approval title `"Claude Code - action required"`</item>
+          <item>**THEN** Delivery payload omits agent state and carries live terminal title `"Live C"`.</item>
+        </list>
+      </W1-ATTN-002-S1>
+      <W1-ATTN-002-S2 title="Same-burst completion within 250 ms grace window supersedes bell delivery" kind="scenario" key="W1-ATTN-002-S2">
+        <list ordered="false">
+          <item>**WHEN** non-viewed terminal pane emits `BEL` at `t=0`, followed by an agent task-completion signal at `t=100` ms while completion notifications are enabled</item>
+          <item>**THEN** workspace and tab receive unread marker at `t=0`; bell delivery timer waits `250` ms, sees pending completion, and suppresses the bare bell notification so only the richer completion notification dispatches.</item>
+        </list>
+      </W1-ATTN-002-S2>
+    </W1-ATTN-002>
+    <W1-ATTN-003 title="Format notification titles, bodies, status text, and enforce per-target burst cooldown" kind="req" key="W1-ATTN-003">
+      <p><W1-ATTN-003-RULE fact="true" status="impl/work">Notification dispatch via the unified API MUST format canonical bilingual English/Russian status labels from the agent status record: `"waiting for you · question"` / `"ждёт вас · вопрос"` (`Asking`, `question`), `"waiting for you · permission"` / `"ждёт вас · разрешение"` (`Asking`, `permission`), `"waiting for you · input"` / `"ждёт вас · ввод"` (`Asking`, other), `"interrupted"` / `"прерван"` (`Failed`, `interruption`), `"model refusal"` / `"отказ модели"` (`Failed`, `refusal`), `"hit output limit"` / `"упёрся в лимит ответа"` (`Failed`, `output_limit`), `"account usage limit"` / `"лимит аккаунта"` (`Failed`, `usage_limit`), `"failed"` / `"упал"` (`Failed`, other), `"ready for review"` / `"готов к проверке"` (`Review`), `"working"` / `"работает"` (`Working`), `"unknown"` / `"неизвестно"` (`Unknown`), `"idle"` / `"простаивает"` (`Idle`), and `"exited"` / `"завершён"` (`Exited`). Rich reply and pending-question bodies MUST scan at most `4,096` UTF-16 code units, strip Markdown formatting, normalize whitespace, and truncate to `180` characters ending with `…` (falling back to the provider display name plus localized status label, e.g. `"Claude Code ready for review."` / `"Claude Code готов к проверке."`, never stale tool lines, when markup-only text becomes empty). Non-test notifications MUST enforce a `5,000` ms burst cooldown keyed by host, agent, turn, session, and attention state across at most `50` recent keys, suppressing repeat bursts as in cooldown. Today, AgentStatusRecord::label() formats the canonical bilingual English/Russian status labels across vibe agents status, the TUI Desk rail/stage, Inbox, and Search Everywhere, while notification body formatting, 5,000 ms burst cooldown, and the attention Router service path (AgentsService) are not yet wired in vibe-cli.</W1-ATTN-003-RULE></p>
+      <W1-ATTN-003-S1 title="Markdown stripping, 180-character truncation, and markup-only fallback" kind="scenario" key="W1-ATTN-003-S1">
+        <list ordered="false">
+          <item>**WHEN** An agent task-completion notification (agent `claude`, canonical state `Review`) with last assistant message `"## Summary\n- **Next:** review [the report](https://example.com/q4/report) and check `foo_bar_baz`"`, a 260-character bold reply, and a markup-only reply `"---"`</item>
+          <item>**THEN** Bodies produce `"Summary Next: review the report and check foo_bar_baz"`, a 180-character string ending in `"…"`, and fallback `"Claude Code ready for review."` (Russian: `"Claude Code готов к проверке."`) respectively.</item>
+        </list>
+      </W1-ATTN-003-S1>
+      <W1-ATTN-003-S2 title="Burst cooldown suppresses identical repeats within 5,000 ms while admitting new turns or state escalations" kind="scenario" key="W1-ATTN-003-S2">
+        <list ordered="false">
+          <item>**WHEN** Route actionable notifications for agent `"a"` (host `"h"`, turn `"t"`, session `"session"`) in state `Asking` at `t = 0` ms, repeat the same key at `t = 4999` ms and `t = 5000` ms, then route a new turn `"2"` at `t = 5001` ms and an escalation to `Failed` at `t = 5004` ms</item>
+          <item>**THEN** Delivery succeeds at `t = 0` ms, is suppressed as in cooldown at `t = 4999` ms, succeeds again at `t = 5000` ms, and immediately delivers the new turn at `t = 5001` ms and state escalation to `Failed` at `t = 5004` ms.</item>
+        </list>
+      </W1-ATTN-003-S2>
+    </W1-ATTN-003>
+    <W1-ATTN-004 title="Apply focus suppression, tray/remote fanout ordering, and bounded native notification retention" kind="req" key="W1-ATTN-004">
+      <p><W1-ATTN-004-RULE fact="true" status="spec/plan">During unified notification delivery, the core MUST reject already-read items, raise GUI tray attention whenever the target window is not visible (deferred until the GUI client exists), and fan out remote/mobile push events before applying local-client enablement, host-mute, or focus-suppression gates. When focus-suppression is enabled and the target workspace is active in a visible, focused surface, local alert delivery MUST suppress local bell/OSC alerts (and GUI banners, deferred until the GUI client exists) as focus-suppressed while keeping any previously written unread marker intact. Native GUI notifications MUST retain click handlers up to `256` active entries, closing and releasing the oldest entry when entry `257` is added (deferred until the GUI client exists). On macOS, denied or not-determined OS authorization MUST report blocked-by-system so the surface can show an in-app fallback, and on Windows, a timed-out banner close MUST keep the handler retained in Action Center until explicit close or eviction (both deferred until the GUI client exists).</W1-ATTN-004-RULE></p>
+      <W1-ATTN-004-S1 title="Focused visible active workspace suppresses local-client banner without losing unread or remote fanout" kind="scenario" key="W1-ATTN-004-S1">
+        <list ordered="false">
+          <item>**WHEN** Notification dispatch with focus-suppression enabled, the target workspace active in a visible and focused surface, and a connected remote phone subscriber (phone client UI deferred until the phone client exists)</item>
+          <item>**THEN** Remote fanout emits the notification event, while local alert delivery is suppressed by focus (GUI native banners are deferred until the GUI client exists).</item>
+        </list>
+      </W1-ATTN-004-S1>
+      <W1-ATTN-004-S2 title="Retained native notification history evicts and closes the oldest entry past 256" kind="scenario" key="W1-ATTN-004-S2">
+        <list ordered="false">
+          <item>**WHEN** On a future GUI client (deferred until the GUI client exists), 257 native notifications are retained sequentially</item>
+          <item>**THEN** notification index 0 is closed and released, notification index 1 remains open, and the retained notification set size equals `256`.</item>
+        </list>
+      </W1-ATTN-004-S2>
+    </W1-ATTN-004>
+    <W1-ATTN-005 title="Auto-acknowledge viewed surfaces on confirmed presence and route notification activations to the exact target" kind="req" key="W1-ATTN-005">
+      <p><W1-ATTN-005-RULE fact="true" status="spec/plan">When a workspace and its visible tab or split pane are on screen in a foreground focused surface, the client MUST auto-acknowledge unread markers and current agent turns (keyed by the turn's state-start timestamp, never the heartbeat update timestamp, so heartbeat pings cannot retrigger acknowledgement) only after user presence is confirmed via trusted input within the `180` s client away threshold. An explicit manual-unread mark MUST be protected from auto-acknowledgement on the unchanged active subject and turn, lapsing only when the user switches to another active agent subject or a new turn begins. Activating a native GUI notification click MUST dismiss workspace overlays and focus the target workspace and exact split pane leaf (or structured chat tab as a user-initiated focus), acknowledging the notified pane on focus and dismissing retired native or remote notifications (GUI click activation, overlay dismissal, and native banner dismissal are deferred until the GUI client exists).</W1-ATTN-005-RULE></p>
+      <W1-ATTN-005-S1 title="Chat notification activation dismisses overlays and focuses the target session tab" kind="scenario" key="W1-ATTN-005-S1">
+        <list ordered="false">
+          <item>**WHEN** On a future GUI client (deferred until the GUI client exists), click activation for a notification targeting folder workspace `"workspace-alpha"` and the structured chat pane for `"session-1"`</item>
+          <item>**THEN** Selects workspace `"workspace-alpha"` with focus, dispatches workspace overlay dismissal, and focuses the structured chat tab for `"workspace-alpha"` / `"session-1"` as user-initiated.</item>
+        </list>
+      </W1-ATTN-005-S1>
+      <W1-ATTN-005-S2 title="Away client user retains unread attention until trusted input confirms presence" kind="scenario" key="W1-ATTN-005-S2">
+        <list ordered="false">
+          <item>**WHEN** foreground focused window displays an unread agent pane while OS idle time exceeds `180` s (`away` is `true` or unknown)</item>
+          <item>**THEN** auto-acknowledgement scan leaves unread markers and turn unacknowledged until trusted pointer/wheel/keyboard input stamps presence, at which point the rescan acknowledges the viewed subject and clears on-screen markers.</item>
+        </list>
+      </W1-ATTN-005-S2>
+    </W1-ATTN-005>
+  </W1-ATTN>
+  <W1-BADGE title="Unread badge count computation and OS launcher synchronization">
+    <p><W1-BADGE-RULE fact="true" status="spec/plan">Normative behavior for unread badge count computation and OS launcher synchronization: computing host-scoped deduplicated unread workspace counts, preserving visible lineage parents, coordinating multi-window badge ownership, and synchronizing counts to OS dock/launcher surfaces.</W1-BADGE-RULE></p>
+    <W1-BADGE-001 title="Compute host-scoped deduplicated unread workspace counts across worktrees and folders" kind="req" key="W1-BADGE-001">
+      <p><W1-BADGE-001-RULE fact="true" status="spec/plan">The unread badge counter MUST compute the total number of distinct unread workspaces visible under the active host scope across worktree buckets and renderable folder workspaces, excluding archived worktrees, worktrees retired by removal, and rows outside the active visible-host filter. Multiple unread attention signals inside one workspace MUST count at most once for that workspace. Workspaces sharing the same workspace ID on distinct hosts MUST be keyed by host-qualified identity and counted separately, whereas duplicate mirrored and direct copies of the same workspace MUST be deduplicated so one workspace is counted once.</W1-BADGE-001-RULE></p>
+      <W1-BADGE-001-S1 title="Host twins count separately while mirrored copies of the same host deduplicate to one" kind="scenario" key="W1-BADGE-001-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Two unread worktrees with identical worktree id `wt-feature` on hosts `local` and `box`; (b) two unread copies of `wt-feature` on a host reached through both a mirrored route and a direct route mapped to the same canonical host</item>
+          <item>**THEN** (a) Returns unread count `2`; (b) returns unread count `1`.</item>
+        </list>
+      </W1-BADGE-001-S1>
+    </W1-BADGE-001>
+    <W1-BADGE-002 title="Exclude hidden other-device workspaces except unread lineage parents of visible children" kind="req" key="W1-BADGE-002">
+      <p><W1-BADGE-002-RULE fact="true" status="spec/plan">When workspaces created from other devices are hidden, their unread flags MUST be excluded from the unread badge count unless a hidden unread workspace is retained in the workspace list as a lineage ancestor of at least one visible child workspace. Ancestor visibility traversal MUST run iteratively with cycle guards so deep hidden lineage chains (such as `10,000` levels) evaluate deterministically without stack overflow.</W1-BADGE-002-RULE></p>
+      <W1-BADGE-002-S1 title="Hidden unread parent counts only when a visible child retains it, including deep chains" kind="scenario" key="W1-BADGE-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Other-device unread parent worktree `wt-parent` with host-origin creator provenance under hidden other-device filter for `dev-me`: (a) with child worktree `wt-child` created by `dev-me`; (b) with no children; (c) 10,000-node chain where nodes `0..9998` are hidden unread host ancestors of visible leaf `9999`</item>
+          <item>**THEN** (a) Bucket count `0` + kept parent count `1`; (b) kept parent count `0`; (c) kept parent count `9999` without stack overflow.</item>
+        </list>
+      </W1-BADGE-002-S1>
+    </W1-BADGE-002>
+    <W1-BADGE-003 title="Gate OS badge sync by setting, cap count at 100, and coordinate multi-window badge ownership" kind="req" key="W1-BADGE-003">
+      <p><W1-BADGE-003-RULE fact="true" status="spec/plan">On desktop GUI clients with an OS dock or taskbar (deferred until the GUI client exists; the TUI has no OS dock or taskbar unread badge, governed by the desktop notification settings): The OS dock unread badge setting MUST default to `false`. While disabled (deferred until the GUI client exists), clients MUST emit a single clearing count of 0 on startup (and on disable) and perform zero unread badge counting work; while settings are unloaded, no 0 flash may be emitted. When enabled (deferred until the GUI client exists), the reported count MUST include `+1` when an enabled closed floating terminal holds unread attention and cap at `100` (truncating negative or non-finite inputs to 0). Across multiple full application windows (deferred until the GUI client exists), the main window MUST drive the aggregate OS badge while live; if the main window closes or crashes while secondary full windows remain open, the earliest live secondary full window MUST take over immediately without flashing 0, ignoring reports from non-full or unknown windows and resetting the badge to 0 only when the last full window closes.</W1-BADGE-003-RULE></p>
+      <W1-BADGE-003-S1 title="Badge sync defaults off with single clear, counts when enabled, and clears when disabled" kind="scenario" key="W1-BADGE-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Desktop GUI client (deferred until the GUI client exists): startup with default notification settings (dock unread badge off) and 1 then 2 unread worktrees -&gt; toggle dock unread badge on -&gt; toggle dock unread badge off -&gt; add 3rd unread worktree</item>
+          <item>**THEN** Startup sends 0 once with zero row reads; enabling sends 2; disabling sends 0 and stops reading further unread updates.</item>
+        </list>
+      </W1-BADGE-003-S1>
+      <W1-BADGE-003-S2 title="Main window drives badge and hands off to secondary window on close or crash without zero flash" kind="scenario" key="W1-BADGE-003-S2">
+        <list ordered="false">
+          <item>**WHEN** On a future GUI client with multiple windows (deferred until the GUI client exists), live full windows `[main(id=1), win-2(id=2)]`; main reports 3, `win-2` reports 5, unknown `id=99` reports 0 -&gt; main closes -&gt; `win-2` reports 7 -&gt; main reopens (`id=3`) and reports 2 -&gt; main closes -&gt; `win-2` closes</item>
+          <item>**THEN** applied OS badge sequence is `[3, 5, 7, 2, 7, 0]` with no intermediate 0 during handoff.</item>
+        </list>
+      </W1-BADGE-003-S2>
+    </W1-BADGE-003>
+    <W1-BADGE-004 title="Synchronize aggregate unread counts to platform dock and launcher badges" kind="req" key="W1-BADGE-004">
+      <p><W1-BADGE-004-RULE fact="true" status="spec/plan">On future GUI surfaces (deferred until the GUI client exists), OS badge synchronization MUST translate the aggregate non-negative integer count per platform. On Linux (deferred until the GUI client exists), the core MUST lazily start a long-lived session-bus helper on the first non-zero count (never spawning for 0), stream deduplicated counts as newline-delimited integers on stdin to emit `com.canonical.Unity.LauncherEntry.Update` (`count`, `count-visible: count &gt; 0`), replay the current non-zero count whenever the `com.canonical.Unity` dock bus name acquires an owner, clear the badge to 0 and exit cleanly on stdin EOF or `SIGTERM`/`SIGINT`/`SIGHUP`, and log one warning without respawning if the helper exits with unsupported status code 2. On macOS (deferred until the GUI client exists), the dock badge label MUST format 0 as an empty string, `1..99` as the decimal string, and `&gt; 99` as `"99+"`. On Windows (deferred until the GUI client exists), OS dock badge synchronization is a no-op.</W1-BADGE-004-RULE></p>
+      <W1-BADGE-004-S1 title="Linux launcher badge helper spawns lazily, streams deduplicated counts, and stops after unsupported exit" kind="scenario" key="W1-BADGE-004-S1">
+        <list ordered="false">
+          <item>**WHEN** On a future GUI client on Linux (deferred until the GUI client exists): (a) report badge counts `0 -&gt; 3 -&gt; 5 -&gt; 5 -&gt; 0` then shut down; (b) report count 2 followed by helper exit code 2 with stderr `"No module named gi"`, then report counts 4, 0, 6</item>
+          <item>**THEN** (a) no spawn on 0; single spawn on first non-zero count; stdin receives `"5\n0\n"`; stdin closes on shutdown; (b) spawns once, logs one warning containing `"No module named gi"`, and never respawns.</item>
+        </list>
+      </W1-BADGE-004-S1>
+      <W1-BADGE-004-S2 title="macOS dock badge formatting and Windows no-op" kind="scenario" key="W1-BADGE-004-S2">
+        <list ordered="false">
+          <item>**WHEN** On a future GUI client (deferred until the GUI client exists), counts 0, 42, and 100 on macOS vs. 42 on Windows</item>
+          <item>**THEN** macOS sets dock badge labels to an empty string, `"42"`, and `"99+"`; Windows performs no OS dock badge call.</item>
+        </list>
+      </W1-BADGE-004-S2>
+    </W1-BADGE-004>
+  </W1-BADGE>
+  <W1-MARK title="Activity marks API, merge semantics, and direct host synchronization">
+    <p><W1-MARK-RULE fact="true" status="impl/work">Normative behavior for activity marks synchronization: per-`EventId` `ActivityItem` read, unread, clear, and snooze operations, causal `base_revision`/`revision` patch merge semantics, revisioned `MarkSnapshot` catch-up and pruning, and per-host `DirectSync` synchronization. Today, per-EventId ActivityItem storage, headless CLI/MCP/TUI read/unread/clear/snooze mark actions, and atomic marks.json persistence are active, while undo_clear, SyncMarkPatch merging, MarkSnapshot deltas, pruning, DirectSync peer synchronization, and the AgentsService path are not yet wired in vibe-cli.</W1-MARK-RULE></p>
+    <W1-MARK-001 title="Expose unified per-EventId ActivityItem operations for read, unread, clear, snooze, and atomic persistence" kind="req" key="W1-MARK-001">
+      <p><W1-MARK-001-RULE fact="true" status="impl/work">The unified API and CLI (`vibe agents mark read|unread|clear|snooze|check`) MUST store inbox activity marks as per-`EventId` `ActivityItem` records carrying `event_id`, `agent_id`, `host_id`, `turn_id`, `attention_state`, `outcome`, `ask_kind`, `created_ms`, `read`, `cleared`, `snoozed_until_ms`, `revision`, `read_at_ms`, `cleared_at_ms`, and `manual_unread`, independent of agent-level `unseen`/`checked` review flags. All operations MUST function headlessly with no UI window attached and persist atomically to JSON (`marks.json`, rejecting mismatched keys, `u64::MAX` revisions, or inconsistent boolean/timestamp pairs on load): `mark_read` MUST clamp `up_to` to host time `now`, reject stale `expected_revision`, cleared items, items with `created_ms &gt; cutoff`, or items already read after `cutoff`, update `read`/`read_at_ms`/`manual_unread`, and increment `revision`; `toggle_read` and `mark_all_visible_read` MUST update non-cleared visible items; `clear_item` MUST mark `cleared` with `cleared_at_ms` while clearing `manual_unread` and `snoozed_until_ms`, and `undo_clear` MUST restore visibility; `snooze_item` MUST set `snoozed_until_ms` (default `900,000` ms = `15` minutes) on non-cleared items so `visible(now)` is `!cleared &amp;&amp; snoozed_until_ms.is_none_or(|t| now &gt;= t)`. Today, mark_read, toggle_read, mark_all_visible_read, clear_item, snooze_item, and atomic marks.json persistence are live in CLI, MCP, and TUI, while undo_clear has no production caller yet.</W1-MARK-001-RULE></p>
+      <W1-MARK-001-S1 title="Headless read, unread, snooze, clear, and atomic JSON reload on an EventId ActivityItem" kind="scenario" key="W1-MARK-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Headless store with `ActivityItem` `"local-1-1"` created at `t=1000` (revision 0): call `mark_read("local-1-1", true, 1000, 1000, 0)`, then `mark_read("local-1-1", false, 1000, 1005, 1)`, then `snooze_item("local-1-1", 900000, 1010)`, then `clear_item("local-1-1", 1020)`, saving and reloading `marks.json`</item>
+          <item>**THEN** `read` transitions `false -&gt; true -&gt; false` with `manual_unread` becoming `true` on unread; after snooze at `1010`, `visible(901009)` is `false` and `visible(901010)` is `true`; after clear at `1020`, `cleared` is `true`, `snoozed_until_ms` is unset, `visible(901010)` is `false`, and atomic JSON reload preserves the exact record at revision 4.</item>
+        </list>
+      </W1-MARK-001-S1>
+      <W1-MARK-001-S2 title="mark_read enforces expected_revision, cutoff clamping, and newer-read protection" kind="scenario" key="W1-MARK-001-S2">
+        <list ordered="false">
+          <item>**WHEN** Store holds `ActivityItem` `"local-1-2"` (`created_ms: 1500`, `revision: 1`, `read_at_ms: Some(1800)`) and `"local-1-3"` (`created_ms: 2200`, `revision: 0`): invoke `mark_read("local-1-2", false, 1900, 2000, 0)` (stale revision), `mark_read("local-1-2", false, 1500, 2000, 1)` (cutoff before existing read `1800`), `mark_read("local-1-3", true, 1500, 2000, 0)` (item created after cutoff), and `mark_read("local-1-2", false, 1900, 2000, 1)`</item>
+          <item>**THEN** The first three calls return `false` without mutating state or revision; the fourth call succeeds, clears `read_at_ms`, sets `manual_unread: true`, and advances `revision` to 2.</item>
+        </list>
+      </W1-MARK-001-S2>
+    </W1-MARK-001>
+    <W1-MARK-002 title="Apply causal SyncMarkPatch merges with base_revision/revision fencing and host-clock clamping" kind="req" key="W1-MARK-002">
+      <p><W1-MARK-002-RULE fact="true" status="spec/plan">Applying a `SyncMarkPatch` (`event_id`, `host_id`, `revision`, `base_revision`, `read_at_ms`, `cleared_at_ms`, `manual_unread`, `snoozed_until_ms`) MUST follow deterministic causal merge rules in host time: (1) reject unknown `event_id`, empty or reserved event IDs on insert, mismatched `host_id`, `revision == 0`, `revision == u64::MAX`, `base_revision &gt;= revision`, incoming `revision` lower than the stored item revision, `base_revision` greater than the stored item revision, or zero `read_at_ms`/`cleared_at_ms`; (2) clamp incoming `read_at_ms` and `cleared_at_ms` to current host time `now` so fast client clocks cannot hide future events; (3) on a causal successor (`base_revision` equal to the stored item revision), apply incoming `read_at_ms` (`max` if `Some`, or explicit unread `None`), incoming `cleared_at_ms` (allowing causal `undo_clear` to clear `cleared_at_ms`), incoming `snoozed_until_ms` (or `None` when cleared), and `manual_unread` (only when neither read nor cleared); (4) on a concurrent edit (`base_revision` less than the stored item revision), join conservatively by taking `max` of `read_at_ms`, `cleared_at_ms`, and `snoozed_until_ms` so concurrent clears and snoozes are never lost, and preserve `manual_unread` if either side set it while neither read nor cleared; (5) advance the stored item revision to the patch revision and return `false` on no-op replays so reapplying an identical patch produces no change.</W1-MARK-002-RULE></p>
+      <W1-MARK-002-S1 title="Concurrent SyncMarkPatch merges converge conservatively and clamp timestamps to host clock" kind="scenario" key="W1-MARK-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Host store at `now=1000` has `ActivityItem` `"h-1-1"` at `revision: 1` (`read_at_ms: Some(400)`): apply concurrent patch with `base_revision: 0`, `revision: 2`, `read_at_ms: Some(9999)`, `cleared_at_ms: Some(1500)`, `snoozed_until_ms: None`; then reapply the same patch</item>
+          <item>**THEN** First apply succeeds, clamping `read_at_ms` to `1000` and `cleared_at_ms` to `1000` (`read: true`, `cleared: true`, `revision: 2`); reapplying returns `false` with no mutation.</item>
+        </list>
+      </W1-MARK-002-S1>
+      <W1-MARK-002-S2 title="Causal successor may undo clear or mark unread while concurrent edit retains clear" kind="scenario" key="W1-MARK-002-S2">
+        <list ordered="false">
+          <item>**WHEN** Host store at `now=1000` has cleared `ActivityItem` `"h-1-2"` (`revision: 2`, `cleared_at_ms: Some(700)`, `read_at_ms: Some(500)`): (a) apply concurrent patch (`base_revision: 1`, `revision: 3`, `cleared_at_ms: None`, `read_at_ms: None`, `manual_unread: true`); (b) on a copy at `revision: 2`, apply causal successor patch (`base_revision: 2`, `revision: 3`, `cleared_at_ms: None`, `read_at_ms: None`, `manual_unread: true`)</item>
+          <item>**THEN** (a) Concurrent join keeps `cleared: true` (`cleared_at_ms: Some(700)`) and `read: true` (`read_at_ms: Some(500)`); (b) causal successor clears both `cleared_at_ms` and `read_at_ms`, restoring `visible(1000) == true` with `manual_unread: true` and `revision: 3`.</item>
+        </list>
+      </W1-MARK-002-S2>
+    </W1-MARK-002>
+    <W1-MARK-003 title="Serve boot-epoch revisioned MarkSnapshot deltas and prune closed-agent items past capacity" kind="req" key="W1-MARK-003">
+      <p><W1-MARK-003-RULE fact="true" status="spec/plan">Each `ActivityMarksStore` MUST assign a unique process boot `epoch` and strictly increasing store `revision` per effective mutation, tracking changed `EventId`s up to a `6,000`-entry floor (clearing the change map and raising `floor` to `revision` on overflow). `snapshot(since)` MUST return `unchanged: true` when `(epoch, revision)` matches the current store revision, an incremental delta of changed `EventId`s (with `None` entries for pruned deletions) when `epoch` matches and `since_revision &gt;= floor`, and a full `reset: true` snapshot on a missing or mismatched `epoch`, out-of-range cursor, or pruned floor. When stored `ActivityItem` count exceeds `500`, `prune(live, written)` MUST evict the oldest items by `(created_ms, event_id)` down to `450`, never evicting items belonging to live `AgentId`s or `EventId`s written in the current batch.</W1-MARK-003-RULE></p>
+      <W1-MARK-003-S1 title="Incremental MarkSnapshot returns only changed EventIds and resets on epoch mismatch" kind="scenario" key="W1-MARK-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Insert `ActivityItem` `"evt-1"` and `"evt-2"` -&gt; read `snapshot(None)` getting `(epoch, rev1)` -&gt; toggle `"evt-2"` read and snooze `"evt-2"` -&gt; read `snapshot(Some((epoch, rev1)))` -&gt; read `snapshot(Some((epoch, rev2)))` -&gt; read `snapshot(Some(("other-epoch", rev2)))`</item>
+          <item>**THEN** First read returns `reset: true` with both `"evt-1"` and `"evt-2"`; second returns `reset: false, unchanged: false` with only `"evt-2"` (omitting `"evt-1"`); third returns `unchanged: true` with empty items; fourth returns `reset: true` with all stored items.</item>
+        </list>
+      </W1-MARK-003-S1>
+      <W1-MARK-003-S2 title="Pruning trims past 500 ActivityItems down to 450 while protecting live and newly written items" kind="scenario" key="W1-MARK-003-S2">
+        <list ordered="false">
+          <item>**WHEN** Store holds 500 `ActivityItem`s (`"ev-open"` for live agent `"open"` at `created_ms: 1`, plus `"ev-0"`..`"ev-498"` for closed agents at `created_ms: 100..598`), then inserts `"ev-added"` at `created_ms: 50` and calls `prune(live={"open"}, written={"ev-added"})`</item>
+          <item>**THEN** Stored item count shrinks to `450`, retaining `"ev-open"`, `"ev-added"`, and `"ev-498"` while evicting oldest closed items starting from `"ev-0"`.</item>
+        </list>
+      </W1-MARK-003-S2>
+    </W1-MARK-003>
+    <W1-MARK-004 title="Synchronize ActivityItem patches per host via DirectSync with debouncing, batching, echo protection, and backoff" kind="req" key="W1-MARK-004">
+      <p><W1-MARK-004-RULE fact="true" status="spec/plan">Per-host `DirectSync` queues (requiring no relay) MUST coalesce outbound `SyncMarkPatch` edits per `EventId`, preserving the earliest queued `base_revision`, debouncing outbound delivery by `100` ms, and emitting ordered batches capped at `1,500` patches per send (`take_batch`). While any `EventId` is queued or in flight (`sending`), inbound host patches for that `EventId` MUST be rejected by `receive` so stale host snapshots cannot overwrite newer local edits; only explicit local actions (never received host edits or local removals) are enqueued, suppressing echo loops. On send failure (`complete(false)`), in-flight patches MUST be requeued preserving their original `base_revision` under any newer queued local edit and retried after `2,000` ms per host without stalling other hosts. Inbound `changed` notifications MUST coalesce refresh reads with a `250` ms debounce capped at `1,000` ms max wait, and failed reads (`read_result(false)`) MUST back off at `1,000` ms then `4,000` ms.</W1-MARK-004-RULE></p>
+      <W1-MARK-004-S1 title="Newest local SyncMarkPatch survives failed send and intervening stale host patch" kind="scenario" key="W1-MARK-004-S1">
+        <list ordered="false">
+          <item>**WHEN** For host `"box"`, enqueue `SyncMarkPatch` for `"box-1-1"` (`base_revision: 0`, `revision: 1`, `cleared_at_ms: Some(30)`) at `t=0` -&gt; call `take_batch(100)` (now in flight) -&gt; call `receive` with stale host patch (`base_revision: 0`, `revision: 1`, `cleared_at_ms: None`) -&gt; enqueue newer local patch (`base_revision: 1`, `revision: 2`, `cleared_at_ms: Some(40)`) at `t=120` -&gt; call `complete(false, 150)` -&gt; call `receive` with another stale host patch -&gt; call `take_batch(2150)`</item>
+          <item>**THEN** Both stale inbound patches are rejected while queued/sending; after failure at `150`, `take_batch(2149)` is empty and `take_batch(2150)` delivers one coalesced patch for `"box-1-1"` with `base_revision: 0`, `revision: 2`, and `cleared_at_ms: Some(40)`.</item>
+        </list>
+      </W1-MARK-004-S1>
+    </W1-MARK-004>
+  </W1-MARK>
+</spec>

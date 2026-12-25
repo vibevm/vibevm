@@ -22,7 +22,7 @@ fn vfs3_twelve_tabs_zen_chrome_hits_escalation_dirty_refusal_and_nav_intent_path
             .lines()
             .next()
             .unwrap()
-            .contains("5 Worktrees")
+            .contains(&format!("{} Worktrees", Screen::Worktrees.digit()))
     );
     assert!(a.navigate(Screen::Repos, NavIntent::Plain));
     assert_eq!(a.mode, ShellMode::FullScreen);

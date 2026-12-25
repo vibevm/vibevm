@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W2-FLT-SEC title="Workspace-Independent Floating Terminal Overlay Panel">
+    <p><W2-FLT-SEC-RULE fact="true" status="impl/work">Covers an optional GUI-client workspace-independent floating terminal overlay panel (deferred until the GUI client exists): synthetic floating workspace identity, shortcut gating, geometry persistence and maximize bounds, focus lifecycle across workspace switches, and keep-clear trigger positioning. TUI surfaces prohibit drawers, floating overlay panels, and pop-out windows, using the `Ctrl+O` subshell on slot screens (Tabs 2–5) and Tab 1 «Pult» / «Пульт» instead. Today the TUI implements Ctrl+O subshell handoff on slot screens (Tabs 2–5) and renders Tab 1 «Pult» / «Пульт» without drawers or floating panels, while the GUI floating terminal overlay panel is not built.</W2-FLT-SEC-RULE></p>
+    <p><W2-FLT-D1 fact="true" status="impl/done">**TUI replacement for floating terminal overlay** Per W2-FLT-SEC, scratchpad shell access in the TUI uses the `Ctrl+O` full-screen subshell handoff on slot screens (Tabs 2–5: «Files» / «Файлы», «Commit» / «Коммит», «Log» / «Журнал», «Worktrees» / «Рабочие деревья», and «Branches» / «Ветки»), while multi-agent switching lives in Tab 1 «Pult» / «Пульт».</W2-FLT-D1></p>
+    <W2-FLT-01 title="Floating terminal panel activation, synthetic workspace identity, and gated global shortcuts" kind="req" key="W2-FLT-01">
+      <p><W2-FLT-01-RULE fact="true" status="spec/plan">API: The GUI-only floating workspace panel (deferred until the GUI client exists) MUST back its multi-tab sessions with the dedicated synthetic local floating-terminal workspace identity, default working directory `~`, and GUI-client-only availability (returning a typed GUI-client-only refusal on browser-tab clients). Global shortcuts for the floating panel (deferred until the GUI client exists) MUST be strictly gated by panel activation state: Toggle Floating Terminal (KEY-FLOATING-TOGGLE-TERMINAL: Cmd+Option+A macOS; Ctrl+Alt+A Linux/Windows; customizable), Maximize Floating Workspace Panel (KEY-FLOATING-MAXIMIZE: Cmd+Option+Shift+A macOS; unassigned Linux/Windows; customizable), and Minimize Floating Workspace Panel (KEY-FLOATING-MINIMIZE: unassigned by default; customizable). While the floating panel feature is disabled/inactive (deferred until the GUI client exists), its defaults and user overrides MUST remain inert so chords fall through without blocking or conflicting with other bindings. One-shot open-maximized intent (deferred until the GUI client exists) MUST expire after 2,000 ms if the panel did not mount. Surface: Applies only to GUI clients (deferred until the GUI client exists); see W2-FLT-SEC for TUI handling.</W2-FLT-01-RULE></p>
+      <W2-FLT-01-S1 title="Inactive floating toggle shortcut falls through while active shortcut dispatches toggle action" kind="scenario" key="W2-FLT-01-S1">
+        <list ordered="false">
+          <item>**WHEN** On a GUI client (deferred until the GUI client exists), macOS keydown `Mod+Alt+A` evaluated when (a) floating-panel shortcuts are inactive, (b) floating-panel shortcuts are active, and (c) floating-panel shortcuts are inactive with a user override binding the open-settings action to `Mod+Alt+A`.</item>
+          <item>**THEN** (a) resolves to no action and produces zero conflicts for other actions bound to `Mod+Alt+A`; (b) dispatches the toggle-floating-terminal action; (c) dispatches the open-settings action (deferred until the GUI client exists).</item>
+        </list>
+      </W2-FLT-01-S1>
+    </W2-FLT-01>
+    <W2-FLT-02 title="Floating panel geometry persistence, viewport clamping, and maximize bounds" kind="req" key="W2-FLT-02">
+      <p><W2-FLT-02-RULE fact="true" status="spec/plan">API: The floating panel geometry controller (deferred until the GUI client exists) MUST persist user-committed bounds (anchored to viewport edges or explicit coordinates) across sessions, defaulting to width 920 px, height 560 px, right gap 24 px, bottom gap 84 px (anchored bottom-right). Bounds MUST be clamped on viewport resize to minimum 420x280 px, keeping at least 8 px horizontal/bottom edge margin and 36 px top safe margin below the window titlebar (deferred until the GUI client exists). Maximized bounds MUST fill the viewport with 12 px left/right margins, 36 px top safe margin, and 36 px bottom gap (still respecting minimum 420x280 px; deferred until the GUI client exists). Surface: Applies only to GUI clients (deferred until the GUI client exists; see W2-FLT-SEC).</W2-FLT-02-RULE></p>
+      <W2-FLT-02-S1 title="Default, clamped, and maximized floating panel bounds for a 1200x800 viewport" kind="scenario" key="W2-FLT-02-S1">
+        <list ordered="false">
+          <item>**WHEN** On a GUI client (deferred until the GUI client exists), viewport 1200×800: (a) default bounds; (b) clamping bounds left -50, top 0, 200×100; (c) maximized bounds.</item>
+          <item>**THEN** (a) left 256, top 156, 920×560; (b) left 8, top 36, 420×280; (c) left 12, top 36, 1176×728 (deferred until the GUI client exists).</item>
+        </list>
+      </W2-FLT-02-S1>
+    </W2-FLT-02>
+    <W2-FLT-03 title="Floating panel independent multi-tab routing, empty-panel close guard, and focus reclaim" kind="req" key="W2-FLT-03">
+      <p><W2-FLT-03-RULE fact="true" status="spec/plan">API: While the floating panel is focused (deferred until the GUI client exists), tab creation (new terminal, new browser, new Markdown), reopen-closed, tab cycling, and tab-close shortcuts MUST target the synthetic floating-terminal workspace rather than the underlying active workspace, so workspace switches never disturb floating tabs. Pressing close-tab when an empty floating panel is open MUST close the floating panel unless a visible modal backdrop covers the workspace (deferred until the GUI client exists). Clicking outside the floating panel MUST blur panel focus and clear pending focus-reclaim intent; blurring and refocusing the host window while a floating terminal input held focus MUST reclaim focus into that exact floating leaf when focus is otherwise unclaimed (deferred until the GUI client exists). Surface: Applies only to GUI clients (deferred until the GUI client exists; see W2-FLT-SEC).</W2-FLT-03-RULE></p>
+      <W2-FLT-03-S1 title="Reopen-closed targets floating workspace when panel is focused and active workspace otherwise" kind="scenario" key="W2-FLT-03-S1">
+        <list ordered="false">
+          <item>**WHEN** On a GUI client (deferred until the GUI client exists), `Cmd+Shift+T` pressed with focus (a) inside the floating panel and (b) outside the floating panel.</item>
+          <item>**THEN** (a) the closed-tab reopen operation targets the synthetic floating-terminal workspace; (b) it targets the active workspace ID (deferred until the GUI client exists).</item>
+        </list>
+      </W2-FLT-03-S1>
+      <W2-FLT-03-S2 title="Empty floating panel closes on Cmd+W only when no modal covers the workspace" kind="scenario" key="W2-FLT-03-S2">
+        <list ordered="false">
+          <item>**WHEN** On a GUI client (deferred until the GUI client exists), empty floating panel is open; Cmd+W pressed (a) while a modal dialog covers the workspace, (b) after modal closes.</item>
+          <item>**THEN** (a) floating toggle event is NOT dispatched; (b) floating toggle event dispatches once to close the panel (deferred until the GUI client exists).</item>
+        </list>
+      </W2-FLT-03-S2>
+    </W2-FLT-03>
+    <W2-FLT-04 title="Floating trigger keep-clear positioning and closed-panel guest retention" kind="req" key="W2-FLT-04">
+      <p><W2-FLT-04-RULE fact="true" status="spec/plan">API: The floating trigger button (deferred until the GUI client exists) MUST track registered keep-clear surface rectangles (skipping disconnected, inert, or zero-sized elements) and reposition above or below obstructed controls without forcing pages to reserve permanent layout space; closing the floating panel MUST retain embedded guest surfaces only while closed so reopening is immediate. Surface: Applies only to GUI clients (deferred until the GUI client exists; see W2-FLT-SEC).</W2-FLT-04-RULE></p>
+      <W2-FLT-04-S1 title="Keep-clear measurement excludes hidden/inert regions and guest retention subscribes only while closed" kind="scenario" key="W2-FLT-04-S1">
+        <list ordered="false">
+          <item>**WHEN** On a GUI client (deferred until the GUI client exists), floating panel has an embedded browser tab and a page registers an inert comment box and a visible 400x80 comment box; panel toggles from open to closed.</item>
+          <item>**THEN** Keep-clear list contains only the visible box's rect plus column bottom; guest paint retention activates only while closed (deferred until the GUI client exists).</item>
+        </list>
+      </W2-FLT-04-S1>
+    </W2-FLT-04>
+  </W2-FLT-SEC>
+</spec>

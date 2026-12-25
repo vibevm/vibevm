@@ -21,23 +21,27 @@ fn io_error(error: anyhow::Error) -> io::Error {
 }
 
 pub(super) fn validate_path(path: &Path) -> io::Result<()> {
+    use std::path::Prefix;
+    let raw = path.as_os_str().to_string_lossy();
+    let verbatim_drive = raw.strip_prefix(r"\\?\").is_some_and(
+        |rest| matches!(rest.as_bytes(), [drive, b':', b'\\', ..] if drive.is_ascii_alphabetic()),
+    );
     if !path.is_absolute()
-        || path
-            .components()
-            .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
-        || path.as_os_str().to_string_lossy().contains('\0')
+        || raw.starts_with("//")
+        || (raw.starts_with(r"\\") && !verbatim_drive)
+        || path.components().any(|c| match c {
+            Component::Prefix(p) => !matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)),
+            Component::ParentDir | Component::CurDir => true,
+            _ => false,
+        })
+        || raw.contains('\0')
     {
         return Err(invalid(
             "TUI store requires an absolute, traversal-free path",
         ));
     }
     // Components normalizes embedded '.' away, so check the spelling as well.
-    if path
-        .as_os_str()
-        .to_string_lossy()
-        .split(['/', '\\'])
-        .any(|s| s == "." || s == "..")
-    {
+    if raw.split(['/', '\\']).any(|s| s == "." || s == "..") {
         return Err(invalid("TUI store path contains traversal components"));
     }
     Ok(())
@@ -118,8 +122,11 @@ pub(super) fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     // The pinned capability prevents ancestor-swap redirection. Safefs rejects
     // unsafe final occupants, syncs its owned sibling stage, then renames and
     // reports directory durability. A restrictive file mode is explicit here.
+    // Non-secret TUI preferences use restrictive 0600 on Unix and ordinary
+    // inherited permissions on Windows; exact Unix mode requests remain strict in safefs.
+    let mode = if cfg!(unix) { Some(0o600) } else { None };
     project
-        .write_atomic_durable_in_with_mode(&directory, name, bytes, Some(0o600))
+        .write_atomic_durable_in_with_mode(&directory, name, bytes, mode)
         .map(|_| ())
         .map_err(|error| io_error(error.into_report()))
 }

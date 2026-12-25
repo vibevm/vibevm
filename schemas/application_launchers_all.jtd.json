@@ -30,7 +30,78 @@
       }
     }
   },
+  "optionalProperties": {
+    "system": {
+      "elements": {
+        "ref": "system_launcher"
+      },
+      "metadata": {
+        "x-empty": "preserve",
+        "description": "Read-only launchers discovered from caller-supplied system directories."
+      }
+    }
+  },
   "definitions": {
+    "system_launcher": {
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string",
+          "nullable": true
+        },
+        "terminal": {
+          "type": "boolean"
+        },
+        "kind": {
+          "ref": "launcher_kind"
+        },
+        "categories": {
+          "ref": "string_list"
+        },
+        "keywords": {
+          "ref": "string_list"
+        },
+        "pinned": {
+          "elements": {
+            "ref": "pin_target"
+          },
+          "metadata": {
+            "x-empty": "emit"
+          }
+        },
+        "hidden_by": {
+          "ref": "hidden_by",
+          "nullable": true
+        },
+        "usage": {
+          "ref": "launcher_usage"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string",
+          "metadata": {
+            "description": "Discovery source: desktop_entry, mac_app, windows_shortcut or path_command."
+          }
+        },
+        "executable": {
+          "type": "string"
+        },
+        "args": {
+          "ref": "string_list"
+        },
+        "working_directory": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
     "package_identity": {
       "properties": {
         "group": {

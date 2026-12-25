@@ -1,0 +1,499 @@
+#![deny(unsafe_code)]
+use super::*;
+use ratatui_core::{buffer::Buffer, style::Style};
+use unicode_width::UnicodeWidthStr;
+#[derive(Clone)]
+pub struct Hit {
+    pub target: Target,
+    pub raw: String,
+    pub slot: u32,
+    pub x: u16,
+    pub y: u16,
+    pub label: String,
+    pub picked: bool,
+}
+impl Hit {
+    pub fn badge(&self) -> String {
+        if self.picked {
+            format!("*{}", self.label)
+        } else {
+            format!("[{}]", self.label)
+        }
+    }
+}
+#[derive(Default)]
+pub struct Hints {
+    pub hits: Vec<Hit>,
+    pub prefix: String,
+    pub multi: bool,
+    pub active: usize,
+}
+impl Hints {
+    pub fn status_line(&self, ru: bool) -> String {
+        let switch_budget = 18usize;
+        let hit_budget = self
+            .hits
+            .get(self.active)
+            .map_or(0, |h| h.label.width() + h.raw.width() + 6);
+        let max_cols = 120usize.saturating_sub(switch_budget + hit_budget);
+        let n = self.hits.len();
+        let candidates: Vec<String> = if self.multi {
+            if ru {
+                vec![
+                    format!("Метки {n} · Tab отметить · Enter применить · Esc"),
+                    "Tab отметить · Enter применить · Esc".into(),
+                    "Enter · Esc".into(),
+                    "Esc".into(),
+                ]
+            } else {
+                vec![
+                    format!("Hints {n} · Tab mark · Enter apply · Esc"),
+                    "Tab mark · Enter apply · Esc".into(),
+                    "Enter · Esc".into(),
+                    "Esc".into(),
+                ]
+            }
+        } else if ru {
+            vec![
+                format!(
+                    "Метки {n} · Карман · Shift цитата · Tab выбор · Alt открыть · Enter · Esc"
+                ),
+                "Карман · Shift цитата · Tab выбор · Alt открыть · Enter · Esc".into(),
+                "Карман · Shift цитата · Alt открыть · Enter · Esc".into(),
+                "Alt открыть · Enter · Esc".into(),
+                "Enter · Esc".into(),
+                "Esc".into(),
+            ]
+        } else {
+            vec![
+                format!("Hints {n} · Pocket · Shift quote · Tab mark · Alt open · Enter · Esc"),
+                "Pocket · Shift quote · Tab mark · Alt open · Enter · Esc".into(),
+                "Pocket · Shift quote · Alt open · Enter · Esc".into(),
+                "Alt open · Enter · Esc".into(),
+                "Enter · Esc".into(),
+                "Esc".into(),
+            ]
+        };
+        candidates
+            .iter()
+            .find(|s| s.width() <= max_cols)
+            .cloned()
+            .unwrap_or_else(|| candidates.last().cloned().unwrap_or_default())
+    }
+    pub fn footer_line(&self, switch: &str, max_cols: usize, ru: bool) -> String {
+        let tail = self.status_line(ru);
+        let body = if let Some(hit) = self.hits.get(self.active) {
+            format!("[{}] {} · {tail}", hit.label, hit.raw)
+        } else {
+            tail
+        };
+        let full = if switch.is_empty() {
+            body
+        } else {
+            format!("{switch} · {body}")
+        };
+        if full.width() <= max_cols {
+            return full;
+        }
+        let mut out = String::new();
+        let mut left = max_cols.saturating_sub(1);
+        for ch in full.chars() {
+            let w = unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0);
+            if w > left {
+                break;
+            }
+            left -= w;
+            out.push(ch);
+        }
+        out.push('…');
+        out
+    }
+}
+fn alphabet(ru: bool) -> Vec<char> {
+    if ru {
+        "абвгдежзиклмнопрстуфхцчшщыэюя"
+    } else {
+        "abcdefghijklmnopqrstuvwxyz"
+    }
+    .chars()
+    .collect()
+}
+fn physical(c: char, ru: bool) -> char {
+    let (a, b) = (
+        "qwertyuiop[]asdfghjkl;\u{27}zxcvbnm,.",
+        "йцукенгшщзхъфывапролджэячсмитьбю",
+    );
+    let (from, to) = if ru { (a, b) } else { (b, a) };
+    from.chars()
+        .zip(to.chars())
+        .find_map(|(x, y)| (x == c).then_some(y))
+        .unwrap_or(c)
+}
+impl Stage {
+    pub fn hits(&self, all: bool) -> Vec<Hit> {
+        use vibe_agents::term::links::{Target as Link, scanner};
+        let mut v = vec![];
+        let mut slots = self.layout.geometry();
+        slots.sort_by_key(|(slot, r)| (*slot != self.layout.view.focus, r.y, r.x));
+        for (slot, rect) in slots {
+            if !all && slot != self.layout.view.focus {
+                continue;
+            }
+            let Some(id) = self.layout.view.slots.get(&slot) else {
+                continue;
+            };
+            let Some(s) = self.sessions.get(id) else {
+                continue;
+            };
+            let Some(term) = s.terminal.as_ref() else {
+                continue;
+            };
+            let Ok(t) = term.lock() else { continue };
+            let grid = t
+                .grid()
+                .viewport(s.display.scroll.min(t.grid().history.len()));
+            for link in scanner::scan(&grid, &Default::default()) {
+                let (y, x) = link.start;
+                if y + 1 >= rect.height as usize || x >= rect.width as usize {
+                    continue;
+                }
+                let raw = match link.target {
+                    Link::Web(url) | Link::Mail(url) => url,
+                    Link::File(f) => {
+                        let mut path = f.path;
+                        if let Some(line) = f.line {
+                            path.push_str(&format!(":{line}"));
+                            if let Some(col) = f.column {
+                                path.push_str(&format!(":{col}"));
+                            }
+                        }
+                        path
+                    }
+                };
+                v.push(Hit {
+                    target: self.target(id),
+                    slot,
+                    raw,
+                    x: rect.x + x as u16,
+                    y: rect.y + 1 + y as u16,
+                    label: String::new(),
+                    picked: false,
+                });
+            }
+        }
+        let a = alphabet(self.ru);
+        let n = a.len();
+        let double = v.len() > n;
+        v.truncate(n * n);
+        for (i, h) in v.iter_mut().enumerate() {
+            if double {
+                h.label.push(a[i / n]);
+            }
+            h.label.push(a[i % n]);
+        }
+        v
+    }
+    pub(super) fn hint_key(&mut self, k: KeyEvent) -> bool {
+        if self.layout.rail {
+            return false;
+        }
+        if self.hints.is_none() && matches!(k.code, K::Char(';' | 'ж')) && k.modifiers.is_empty() {
+            let hits = self.hits(true);
+            if !hits.is_empty() {
+                self.hints = Some(Hints {
+                    hits,
+                    ..Default::default()
+                });
+            }
+            return true;
+        }
+        let Some(mut hints) = self.hints.take() else {
+            return false;
+        };
+        match k.code {
+            K::Esc => return true,
+            K::Tab => hints.multi = true,
+            K::Enter => {
+                for hit in hints.hits.into_iter().filter(|h| h.picked) {
+                    self.take_hit(hit, false);
+                }
+                return true;
+            }
+            K::Right => {
+                self.link = Some(hints.hits[hints.active].clone());
+                self.menu_link();
+                return true;
+            }
+            K::Char(c) => {
+                let lower = c.to_lowercase().next().unwrap_or(c);
+                hints.prefix.push(physical(lower, self.ru));
+                if let Some(i) = hints.hits.iter().position(|h| h.label == hints.prefix) {
+                    hints.active = i;
+                    hints.prefix.clear();
+                    let h = &mut hints.hits[i];
+                    if k.modifiers.contains(M::ALT) {
+                        self.adjacent = None;
+                        self.open_hit(h.clone(), false);
+                        return true;
+                    }
+                    if hints.multi {
+                        h.picked = !h.picked;
+                    } else {
+                        self.take_hit(
+                            h.clone(),
+                            c.is_uppercase() || k.modifiers.contains(M::SHIFT),
+                        );
+                        return true;
+                    }
+                } else if let Some(i) = hints
+                    .hits
+                    .iter()
+                    .position(|h| h.label.starts_with(&hints.prefix))
+                {
+                    hints.active = i;
+                } else {
+                    hints.prefix.clear();
+                }
+            }
+            _ => (),
+        }
+        self.hints = Some(hints);
+        true
+    }
+    pub fn paint_hints(&self, buf: &mut Buffer, area: Rect, style: Style) {
+        let Some(hints) = &self.hints else { return };
+        let clip = area.intersection(buf.area);
+        if clip.is_empty() {
+            return;
+        }
+        let cells = self.layout.geometry();
+        let pane_bounds = |slot: u32| -> (u16, u16) {
+            if let Some((_, mut cell)) = cells.iter().copied().find(|(s, _)| *s == slot) {
+                if cell.right() < self.layout.area.right() && cell.width > 0 {
+                    cell.width -= 1;
+                }
+                let c = cell.intersection(clip);
+                (c.x, c.right())
+            } else {
+                (clip.x, clip.right())
+            }
+        };
+        let mut rows: BTreeMap<(u32, u16), Vec<&Hit>> = BTreeMap::new();
+        for hit in &hints.hits {
+            if hit.y >= clip.y && hit.y < clip.bottom() {
+                rows.entry((hit.slot, hit.y)).or_default().push(hit);
+            }
+        }
+        for ((slot, y), mut row_hits) in rows {
+            let (pane_left, pane_right) = pane_bounds(slot);
+            if pane_left >= pane_right {
+                continue;
+            }
+            row_hits.sort_by_key(|h| h.x);
+            let mut shift = 0u16;
+            for hit in row_hits {
+                let cur_x = hit.x.saturating_add(shift);
+                if cur_x < pane_left || cur_x >= pane_right {
+                    continue;
+                }
+                let badge = hit.badge();
+                let bw = badge.width() as u16;
+                if bw == 0 {
+                    continue;
+                }
+                if cur_x >= pane_left.saturating_add(bw)
+                    && (cur_x - bw..cur_x).all(|x| buf[(x, y)].symbol() == " ")
+                {
+                    let x = cur_x - bw;
+                    buf.set_stringn(x, y, &badge, (pane_right - x) as usize, style);
+                } else {
+                    let delta = bw.min(pane_right - cur_x);
+                    for dst in (cur_x + delta..pane_right).rev() {
+                        buf[(dst, y)] = buf[(dst - delta, y)].clone();
+                    }
+                    if buf[(pane_right - 1, y)].symbol().width() > 1 {
+                        buf[(pane_right - 1, y)].set_symbol(" ");
+                    }
+                    for x in cur_x..cur_x + delta {
+                        buf[(x, y)].reset();
+                    }
+                    buf.set_stringn(cur_x, y, &badge, (pane_right - cur_x) as usize, style);
+                    shift = shift.saturating_add(delta);
+                }
+            }
+        }
+    }
+    pub(super) fn take_hit(&mut self, h: Hit, quote: bool) {
+        if !self.valid(&h.target) {
+            return;
+        }
+        if quote {
+            self.compose(Some((self.title(&h.target.0).into(), h.raw)));
+        } else {
+            let old = self.layout.view.focus;
+            self.layout.focus(h.slot);
+            self.remember(h.raw, false);
+            self.layout.focus(old);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui_core::style::Modifier;
+    use vibe_agents::sets::HostQualifiedId;
+
+    fn row_text(buf: &Buffer, x0: u16, width: u16, y: u16) -> String {
+        (x0..x0 + width)
+            .map(|x| buf[(x, y)].symbol())
+            .collect::<String>()
+    }
+
+    #[test]
+    fn badges_shift_col0_targets_and_fill_blank_gaps_without_hiding_chars() {
+        let mut st = Stage {
+            ru: true,
+            ..Default::default()
+        };
+        let area = Rect::new(35, 1, 60, 12);
+        st.layout.area = area;
+        let id = Id::Agent(HostQualifiedId {
+            host: "local".into(),
+            id: "one".into(),
+        });
+        let mut term = Terminal::new(60, 10, 4);
+        term.feed(b"src/main.rs:88:5\r\n    https://example.org/guide");
+        st.sessions.insert(
+            id.clone(),
+            Session {
+                hosted: true,
+                terminal: Some(Arc::new(Mutex::new(term))),
+                ..Default::default()
+            },
+        );
+        st.order.push(id.clone());
+        st.place(id.clone(), 1, false);
+        st.layout.rail = false;
+
+        let all = Rect::new(0, 0, 120, 16);
+        let mut buf = Buffer::empty(all);
+        let body = Rect::new(area.x, area.y + 1, area.width, area.height - 1);
+        {
+            let s = &st.sessions[&id];
+            let t = s.terminal.as_ref().unwrap().lock().unwrap();
+            s.display.draw(
+                &t,
+                &mut buf,
+                body,
+                &pane::Appearance::default(),
+                true,
+                false,
+                true,
+            );
+        }
+        st.hints = Some(Hints {
+            hits: st.hits(true),
+            ..Default::default()
+        });
+        st.paint_hints(
+            &mut buf,
+            all,
+            Style::default().add_modifier(Modifier::REVERSED),
+        );
+
+        let r0 = row_text(&buf, area.x, area.width, area.y + 1);
+        let r1 = row_text(&buf, area.x, area.width, area.y + 2);
+        assert!(r0.starts_with("[а]src/main.rs:88:5"), "row 0: {r0}");
+        assert!(
+            r1.starts_with(" [б]https://example.org/guide"),
+            "row 1: {r1}"
+        );
+    }
+
+    #[test]
+    fn overflow_two_letter_badges_and_status_line_fit_within_120_cols() {
+        let mut st = Stage {
+            ru: true,
+            ..Default::default()
+        };
+        let area = Rect::new(35, 1, 60, 22);
+        st.layout.area = area;
+        let id = Id::Agent(HostQualifiedId {
+            host: "local".into(),
+            id: "one".into(),
+        });
+        let mut term = Terminal::new(60, 20, 4);
+        for i in 0..18 {
+            term.feed(format!("https://a.org/search/{i} https://b.org/{i}\r\n").as_bytes());
+        }
+        st.sessions.insert(
+            id.clone(),
+            Session {
+                hosted: true,
+                terminal: Some(Arc::new(Mutex::new(term))),
+                ..Default::default()
+            },
+        );
+        st.order.push(id.clone());
+        st.place(id.clone(), 1, false);
+        st.layout.rail = false;
+
+        let all = Rect::new(0, 0, 120, 26);
+        let mut buf = Buffer::empty(all);
+        let body = Rect::new(area.x, area.y + 1, area.width, area.height - 1);
+        {
+            let s = &st.sessions[&id];
+            let t = s.terminal.as_ref().unwrap().lock().unwrap();
+            s.display.draw(
+                &t,
+                &mut buf,
+                body,
+                &pane::Appearance::default(),
+                true,
+                false,
+                true,
+            );
+        }
+        let hits = st.hits(true);
+        assert!(hits.len() > 29);
+        st.hints = Some(Hints {
+            hits,
+            ..Default::default()
+        });
+        st.paint_hints(
+            &mut buf,
+            all,
+            Style::default().add_modifier(Modifier::REVERSED),
+        );
+
+        let r0 = row_text(&buf, area.x, area.width, area.y + 1);
+        assert!(
+            r0.starts_with("[аа]https://a.org/search/0 [аб]https://b.org/0"),
+            "overflow row 0: {r0}"
+        );
+
+        for (ru, switch) in [(true, "[Пульт] | Агент"), (false, "[Desk] | Agent")] {
+            st.ru = ru;
+            let hits = st.hits(true);
+            st.hints = Some(Hints {
+                hits,
+                ..Default::default()
+            });
+            let active = &st.hints.as_ref().unwrap().hits[0];
+            let bar = format!(
+                "{switch} · [{}] {} · {}",
+                active.label,
+                active.raw,
+                st.status_line()
+            );
+            assert!(
+                bar.width() <= 120,
+                "ru={ru} width={} bar={bar}",
+                bar.width()
+            );
+            assert!(bar.contains(if ru { "Alt открыть" } else { "Alt open" }));
+            assert!(bar.contains("Esc"));
+        }
+    }
+}

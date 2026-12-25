@@ -1,0 +1,12 @@
+{
+  "slug": "huge-output",
+  "expected": "WI",
+  "seed": 6,
+  "steps": [
+    {
+      "op": "text",
+      "text": " test",
+      "repeat": 100000
+    }
+  ]
+}

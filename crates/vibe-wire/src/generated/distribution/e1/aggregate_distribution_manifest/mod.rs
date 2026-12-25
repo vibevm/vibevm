@@ -102,6 +102,9 @@ pub enum DistributionComponentName {
     #[serde(rename = "vibe-index")]
     VibeIndex,
 
+    #[serde(rename = "vibemux")]
+    Vibemux,
+
     #[serde(rename = "vwt")]
     Vwt,
 }

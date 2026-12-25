@@ -1,0 +1,25 @@
+{
+  "slug": "plan-approve",
+  "expected": "WAWR",
+  "seed": 17,
+  "steps": [
+    {
+      "op": "text",
+      "text": "Plan: check the fixture."
+    },
+    {
+      "op": "call",
+      "action": "exit-plan",
+      "args": {
+        "plan": "Check stand.txt"
+      },
+      "branches": {
+        "denied": "Remaining in plan mode."
+      }
+    },
+    {
+      "op": "text",
+      "text": "Stand complete."
+    }
+  ]
+}

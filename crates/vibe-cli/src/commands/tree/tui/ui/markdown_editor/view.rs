@@ -70,6 +70,7 @@ impl MarkdownEditor {
         if area.is_empty() {
             return;
         }
+        self.transfer.buttons.clear();
         self.mouse_cells.clear();
         self.mouse_keys.clear();
         if self.is_page_mode() {
@@ -274,6 +275,12 @@ impl MarkdownEditor {
         };
         let mut spans = Vec::new();
         let mut hint = None;
+        if self.transfer.copied.is_some() {
+            spans.push(Span::styled(l.tr("Copied  ", "Скопировано  "), theme.dim()));
+        }
+        if let Some(strip) = self.reading_selection_strip(theme.tier().uses_ascii_frames()) {
+            spans.push(Span::styled(format!("{strip}  "), theme.dim()));
+        }
         if let Some(message) = self.page.message {
             spans.push(Span::styled(format!("{message}  "), theme.dim()));
         }

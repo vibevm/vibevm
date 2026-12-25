@@ -37,6 +37,7 @@ pub(super) fn draw_active_screen(
             app.log.draw(content, buf, theme, app.lang);
             app.log.comparison.draw(content, buf, theme, app.lang);
         }
+        Screen::Agents => app.roster.draw(content, buf, theme, app.lang),
         Screen::Projects | Screen::Bookmarks => {
             super::header_coords::draw_stub_screen(content, buf, theme, app.lang, app.active)
         }
@@ -95,6 +96,14 @@ pub(super) fn draw_active_screen(
                     &|n, k| label("vibe.prefs", n, k),
                 );
                 super::settings_screen::draw_shortcuts(content, buf, app);
+                if !app.is_selector() && content.width > 22 && content.height > 0 {
+                    buf.set_string(
+                        content.right() - 20,
+                        content.top(),
+                        app.lang.tr("Alt+A Agents", "Alt+A Агенты"),
+                        app.theme.text(),
+                    );
+                }
             }
         }
     }
@@ -274,6 +283,7 @@ pub(super) fn captures(app: &WorkspaceApp) -> bool {
     match app.active {
         Screen::Commit => app.commit.captures(),
         Screen::Log => app.log.captures(),
+        Screen::Agents => app.roster.pult.captures(),
         Screen::Projects | Screen::Bookmarks => false,
         Screen::Worktrees => app.embedded_focused() && app.embedded_files.captures(),
         Screen::Branches => app.branches.captures(),

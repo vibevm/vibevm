@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! `vibe-settings` — application/user preferences for vibevm (PROP-040).
 //!
 //! A three-level, schema-first, introspectable store for how vibevm's surfaces
@@ -27,6 +28,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-040#root");
 
+pub mod agents;
 pub mod cli;
 pub mod error;
 pub mod events;
@@ -34,3 +36,6 @@ pub mod loader;
 pub mod persist;
 pub mod resolver;
 pub mod schema;
+pub mod vibemux;
+
+pub mod portable;

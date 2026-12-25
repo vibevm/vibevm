@@ -1,0 +1,162 @@
+use super::{
+    relay::{self, Link},
+    terminal,
+};
+#[cfg(unix)]
+use std::process::{Command, Stdio};
+use std::{
+    env,
+    io::{self, Write},
+    path::{Path, PathBuf},
+    thread,
+    time::{Duration, Instant},
+};
+use vibe_mux::bus::parser;
+
+fn quote(word: &str) -> String {
+    if word == ";" {
+        return word.into();
+    }
+    format!("'{}'", word.replace('\'', "'\\''"))
+}
+fn socket(name: Option<String>, path: Option<String>) -> io::Result<PathBuf> {
+    if let Some(path) = path {
+        return std::path::absolute(path);
+    }
+    let name = name.unwrap_or_else(|| "default".into());
+    if name.is_empty()
+        || !name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
+    {
+        return Err(io::Error::other("invalid socket name"));
+    }
+    let root = env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            let user = env::var("USER")
+                .or_else(|_| env::var("USERNAME"))
+                .unwrap_or_default();
+            env::temp_dir().join(format!("vibemux-{}", user.replace(['/', '\\'], "_")))
+        });
+    Ok(root.join("vibemux").join(format!("{name}.sock")))
+}
+fn connect(path: &Path, start: bool, config: Option<String>) -> io::Result<Link> {
+    match Link::connect(path) {
+        Ok(link) => return Ok(link),
+        Err(e)
+            if !start
+                || !matches!(
+                    e.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+                ) =>
+        {
+            return Err(e);
+        }
+        _ => {}
+    }
+    #[cfg(unix)]
+    let mut server = {
+        use std::os::unix::process::CommandExt;
+        let mut cmd = Command::new(env::current_exe()?);
+        cmd.arg("--serve")
+            .arg(path)
+            .args(config)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0);
+        cmd.spawn()?
+    };
+    #[cfg(windows)]
+    {
+        let exe = env::current_exe()?;
+        let mut raw: Vec<&std::ffi::OsStr> =
+            vec![std::ffi::OsStr::new("--serve"), path.as_os_str()];
+        if let Some(ref cfg) = config {
+            raw.push(std::ffi::OsStr::new(cfg));
+        }
+        vibe_mux::ipc::spawn_detached(&exe, &raw)?;
+    }
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Ok(link) = Link::connect(path) {
+            return Ok(link);
+        }
+        #[cfg(unix)]
+        if server.try_wait()?.is_some() {
+            return Err(io::Error::other("server startup failed"));
+        }
+        if Instant::now() >= until {
+            return Err(io::Error::other("server startup failed"));
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+pub fn run(args: Vec<String>) -> io::Result<()> {
+    if args.first().is_some_and(|s| s == "--serve") {
+        return relay::serve(
+            Path::new(args.get(1).ok_or(io::ErrorKind::InvalidInput)?),
+            args.get(2),
+        );
+    }
+    let mut n = 0;
+    while let Some(opt) = args.get(n).filter(|s| s.starts_with('-')) {
+        if opt == "--" {
+            n += 1;
+            break;
+        }
+        if !matches!(opt.as_bytes().get(1), Some(b'L' | b'S' | b'f')) {
+            return Err(io::Error::other(format!("unknown option {opt}")));
+        }
+        n += if opt.len() == 2 { 2 } else { 1 };
+    }
+    let smart = n == args.len();
+    let mut words: Vec<_> = args.iter().map(|s| quote(s)).collect();
+    if smart {
+        words.push("list-sessions".into())
+    }
+    let inv = parser::parse(&words.join(" ")).map_err(io::Error::other)?;
+    let first = inv.commands.first().ok_or(io::ErrorKind::InvalidInput)?;
+    let path = socket(inv.socket_name, inv.socket_path)?;
+    let start = smart || matches!(first.spec.name, "new-session" | "start-server");
+    let mut link = connect(&path, start, inv.config)?;
+    let mut opening = "desktop";
+    let mut fresh = false;
+    let script = if smart {
+        let list = link.run("list-sessions -F '#{session_id} #{session_attached}'")?;
+        let rows: Vec<_> = list.lines().collect();
+        if let Some(row) = rows.first() {
+            if rows.len() > 1 {
+                opening = "sessions"
+            } else if row.ends_with(" 0") {
+                opening = "welcome"
+            }
+            format!(
+                "attach-session -t {}",
+                row.split_whitespace().next().unwrap()
+            )
+        } else {
+            fresh = true;
+            "new-session".into()
+        }
+    } else {
+        fresh = first.spec.name == "new-session" && !first.has('d');
+        words[n..].join(" ")
+    };
+    let result = link.run(&script)?;
+    io::stdout().write_all(result.as_bytes())?;
+    if inv.commands.iter().any(|c| c.spec.name == "kill-server") {
+        let limit = Instant::now() + Duration::from_secs(5);
+        while path.exists() {
+            if Instant::now() >= limit {
+                return Err(io::Error::other("server shutdown timed out"));
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+    } else if smart || fresh || first.spec.name == "attach-session" {
+        terminal::drive(link, opening, fresh)?;
+    }
+    Ok(())
+}

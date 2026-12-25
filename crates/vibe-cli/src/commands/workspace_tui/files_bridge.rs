@@ -60,10 +60,13 @@ impl WorkspaceApp {
         };
         match action {
             Some(A::DispatchShellKey(code, mods)) => {
-                use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-                if mods == KeyModifiers::SHIFT && matches!(code, KeyCode::Char('1'..='3')) {
-                    return shell::handle(&Event::Key(KeyEvent::new(code, mods)), self)
-                        .unwrap_or(Control::Changed);
+                use ratatui_crossterm::crossterm::event::{KeyCode, KeyModifiers};
+                if mods == KeyModifiers::SHIFT
+                    && let KeyCode::Char(c @ '1'..='3') = code
+                    && let Some(target) = Screen::from_shift_digit(c as u8 - b'0', Screen::Projects)
+                {
+                    self.navigate(target, NavIntent::Plain);
+                    return Control::Changed;
                 }
             }
             Some(A::OpenSearchEverywhere) => {

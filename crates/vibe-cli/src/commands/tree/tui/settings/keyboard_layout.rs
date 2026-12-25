@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Data-driven digit-row discovery and ordered layout composition.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
@@ -160,7 +161,7 @@ impl EffectiveLayoutMap {
             && ['"', '№', '§', '£', '=', '&', 'é'].contains(&c)
             && self.resolve_shift_digit(c).is_none()
     }
-    pub fn badge_for_projects_tab(&self, tab: u8) -> String {
+    pub fn badge_for_subtab(&self, tab: u8) -> String {
         if !(1..=3).contains(&tab) {
             return String::new();
         }

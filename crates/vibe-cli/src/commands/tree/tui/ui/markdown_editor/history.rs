@@ -83,6 +83,7 @@ impl MarkdownEditor {
                 .refresh_index(self.base_dir.as_deref(), &self.image_index);
         }
         self.begin_move(false);
+        self.transfer.buttons.clear();
         self.mouse_cells.clear();
         self.mouse_scrolled = false;
         self.revision = self.revision.wrapping_add(1);
@@ -232,6 +233,8 @@ impl Clone for MarkdownEditor {
             mouse_scrolled: self.mouse_scrolled,
             page: self.page.clone(),
             desired_visual_x: self.desired_visual_x,
+            preview_path: self.preview_path.clone(),
+            transfer: Default::default(),
             selection_anchor: self.selection_anchor,
             clicks: Default::default(),
             host_request: None,

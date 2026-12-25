@@ -381,8 +381,14 @@ fn history(r: git::HistoryOpReport, n: usize, pick: bool) -> Reply {
     };
     if r.halted_conflict {
         return Reply::Changed(
-            format!("{en} halted on conflict — open [3] Commit to resolve"),
-            format!("{ru}: конфликт — откройте [3] Коммит"),
+            format!(
+                "{en} halted on conflict — open [{}] Commit to resolve",
+                super::super::Screen::Commit.digit()
+            ),
+            format!(
+                "{ru}: конфликт — откройте [{}] Коммит",
+                super::super::Screen::Commit.digit()
+            ),
         );
     }
     Reply::Changed(
@@ -481,8 +487,14 @@ fn remote(root: &Path, request: Request, cancel: Arc<AtomicBool>) -> RemoteReply
         .map(|r| {
             if r.halted_conflict {
                 PullConflict(
-                    "Resolve pull conflicts in [3] Commit".into(),
-                    "Разрешите конфликты в [3] Коммит".into(),
+                    format!(
+                        "Resolve pull conflicts in [{}] Commit",
+                        super::super::Screen::Commit.digit()
+                    ),
+                    format!(
+                        "Разрешите конфликты в [{}] Коммит",
+                        super::super::Screen::Commit.digit()
+                    ),
                 )
             } else {
                 Done("Pull complete".into(), "Изменения интегрированы".into())

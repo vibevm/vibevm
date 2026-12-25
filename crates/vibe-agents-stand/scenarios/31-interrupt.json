@@ -1,0 +1,13 @@
+{
+  "slug": "interrupt",
+  "expected": "WF",
+  "seed": 31,
+  "steps": [
+    {
+      "op": "text",
+      "text": "streaming ",
+      "repeat": 1200,
+      "rate": 100
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-2ed2a7a864af49fed15229b045f05ab6"
+selected_node = "."
+slug = "workspace-tab-groups-and-scoped-navigation"
+title = "Workspace tab groups and scoped navigation"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

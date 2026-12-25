@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W2-DIFF-SEC title="Content-Hashed Client Workspace Catalog Diffing">
+    <p><W2-DIFF-SEC-RULE fact="true" status="spec/plan">Deterministic per-row and catalog content snapshot hashing, unchanged-poll short-circuiting, 16-entry LRU index-addressed row deltas, and transparent full-snapshot resync fallback.</W2-DIFF-SEC-RULE></p>
+    <W2-DIFF-01 title="Deterministic per-row and catalog snapshot content hashing with mutation-safe hash reuse" kind="req" key="W2-DIFF-01">
+      <p><W2-DIFF-01-RULE fact="true" status="spec/plan">When computing a polled workspace catalog snapshot identity, the runtime MUST compute each row's deterministic content hash as the first `32` base64url characters (`192` bits) of SHA-256 over the row's JSON serialization, and compute the overall snapshot ID using the same 32-character SHA-256 base64url hash over the catalog envelope with the worktree list replaced by the ordered array of per-row hashes. Equal serializations MUST yield identical snapshot IDs across clients and host restarts. Any change to non-row envelope metadata (such as truncation flag) or row ordering MUST change the snapshot ID even when individual row hashes are unchanged. Internal row-hash caching MUST clone cached rows (or deep-compare against cloned state) so in-place caller mutations to previously handed-in row objects never cause a false unchanged snapshot ID, while unchanged rows at the same index or matching worktree identity reuse their prior hash.</W2-DIFF-01-RULE></p>
+      <W2-DIFF-01-S1 title="In-place row mutation and envelope change both advance snapshot ID while unchanged rows reuse hashes" kind="scenario" key="W2-DIFF-01-S1">
+        <list ordered="false">
+          <item>**WHEN** Catalog of 4 rows marked not truncated returns snapshot ID `S1`; (a) Caller mutates row 1 status from `"idle"` to `"working"` in place and polls; (b) Caller flips the truncation flag to `true` with identical rows and polls.</item>
+          <item>**THEN** (a) Produces new snapshot ID `S2 != S1` while hashing only the changed row and outer envelope (2 hashes total); (b) Produces new snapshot ID `S3 != S2` (1 outer hash) and does not report unchanged.</item>
+        </list>
+      </W2-DIFF-01-S1>
+    </W2-DIFF-01>
+    <W2-DIFF-02 title="Unchanged sentinel, 16-entry LRU index-delta replies, and full-snapshot resync fallback" kind="req" key="W2-DIFF-02">
+      <p><W2-DIFF-02-RULE fact="true" status="spec/plan">When a client polls a workspace catalog supplying a prior snapshot ID (and optionally enabling row deltas), the runtime MUST record snapshot-ID-to-row-hash mappings in a `16`-entry LRU cache (promoting re-observed IDs to most-recent and evicting the oldest entry past `16`). If the supplied prior snapshot ID equals the current snapshot ID, the runtime MUST reply with an unchanged sentinel carrying that snapshot ID. Otherwise, if row deltas are enabled and the prior snapshot ID is present in the 16-entry LRU cache, the runtime MUST reply with the envelope, new snapshot ID, base snapshot ID, and a delta list where each element is either the integer index of the first matching row hash in the base snapshot (for unchanged or reordered rows) or the full row object (for modified or newly inserted rows). When the prior snapshot ID is `null`, unknown, or evicted from the 16-entry cache—or when row deltas are not enabled—the runtime MUST fall back transparently to returning the full catalog with its snapshot ID.</W2-DIFF-02-RULE></p>
+      <W2-DIFF-02-S1 title="Polls return unchanged sentinel, compact index deltas on edit/reorder, and full catalog on miss" kind="scenario" key="W2-DIFF-02-S1">
+        <list ordered="false">
+          <item>**WHEN** Initial 4-row catalog (`row0`, `row1 = {"id":"wt-1","status":"idle"}`, `row2`, `row3`) polled with no prior snapshot ID and row deltas enabled returns snapshot ID `S1`; (a) Unchanged poll supplying prior snapshot ID `S1`; (b) Row 1 edited to `{"id":"wt-1","status":"working"}`, polled with prior snapshot ID `S1` and row deltas enabled -&gt; `S2`; (c) Rows reordered to `[row1, row0, row2, row3]`, polled with prior snapshot ID `S2` and row deltas enabled -&gt; `S3`; (d) Poll with evicted/unknown prior snapshot ID `"stale-id"`.</item>
+          <item>**THEN** (a) Returns an unchanged sentinel carrying snapshot ID `S1`; (b) Returns a row delta from base `S1` to `S2` with index-and-row list `[0, {"id":"wt-1","status":"working"}, 2, 3]`; (c) Returns a row delta from base `S2` to `S3` with index list `[1, 0, 2, 3]`; (d) Falls back to returning the full catalog with its snapshot ID.</item>
+        </list>
+      </W2-DIFF-02-S1>
+    </W2-DIFF-02>
+  </W2-DIFF-SEC>
+</spec>

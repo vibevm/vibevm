@@ -1,0 +1,19 @@
+{
+  "slug": "sandbox-escalation",
+  "expected": "WAWI",
+  "seed": 16,
+  "steps": [
+    {
+      "op": "call",
+      "action": "run-command",
+      "args": {
+        "command": "pwd",
+        "sandbox_permissions": "require_escalated"
+      }
+    },
+    {
+      "op": "text",
+      "text": "Stand complete."
+    }
+  ]
+}

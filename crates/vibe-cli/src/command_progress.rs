@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Closed command-level progress policy for the CLI composition root.
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-060#COMMAND-COVERAGE");
@@ -212,6 +213,7 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
             StorageCommand::Move { .. } => FiniteFallback("Command storage move"),
             StorageCommand::Gc { .. } => FiniteFallback("Command storage gc"),
         },
+        Command::Agents(_) => FastMetadata,
         Command::Agent(args) => match &args.command {
             AgentCommand::List | AgentCommand::Presets => FastMetadata,
             AgentCommand::Use { .. } => FiniteFallback("Command agent use"),

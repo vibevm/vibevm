@@ -91,8 +91,8 @@ fn mouse_moved() -> Event {
 }
 
 #[test]
-fn tier1_exhaustive_surface_registry_covers_all_18_unique_surfaces_and_budgets() {
-    assert_eq!(ALL_SURFACES.len(), 18);
+fn tier1_exhaustive_surface_registry_covers_all_19_unique_surfaces_and_budgets() {
+    assert_eq!(ALL_SURFACES.len(), 19);
     for (i, a) in ALL_SURFACES.iter().enumerate() {
         for b in &ALL_SURFACES[i + 1..] {
             assert_ne!(a, b, "duplicate surface in ALL_SURFACES: {a:?}");
@@ -100,6 +100,7 @@ fn tier1_exhaustive_surface_registry_covers_all_18_unique_surfaces_and_budgets()
     }
 
     let expected_screens = [
+        Screen::Agents,
         Screen::Tree,
         Screen::Worktrees,
         Screen::Files,
@@ -308,8 +309,12 @@ fn tier1_branches_async_switch_down_budget_and_real_paging() {
     let mut term = new_measured_terminal(120, 36);
     let _ = measure_frame(&mut term, &mut app);
 
-    let alt6 = Event::Key(KeyEvent::new(KeyCode::Char('6'), KeyModifiers::ALT));
-    let m_sw = measure_event_and_frame(&mut term, &alt6, &mut app);
+    let parent = Event::Key(KeyEvent::new(
+        KeyCode::Char(Screen::Worktrees.digit()),
+        KeyModifiers::ALT,
+    ));
+    let _ = measure_event_and_frame(&mut term, &parent, &mut app);
+    let m_sw = measure_event_and_frame(&mut term, &parent, &mut app);
     assert!(m_sw.rendered);
     assert_eq!(app.active, Screen::Branches);
     assert!(

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W4-RUN-SEC title="Orchestration run lifecycle and coordinator bindings">
+    <p><W4-RUN-SEC-RULE fact="true" status="spec/plan">Commands and acts for creating, selecting, listing, inspecting, resetting, and handing over orchestration runs and their coordinator bindings.</W4-RUN-SEC-RULE></p>
+    <W4-RUN-001 title="Run creation, selection, current lookup, and coordinator binding" kind="req" key="W4-RUN-001">
+      <p><W4-RUN-001-RULE fact="true" status="spec/plan">The CLI exposes `vibe agents orchestration run-create`, `run-use`, and `run-current` (plus read-only `vibe agents orchestration run-list` and `vibe agents orchestration run-show` in `W4-RUN-002`, and TUI view `⇧3` "Tasks" / «Задачи» → "Runs" / «Прогоны»). Creating a run requires a non-empty objective, stores the run, and binds the caller's terminal or session as its active coordinator. Selecting a run via `vibe agents orchestration run-use` rebinds the caller and advances its consumer generation. Missing required parameters or unresolvable coordinator identity fail with structured invalid-argument or identity errors.</W4-RUN-001-RULE></p>
+      <W4-RUN-001-S1 title="Create a run and query current binding" kind="scenario" key="W4-RUN-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Run `vibe agents orchestration run-create` with objective `"Ship W4 API"` from caller `term_coord_1`, then run `vibe agents orchestration run-current` from `term_coord_1` and from an unbound caller.</item>
+          <item>**THEN** `run-create` returns a new run ID, objective `"Ship W4 API"`, and initial consumer generation; `run-current` returns that same bound run for `term_coord_1`, while an unbound caller receives no bound run.</item>
+        </list>
+      </W4-RUN-001-S1>
+    </W4-RUN-001>
+    <W4-RUN-002 title="Paginated run listing, removed-work inspection, and confirmed mutually exclusive reset" kind="req" key="W4-RUN-002">
+      <p><W4-RUN-002-RULE fact="true" status="spec/plan">The CLI MUST expose two strictly read-only commands under the existing noun: `vibe agents orchestration run-list` and `vibe agents orchestration run-show` (accepting `--run &lt;id&gt;` so non-coordinator callers such as read-only bot scans can inspect a run without being bound as its coordinator); neither command mutates coordinator bindings or orchestration state. `vibe agents orchestration run-list` defaults to 10 runs per page with abbreviated objectives (100 runs with full objectives when full mode is requested) and returns an opaque continuation cursor when more pages exist. `vibe agents orchestration run-show` returns run metadata and, when inspecting removed work or paging with a cursor, paginates previously reset work. `vibe agents orchestration reset` requires selecting exactly one scope (`--all`, `--tasks`, or `--messages`); supplying zero or more than one scope is rejected client-side with an invalid-argument error before any mutation. Because resetting run tasks or messages is destructive, `vibe agents orchestration reset` MUST ask interactive `y/N` confirmation (default `N`) on a TTY and off-TTY MUST print the reset plan with its SHA-256 plan hash and execute only on a matching `--apply &lt;plan-hash&gt;` per `W4-TRS-003` (a blanket `--yes` approves nothing destructive).</W4-RUN-002-RULE></p>
+      <W4-RUN-002-S1 title="Reject invalid reset scopes and require TTY confirmation or plan-hash before resetting run tasks" kind="scenario" key="W4-RUN-002-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Invoke `vibe agents orchestration reset --tasks --messages` and `vibe agents orchestration reset` (no scope flags); (b) Invoke `vibe agents orchestration reset --tasks` on an interactive TTY (Enter default `N` vs `y`), off-TTY with blanket `--yes`, and off-TTY without `--apply` vs with matching `--apply a1b2c3d4`.</item>
+          <item>**THEN** (a) Both invocations fail client-side with an invalid-argument error explaining that exactly one reset scope (`--all`, `--tasks`, or `--messages`) must be chosen, without mutating any orchestration state; (b) TTY defaults to `N` (mutating nothing on Enter) and resets only on `y`, blanket `--yes` is refused without mutating, first off-TTY run prints the plan with SHA-256 `a1b2c3d4` and exits consent-required, and matching `--apply a1b2c3d4` performs the reset.</item>
+        </list>
+      </W4-RUN-002-S1>
+      <W4-RUN-002-S2 title="Non-coordinator caller inspects runs read-only via `orchestration run-list` and `run-show --run &lt;id&gt;`" kind="scenario" key="W4-RUN-002-S2">
+        <list ordered="false">
+          <item>**WHEN** From an unbound non-coordinator agent session (where `vibe agents orchestration run-current` reports no bound run), invoke `vibe agents orchestration run-list` and then `vibe agents orchestration run-show --run run-1`.</item>
+          <item>**THEN** `run-list` returns paginated runs (10 per page by default with a continuation cursor when more pages exist) and `run-show --run run-1` returns that run's metadata strictly read-only, without binding the caller as coordinator or mutating orchestration state.</item>
+        </list>
+      </W4-RUN-002-S2>
+    </W4-RUN-002>
+    <W4-RUN-003 title="Coordinator run handover on session closure" kind="req" key="W4-RUN-003">
+      <p><W4-RUN-003-RULE fact="true" status="spec/plan">When a coordinator session closes and hands its runs over to a successor session, all active runs bound to the closing session are atomically rebound to the successor session, future worker reports continue routing to each run's `run:&lt;id&gt;` mailbox, and any unread worker reports previously pointed at the closing session have their delivery timestamp cleared and remain unread so the successor reads them without loss. Repeating handover for a session with no remaining bound runs makes no mutation and reports nothing handed over.</W4-RUN-003-RULE></p>
+      <W4-RUN-003-S1 title="Hand over closed coordinator run and requeue unread worker completion report" kind="scenario" key="W4-RUN-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Session A coordinates run R with a dispatched worker that already sent a completion report marked delivered but unread; hand over Session A's runs to Session B, then invoke handover from A to B a second time.</item>
+          <item>**THEN** The first handover succeeds, A has zero bound runs, B owns run R, the worker's report mailbox remains `run:run-1`, the unread completion report is reset to undelivered/unread so B receives it, and the second handover reports nothing left to hand over.</item>
+        </list>
+      </W4-RUN-003-S1>
+    </W4-RUN-003>
+  </W4-RUN-SEC>
+</spec>

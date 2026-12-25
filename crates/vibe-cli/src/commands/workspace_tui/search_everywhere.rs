@@ -71,6 +71,7 @@ impl PartialEq for Action {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "target", rename_all = "snake_case")]
 pub(crate) enum Target {
+    Agent(super::agents_search::Identity),
     Repo {
         repo: String,
         scope: String,
@@ -108,6 +109,9 @@ pub(crate) enum Target {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Category {
+    Agents,
+    Log,
+    Clip,
     Worktree,
     Dir,
     Package,
@@ -122,6 +126,7 @@ pub(crate) enum Category {
 impl Category {
     pub(crate) fn screen(self) -> Option<Screen> {
         match self {
+            Self::Agents | Self::Log | Self::Clip => Some(Screen::Agents),
             Self::Worktree => Some(Screen::Worktrees),
             Self::Dir => Some(Screen::Files),
             Self::Package | Self::Repo => Some(Screen::Repos),
@@ -135,6 +140,9 @@ impl Category {
 
     pub(crate) const fn badge(self) -> &'static str {
         match self {
+            Self::Log => "LOG",
+            Self::Clip => "CLIP",
+            Self::Agents => super::agents_search::BADGE,
             Self::Worktree => "WT",
             Self::Dir => "DIR",
             Self::Package => "PKG",
@@ -185,6 +193,8 @@ pub(crate) enum SearchOutcome {
 
 pub(crate) struct SearchState {
     pub is_open: bool,
+    pub(super) content: super::search_log::Content,
+    pub(super) agents: super::agents_bridge::Provider,
     pub(super) checkouts: super::search_worktrees::CheckoutIndex,
     pub query: String,
     pub(super) palette_session: u64,
@@ -206,6 +216,8 @@ impl Default for SearchState {
     fn default() -> Self {
         Self {
             is_open: false,
+            content: Default::default(),
+            agents: Default::default(),
             checkouts: Default::default(),
             query: String::new(),
             palette_session: 0,
@@ -247,7 +259,13 @@ impl SearchState {
         if has_tree {
             self.tabs.push(Some(Category::Tree));
         }
-        self.tabs.push(Some(Category::Action));
+        self.tabs.push(Some(Category::Agents));
+        self.tabs.extend([
+            Some(Category::Log),
+            Some(Category::Clip),
+            Some(Category::Action),
+        ]);
+        self.content.menu = None;
         self.is_open = true;
         self.refresh();
     }
@@ -279,8 +297,48 @@ impl SearchState {
         if !self.is_open || key.kind != KeyEventKind::Press {
             return SearchOutcome::Ignored;
         }
+        if let Some(i) = self.content.menu {
+            match key.code {
+                KeyCode::Esc => self.content.menu = None,
+                KeyCode::Up => self.content.menu = Some((i + 2) % 3),
+                KeyCode::Down => self.content.menu = Some((i + 1) % 3),
+                KeyCode::Enter => {
+                    self.content.menu = None;
+                    if let Some(item) = self.selected_item().cloned() {
+                        if i == 2 {
+                            self.content.message = Some(item);
+                            self.close();
+                            return SearchOutcome::Closed;
+                        }
+                        return SearchOutcome::Selected {
+                            target: item.target,
+                            activation: if i == 0 {
+                                Activation::Primary
+                            } else {
+                                Activation::Alternate
+                            },
+                        };
+                    }
+                }
+                _ => {}
+            }
+            return SearchOutcome::Changed;
+        }
+        if ((key.code == KeyCode::Right && key.modifiers.is_empty())
+            || (key.code == KeyCode::F(10) && key.modifiers == KeyModifiers::SHIFT))
+            && self.selected_item().is_some_and(|i| {
+                matches!(
+                    i.category,
+                    Category::Log | Category::Clip | Category::Agents
+                )
+            })
+        {
+            self.content.menu = Some(0);
+            return SearchOutcome::Changed;
+        }
         match key.code {
-            KeyCode::Esc => {
+            KeyCode::Esc | KeyCode::F(10) => {
+                self.content.clear();
                 self.close();
                 return SearchOutcome::Closed;
             }
@@ -339,6 +397,9 @@ impl SearchState {
             {
                 self.query_seq = self.query_seq.wrapping_add(1);
                 self.supplemental.clear();
+                if self.query.len() + ch.len_utf8() > super::text_search::LIMIT {
+                    return SearchOutcome::Changed;
+                }
                 self.query.push(ch);
                 self.selected = 0;
                 self.refresh();
@@ -349,12 +410,17 @@ impl SearchState {
     }
 
     pub(super) fn accept(&mut self, target: Target) {
+        self.content.jump = self
+            .selected_item()
+            .filter(|i| i.category == Category::Log)
+            .cloned();
         self.recents.retain(|old| *old != target);
         self.recents.insert(0, target);
         self.recents.truncate(8);
         self.close();
     }
     pub(super) fn close(&mut self) {
+        self.agents.close();
         self.is_open = false;
         self.palette_session = self.palette_session.wrapping_add(1);
     }
@@ -365,7 +431,7 @@ impl SearchState {
             self.refresh();
         }
     }
-    fn refresh(&mut self) {
+    pub(super) fn refresh(&mut self) {
         let scope = self.tabs.get(self.tab_idx).copied().flatten();
         let empty = self.query.trim().is_empty();
         let action_query = catalog::Query::new(&self.query);
@@ -373,6 +439,15 @@ impl SearchState {
         self.matches = self
             .items
             .iter()
+            .filter(|item| {
+                !item.catalog().is_some_and(|e| {
+                    self.editor_context
+                        && e.addr.name() == "gutter.copy.remote_url"
+                        && e.editor
+                            .as_ref()
+                            .is_none_or(|cmd| cmd.ribbon_path.is_empty())
+                })
+            })
             .filter(|item| scope.is_none_or(|cat| cat == item.category))
             .filter_map(|item| {
                 let (score, highlights) = if item.category == Category::Action && !empty {
@@ -392,6 +467,13 @@ impl SearchState {
                 })
             })
             .collect();
+        if scope.is_none_or(|s| s == Category::Agents) {
+            self.matches.extend(self.agents.rank(&self.query));
+        }
+        if matches!(scope, Some(Category::Log | Category::Clip)) {
+            let _ = self.agents.rank(&self.query);
+        }
+        self.matches.extend(self.content.rank(&self.query, scope));
         let context = self.context;
         let recents = &self.recents;
         let editor = self.editor_context;
@@ -455,94 +537,57 @@ impl SearchState {
     }
 }
 
-fn match_item(item: &Item, tokens: &[&str]) -> Option<(i64, Vec<(usize, usize)>)> {
-    let mut total = 0;
-    let mut highlights = Vec::new();
-    for token in tokens {
-        let title_match = fuzzy(&item.title, token);
-        let mut best = title_match.as_ref().map(|(score, _)| *score + 40);
-        for field in std::iter::once(&item.subtitle).chain(item.aliases.iter()) {
-            if let Some((score, _)) = fuzzy(field, token) {
-                best = Some(best.map_or(score, |old| old.max(score)));
-            }
-        }
-        total += best?;
-        if let Some((_, ranges)) = title_match {
-            highlights.extend(ranges);
-        }
-    }
-    highlights.sort_unstable();
-    highlights.dedup();
-    Some((total, highlights))
-}
-
-/// Unicode-aware subsequence scoring with contiguous and word-boundary rewards.
-/// Lowercase expansions retain source byte offsets (e.g. dotted capital I).
-fn fuzzy(text: &str, query: &str) -> Option<(i64, Vec<(usize, usize)>)> {
-    let needle: Vec<_> = query.chars().flat_map(char::to_lowercase).collect();
-    if needle.is_empty() {
-        return Some((0, Vec::new()));
-    }
-    let mut chars = Vec::new();
-    let mut boundary = true;
-    for (offset, ch) in text.char_indices() {
-        for folded in ch.to_lowercase() {
-            chars.push((folded, offset, offset + ch.len_utf8(), boundary));
-        }
-        boundary = !ch.is_alphanumeric();
-    }
-    // Dynamic programming keeps the strongest path ending at each character;
-    // a greedy subsequence can miss a later contiguous match entirely.
-    type Path = (i64, Vec<(usize, usize)>);
-    let mut previous: Vec<Option<Path>> = vec![None; chars.len()];
-    for (part, wanted) in needle.iter().enumerate() {
-        let mut current: Vec<Option<Path>> = vec![None; chars.len()];
-        let mut best_prefix: Option<Path> = None;
-        for (index, &(ch, start, end, word)) in chars.iter().enumerate() {
-            if ch == *wanted {
-                let reward = 10 + if word { 8 } else { 0 };
-                let candidate = if part == 0 {
-                    Some((reward - index as i64, Vec::new()))
-                } else {
-                    let contiguous = index
-                        .checked_sub(1)
-                        .and_then(|i| previous[i].as_ref())
-                        .map(|(score, path)| (*score + reward + 12, path.clone()));
-                    let gap = best_prefix
-                        .as_ref()
-                        .map(|(score, path)| (*score + reward - index as i64, path.clone()));
-                    match (contiguous, gap) {
-                        (Some(a), Some(b)) => Some(if a.0 >= b.0 { a } else { b }),
-                        (a, b) => a.or(b),
-                    }
-                };
-                current[index] = candidate.map(|(score, mut path)| {
-                    path.push((start, end));
-                    (score, path)
-                });
-            }
-            if let Some((score, path)) = &previous[index] {
-                let adjusted = *score + index as i64;
-                if best_prefix.as_ref().is_none_or(|best| adjusted > best.0) {
-                    best_prefix = Some((adjusted, path.clone()));
-                }
-            }
-        }
-        previous = current;
-    }
-    previous
-        .into_iter()
-        .flatten()
-        .max_by_key(|(score, _)| *score)
-        .map(|(score, mut path)| {
-            path.dedup();
-            (score, path)
-        })
-}
-
+mod matching;
+use matching::*;
 #[cfg(test)]
 #[path = "search_everywhere_tests.rs"]
 mod tests;
 
 #[cfg(test)]
 mod registry_tests;
+
+#[cfg(test)]
+#[test]
+fn ru_t0_log_and_clip_footer_uses_vpravo_without_english_right() {
+    use crate::commands::{
+        tg_i18n::UiLang,
+        tree::tui::theme::{PaletteName, Theme, Tier},
+    };
+    use ratatui_core::{buffer::Buffer, layout::Rect};
+    let mut state = SearchState::default();
+    let id = super::agents_search::Identity {
+        host: "local".into(),
+        worktree: "wt".into(),
+        group: "g".into(),
+        tab: "t".into(),
+        agent: "a1".into(),
+        session: None,
+    };
+    state
+        .content
+        .logs
+        .push(super::search_log::log(id, "s1", 1, "search".into()));
+    state
+        .content
+        .clips
+        .push(super::search_clip::clip(None, None, "search".into()));
+    state.open(Screen::Agents, false, vec![]);
+    for ch in "search".chars() {
+        state.handle(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE));
+    }
+    let t0 = Theme::new(PaletteName::RosePine, Tier::T0);
+    let draw = |state: &SearchState, lang| {
+        let mut buf = Buffer::empty(Rect::new(0, 0, 120, 36));
+        super::search_render::draw(buf.area, &mut buf, state, &t0, lang);
+        buf.content.iter().map(|c| c.symbol()).collect::<String>()
+    };
+    for cat in [Category::Log, Category::Clip] {
+        state.mouse_tab(state.tabs.iter().position(|t| *t == Some(cat)).unwrap());
+        let ru = draw(&state, UiLang::Ru);
+        assert!(
+            ru.contains("Вправо - действия") && !ru.contains("Right:"),
+            "{ru}"
+        );
+        assert!(draw(&state, UiLang::En).contains("Right: actions"));
+    }
+}

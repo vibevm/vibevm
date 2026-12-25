@@ -297,8 +297,14 @@ impl LogScreenState {
                 self.overlay = Some(Overlay::Menu(modals_menu::initial(self, l)))
             }
             (K::Char('n') | K::F(7), M::NONE) => self.say(
-                "Open [6] Branches (F7) to create a branch",
-                "Для создания ветки откройте [6] Ветки (F7)",
+                &format!(
+                    "Open [{}] Branches (F7) to create a branch",
+                    super::super::Screen::Branches.digit()
+                ),
+                &format!(
+                    "Для создания ветки откройте [{}] Ветки (F7)",
+                    super::super::Screen::Branches.digit()
+                ),
             ),
             _ => {}
         }

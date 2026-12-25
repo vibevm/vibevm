@@ -2,6 +2,8 @@
 use super::*;
 pub(super) fn register(b: &mut WorkspaceActionBundle) {
     rows! {b,SCOPE_FILES,"vibe.files";
+        "copy.path","Copy absolute path","Копировать полный путь","Alt+Shift+C",Safe;
+        "copy.rel.path","Copy relative path","Копировать относительный путь","Ctrl+Alt+Shift+C",Safe;
         "compare.branch", "Compare with branch", "Сравнить с веткой", "Alt+B", Safe;
         "compare.revision", "Compare with revision", "Сравнить с ревизией", "Alt+R", Safe;
         "up", "Previous file", "Предыдущий файл", "Up,k", Safe;
@@ -12,7 +14,7 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "page.down", "Next page", "Следующая страница", "PageDown", Safe;
         "open", "Open entry", "Открыть запись", "Enter", Safe;
         "parent", "Parent directory", "Родительский каталог", "Backspace,Ctrl+PageUp", Safe;
-        "home", "Home directory", "Домашний каталог", "~", Safe;
+        "home", "Home directory", "Домашний каталог", "Alt+Home", Safe;
         "pane", "Switch pane", "Сменить панель", "Tab", Safe;
         "swap", "Swap panes", "Поменять панели местами", "Ctrl+U", Safe;
         "sync", "Synchronize opposite pane", "Синхронизировать соседнюю панель", "Alt+I", Safe;
@@ -65,6 +67,9 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "quit", "Exit Files", "Выйти из файлов", "F10,q", Safe;
     }
     rows! {b,SCOPE_MARKDOWN_EDITOR,"vibe.markdown.editor";
+        "copy.with.context","Copy with context","Копировать с контекстом","",Safe;
+        "paste.plain","Paste as plain text","Вставить без форматирования","",Safe;
+        "preview.quote_selection","Quote selection","Цитировать выделение","",Safe;
         "toggle.zen","Toggle Editor Zen","Переключить дзен-режим редактора","F12",Safe;
         "back", "Navigate back", "Назад", "Alt+Left", Safe;
         "forward", "Navigate forward", "Вперёд", "Alt+Right", Safe;

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W2-OBS-SEC title="Process-Table Snapshots, Resource Footprint, and System Boot Identity">
+    <p><W2-OBS-SEC-RULE fact="true" status="impl/work">Coalesced cross-platform process-table snapshots, subtree walks, foreground names, macOS isolated query and physical footprint helpers, and macOS/Windows system boot identity. Today, Linux /proc process-table capture with starttime parsing in the daemon observer and Linux kernel boot ID reads in the worktree lease owner check are wired in production, while TTL snapshot caching, subtree walks, cost tiers, macOS/Windows boot identity, stalled-call isolation, and macOS memory footprint sampling are unbuilt.</W2-OBS-SEC-RULE></p>
+    <W2-OBS-01 title="Coalesced process-table snapshots, cycle-safe subtree walk, and macOS/Windows boot identity" kind="req" key="W2-OBS-01">
+      <p><W2-OBS-01-RULE fact="true" status="impl/work">The process observation API MUST provide TTL-cached, concurrent-coalesced host process-table snapshots returning `(pid, ppid, pgid, tpgid, tty, start-time, stat, command)` across three cost tiers (full, cheap-subtree, and shell-foreground), rejecting empty or malformed strict captures and flagging unreadable `(comm)` argv entries as non-authoritative. Boundary queries specifying a minimum evidence timestamp MUST reject captures whose oldest evidence predates that timestamp as captured before the request and run a fresh after-boundary capture. Subtree enumeration MUST walk parent-to-child links with cycle protection against recycled PIDs, and Linux snapshots MUST enrich controlling-TTY rows with field 22 (`starttime`) from `/proc/&lt;pid&gt;/stat`. System boot identity uses the kernel boot id on Linux, and MUST extend to read `sysctl -n kern.bootsessionuuid` (5 s timeout, 1 KiB output cap) on macOS and derive a memoized boot identity from the `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters\BootId` counter on Windows. Today, the daemon observer captures Linux /proc/&lt;pid&gt;/stat snapshots with field 22 starttime and rejects empty or malformed reads, and vibe-wt reads Linux /proc/sys/kernel/random/boot_id, while three cost tiers, concurrent coalescing, production Cache and descendants wiring, macOS kern.bootsessionuuid, and Windows PrefetchParameters\BootId are unbuilt.</W2-OBS-01-RULE></p>
+      <W2-OBS-01-S1 title="Boundary snapshot rejects stale evidence and subtree walk breaks recycled-PID cycles" kind="scenario" key="W2-OBS-01-S1">
+        <list ordered="false">
+          <item>**WHEN** Request snapshot with minimum evidence timestamp T while cached capture started at `T - 50`; separately run descendant tree walk from root 10 on parent map containing cycle `10 -&gt; 20` and `20 -&gt; 10`.</item>
+          <item>**THEN** Snapshot reader runs an after-boundary capture with capture timestamp `&gt;= T` (or fails with a typed captured-before-request refusal if evidence predates T); descendant walk terminates without looping and returns `[20]`.</item>
+        </list>
+      </W2-OBS-01-S1>
+      <W2-OBS-01-S2 title="Windows and macOS system boot identity formats" kind="scenario" key="W2-OBS-01-S2">
+        <list ordered="false">
+          <item>**WHEN** Read system boot identity on Windows when `PrefetchParameters\BootId` holds integer `42`, and on macOS when `sysctl -n kern.bootsessionuuid` outputs `A1B2C3D4-0000-1111-2222-333344445555`.</item>
+          <item>**THEN** Windows returns a boot identity derived from counter `42`; macOS returns `"A1B2C3D4-0000-1111-2222-333344445555"`.</item>
+        </list>
+      </W2-OBS-01-S2>
+    </W2-OBS-01>
+    <W2-OBS-02 title="In-process process-table snapshots, stalled kernel-call isolation, and macOS memory footprint sampling" kind="req" key="W2-OBS-02">
+      <p><W2-OBS-02-RULE fact="true" status="spec/plan">Process-table snapshots MUST be taken in-process with TTL caching and a monotonic capture-after-request check (rejecting empty captures or captures taken before the request timestamp) rather than over a separate observer wire protocol. Process observation MUST isolate stalled kernel calls (such as FUSE or NFS queries in uninterruptible sleep on macOS) so a stalled kernel call never freezes vibevm or makes the host unkillable. Process-table reads MUST reject mutually exclusive PID and TTY selectors, non-positive PIDs, and non-`/dev` or traversal TTY paths (`../`), and MUST flag the command as incomplete whenever `argv[0]` is empty or `argc` NUL terminators cannot be verified so environment strings never leak into command text. On macOS, physical memory footprint sampling MUST enumerate accessible PIDs and report per-PID `ri_phys_footprint` bytes via `proc_pid_rusage(RUSAGE_INFO_V0)` so the API can aggregate per-terminal and per-agent memory usage for resource display and sorting.</W2-OBS-02-RULE></p>
+      <W2-OBS-02-S2 title="macOS process-table reads reject traversal TTY paths and fail closed on empty argv[0]" kind="scenario" key="W2-OBS-02-S2">
+        <list ordered="false">
+          <item>**WHEN** Query macOS process-table observation with TTY `"../etc/passwd"` or `"/etc/passwd"`; separately inspect a child spawned with empty `argv[0]`.</item>
+          <item>**THEN** Traversal and non-`/dev` TTY queries return null; the empty-`argv[0]` row is flagged command-incomplete and leaks zero environment strings.</item>
+        </list>
+      </W2-OBS-02-S2>
+    </W2-OBS-02>
+  </W2-OBS-SEC>
+</spec>

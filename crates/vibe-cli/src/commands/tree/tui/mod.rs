@@ -26,7 +26,7 @@ mod modes;
 pub(crate) mod render;
 mod row;
 mod search;
-mod snapshot;
+pub(crate) mod snapshot;
 // `pub(crate)` — the `vibe.tree.*` schema + palette/tier mapping is read by the
 // `vibe prefs` settings TUI (PROP-041) so the two surfaces share one theme.
 pub(crate) mod settings;

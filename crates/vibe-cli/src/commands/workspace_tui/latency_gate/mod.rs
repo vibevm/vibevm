@@ -10,3 +10,5 @@ mod syntax_rows;
 mod syntax_rows_tests;
 mod tier1_tests;
 mod tier2_release_tests;
+
+mod w2_panes_gate;

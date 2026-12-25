@@ -28,6 +28,11 @@ pub(super) fn sync_workspace_cache(app: &mut WorkspaceApp) -> bool {
 }
 
 pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
+    app.roster.refresh();
+    app.sync_stage_search();
+    if app.omni.search.is_open() {
+        app.sync_agent_hits();
+    }
     app.sync_blame();
     app.mouse.hits.clear();
     let editing = app.file_edit_open() && app.active != Screen::Settings;
@@ -36,7 +41,9 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
         app.last_draw_skipped_background = editing;
     }
     if editing {
-        app.draw_edit(area, buf);
+        let editor_area = app.draw_adjacent_log(area, buf);
+        app.draw_edit(editor_area, buf);
+        app.draw_pane_origin(editor_area, buf);
     } else {
         if app.active == Screen::Repos {
             app.repos.set_return_hint(
@@ -135,6 +142,9 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
         tui::ui::system::modal::Modal::paint(area, &spec, &app.theme, buf);
     }
     app.draw_blame(area, buf);
+    if app.tree.as_ref().map_or(&app.theme, |t| &t.theme).tier() == tui::theme::Tier::T0 {
+        super::agents_bridge::ascii_chrome(buf);
+    }
 }
 
 pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEvent>> {
@@ -160,6 +170,10 @@ pub(super) fn handle_with_hint(
         return Ok(Control::Changed);
     }
     let action = handle_input(event, hint, app);
+    app.roster.refresh();
+    if app.omni.search.is_open() {
+        app.sync_agent_hits();
+    }
     app.sync_blame();
     if revision != app.user_keymap.revision {
         super::actions_catalog::sync::sync_all_screen_keymaps(app);
@@ -217,6 +231,9 @@ fn handle_input(
         return Ok(app.inspection_only());
     }
     if let Some(result) = app.lifecycle_event(event) {
+        return Ok(result);
+    }
+    if let Some(result) = app.stage_event(event) {
         return Ok(result);
     }
     let double_shift = app.shift.observe(event, std::time::Instant::now());
@@ -423,6 +440,14 @@ fn handle_input(
         }
     }
     let captures = super::shell_dispatch::captures(app);
+    if !app.navigation_open()
+        && !app.is_selector()
+        && let Event::Key(k) = event
+        && k.kind == KeyEventKind::Press
+        && let Some(control) = app.agent_input(*k, captures)
+    {
+        return Ok(control);
+    }
     // Modal editors and search fields retain literal input. Only the command layer uses physical keys.
     let command_event;
     let event = if !captures
@@ -545,6 +570,12 @@ fn handle_input(
                 return Ok(Control::Changed);
             }
             let layout = super::keyboard_modal::resolve_header_screen(app, *key, hint);
+            if layout.is_none()
+                && key.modifiers == KeyModifiers::SHIFT
+                && matches!(key.code, KeyCode::Char('0'..='9'))
+            {
+                return Ok(Control::Changed);
+            }
             let target = app.header_target(layout, action);
             if let Some(target) = target {
                 app.navigate(target, super::NavIntent::Plain);

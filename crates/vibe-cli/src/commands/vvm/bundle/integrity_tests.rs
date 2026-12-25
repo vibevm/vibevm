@@ -82,6 +82,10 @@ fn verified_bundle_installs_all_tools_source_shims_and_force_refresh() {
         std::fs::read(first.home.join("bin").join(JSONSLUG_BINARY_NAME)).unwrap(),
         b"jsonslug"
     );
+    assert_eq!(
+        std::fs::read(first.home.join("bin").join(VIBEMUX_BINARY_NAME)).unwrap(),
+        b"vibemux"
+    );
     assert_eq!(first.record.commit, COMMIT);
     assert_eq!(
         PathBuf::from(first.record.source_path.as_deref().unwrap()),
@@ -131,6 +135,7 @@ fn verified_bundle_installs_all_tools_source_shims_and_force_refresh() {
     assert!(store.shim_dir().join("vibe").is_file());
     assert!(store.shim_dir().join("vibe-index").is_file());
     assert!(store.shim_dir().join("vwt").is_file());
+    assert!(store.shim_dir().join("vibemux").is_file());
     assert!(store.shim_dir().join("jsonslug").is_file());
     assert_eq!(store.active().unwrap().unwrap().instance, 1);
 
@@ -173,7 +178,7 @@ fn verified_bundle_installs_all_tools_source_shims_and_force_refresh() {
 
 #[test]
 fn tampered_immutable_instance_is_never_reused_or_repaired() {
-    for mutation in 0..8 {
+    for mutation in 0..9 {
         let temp = tempfile::tempdir().unwrap();
         let source = source_zip(None);
         let fixture = write_bundle(temp.path(), b"vibe-binary", b"vibe-binary", &source, false);
@@ -190,6 +195,7 @@ fn tampered_immutable_instance_is_never_reused_or_repaired() {
         let tampered = match mutation {
             0 => store.binary_path(&first.record.version_id(), 1),
             1 => store.index_binary_path(&first.record.version_id(), 1),
+            8 => home.join("bin").join(VIBEMUX_BINARY_NAME),
             7 => home.join("bin").join(JSONSLUG_BINARY_NAME),
             6 => store.vwt_binary_path(&first.record.version_id(), 1),
             2 => store.app_proxy_binary_path(&first.record.version_id(), 1),

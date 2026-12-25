@@ -2,13 +2,20 @@
 //! Shared shell for the project tree and repository browser.
 pub(crate) use super::tree::tui::ui::image_view;
 pub(crate) mod actions_catalog;
+mod agents_bridge;
+mod agents_host;
+pub(crate) mod agents_inbox;
+pub(crate) mod agents_nav;
+pub(crate) mod agents_pult;
+pub(crate) mod agents_search;
+pub(crate) mod agents_stage;
 pub(crate) mod branch_tree;
 mod branches;
 mod cache_bridge;
 mod cache_ui;
 mod changes;
 mod chrome;
-mod clipboard;
+pub(crate) mod clipboard;
 pub(crate) mod commit;
 pub(crate) mod compare_ui;
 pub(crate) mod contrib;
@@ -31,10 +38,12 @@ pub(crate) mod repos;
 mod result_view;
 mod return_stack;
 mod runtime_project;
+mod search_clip;
 mod search_everywhere;
 mod search_fts;
 #[cfg(test)]
 mod search_fts_tests;
+mod search_log;
 mod search_providers;
 mod search_render;
 mod search_worktrees;
@@ -53,6 +62,7 @@ mod task_render;
 mod task_runner;
 #[cfg(test)]
 mod tests_cross_nav;
+pub(crate) mod text_search;
 mod tg;
 pub(crate) mod tui_store;
 use super::tg_i18n::{UiLang, current_lang};
@@ -107,6 +117,7 @@ enum TreeOrigin {
 pub(crate) struct WorkspaceApp {
     purpose: Purpose,
     pub active: Screen,
+    roster: agents_bridge::Roster,
     pub(super) user_keymap: actions_catalog::user_keymap::UserKeymapState,
     pub(crate) actions: actions_catalog::WorkspaceActionBundle,
     pub(super) log: log::LogScreenState,
@@ -298,7 +309,8 @@ impl WorkspaceApp {
             tree,
             repos,
             theme,
-            lang: current_lang(),
+            lang: super::tree::tui::settings::ui_prefs::env_ui_lang().unwrap_or_else(current_lang),
+            roster: Default::default(),
             omni: Default::default(),
             flash: None,
             mouse: Default::default(),
@@ -445,6 +457,10 @@ fn launch(mut app: WorkspaceApp) -> Result<Option<SelectorChoice>> {
         app.workspace_worker = tui_store::workspace_worker::WorkspaceWorker::start(layout.root());
         app.update_checkout_index();
     }
+    if app.roster.pult.stage.attach_id.is_some() {
+        app.active = Screen::Agents;
+        app.roster.inbox_active = false;
+    }
     let result = run_terminal(&mut app, store.as_ref());
     if let Some(worker) = app.workspace_worker.take() {
         worker.shutdown_bounded(Duration::from_millis(250));
@@ -559,3 +575,9 @@ mod w1c_syntax_session_tests;
 #[cfg(test)]
 #[path = "w6_premerge_tests.rs"]
 mod w6_premerge_tests;
+
+pub(crate) fn attach_terminal(id: String) -> Result<()> {
+    let mut app = WorkspaceApp::new(Screen::Agents, None, std::env::current_dir()?, None, false);
+    app.roster.pult.stage.attach_id = Some(id);
+    launch(app).map(|_| ())
+}

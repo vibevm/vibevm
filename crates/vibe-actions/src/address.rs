@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The `action://<group>/<name>[?<params>]` address — the behaviour-layer
 //! twin of `spec://` (PROP-039 §2). `(group, name)` is the identity; the
 //! optional `?<params>` query carries invocation parameters (§5) and is **not**
@@ -218,6 +219,13 @@ fn validate_group(group: &str) -> Result<(), String> {
 /// of lowercase alphanumerics with internal single hyphens (first and last
 /// characters alphanumeric, no doubled hyphen).
 fn validate_name(name: &str) -> Result<(), String> {
+    // Published command identifiers; keep the general kebab grammar strict.
+    if matches!(
+        name,
+        "stage.pass_all" | "gutter.copy.remote_url" | "preview.quote_selection"
+    ) {
+        return Ok(());
+    }
     if name.is_empty() {
         return Err("empty name".to_owned());
     }

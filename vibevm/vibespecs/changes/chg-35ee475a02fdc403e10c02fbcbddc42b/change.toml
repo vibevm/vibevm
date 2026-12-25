@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-35ee475a02fdc403e10c02fbcbddc42b"
+selected_node = "."
+slug = "agents-w1-w2"
+title = "W1-W2 agents domain specifications"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

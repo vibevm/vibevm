@@ -140,14 +140,36 @@ fn legacy_is_read_only_and_cli_secrets_are_outside_store() {
 fn unsafe_paths_and_ancestors_are_rejected_without_writes() {
     let (temporary, store) = fixture();
     let outside = temporary.path().join("outside");
+    // Path::join normalizes dot components on Windows verbatim drives.
+    let literal = |suffix: &str| {
+        let mut path = store.root().into_os_string();
+        path.push(suffix);
+        std::path::PathBuf::from(path)
+    };
     for path in [
         outside.clone(),
         store.root(),
-        store.root().join("../escape"),
-        store.root().join("./state.toml"),
+        literal("/../escape"),
+        literal(r"\..\escape"),
+        literal("/./state.toml"),
+        literal(r"\.\state.toml"),
+        literal(r"/dir\../escape"),
+        literal(r"\dir/.\state.toml"),
     ] {
-        assert!(store.write_bytes(&path, b"no").is_err());
-        assert!(store.read_bytes(&path).is_err());
+        assert!(store.write_bytes(&path, b"no").is_err(), "write {path:?}");
+        assert!(store.read_bytes(&path).is_err(), "read {path:?}");
+    }
+    for path in [
+        r"\\server\share\tui\state.toml",
+        r"\\?\UNC\server\share\tui\state.toml",
+        r"\\.\C:\tui\state.toml",
+        r"\\?\opaque\state.toml",
+        "//server/share/tui/state.toml",
+    ] {
+        assert!(
+            super::filesystem::validate_path(Path::new(path)).is_err(),
+            "{path:?}"
+        );
     }
     let relative = TuiStoreLayout::from_settings_dir("relative");
     assert!(relative.write_bytes(&relative.shell_file(), b"no").is_err());

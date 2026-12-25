@@ -1,0 +1,34 @@
+{
+  "slug": "edit-loop",
+  "expected": "WR",
+  "seed": 5,
+  "steps": [
+    {
+      "op": "call",
+      "action": "read-file",
+      "args": {
+        "file_path": "stand.txt"
+      }
+    },
+    {
+      "op": "call",
+      "action": "edit-file",
+      "args": {
+        "file_path": "stand.txt",
+        "old_string": "before",
+        "new_string": "after"
+      }
+    },
+    {
+      "op": "call",
+      "action": "run-command",
+      "args": {
+        "command": "grep -q after stand.txt"
+      }
+    },
+    {
+      "op": "text",
+      "text": "Edit and checks finished."
+    }
+  ]
+}

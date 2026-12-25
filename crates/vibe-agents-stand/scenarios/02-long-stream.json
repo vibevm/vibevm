@@ -1,0 +1,13 @@
+{
+  "slug": "long-stream",
+  "expected": "WI",
+  "seed": 2,
+  "steps": [
+    {
+      "op": "text",
+      "text": "still working. ",
+      "repeat": 400,
+      "rate": 100
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W2-RCH title="Keyed-Row Rebuildable SQLite Cache">
+    <p><W2-RCH-RULE fact="true" status="spec/plan">Rebuildable keyed-row SQLite WAL cache extending vibevm's whole-document SQLite WAL storage with ordered per-key differential row writes and addressed patches with `data_version` reconciliation, schema-version mismatch drop-and-rebuild, single-attempt corruption rebuild, and non-fatal unavailable load fallback.</W2-RCH-RULE></p>
+    <W2-RCH-01 title="Ordered keyed-row differential saves, addressed patches, and external-writer reconciliation" kind="req" key="W2-RCH-01">
+      <p><W2-RCH-01-RULE fact="true" status="spec/plan">Rebuildable ordered JSON collections MUST persist one row per key with its sequence number and value, plus a metadata table, in an owner-hardened (`0700` directory, `0600` database/WAL/SHM files on POSIX; user ACLs on Windows) SQLite WAL database configured with `synchronous = NORMAL`, `auto_vacuum = INCREMENTAL`, `journal_size_limit = 8388608`, and a short bounded `busy_timeout` (default `25` ms). Full saves and addressed patches (with optional key reinsertion moving updated keys to the tail) MUST compare SHA-256 value digests and sequence numbers against the cached baseline under `BEGIN IMMEDIATE` and upsert/delete only changed rows. Before applying a patch, the cache MUST verify SQLite `data_version`: if another connection committed since the cached baseline, it MUST reload the baseline and reconcile via the full-row supplier; on any commit error (including `SQLITE_BUSY`), it MUST roll back, invalidate `data_version`, and leave the in-memory baseline unchanged so the caller's retry is exact.</W2-RCH-01-RULE></p>
+      <W2-RCH-01-S1 title="Addressed patch preserves baseline on busy lock, honors reinsert order, and reconciles external writer" kind="scenario" key="W2-RCH-01-S1">
+        <list ordered="false">
+          <item>**WHEN** Cache holds `[("a","A"), ("b","B"), ("c","C")]` with a zero busy timeout. (a) External connection holds `BEGIN IMMEDIATE` while caller invokes an addressed patch updating `"a"` to `"A2"`, deleting `"c"`, and reinserting `"a"` at the tail; (b) lock rolls back and caller retries the same addressed patch; (c) another connection writes `[("foreign","Foreign")]` and caller invokes an addressed patch updating `"a"` to `"A2"` whose full-row supplier returns `[("b","B"), ("a","A2")]`.</item>
+          <item>**THEN** (a) Fails without advancing baseline; (b) succeeds without calling the full-row supplier, producing order `["B", "A2"]`; (c) detects `data_version` mismatch, invokes the full-row supplier once, and reconciles stored rows to `["B", "A2"]`.</item>
+        </list>
+      </W2-RCH-01-S1>
+      <W2-RCH-01-S2 title="Interleaved connections commit exact latest rows without stale-baseline drift" kind="scenario" key="W2-RCH-01-S2">
+        <list ordered="false">
+          <item>**WHEN** Connections `first` and `second` open the same row cache; `first` writes `[a1, b1]`, `second` writes `[a1, b1]`, `first` writes `[a2, b1]`, then `second` writes `[a1, b2]`.</item>
+          <item>**THEN** Reloading the cache returns exact rows `["a1", "b2"]` because `second` detects the `data_version` change from `first` before planning its diff.</item>
+        </list>
+      </W2-RCH-01-S2>
+    </W2-RCH-01>
+    <W2-RCH-02 title="Schema-version mismatch drop-and-rebuild, single-attempt corruption recovery, and non-fatal unavailable load" kind="req" key="W2-RCH-02">
+      <p><W2-RCH-02-RULE fact="true" status="spec/plan">On writable open, if an existing metadata table lacks a stored schema version equal to the requested integer version, the cache MUST close, verify no background checkpoint pins the file, unlink the database and all sidecars (`-wal`, `-shm`, `-journal`), and create a fresh schema rather than dropping tables in place; read-only startup load encountering a mismatched schema version MUST return empty rows non-fatally. On corruption (`SQLITE_CORRUPT`, `SQLITE_NOTADB`, malformed disk image) during open, streaming load, write, or addressed patch, the cache MUST perform at most one fail-fast unlink-and-rebuild (throwing `SQLITE_BUSY` if a background checkpoint holds the file) and re-seed every authoritative row via the full-row supplier on patch rebuild, throwing immediately if the rebuilt file also fails. Non-corrupt read failures (such as an exclusive lock or unreadable permissions) MUST return a typed unavailable result carrying the error without throwing or crashing startup.</W2-RCH-02-RULE></p>
+      <W2-RCH-02-S1 title="Corrupt row page triggers single rebuild and full authoritative re-seed on patch" kind="scenario" key="W2-RCH-02-S1">
+        <list ordered="false">
+          <item>**WHEN** Cache holds `[("a","Kept"), ("b","Before")]`; 4 bytes of value 255 are written over the row table's root page; caller invokes a patch updating `"b"` to `"Updated"` with full-row supplier `[("a","Kept"), ("b","Updated")]`.</item>
+          <item>**THEN** Cache detects corruption, unlinks database and sidecars once, recreates schema, invokes the full-row supplier to write every authoritative row, and subsequent reload returns `["Kept", "Updated"]`.</item>
+        </list>
+      </W2-RCH-02-S1>
+      <W2-RCH-02-S2 title="Exclusive lock returns unavailable non-fatally and stale schema version rebuilds cleanly" kind="scenario" key="W2-RCH-02-S2">
+        <list ordered="false">
+          <item>**WHEN** (a) External connection holds `locking_mode = EXCLUSIVE` + `BEGIN EXCLUSIVE` on cache DB while caller invokes load with a zero busy timeout; (b) cache DB has stored schema version 1 and is opened for schema version 2.</item>
+          <item>**THEN** (a) Load returns a typed unavailable result carrying the error without throwing; (b) read-only load returns an empty row set and writable open unlinks DB and sidecars and initializes a clean schema at version 2.</item>
+        </list>
+      </W2-RCH-02-S2>
+    </W2-RCH-02>
+  </W2-RCH>
+</spec>

@@ -1,0 +1,19 @@
+{
+  "slug": "permission-session",
+  "expected": "WAWI",
+  "seed": 14,
+  "steps": [
+    {
+      "op": "call",
+      "action": "run-command",
+      "args": {
+        "command": "printf approved > stand-approved.txt"
+      },
+      "branches": {
+        "approved": "Approved.",
+        "denied": "Permission denied.",
+        "error": "Command failed."
+      }
+    }
+  ]
+}

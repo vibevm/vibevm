@@ -442,6 +442,9 @@ fn injection_preserves_clipboard_and_editing() {
             let active = matches!(
                 c.action.rsplit('/').next().unwrap(),
                 "paste"
+                    | "copy.with.context"
+                    | "paste.plain"
+                    | "preview.quote_selection"
                     | "cut"
                     | "copy"
                     | "undo"

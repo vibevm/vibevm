@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <DESKTOP title="Desktop layers (§6.8)">
+    <p>Dependencies point downward only. In UI-free vibe-mux, (1) applications and surfaces own PTYs and terminal snapshots, (2) the display server and protocol own sessions, windows, panes and the command bus, and (3) the window manager computes policy without I/O. In vibemux, (4) the compositor draws per-client frames without model mutation, (5) the graphical shell uses vibe-tui-kit over immutable snapshots and emits BusCommands, (6) input routes shell actions, commands or pane bytes, (7) services integrate settings and the application catalog without PTY access, and (8) outputs and clients wire terminal and CLI drivers without layout logic. Enforce boundaries with Cargo and AST import tests.</p>
+  </DESKTOP>
+</spec>

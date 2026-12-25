@@ -1,0 +1,461 @@
+#![deny(unsafe_code)]
+use super::*;
+use crate::commands::workspace_tui::agents_stage::settings::Settings;
+use toml::{Table, Value as V};
+use vibe_settings::portable::LayerFile;
+pub(super) struct Preferences {
+    layers: Vec<LayerFile>,
+    before: Table,
+    grants: BTreeSet<String>,
+    delivery: Table,
+}
+fn values(s: &Settings) -> Table {
+    let mut t = Table::new();
+    t.insert(
+        "keepAwake".into(),
+        V::String(
+            match s.awake {
+                1 => "while-working",
+                2 => "always",
+                _ => "off",
+            }
+            .into(),
+        ),
+    );
+    for (k, v) in [
+        ("closeGuard", s.guard),
+        ("keepDisplayOn", s.screen),
+        ("copyOnSelect", s.copy_on_select),
+        ("trimGutter", s.trim),
+        ("rightClickPaste", s.right),
+        ("middleClickPaste", s.middle),
+        ("focusFollowsMouse", s.follow),
+        ("cursorBlink", s.appearance.blink),
+    ] {
+        t.insert(k.into(), V::Boolean(v));
+    }
+    for (k, v) in [
+        ("scrollback", s.scrollback),
+        ("scrollSpeed", s.speed),
+        ("terminalLimit", s.limit),
+        (
+            "inactiveDim",
+            if s.appearance.inactive_dim { 20 } else { 0 },
+        ),
+    ] {
+        t.insert(k.into(), V::Integer(v as i64));
+    }
+    t.insert(
+        "hibernation".into(),
+        if s.sleep == 0 {
+            V::String("off".into())
+        } else {
+            V::Integer(s.sleep as i64)
+        },
+    );
+    t.insert(
+        "shell".into(),
+        V::String(if s.shell.is_empty() {
+            "default".into()
+        } else {
+            s.shell.clone()
+        }),
+    );
+    t.insert(
+        "cursorStyle".into(),
+        V::String(
+            match s.appearance.cursor {
+                3 | 4 => "underline",
+                5 | 6 => "bar",
+                _ => "block",
+            }
+            .into(),
+        ),
+    );
+    t
+}
+impl Preferences {
+    pub fn open(app: &mut WorkspaceApp) -> Result<Self> {
+        let state = crate::commands::agents::state_dir()?;
+        let global = vibe_core::settings::settings_dir();
+        let selector = app.is_selector();
+        Self::open_stage(
+            &mut app.roster.pult.stage,
+            &app.root,
+            selector,
+            global.as_deref(),
+            &state,
+        )
+    }
+    fn open_stage(
+        stage: &mut crate::commands::workspace_tui::agents_stage::Stage,
+        root: &std::path::Path,
+        selector: bool,
+        global: Option<&std::path::Path>,
+        state: &std::path::Path,
+    ) -> Result<Self> {
+        let mut layers = vec![];
+        if !selector && let Some(global) = global {
+            for (name, path) in [
+                ("user", global.join("settings.toml")),
+                ("repository", root.join(".vibe/settings.toml")),
+                ("local", root.join(".vibe/settings.local.toml")),
+            ] {
+                layers.push(LayerFile::open(
+                    path,
+                    state.join(format!("{name}.pending.toml")),
+                )?);
+            }
+        }
+        let mut projection = vibe_settings::agents::AgentSettings::default();
+        if layers.len() == 3 {
+            let raw = vibe_settings::loader::load_all(
+                &layers[0].status().path,
+                &layers[1].status().path,
+                &layers[2].status().path,
+            )?;
+            projection =
+                vibe_settings::agents::AgentSettings::resolve(&raw).map_err(anyhow::Error::msg)?;
+        }
+        stage.slots = projection.presets;
+        stage.pocket = if selector {
+            vibe_agents::transfer::KarmanStore::new(projection.ring_capacity)
+        } else {
+            open_karman(state, projection.ring_capacity)
+        };
+        let s = &mut stage.settings;
+        s.grants = projection.osc52_allow_providers;
+        s.settle = projection.settle_ms;
+        s.threshold = projection.large_text_threshold_bytes;
+        s.ring = projection.ring_capacity;
+        s.policy = projection.osc52_policy as usize;
+        s.click = projection.click_mode as usize;
+        s.load_link_preview = projection.load_link_preview;
+        let t = LayerFile::resolve(&layers.iter().collect::<Vec<_>>());
+        for (k, v) in [
+            ("closeGuard", &mut s.guard),
+            ("copyOnSelect", &mut s.copy_on_select),
+            ("trimGutter", &mut s.trim),
+            ("rightClickPaste", &mut s.right),
+            ("middleClickPaste", &mut s.middle),
+            ("focusFollowsMouse", &mut s.follow),
+            ("cursorBlink", &mut s.appearance.blink),
+        ] {
+            if let Some(b) = t[k].as_bool() {
+                *v = b;
+            }
+        }
+        for (k, v) in [
+            ("scrollback", &mut s.scrollback),
+            ("scrollSpeed", &mut s.speed),
+            ("terminalLimit", &mut s.limit),
+            ("hibernation", &mut s.sleep),
+        ] {
+            if let Some(n) = t[k].as_integer() {
+                *v = n as usize;
+            }
+        }
+        s.shell = t["shell"].as_str().unwrap_or_default().into();
+        s.awake = awake(t.get("keepAwake"));
+        s.screen = t.get("keepDisplayOn").and_then(V::as_bool).unwrap_or(false);
+        s.appearance.inactive_dim = t["inactiveDim"].as_integer() != Some(0);
+        s.appearance.cursor = match t["cursorStyle"].as_str() {
+            Some("bar") => 6,
+            Some("underline") => 4,
+            _ => 2,
+        };
+        Ok(Self {
+            layers,
+            before: values(s),
+            grants: s.grants.clone(),
+            delivery: delivery(s),
+        })
+    }
+    pub fn save(&mut self, s: &Settings) -> Result<()> {
+        if s.grants != self.grants
+            && let Some(local) = self.layers.get_mut(2)
+        {
+            local.set(
+                "osc52_allow_providers",
+                V::Array(s.grants.iter().cloned().map(V::String).collect()),
+            )?;
+            self.grants.clone_from(&s.grants);
+        }
+        let current = values(s);
+        let next = delivery(s);
+        if let Some(layer) = self.layers.first_mut() {
+            for (key, value) in &next {
+                if self.delivery.get(key) != Some(value) {
+                    let mut merged = value.clone();
+                    if let Some(new) = merged.as_table_mut() {
+                        let raw = vibe_settings::loader::load_layer(&layer.status().path)?;
+                        if let Some(prev) = raw
+                            .get("agents")
+                            .and_then(|v| v.get(key))
+                            .and_then(V::as_table)
+                        {
+                            for (k, v) in prev {
+                                if !new.contains_key(k) {
+                                    new.insert(k.clone(), v.clone());
+                                }
+                            }
+                        }
+                    }
+                    layer.set(key, merged)?;
+                }
+            }
+        }
+        self.delivery = next;
+        if let Some(layer) = self.layers.first_mut() {
+            for (k, v) in &current {
+                if self.before.get(k) != Some(v) {
+                    layer.set(k, v.clone())?;
+                }
+            }
+        }
+        self.before = current;
+        Ok(())
+    }
+    pub fn messages(&self) -> Vec<String> {
+        self.layers
+            .iter()
+            .flat_map(|l| l.status().messages())
+            .collect()
+    }
+}
+
+fn delivery(s: &Settings) -> Table {
+    Table::from_iter([
+        (
+            "osc52_policy".into(),
+            V::String(["ask", "allow", "deny"][s.policy.min(2)].into()),
+        ),
+        (
+            "delivery".into(),
+            V::Table(Table::from_iter([(
+                "large_text_threshold_bytes".into(),
+                V::Integer(s.threshold as i64),
+            )])),
+        ),
+        (
+            "links".into(),
+            V::Table(Table::from_iter([
+                (
+                    "click_mode".into(),
+                    V::String(["menu", "open", "none"][s.click.min(2)].into()),
+                ),
+                ("load_preview".into(), V::Boolean(s.load_link_preview)),
+            ])),
+        ),
+        (
+            "karman".into(),
+            V::Table(Table::from_iter([(
+                "ring_capacity".into(),
+                V::Integer(s.ring as i64),
+            )])),
+        ),
+    ])
+}
+
+fn awake(v: Option<&V>) -> usize {
+    match v.and_then(V::as_str) {
+        Some("always") => 2,
+        Some("while-working") => 1,
+        _ => usize::from(v.and_then(V::as_bool) == Some(true)),
+    }
+}
+
+pub(super) fn open_karman(
+    state: &std::path::Path,
+    capacity: usize,
+) -> vibe_agents::transfer::KarmanStore {
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    if builder.recursive(true).create(state).is_ok()
+        && let Ok(store) =
+            vibe_agents::transfer::KarmanStore::open_persisted(state.join("karman.json"))
+    {
+        return store;
+    }
+    vibe_agents::transfer::KarmanStore::new(capacity)
+}
+
+pub(super) fn to_wire_preset(
+    p: &vibe_settings::agents::Preset,
+) -> vibe_agents::transfer::presets::Preset {
+    use vibe_agents::transfer::presets as w;
+    use vibe_settings::agents as s;
+    w::Preset {
+        slot: w::slot_key(p.slot).unwrap_or(p.slot),
+        id: p.id.clone(),
+        label: p.label.clone(),
+        text: p.text.clone(),
+        kind: match p.kind {
+            s::Kind::ShellCommand => w::Kind::ShellCommand,
+            s::Kind::AgentPrompt => w::Kind::AgentPrompt,
+        },
+        scope: match &p.scope {
+            s::PresetScope::Global => w::Scope::Global,
+            s::PresetScope::Project {
+                repo_id,
+                folder_name,
+            } => w::Scope::Project {
+                repo_id: repo_id.clone(),
+                folder_name: folder_name.clone(),
+            },
+        },
+        enter: p.enter(),
+        origin: match p.origin {
+            s::Origin::User => w::Origin::User,
+            s::Origin::Project => w::Origin::Project,
+        },
+    }
+}
+
+pub(super) fn from_wire_preset(
+    p: vibe_agents::transfer::presets::Preset,
+) -> vibe_settings::agents::Preset {
+    use vibe_agents::transfer::presets as w;
+    use vibe_settings::agents as s;
+    s::Preset {
+        slot: p.slot,
+        id: p.id,
+        label: p.label,
+        kind: match p.kind {
+            w::Kind::ShellCommand => s::Kind::ShellCommand,
+            w::Kind::AgentPrompt => s::Kind::AgentPrompt,
+        },
+        text: p.text,
+        scope: match p.scope {
+            w::Scope::Global => s::PresetScope::Global,
+            w::Scope::Project {
+                repo_id,
+                folder_name,
+            } => s::PresetScope::Project {
+                repo_id,
+                folder_name,
+            },
+        },
+        enter: Some(p.enter),
+        origin: match p.origin {
+            w::Origin::User => s::Origin::User,
+            w::Origin::Project => s::Origin::Project,
+        },
+    }
+}
+
+#[test]
+fn power_survives_layer_reopen() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let open = || {
+        LayerFile::open(
+            dir.path().join("settings.toml"),
+            dir.path().join("pending.toml"),
+        )
+    };
+    let mut settings = Settings::default();
+    let mut prefs = Preferences {
+        layers: vec![open()?],
+        before: values(&settings),
+        grants: settings.grants.clone(),
+        delivery: delivery(&settings),
+    };
+    settings.awake = 2;
+    settings.screen = true;
+    prefs.save(&settings)?;
+    drop(prefs);
+    let table = LayerFile::resolve(&[&open()?]);
+    assert_eq!(table["keepAwake"].as_str(), Some("always"));
+    assert_eq!(awake(table.get("keepAwake")), 2);
+    assert_eq!(table["keepDisplayOn"].as_bool(), Some(true));
+    Ok(())
+}
+
+#[test]
+fn power_roundtrip() {
+    for i in 0..3 {
+        let mut settings = Settings::default();
+        settings.awake = i;
+        settings.screen = true;
+        let t = values(&settings);
+        assert_eq!(awake(t.get("keepAwake")), i);
+        assert_eq!(t["keepDisplayOn"].as_bool(), Some(true));
+    }
+    for b in [true, false] {
+        assert_eq!(awake(Some(&V::Boolean(b))), usize::from(b));
+    }
+}
+
+#[test]
+fn persisted_karman_and_preset_wire_roundtrip() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut first = open_karman(dir.path(), 50);
+    assert!(
+        first
+            .capture(Fragment::output("shared item", None, Provenance::default()))
+            .unwrap()
+    );
+    let second = open_karman(dir.path(), 50);
+    let items: Vec<_> = second.search(None, None, "").collect();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].text, "shared item");
+
+    let wire = vibe_agents::transfer::presets::Preset {
+        slot: 'й',
+        id: "check".into(),
+        label: "Verify".into(),
+        text: "cargo check".into(),
+        kind: vibe_agents::transfer::presets::Kind::AgentPrompt,
+        scope: vibe_agents::transfer::presets::Scope::Global,
+        enter: true,
+        origin: vibe_agents::transfer::presets::Origin::User,
+    };
+    let local = from_wire_preset(wire.clone());
+    assert_eq!(to_wire_preset(&local), wire);
+    Ok(())
+}
+
+#[test]
+fn load_link_preview_saves_under_links_and_survives_reopen() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let global = dir.path().join("global");
+    let repo = dir.path().join("repo");
+    let state = dir.path().join("state");
+    std::fs::create_dir_all(&global)?;
+    std::fs::create_dir_all(repo.join(".vibe"))?;
+    std::fs::create_dir_all(&state)?;
+
+    let mut stage = crate::commands::workspace_tui::agents_stage::Stage::default();
+    let mut prefs = Preferences::open_stage(&mut stage, &repo, false, Some(&global), &state)?;
+    assert!(stage.settings.load_link_preview);
+
+    stage.settings.load_link_preview = false;
+    prefs.save(&stage.settings)?;
+    drop(prefs);
+
+    let raw = vibe_settings::loader::load_layer(&global.join("settings.toml"))?;
+    assert_eq!(
+        raw.get("agents")
+            .and_then(|a| a.get("links"))
+            .and_then(|l| l.get("load_preview"))
+            .and_then(V::as_bool),
+        Some(false)
+    );
+    assert_eq!(
+        raw.get("agents")
+            .and_then(|a| a.get("links"))
+            .and_then(|l| l.get("click_mode"))
+            .and_then(V::as_str),
+        Some("menu")
+    );
+
+    let mut reopened = crate::commands::workspace_tui::agents_stage::Stage::default();
+    assert!(reopened.settings.load_link_preview);
+    let _prefs = Preferences::open_stage(&mut reopened, &repo, false, Some(&global), &state)?;
+    assert!(!reopened.settings.load_link_preview);
+    Ok(())
+}

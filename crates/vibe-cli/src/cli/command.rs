@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Top-level command grammar, exported through the existing cli module.
 specmark::scope!("spec://org.vibevm.core/vibevm/VIBEVM-SPEC#command-summary");
 use super::*;
@@ -89,6 +90,9 @@ pub enum Command {
     /// installers (PROP-064): list, presets, use, add, remove.
     #[command(display_order = grouped_help::INTEGRATIONS)]
     Agent(AgentArgs),
+    /// Inspect live coding sessions, manage hooks and mark inbox items.
+    #[command(display_order = grouped_help::INTEGRATIONS)]
+    Agents(crate::commands::agents::Args),
 
     /// Run the default lifecycle through agentic creation.
     #[command(display_order = grouped_help::AUTHORING)]

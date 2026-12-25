@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W4-CPATH title="Read-only CLI PATH diagnostic reporting">
+    <p><W4-CPATH-RULE fact="true" status="spec/plan">Read-only `vibe agents doctor` PATH diagnostics alongside vibevm's `write_shims` and `vibe self doctor --fix`, covering local login shells and running Windows WSL distributions without waking stopped distributions (no separate PATH registration setting and no standalone PATH installer).</W4-CPATH-RULE></p>
+    <W4-CPATH-001 title="Read-only `vibe agents doctor` PATH diagnostic reporting (no separate PATH registration setting)" kind="req" key="W4-CPATH-001">
+      <p><W4-CPATH-001-RULE fact="true" status="spec/plan">Because vibe agents (`vibe agents`) is a subcommand of `vibe` and `vibe` is already placed on PATH by vibevm's own installation (`vibe self env` and shims), there is no separate setting for registering the CLI on PATH and no standalone PATH installer. `vibe agents doctor` MUST inspect whether an external login shell can resolve `vibe` on PATH: when missing or shadowed by a conflicting non-vibevm binary, `vibe agents doctor` reports the condition read-only and prints vibevm's existing `vibe self env` instruction without modifying any shell profile or system binary directory.</W4-CPATH-001-RULE></p>
+      <W4-CPATH-001-S1 title="`vibe agents doctor` reports missing or shadowed `vibe` on external PATH without mutating shell profiles" kind="scenario" key="W4-CPATH-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Run `vibe agents doctor` when an external login shell's PATH (a) lacks `vibe`; (b) finds an unrelated binary named `vibe` ahead of vibevm</item>
+          <item>**THEN** (a) Reports `vibe` missing from external shell PATH and prints the `vibe self env` setup instruction while modifying zero shell profiles; (b) Reports the conflicting path read-only without deleting or overwriting the third-party file.</item>
+        </list>
+      </W4-CPATH-001-S1>
+    </W4-CPATH-001>
+    <W4-CPATH-005 title="Read-only `vibe agents doctor` WSL PATH diagnostic report without waking stopped distributions" kind="req" key="W4-CPATH-005">
+      <p><W4-CPATH-005-RULE fact="true" status="spec/plan">On Windows, `vibe agents doctor` reports read-only whether `vibe` is reachable on a running WSL distribution's login PATH without installing a separate wrapper, following symlinks, or modifying files, reporting an unknown PATH status if the login shell PATH cannot be read and surfacing a retryable unreachable note if a booting distribution times out rather than recording a permanent failure. Background checks MUST NEVER wake a stopped WSL distribution.</W4-CPATH-005-RULE></p>
+      <W4-CPATH-005-S1 title="`vibe agents doctor` reports booting-WSL timeout or unreadable login PATH without waking stopped distros" kind="scenario" key="W4-CPATH-005-S1">
+        <list ordered="false">
+          <item>**WHEN** On Windows, run `vibe agents doctor` when (a) WSL distro `Ubuntu` is stopped; (b) `Ubuntu` is booting and its probe times out; (c) `Ubuntu` is running but the login shell PATH probe fails</item>
+          <item>**THEN** (a) Does not wake `Ubuntu` and writes zero files; (b) Surfaces a retryable unreachable diagnostic note without recording a permanent failure or writing files; (c) Reports unknown PATH configuration with a read-only diagnostic note stating WSL's login PATH could not be read.</item>
+        </list>
+      </W4-CPATH-005-S1>
+    </W4-CPATH-005>
+  </W4-CPATH>
+</spec>

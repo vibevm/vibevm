@@ -54,16 +54,19 @@ fn render_impl(
         let enabled = !gate.pin_required || !pin.is_empty();
         let description = rows.join("\n");
         let mut blocks = vec![ModalBlock::Paragraph(&description)];
+        let note;
         if gate.pin_required {
             blocks.push(ModalBlock::Fields(vec![FormField {
                 placeholder: lang.tr("Required", "Обязателен"),
                 ..field("PIN", &pin, true)
             }]));
         } else if runner.remote_ssh {
-            blocks.push(ModalBlock::Note(lang.tr(
-                "SSH: configure a Write-PIN in [5] Network",
-                "SSH: настройте PIN записи в [5] Сеть",
-            )));
+            note = format!(
+                "SSH: {} {}",
+                lang.tr("configure a Write-PIN in", "настройте PIN записи в"),
+                super::Screen::Network.numbered(lang)
+            );
+            blocks.push(ModalBlock::Note(&note));
         }
         let mut hint_entries = vec![
             hint("Tab", lang.tr("Switch", "Сменить")),

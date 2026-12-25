@@ -1,0 +1,449 @@
+#![deny(unsafe_code)]
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A04-hooks#install");
+use super::{server::Endpoint, win_hook::Environment, *};
+use Tier1Agent::*;
+use serde_json::{Value, json};
+use std::{
+    path::PathBuf,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+fn command(p: Tier1Agent) -> String {
+    if cfg!(windows) {
+        win_hook::guard("vibe", p).expect("fixed program")
+    } else {
+        format!("vibe agents hook-emit {}", p.slug())
+    }
+}
+fn settings(p: Tier1Agent) -> Value {
+    let mut v = json!({"hooks":{}});
+    let names = match p {
+        Claude => {
+            "SessionStart UserPromptSubmit PreToolUse PermissionRequest PostToolUse PostToolUseFailure Stop StopFailure SubagentStart SubagentStop SessionEnd Notification Elicitation ElicitationResult PostCompact"
+        }
+        Codex => {
+            "SessionStart UserPromptSubmit PreToolUse PermissionRequest PostToolUse Stop SubagentStart SubagentStop"
+        }
+        Agy => "PreInvocation PostInvocation PreToolUse PostToolUse Stop",
+        Hermes => {
+            "on_session_start on_session_end on_session_reset pre_llm_call post_llm_call pre_tool_call post_tool_call pre_approval_request post_approval_response"
+        }
+        _ => "SessionStart UserPromptSubmit PreToolUse PermissionRequest PostToolUse Stop",
+    };
+    for name in names.split_whitespace() {
+        v["hooks"][name] = json!([{"matcher":"","hooks":[{"type":"command","command":command(p)}]}])
+    }
+    v
+}
+fn extension(p: Tier1Agent) -> String {
+    let body = if p == Pi {
+        r#"export default function(v) {
+ for (const name of ['session_start','before_agent_start','agent_start','tool_call','tool_execution_start','tool_execution_end','message_end','agent_end','model_select','subagents_update']) {
+  v.on(name, async (event, ctx) => {try {send({...event,hook_event_name:name,tool_name:event.toolName,session_id:ctx.sessionManager.getSessionId(),session_file:ctx.sessionManager.getSessionFile()})} catch {}})
+ }
+}"#
+    } else {
+        r#"export const VibeStatus = async () => ({event: async ({event}) => {
+ const name = {'session.created':'SessionStart','session.idle':'SessionIdle','session.busy':'SessionBusy','permission.asked':'PermissionRequest','message.part.updated':'MessagePart'}[event.type];
+ const p=event.properties; if(name) send({...p,...p.part,sessionID:p.sessionID??p.info?.id??p.part?.sessionID,hook_event_name:name});
+}})"#
+    };
+    format!(
+        r#"// vibe-managed-status-v1
+import {{spawn}} from 'node:child_process';
+function send(payload) {{
+ if(!process.env.VIBE_AGENT_HOOK_ENDPOINT) return;
+ try {{const data=JSON.stringify(payload); const proc=spawn('vibe',['agents','hook-emit','{}'],{{stdio:['pipe','ignore','ignore']}}); proc.on('error',()=>{{}}); proc.stdin.on('error',()=>{{}}); proc.stdin.end(data)}} catch {{}}
+}}
+{body}
+"#,
+        p.slug()
+    )
+}
+#[derive(Serialize)]
+pub struct Target {
+    pub provider: Tier1Agent,
+    pub path: PathBuf,
+    pub entries: Value,
+    pub selected: bool,
+    pub detected: bool,
+}
+#[derive(Serialize)]
+pub struct ConsentPlan {
+    home: PathBuf,
+    state: PathBuf,
+    targets: Vec<Target>,
+    revision: u64,
+}
+pub fn plan_install(home: &Path, state: &Path, detected: &[Tier1Agent]) -> ConsentPlan {
+    let targets = Tier1Agent::ALL
+        .into_iter()
+        .map(|provider| {
+            let path = match provider {
+                Claude => home.join(".claude/settings.json"),
+                Codex => home.join(".codex/hooks.json"),
+                Qwen => state.join("qwen-settings.json"),
+                Agy => home.join(".agy/hooks.json"),
+                Hermes => home.join(".hermes/hooks.json"),
+                Pi => home.join(".pi/agent/extensions/vibe-status.ts"),
+                OpenCode => home.join(".config/opencode/plugins/vibe-status.js"),
+            };
+            let entries = match provider {
+                Pi | OpenCode => Value::String(extension(provider)),
+                _ => settings(provider),
+            };
+            let detected = detected.contains(&provider);
+            Target {
+                provider,
+                path,
+                entries,
+                selected: detected,
+                detected,
+            }
+        })
+        .collect();
+    ConsentPlan {
+        home: home.into(),
+        state: state.into(),
+        targets,
+        revision: 0,
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Inspect,
+    Install,
+    Refresh,
+    Remove,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    pub provider: Tier1Agent,
+    pub state: &'static str,
+    pub config_path: PathBuf,
+    pub managed_hooks_present: bool,
+    pub detail: String,
+    pub skip_reason: Option<&'static str>,
+    pub failure_kind: Option<&'static str>,
+}
+#[derive(Serialize)]
+pub struct Batch {
+    #[serde(skip)]
+    retry_install: bool,
+    pub results: Vec<Status>,
+    pub notice: String,
+    pub paths: String,
+    revision: u64,
+}
+static QUEUE: Mutex<()> = Mutex::new(());
+fn lock(home: &Path) -> io::Result<fs::File> {
+    let path = home.join(".vibe-hooks.lock");
+    regular(&path)?;
+    let mut f = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)?;
+    let start = Instant::now();
+    loop {
+        match f.try_lock() {
+            Ok(()) => break,
+            Err(fs::TryLockError::WouldBlock) if start.elapsed() < Duration::from_secs(10) => {
+                std::thread::sleep(Duration::from_millis(20))
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+    f.set_len(0)?;
+    write!(
+        f,
+        "{}:{}",
+        std::env::var("HOSTNAME").unwrap_or_default(),
+        std::process::id()
+    )?;
+    Ok(f)
+}
+fn read(path: &Path) -> io::Result<Option<String>> {
+    regular(path)?;
+    if !path.try_exists()? {
+        return Ok(None);
+    }
+    if path.metadata()?.len() > 8 * 1024 * 1024 {
+        return Err(invalid());
+    }
+    fs::read_to_string(path).map(Some)
+}
+fn writable(path: &Path) -> io::Result<()> {
+    for p in path.ancestors() {
+        if let Ok(m) = p.metadata() {
+            if m.permissions().readonly() {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            if m.is_dir() {
+                break;
+            }
+        }
+    }
+    Ok(())
+}
+fn change(t: &Target, a: Action) -> io::Result<&'static str> {
+    let path = &t.path;
+    let existing = read(path)?;
+    let remove = a == Action::Remove;
+    let inspect = a == Action::Inspect;
+    if existing.is_none() && (remove || inspect || a == Action::Refresh) {
+        return Ok("not_installed");
+    }
+    let raw = existing.as_deref().unwrap_or("");
+    let mut bak = path.as_os_str().to_owned();
+    bak.push(".bak");
+    let backup = PathBuf::from(bak);
+    let blank = !raw.is_empty() && raw.bytes().all(|b| b == 0);
+    let recovered = if blank {
+        Some(
+            read(&backup)?
+                .filter(|s| !s.trim_matches('\0').trim().is_empty())
+                .ok_or_else(invalid)?,
+        )
+    } else {
+        None
+    };
+    let source = recovered.as_deref().unwrap_or(raw);
+    let next = if let Some(script) = t.entries.as_str() {
+        if existing.is_some() && source != script {
+            return if inspect || remove {
+                Ok("not_installed")
+            } else {
+                Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "unmanaged extension",
+                ))
+            };
+        }
+        if remove {
+            writable(path)?;
+            fs::remove_file(path)?;
+            return Ok("not_installed");
+        }
+        script.to_owned()
+    } else {
+        let source = if source.trim().is_empty() {
+            "{}"
+        } else {
+            source
+        };
+        let stripped = config::edit(source, &t.entries, true)?;
+        if inspect || a == Action::Refresh && stripped == source {
+            return Ok(if stripped == source {
+                "not_installed"
+            } else if config::edit(source, &t.entries, false)? == source {
+                "installed"
+            } else {
+                "partial"
+            });
+        }
+        if remove {
+            if stripped == source && !blank {
+                return Ok("not_installed");
+            }
+            stripped
+        } else {
+            config::edit(source, &t.entries, false)?
+        }
+    };
+    if !inspect && next != raw {
+        writable(path)?;
+        fs::create_dir_all(path.parent().ok_or_else(invalid)?)?;
+        if !blank && !raw.trim().is_empty() {
+            regular(&backup)?;
+            atomic(&backup, raw.as_bytes())?
+        }
+        if read(path)? != existing {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        atomic(path, next.as_bytes())?
+    }
+    Ok(if remove { "not_installed" } else { "installed" })
+}
+impl ConsentPlan {
+    pub fn targets(&self) -> &[Target] {
+        &self.targets
+    }
+    pub fn select(&mut self, p: Tier1Agent, on: bool) {
+        self.dismiss();
+        for t in &mut self.targets {
+            if t.provider == p {
+                t.selected = on && t.detected
+            }
+        }
+    }
+    pub fn dismiss(&mut self) {
+        self.revision += 1
+    }
+    pub fn inspect(&mut self) -> Batch {
+        self.run(Action::Inspect, None)
+    }
+    pub fn install(&mut self, consented: bool) -> Batch {
+        self.run(Action::Install, (!consented).then_some(&[]))
+    }
+    pub fn refresh(&mut self) -> Batch {
+        self.run(Action::Refresh, None)
+    }
+    pub fn remove(&mut self) -> Batch {
+        self.run(Action::Remove, None)
+    }
+    pub fn retry(&mut self, b: &Batch) -> Option<Batch> {
+        if !b.retry_install || self.revision != b.revision {
+            return None;
+        }
+        let failed: Vec<_> = b
+            .results
+            .iter()
+            .filter(|s| s.state == "error")
+            .map(|s| s.provider)
+            .collect();
+        if failed.is_empty() {
+            return None;
+        }
+        Some(self.run(Action::Install, Some(&failed)))
+    }
+    fn run(&mut self, a: Action, only: Option<&[Tier1Agent]>) -> Batch {
+        self.dismiss();
+        let _queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+        let guard =
+            if a != Action::Inspect && only != Some(&[]) && self.targets.iter().any(|t| t.selected)
+            {
+                Some(lock(&self.home))
+            } else {
+                None
+            };
+        let mut results = vec![];
+        for t in &self.targets {
+            let mut status = Status {
+                provider: t.provider,
+                state: "skipped",
+                config_path: t.path.clone(),
+                managed_hooks_present: false,
+                detail: String::new(),
+                skip_reason: None,
+                failure_kind: None,
+            };
+            if !t.detected {
+                status.skip_reason = Some("vibe_cli_absent")
+            } else if !t.selected {
+                status.skip_reason = Some("provider_disabled")
+            } else if only.is_some_and(|o| !o.contains(&t.provider)) {
+                status.skip_reason = Some("consent_missing")
+            } else {
+                let res = match &guard {
+                    Some(Err(e)) => Err(io::Error::from(e.kind())),
+                    _ => change(t, a),
+                };
+                match res {
+                    Ok(s) => {
+                        status.state = s;
+                        status.managed_hooks_present = matches!(s, "installed" | "partial")
+                    }
+                    Err(err) => {
+                        status.state = "error";
+                        let (kind, detail) = match err.kind() {
+                            io::ErrorKind::InvalidData => {
+                                ("parse", "Check syntax, symlinks and backup")
+                            }
+                            io::ErrorKind::PermissionDenied => {
+                                ("write", "Check file and directory permissions")
+                            }
+                            io::ErrorKind::StorageFull => ("write", "Free disk space"),
+                            io::ErrorKind::WouldBlock => ("race", "Retry after concurrent edits"),
+                            io::ErrorKind::NotFound => ("read", "Check configuration path"),
+                            _ => ("write", "Check configuration and retry"),
+                        };
+                        status.failure_kind = Some(kind);
+                        status.detail = format!("{}: {detail}: {err}", t.path.display());
+                    }
+                }
+            }
+            results.push(status)
+        }
+        let failures: Vec<_> = results.iter().filter(|s| s.state == "error").collect();
+        let paths = failures
+            .iter()
+            .map(|s| s.config_path.display().to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let notice = match failures.len() {
+            0 if a == Action::Install && results.iter().any(|s| s.state == "installed") => {
+                "Live status hooks configured".into()
+            }
+            0 => String::new(),
+            1 | 2 => failures
+                .iter()
+                .map(|s| s.provider.display_name())
+                .collect::<Vec<_>>()
+                .join(", "),
+            n => format!("{n} agents"),
+        };
+        Batch {
+            results,
+            notice,
+            paths,
+            revision: self.revision,
+            retry_install: a == Action::Install,
+        }
+    }
+}
+#[derive(Default)]
+pub struct Overlay {
+    pub args: Vec<String>,
+    pub env: Environment,
+}
+/// Call only for a consented launch. Do not combine persistent and inline registrations.
+pub fn launch_hook_overlay(p: Tier1Agent, ep: &Endpoint, launch_token: &str) -> Overlay {
+    let mut o = Overlay::default();
+    for (k, v) in [
+        ("VIBE_HOOK_PROVIDER", p.slug().to_owned()),
+        ("VIBE_AGENT_HOOK_ENDPOINT", ep.path.display().to_string()),
+        ("VIBE_AGENT_HOOK_PORT", ep.port.to_string()),
+        ("VIBE_AGENT_HOOK_TOKEN", ep.token.clone()),
+        ("VIBE_LAUNCH_TOKEN", launch_token.into()),
+    ] {
+        o.env.insert(k.into(), v);
+    }
+    match p {
+        Claude => o.args = vec!["--settings".into(), settings(p).to_string()],
+        Codex => {
+            let mut args = vec![
+                "-c".into(),
+                "features.hooks=true".into(),
+                "-c".into(),
+                "notify=[\"vibe\",\"agents\",\"hook-emit\",\"codex\"]".into(),
+            ];
+            let hooks = settings(p);
+            let fields = hooks["hooks"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(|k| {
+                    format!(
+                        "{k}=[{{hooks=[{{type=\"command\",command={}}}]}}]",
+                        json!(command(p))
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(",");
+            args.extend(["-c".into(), format!("hooks={{{fields}}}")]);
+            o.args = args
+        }
+        Qwen => {
+            if let Some(dir) = ep.path.parent() {
+                o.env.insert(
+                    "QWEN_CODE_SYSTEM_SETTINGS_PATH".into(),
+                    dir.join("qwen-settings.json").display().to_string(),
+                );
+            }
+        }
+        _ => (),
+    };
+    o
+}

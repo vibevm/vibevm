@@ -1,0 +1,94 @@
+//! Single-writer display server. Only transport framing and PTY readers run off actor.
+mod actor;
+mod child;
+mod wire;
+use crate::{
+    daemon::spawn::PtyCommandSpec, ipc::Listener, protocol::*, term::Grid, wm::ExclusiveZones,
+};
+use std::{
+    collections::BTreeMap,
+    io,
+    path::{Path, PathBuf},
+    sync::{Arc, mpsc},
+    thread::{self, JoinHandle},
+};
+pub use wire::{Client, ClientEnd, Frame};
+
+pub type Surfaces = BTreeMap<PaneId, Arc<Grid>>;
+pub type Effects = (Vec<BusCommand>, ExclusiveZones);
+
+pub trait ClientHostFactory: Send + 'static {
+    fn create(&mut self, client: ClientId) -> Box<dyn ClientHost>;
+}
+/// Invoked on the actor with detached values only. A failed host is retired.
+pub trait ClientHost {
+    fn render(&mut self, model: Arc<ModelSnapshot>, surfaces: Surfaces) -> Effects;
+    fn event(&mut self, _input: &[u8], model: Arc<ModelSnapshot>, surfaces: Surfaces) -> Effects {
+        self.render(model, surfaces)
+    }
+}
+
+pub struct Server {
+    pub endpoint: PathBuf,
+    tx: mpsc::SyncSender<wire::Message>,
+    actor: Option<JoinHandle<()>>,
+    accept: Option<JoinHandle<()>>,
+    #[cfg(windows)]
+    interrupt: Box<dyn Fn() -> io::Result<()> + Send + Sync>,
+}
+impl Server {
+    /// Each initial session gets one window and one live pane, numbered from 1.
+    pub fn start(
+        root: &Path,
+        sessions: Vec<PtyCommandSpec>,
+        factory: Box<dyn ClientHostFactory>,
+    ) -> io::Result<Self> {
+        let listener = Listener::bind(root, &crate::nonce()?)?;
+        let endpoint = listener.endpoint.clone();
+        #[cfg(windows)]
+        let interrupt = Box::new(listener.shutdown_handle());
+        let (tx, rx) = mpsc::sync_channel(64);
+        let (ready, started) = mpsc::channel();
+        let path = endpoint.clone();
+        let actor = thread::Builder::new()
+            .name("mux-display".into())
+            .spawn(move || match actor::Actor::new(&path, sessions, factory) {
+                Ok(mut server) => {
+                    if ready.send(Ok(())).is_ok() {
+                        server.run(rx)
+                    }
+                }
+                Err(e) => {
+                    let _ = ready.send(Err(e));
+                }
+            })?;
+        started.recv().map_err(|_| io::ErrorKind::BrokenPipe)??;
+        let sender = tx.clone();
+        let accept = thread::Builder::new()
+            .name("mux-listener".into())
+            .spawn(move || wire::listen(listener, sender))?;
+        Ok(Self {
+            endpoint,
+            tx,
+            actor: Some(actor),
+            accept: Some(accept),
+            #[cfg(windows)]
+            interrupt,
+        })
+    }
+}
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.tx.send(wire::Message::Stop);
+        if let Some(task) = self.actor.take() {
+            let _ = task.join();
+        }
+        #[cfg(unix)]
+        let _ = Listener::connect(&self.endpoint);
+        #[cfg(windows)]
+        let _ = (self.interrupt)();
+        if let Some(task) = self.accept.take() {
+            let _ = task.join();
+        }
+    }
+}

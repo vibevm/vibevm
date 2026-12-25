@@ -186,8 +186,7 @@ impl MarkdownEditor {
                 .join("\n");
             match id {
                 "codeblock.copy" => {
-                    self.clipboard = text;
-                    self.publish_clipboard();
+                    self.copy_code(text);
                 }
                 "codeblock.unwrap" => {
                     let row = self.cursor_row.saturating_sub(1).max(block.start);

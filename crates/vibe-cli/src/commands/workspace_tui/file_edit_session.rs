@@ -38,6 +38,7 @@ mod git_changes;
 mod git_changes_tests;
 pub(super) mod history;
 mod markdown_keys;
+pub(super) mod transfer;
 mod word;
 use crate::commands::tree::tui::ui::editor_chrome::shell::{EditorShell, FileEditAction as A};
 mod zen;
@@ -83,6 +84,7 @@ pub(super) struct FileEditSession {
     prompt: Option<usize>,
     buttons: [Rect; 3],
     zen: Option<zen::EditorZenState>,
+    gutter_menu: Option<(usize, bool)>,
     shell: EditorShell,
     cached_stats: Option<(u64, DocumentStats)>,
     #[cfg(test)]
@@ -117,7 +119,24 @@ impl FileEditSession {
                 _ => Keep,
             };
         }
-        self.editor.input(e, theme, map)
+        let before = if let Source(editor) = &self.editor {
+            Some(editor.widget.selections().clone())
+        } else {
+            None
+        };
+        let result = self.editor.input(e, theme, map);
+        if let Source(editor) = &mut self.editor
+            && before.as_ref() != Some(editor.widget.selections())
+        {
+            editor.primary_due = Some(Instant::now() + std::time::Duration::from_millis(100));
+        }
+        if matches!(e, Event::FocusLost) {
+            match &mut self.editor {
+                Source(e) => e.primary_due = None,
+                Markdown(e) => e.cancel_paste(),
+            }
+        }
+        result
     }
     fn location(&self) -> NavLocation {
         NavLocation {
@@ -136,8 +155,8 @@ impl WorkspaceApp {
             .as_ref()
             .map(|s| s.review_view.original_editor.as_ref().unwrap_or(&s.editor))
         {
-            Some(Source(e)) => e.has_pending_syntax(),
-            Some(Markdown(e)) => e.has_pending_syntax(),
+            Some(Source(e)) => e.primary_due.is_some() || e.has_pending_syntax(),
+            Some(Markdown(e)) => e.transfer_pending() || e.has_pending_syntax(),
             None => false,
         }
     }
@@ -151,10 +170,14 @@ impl WorkspaceApp {
                     .as_mut()
                     .unwrap_or(&mut s.editor)
             }) {
-                Some(Source(e)) => e.poll_syntax(),
+                Some(Source(e)) => {
+                    e.publish_primary();
+                    e.poll_syntax()
+                }
                 Some(Markdown(e)) => {
                     use std::time::{Duration, Instant};
-                    e.poll_syntax()
+                    e.poll_transfer()
+                        | e.poll_syntax()
                         | e.revalidate_images_due(Instant::now(), Duration::from_secs(2))
                 }
                 None => false,
@@ -164,7 +187,6 @@ impl WorkspaceApp {
     pub(super) fn file_edit_open(&self) -> bool {
         self.file_edit.is_some()
     }
-    #[cfg(test)]
     fn file_edit_is_dirty(&self) -> bool {
         self.file_edit.as_ref().is_some_and(|s| s.editor.is_dirty())
     }
@@ -208,7 +230,7 @@ impl WorkspaceApp {
         }
     }
     pub(super) fn navigate_editor_back(&mut self) -> bool {
-        self.jump_editor(Outcome::NavigateBack)
+        self.back_to_pane() || self.jump_editor(Outcome::NavigateBack)
     }
     pub(super) fn navigate_editor_forward(&mut self) -> bool {
         self.jump_editor(Outcome::NavigateForward)
@@ -339,6 +361,10 @@ impl WorkspaceApp {
             }
             return;
         }
+        if s.prompt.is_none() && !s.original() && !s.editor.inner() && s.gutter_event(e, self.lang)
+        {
+            return;
+        }
         if s.picker_event(e, self.lang)
             || (!s.original() && s.review_event(e, busy, self.history_sink.as_ref(), self.lang))
         {
@@ -357,6 +383,7 @@ impl WorkspaceApp {
             A::Pass
         };
         self.apply_edit_action(action, Some(e), busy);
+        self.collect_preview_transfer();
     }
     pub(super) fn invoke_editor_command(&mut self, addr: vibe_actions::ActionAddr) {
         if addr.name() == "all.commands" {
@@ -364,187 +391,6 @@ impl WorkspaceApp {
             return;
         }
         self.apply_edit_action(A::Invoke(addr), None, self.worktree_job_running());
-    }
-    fn apply_edit_action(&mut self, mut action: A, e: Option<&Event>, busy: bool) {
-        let Some(s) = self.file_edit.as_mut() else {
-            return;
-        };
-        if s.external_pending() {
-            return;
-        }
-        let name = match &action {
-            A::Invoke(addr) => addr.name(),
-            A::Command(id) => *id,
-            _ => "",
-        };
-        let name = name
-            .strip_prefix("action://vibe.editor.shell/")
-            .unwrap_or(name);
-        if name == "blame.toggle" {
-            s.blame.enabled = !s.blame.enabled;
-            self.sync_blame();
-            return;
-        }
-        if name.starts_with("review.show.") || name.starts_with("review.base.") {
-            s.review_command(name, self.lang);
-            return;
-        }
-        if s.original() && name != "tab.review" {
-            s.original_action(
-                action,
-                e,
-                &self.theme,
-                self.user_keymap.effective_keymap(),
-                self.lang,
-            );
-            return;
-        }
-        if name.starts_with("review.") || name == "tab.review" {
-            s.review_action(name, busy, self.lang);
-            return;
-        }
-        let closing = s.prompt.is_some();
-        let before_rev = s.editor.revision();
-        if matches!(action, A::OpenSearchActions | A::Key(1)) {
-            self.open_workspace_search(matches!(action, A::OpenSearchActions));
-            return;
-        }
-        if let A::Invoke(addr) = &action {
-            if let Some(a) = s.shell.command(addr.name()) {
-                action = a;
-            }
-        }
-        if let A::Command(id) = action
-            && let Some(a) = s.shell.command(id)
-        {
-            action = a;
-        }
-        let outcome = if matches!(action, A::Pass) {
-            let Some(e) = e else {
-                return;
-            };
-            let remapped;
-            let e = if !closing
-                && s.editor.inner()
-                && let Event::Key(k) = e
-                && k.modifiers == ratatui_crossterm::crossterm::event::KeyModifiers::ALT
-                && matches!(k.code, K::PageUp | K::PageDown)
-            {
-                use ratatui_crossterm::crossterm::event::{KeyEvent, KeyModifiers as M};
-                remapped = Event::Key(KeyEvent::new(
-                    K::F(3),
-                    if k.code == K::PageUp {
-                        M::SHIFT
-                    } else {
-                        M::NONE
-                    },
-                ));
-                &remapped
-            } else {
-                e
-            };
-            let Some(event) = self.markdown_event(e) else {
-                return;
-            };
-            let Some(s) = self.file_edit.as_mut() else {
-                return;
-            };
-            if let Some(toggle) = s.zen_key(&event) {
-                if toggle {
-                    self.toggle_editor_zen(std::time::Instant::now());
-                }
-                return;
-            }
-            s.input(&event, &self.theme, self.user_keymap.effective_keymap())
-        } else {
-            self.run_shell_action(action)
-        };
-        let Some(s) = self.file_edit.as_mut() else {
-            return;
-        };
-        if let Markdown(e) = &mut s.editor
-            && let Some(r) = e.take_markdown_request()
-        {
-            s.shell.request(r);
-        }
-        let (p, spec) = s.editor.geometry(&self.theme);
-        s.shell.refresh(p, spec);
-        s.poll_map();
-        if let Some(position) = s.editor.take_nav_checkpoint().or(s.jump_from.take()) {
-            s.push_nav(&mut self.editor_nav, position);
-        }
-        if s.editor.revision() != before_rev {
-            self.edit_locations.record(s.location());
-        }
-        if s.zen.is_none()
-            && let Source(ed) = &s.editor
-            && ed.minimap_visible() != self.editor_prefs.minimap_visible
-        {
-            self.editor_prefs.minimap_visible = ed.minimap_visible();
-            #[cfg(not(test))]
-            if let Ok(loaded) = crate::commands::prefs::load(&self.root) {
-                let _ = set_editor_pref_key(
-                    &loaded.paths,
-                    EDITOR_MINIMAP_VISIBLE,
-                    ed.minimap_visible().into(),
-                );
-            }
-        }
-
-        if let Some(seq) = s.editor.take_osc52_sequence() {
-            let mut out = std::io::stdout().lock();
-            let _ = out.write_all(seq.as_bytes()).and_then(|_| out.flush());
-        }
-        match outcome {
-            Outcome::ToggleZen => {
-                self.toggle_editor_zen(std::time::Instant::now());
-                return;
-            }
-            Outcome::Save => {
-                if let Err(err) = s.save(busy, self.history_sink.as_ref(), self.lang) {
-                    s.shell.set_notice(err.to_string());
-                    return;
-                }
-                s.shell.set_notice(self.lang.tr("Saved", "Сохранено"));
-                self.files.refresh();
-                self.embedded_files.refresh();
-                if !closing {
-                    return;
-                }
-            }
-            Outcome::PromptDiscard => {
-                s.prompt = Some(2);
-                return;
-            }
-            Outcome::Keep => return,
-            Outcome::NavigateBack => {
-                self.navigate_editor_back();
-                return;
-            }
-            Outcome::NavigateForward => {
-                self.navigate_editor_forward();
-                return;
-            }
-            Outcome::NavigateLastEdit => {
-                self.navigate_last_edit();
-                return;
-            }
-            Outcome::Cancel => {}
-        }
-        let embedded = matches!(s.origin, Origin::Embedded);
-        s.push_nav(&mut self.editor_nav, s.location().position);
-        s.detach(&mut self.editor_nav);
-        self.file_edit = None;
-        if self.active == Screen::Log && self.return_to_previous_frame() {
-            self.log.reload_diff();
-            return;
-        }
-        self.active = if embedded {
-            Screen::Worktrees
-        } else {
-            Screen::Files
-        };
-        self.set_embedded_focus(embedded);
     }
     pub(super) fn draw_edit(&mut self, area: Rect, buf: &mut Buffer) {
         self.poll_external_editor();
@@ -595,3 +441,5 @@ mod word_shell_tests;
 
 #[cfg(test)]
 mod w2_integration_tests;
+
+mod actions;

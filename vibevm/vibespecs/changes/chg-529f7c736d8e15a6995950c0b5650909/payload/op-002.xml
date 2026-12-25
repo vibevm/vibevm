@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <BOUNDARY title="Boundary">
+    <p>The universal core owns PTY lifetime, terminal emulation, history, framing, layout, search and link detection. Hosts supply paths, identity, authorization, labels and clipboard policy. OscExtension handles private codes without introducing provider dependencies. The host owns delivery queues, permissions and command presets.</p>
+  </BOUNDARY>
+</spec>

@@ -1,0 +1,15 @@
+{
+  "slug": "bad-tool-args",
+  "expected": "WF",
+  "seed": 30,
+  "steps": [
+    {
+      "op": "call",
+      "action": "run-command",
+      "args": {
+        "command": "pwd"
+      },
+      "invalid": true
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Exhaustive CLI↔MCP disposition inventory over `Cli::command()` and
 //! `vibe_mcp::default_tools()`.
 //!
@@ -47,6 +48,26 @@ use DispositionReason::*;
 const DISPOSITION_RULES: &[DispositionRule] = &[
     // Top-level groups and single-leaf commands
     rule("agent", DestructiveOrPrivilegedAdmin),
+    rule("agents recover", DestructiveOrPrivilegedAdmin),
+    rule("agents daemon", DestructiveOrPrivilegedAdmin),
+    rule("agents stop", DestructiveOrPrivilegedAdmin),
+    rule("agents automation resume", DestructiveOrPrivilegedAdmin),
+    rule("agents attach", LocalFilesystemOrTransportPlumbing),
+    rule("agents doctor", LocalFilesystemOrTransportPlumbing),
+    rule("agents launch", LocalFilesystemOrTransportPlumbing),
+    rule("agents new", LocalFilesystemOrTransportPlumbing),
+    rule("agents ls", ServedViaMcp("vibe_agents_ls")),
+    rule("agents preflight", ServedViaMcp("vibe_agents_preflight")),
+    rule("agents set", LocalFilesystemOrTransportPlumbing),
+    rule("agents set ls", ServedViaMcp("vibe_agents_sets")),
+    rule("agents hooks", DestructiveOrPrivilegedAdmin),
+    rule("agents hook-emit", LocalFilesystemOrTransportPlumbing),
+    rule("agents status", ServedViaMcp("vibe_agents_status")),
+    rule(
+        "agents hooks status",
+        ServedViaMcp("vibe_agents_hooks_status"),
+    ),
+    rule("agents mark", ServedViaMcp("vibe_agents_mark")),
     rule("agentic explain", ServedViaMcp("agentic_explain")),
     rule("ai", DestructiveOrPrivilegedAdmin),
     rule("aiui", InteractiveTuiOrShell),
@@ -290,6 +311,7 @@ fn every_visible_cli_leaf_is_classified_with_zero_dead_rules() {
 fn every_mcp_tool_is_mapped_with_zero_orphans_or_dangling_names() {
     let actual_tools: BTreeSet<String> = vibe_mcp::default_tools()
         .into_iter()
+        .chain(crate::commands::agents::mcp::tools())
         .map(|tool| tool.descriptor().name)
         .collect();
     assert!(!actual_tools.is_empty());

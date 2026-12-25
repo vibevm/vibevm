@@ -112,6 +112,11 @@ toggle.compact unbound
 layout.save.default unbound
 layout.reset.doc unbound
 [editor.source vibe.editor]
+copy.with.context unbound
+paste.plain unbound
+gutter.copy.abs unbound
+gutter.copy.rel unbound
+gutter.copy.remote_url unbound
 tab.code Alt+K
 toggle.line.numbers unbound
 syntax.language unbound
@@ -120,6 +125,9 @@ toggle.zen F12
 back Alt+Left
 forward Alt+Right
 [editor.markdown vibe.markdown.editor]
+copy.with.context unbound
+paste.plain unbound
+preview.quote_selection unbound
 back Alt+Left
 forward Alt+Right
 last Alt+E

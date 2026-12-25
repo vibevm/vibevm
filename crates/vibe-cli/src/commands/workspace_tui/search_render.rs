@@ -51,7 +51,7 @@ pub(super) fn draw_with_hits(
     let outer = Window::popup_rect(
         area,
         area.width.saturating_sub(4).min(108),
-        area.height.saturating_sub(2).min(22),
+        area.height.saturating_sub(2).min(30),
     );
     let inner = Window::paint_popup(
         area,
@@ -77,7 +77,13 @@ pub(super) fn draw_with_hits(
     ])
     .areas(padded);
     let ascii = theme.tier() == crate::commands::tree::tui::theme::Tier::T0;
-    let display = |s: String| if ascii { s.replace('·', "|") } else { s };
+    let display = |s: String| {
+        if ascii {
+            s.replace('·', "|").replace('—', "-")
+        } else {
+            s
+        }
+    };
     let button = display(lang.tr("[Shortcuts · F2]", "[Клавиши · F2]").into());
     let [query, shortcut] = Layout::horizontal([
         Constraint::Min(0),
@@ -91,10 +97,30 @@ pub(super) fn draw_with_hits(
     let count_width = Line::raw(count.clone()).width() as u16;
     let [input, count_area] =
         Layout::horizontal([Constraint::Min(0), Constraint::Length(count_width)]).areas(query);
+    let chips = state.agents.chips();
+    let mut query_text = state.query.clone();
+    if matches!(
+        state.tabs.get(state.tab_idx),
+        Some(None | Some(Category::Agents))
+    ) && (!chips.hosts.is_empty() || !chips.repos.is_empty())
+    {
+        query_text = state
+            .query
+            .split_inclusive(char::is_whitespace)
+            .map(|part| {
+                let token = part.trim_end();
+                if chips.contains(token) {
+                    format!("[{token}]{}", &part[token.len()..])
+                } else {
+                    part.to_owned()
+                }
+            })
+            .collect();
+    }
     Widget::render(
         Line::from(vec![
             Span::styled("> ", ink.heading()),
-            Span::styled(state.query.clone(), theme.text()),
+            Span::styled(query_text, theme.text()),
             Span::styled("_", ink.heading()),
         ]),
         input,
@@ -156,6 +182,36 @@ pub(super) fn draw_with_hits(
                     return e.note.clone();
                 }
             }
+            if let Some(i) = state.content.menu {
+                return [
+                    lang.tr("Open", "Открыть"),
+                    lang.tr("Enter agent", "Войти в агента"),
+                    lang.tr("To Message", "В сообщение"),
+                ]
+                .iter()
+                .enumerate()
+                .map(|(n, label)| {
+                    if i == n {
+                        format!("[{label}]")
+                    } else {
+                        label.to_string()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("  ");
+            }
+            if matches!(
+                item.category,
+                Category::Log | Category::Clip | Category::Agents
+            ) {
+                let actions = match (lang, ascii) {
+                    (UiLang::Ru, true) => "Вправо — действия, в сообщение",
+                    (UiLang::Ru, false) => "→: действия, в сообщение",
+                    (UiLang::En, true) => "Right: actions, to Message",
+                    (UiLang::En, false) => "→: actions, to Message",
+                };
+                return format!("{}  {actions}", super::agents_search::hint(lang));
+            }
             target_hint(&item.target, lang)
         })
         .unwrap_or_else(|| {
@@ -173,11 +229,12 @@ pub(super) fn draw_with_hits(
         preview,
         buf,
     );
+    let arrows = super::agents_bridge::display_text("↑/↓", ascii, lang);
     let hints = [
         ("Enter", lang.tr("Open", "Открыть")),
         ("Esc", lang.tr("Close", "Закрыть")),
         ("Tab", lang.tr("Scope", "Категория")),
-        ("↑/↓", lang.tr("Select", "Выбор")),
+        (arrows.as_str(), lang.tr("Select", "Выбор")),
     ];
     let mut hints: Vec<_> = hints
         .into_iter()
@@ -284,6 +341,9 @@ fn tab_label(category: Option<Category>, lang: UiLang) -> &'static str {
         Some(Category::Setting) => lang.tr("Settings", "Настройки"),
         Some(Category::Contrib) => lang.tr("Contribute", "Контрибьютор"),
         Some(Category::Tree) => lang.tr("Tree", "Дерево"),
+        Some(Category::Log) => "LOG",
+        Some(Category::Clip) => "CLIP",
+        Some(Category::Agents) => lang.tr("Agents", "Агенты"),
         Some(Category::Action) => lang.tr("Actions", "Действия"),
     }
 }
@@ -343,6 +403,30 @@ fn draw_results(
     }
 }
 
+fn fit_agent_detail(text: String, cap: usize, ascii: bool) -> String {
+    if Span::raw(&text).width() <= cap {
+        return text;
+    }
+    let dots = if ascii { "..." } else { "…" };
+    let sep = if ascii { "  |  " } else { "  ·  " };
+    let mut out = String::new();
+    for part in text.split(sep) {
+        let next = if out.is_empty() {
+            part.to_owned()
+        } else {
+            format!("{out}{sep}{part}")
+        };
+        if Span::raw(&next).width() + 1 + dots.chars().count() > cap {
+            break;
+        }
+        out = next;
+    }
+    if !out.is_empty() {
+        out.push(' ');
+    }
+    out.extend(dots.chars().take(cap));
+    out
+}
 fn draw_hit(
     area: Rect,
     buf: &mut Buffer,
@@ -404,6 +488,15 @@ fn draw_hit(
     } else {
         title_area.width / 2
     };
+    let secondary = if hit.item.category == Category::Agents {
+        fit_agent_detail(
+            secondary,
+            cap.into(),
+            theme.tier() == crate::commands::tree::tui::theme::Tier::T0,
+        )
+    } else {
+        secondary
+    };
     let secondary_width = Span::raw(&secondary).width().min(usize::from(cap)) as u16;
     let [title, _, subtitle] = Layout::horizontal([
         Constraint::Min(0),
@@ -435,57 +528,46 @@ fn draw_hit(
 }
 
 fn target_hint(target: &Target, lang: UiLang) -> String {
+    let open =
+        |screen: Screen, en, ru| format!("Enter: {} {}", lang.tr(en, ru), screen.numbered(lang));
     match target {
-        Target::Worktree { .. } => lang
-            .tr(
-                "Enter: Worktrees · Alt+Enter: project tree",
-                "Enter: рабочие деревья · Alt+Enter: дерево проекта",
-            )
-            .into(),
-        Target::Dir { .. } => lang
-            .tr(
-                "Enter: Files · Alt+Enter: Vibe project",
-                "Enter: файлы · Alt+Enter: проект Vibe",
-            )
-            .into(),
-        Target::Package { .. } => lang
-            .tr(
-                "Enter: open Package Card in [4] Repositories",
-                "Enter: открыть карточку пакета в [4] Репозитории",
-            )
-            .to_owned(),
-        Target::Repo { .. } => lang
-            .tr(
-                "Enter: select repository in [4] Repositories",
-                "Enter: выбрать репозиторий в [4] Репозитории",
-            )
-            .to_owned(),
-        Target::Telegram { .. } | Target::Torrent { .. } => lang
-            .tr(
-                "Enter: open target in [5] Network",
-                "Enter: открыть в [5] Сеть",
-            )
-            .to_owned(),
-        Target::Contrib { .. } => lang
-            .tr(
-                "Enter: open in [6] Contribute",
-                "Enter: открыть в [6] Контрибьютор",
-            )
-            .to_owned(),
+        Target::Worktree { .. } => format!(
+            "Enter: {} · Alt+Enter: {}",
+            Screen::Worktrees.numbered(lang),
+            Screen::Tree.numbered(lang)
+        ),
+        Target::Dir { .. } => format!(
+            "Enter: {} · Alt+Enter: {}",
+            Screen::Files.numbered(lang),
+            lang.tr("Vibe project", "проект Vibe")
+        ),
+        Target::Package { .. } => open(
+            Screen::Repos,
+            "open Package Card in",
+            "открыть карточку пакета в",
+        ),
+        Target::Repo { .. } => open(
+            Screen::Repos,
+            "select repository in",
+            "выбрать репозиторий в",
+        ),
+        Target::Telegram { .. } | Target::Torrent { .. } => {
+            open(Screen::Network, "open target in", "открыть в")
+        }
+        Target::Contrib { .. } => open(Screen::Contribute, "open in", "открыть в"),
         Target::Setting { page, key } => format!(
-            "{} {}{}",
-            lang.tr("Enter: jump to setting", "Enter: перейти к настройке"),
-            page,
+            "{} · {page}{}",
+            open(
+                Screen::Settings,
+                "jump to setting in",
+                "перейти к настройке в"
+            ),
             key.as_ref()
                 .map(|key| format!(" · {key}"))
                 .unwrap_or_default()
         ),
-        Target::Tree(_) => lang
-            .tr(
-                "Enter: select node in [1] Project Tree",
-                "Enter: выбрать узел в [1] Дерево проекта",
-            )
-            .to_owned(),
+        Target::Tree(_) => open(Screen::Tree, "select node in", "выбрать узел в"),
+        Target::Agent(_) => super::agents_search::hint(lang),
         Target::Action(_) => lang
             .tr("Enter: run action", "Enter: выполнить действие")
             .to_owned(),

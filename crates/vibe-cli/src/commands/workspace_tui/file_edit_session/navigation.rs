@@ -69,3 +69,29 @@ impl FileEditSession {
         dest.location.position
     }
 }
+
+impl super::WorkspaceApp {
+    pub(super) fn back_to_pane(&mut self) -> bool {
+        if self.active != super::Screen::Files
+            || !self.return_stack.peek().is_some_and(|frame| {
+                matches!(
+                    frame.reason,
+                    super::super::return_stack::NavReturnReason::Pane(_)
+                )
+            })
+        {
+            return false;
+        }
+        if self.file_edit_is_dirty() {
+            self.worktree_notice(self.lang.tr(
+                "Save changes before returning",
+                "Сохраните изменения перед возвратом",
+            ));
+            return true;
+        }
+        if let Some(s) = self.file_edit.take() {
+            s.detach(&mut self.editor_nav);
+        }
+        self.return_to_previous_frame()
+    }
+}

@@ -36,6 +36,12 @@ impl FileEditSession {
             (Source(e), Some(l)) => e.set_page_in(p, &path, l),
             (Source(e), None) => e.set_page(p, Some(&path), None),
         }
+        if let Source(e) = &mut editor {
+            e.remote_link = transfer::forge(&path).is_some();
+        }
+        if let Markdown(e) = &mut editor {
+            e.preview_path = transfer::relative(&path);
+        }
         let (prefs, spec) = editor.geometry(&app.theme);
         let mut shell = editor.contribute(|c| EditorShell::new(lang, prefs, spec, c, &app.actions));
         if let Some(pos) = pos {
@@ -58,6 +64,7 @@ impl FileEditSession {
         shell.set_notice(notice);
         let mut session = Self {
             editor,
+            gutter_menu: None,
             path,
             origin,
             snapshot,

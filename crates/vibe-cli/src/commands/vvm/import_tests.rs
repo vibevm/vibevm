@@ -348,6 +348,7 @@ fn a_bare_payload_brings_the_companions_beside_it() {
     assert_eq!(
         missing,
         [
+            VIBEMUX_BINARY_NAME,
             JSONSLUG_BINARY_NAME,
             APP_PROXY_BINARY_NAME,
             VWT_BINARY_NAME,
@@ -364,6 +365,7 @@ fn a_bare_payload_brings_the_companions_beside_it() {
 
     write_payload(&dir.join(APP_PROXY_BINARY_NAME), PROXY);
     write_payload(&dir.join(VWT_BINARY_NAME), b"worktree");
+    write_payload(&dir.join(VIBEMUX_BINARY_NAME), b"mux");
     write_payload(&dir.join(JSONSLUG_BINARY_NAME), b"jsonslug");
     let (_, missing) = loose_distribution(&payload);
     assert_eq!(missing.len(), 1);
@@ -386,6 +388,10 @@ fn a_bare_payload_brings_the_companions_beside_it() {
         fs::read(with_proxy.home.join("bin").join(JSONSLUG_BINARY_NAME)).unwrap(),
         b"jsonslug"
     );
+    assert_eq!(
+        fs::read(with_proxy.home.join("bin").join(VIBEMUX_BINARY_NAME)).unwrap(),
+        b"mux"
+    );
     assert_eq!(fs::read(store.binary_path(&id, instance)).unwrap(), b"bare");
     assert_eq!(
         instance_files(&with_proxy.home.join("bin")),
@@ -393,6 +399,7 @@ fn a_bare_payload_brings_the_companions_beside_it() {
             BINARY_NAME,
             APP_PROXY_BINARY_NAME,
             VWT_BINARY_NAME,
+            VIBEMUX_BINARY_NAME,
             JSONSLUG_BINARY_NAME
         ]
         .into_iter()

@@ -334,8 +334,21 @@ fn run_tree_in_place(
     layers: bool,
     offline: bool,
 ) -> Result<()> {
+    use tui::settings::ui_prefs::{
+        ENV_UI_LANG, ENV_UI_TIER, env_ui_lang, ui_lang_code, ui_tier_code,
+    };
+    let settings = TreeSettings::new();
+    let prefs = settings.load();
+    let lang = env_ui_lang().unwrap_or_else(super::tg_i18n::current_lang);
+    let tier = settings.theme(&prefs).tier();
     let mut command = std::process::Command::new(exe);
-    command.arg("tree").arg("--path").arg(root).arg("-c");
+    command
+        .arg("tree")
+        .arg("--path")
+        .arg(root)
+        .arg("-c")
+        .env(ENV_UI_LANG, ui_lang_code(lang))
+        .env(ENV_UI_TIER, ui_tier_code(tier));
     if layers {
         command.arg("--layers");
     }

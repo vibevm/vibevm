@@ -10,20 +10,24 @@ use syn::{
 };
 
 mod editor_chrome;
+mod vibemux_crates;
 
 type Counts = BTreeMap<&'static str, usize>;
 
 fn owned(path: &str, rule: &str) -> bool {
-    if rule == "RAW_EDITOR_CHROME" {
-        return path.ends_with("/editor/right_margin.rs")
-            || path.starts_with(editor_chrome::OWNER)
-            || path.starts_with("src/commands/tree/tui/theme/");
-    }
     if rule == "PRESET_RENDER" {
         return !path.starts_with(editor_chrome::OWNER);
     }
     if rule == "RAW_SHEET_FRAME" {
         return !editor_chrome::sheet_renderer(path);
+    }
+    if path.starts_with("vibe-tui-kit/src/") || path.starts_with("vibemux/src/") {
+        return vibemux_crates::owned(path, rule);
+    }
+    if rule == "RAW_EDITOR_CHROME" {
+        return path.ends_with("/editor/right_margin.rs")
+            || path.starts_with(editor_chrome::OWNER)
+            || path.starts_with("src/commands/tree/tui/theme/");
     }
     if rule == "RAW_DIFF" {
         return path.starts_with("src/commands/tree/tui/ui/diff/");
@@ -438,7 +442,10 @@ fn scan(path: &str, source: &str) -> Counts {
 fn module_paths(path: &str, file: &syn::File, modules: &mut BTreeMap<String, bool>) {
     let parent = Path::new(path);
     let dir = parent.parent().unwrap();
-    let base = if parent.ends_with("mod.rs") {
+    let base = if parent.ends_with("mod.rs")
+        || parent.ends_with("lib.rs")
+        || parent.ends_with("main.rs")
+    {
         dir.to_owned()
     } else {
         parent.with_extension("")
@@ -505,9 +512,21 @@ fn check_tree(chrome_only: bool) {
         "{} must not exist",
         debt.display()
     );
+    check_sources(
+        root,
+        &[
+            "src/commands/workspace_tui",
+            "src/commands/tree/tui",
+            "src/commands/prefs/tui",
+        ],
+        chrome_only,
+    );
+}
+
+fn check_sources(root: &Path, dirs: &[&str], chrome_only: bool) {
     let mut paths = Vec::new();
-    for dir in ["workspace_tui", "tree/tui", "prefs/tui"] {
-        for entry in walkdir::WalkDir::new(root.join("src/commands").join(dir)) {
+    for dir in dirs {
+        for entry in walkdir::WalkDir::new(root.join(dir)) {
             let entry = entry.unwrap();
             let name = entry.file_name().to_str().unwrap();
             let relative = entry
