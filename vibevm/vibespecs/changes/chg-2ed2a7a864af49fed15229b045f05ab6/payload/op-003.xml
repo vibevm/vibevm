@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <layout title="2. Workspace navigation">
+    <p><D-001 fact="true">Supersede PROP-074 layer (2) header numbering. Render five PROP-037 blocks: 1 Agents (Iris) │ 2 Files  3 Commit  4 Log  5 Worktrees (Foam) │ 6 Tree  7 Repos  8 Network (Accent) │ 9 Projects (Gold) │ 0 Settings (Rose). Keep startup unchanged while Agents is a placeholder. Preserve action names and add screen.agents. Screen::digit() supplies all tab numbers including search hints and return links. Repeat 5 to cycle Worktrees and Branches; repeat 9 to cycle Projects, Bookmarks and Contributions. Keep the parent label fixed. Show only that parent’s sub-tabs on line three; Shift+N selects its Nth child and otherwise does nothing. Restore branches by name. Phone: none.</D-001></p>
+  </layout>
+</spec>
