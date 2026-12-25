@@ -124,6 +124,7 @@ fn matches_query(
     q.is_empty()
         || hit(&i.agent_id.0)
         || hit(&i.host_id.0)
+        || i.summary.as_deref().is_some_and(hit)
         || info.is_some_and(|m| {
             hit(&m.project) || hit(&m.branch) || hit(&m.title) || m.keywords.iter().any(|k| hit(k))
         })
@@ -164,12 +165,20 @@ impl Inbox {
             .iter()
             .map(|r| ((&r.owner.workspace.host, &r.owner.id), r))
             .collect();
-        let (history, overflow) = retain_history(
-            marks
-                .visible(now)
-                .filter(|i| scope.is_none_or(|s| s.contains(&i.agent_id)))
-                .collect(),
-        );
+        let visible: Vec<_> = marks
+            .visible(now)
+            .filter(|i| scope.is_none_or(|s| s.contains(&i.agent_id)))
+            .collect();
+        let mut latest = BTreeMap::new();
+        for i in &visible {
+            let entry = latest
+                .entry((&i.host_id, &i.agent_id))
+                .or_insert((i.created_ms, &i.event_id));
+            if (i.created_ms, &i.event_id) > *entry {
+                *entry = (i.created_ms, &i.event_id);
+            }
+        }
+        let (history, overflow) = retain_history(visible);
         for i in history.into_iter().chain(overflow) {
             let info = self.info.get(&i.agent_id);
             let live = statuses
@@ -177,8 +186,20 @@ impl Inbox {
                 .copied()
                 .filter(|r| r.turn_id == i.turn_id);
             let state = i.attention_state;
-            let todo =
-                state == State::Asking && live.is_some_and(|r| r.attention_state == State::Asking);
+            let todo = state == State::Asking
+                && live.is_some_and(|r| r.attention_state == State::Asking && !r.ended);
+            if state == State::Asking && !todo {
+                let superseded = latest
+                    .get(&(&i.host_id, &i.agent_id))
+                    .is_some_and(|&(t, eid)| t >= i.created_ms && eid != &i.event_id);
+                let pinned = self
+                    .committed
+                    .get(&i.event_id)
+                    .is_some_and(|v| v.0 == i.created_ms && v.1 == Section::Ask);
+                if superseded || !pinned {
+                    continue;
+                }
+            }
             if f.query.len() > 2048
                 || f.state.is_some_and(|s| state != s)
                 || (f.hide_children && info.is_some_and(|m| m.child))

@@ -23,6 +23,8 @@ pub struct ActivityItem {
     pub attention_state: AttentionState,
     pub outcome: Option<TurnOutcome>,
     pub ask_kind: Option<AskKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
     pub created_ms: u64,
     pub read: bool,
     pub cleared: bool,
@@ -35,6 +37,22 @@ pub struct ActivityItem {
 impl ActivityItem {
     /// The producer assigns a stable, globally unique id, reused on replay only.
     pub fn new(event_id: EventId, r: &AgentStatusRecord, created_ms: u64) -> Self {
+        let d = &r.lead.details;
+        let summary = match r.attention_state {
+            AttentionState::Asking => d
+                .interactive_prompt
+                .as_deref()
+                .or(d.tool_input.as_deref())
+                .or(d.prompt.as_deref()),
+            _ => d
+                .interactive_prompt
+                .as_deref()
+                .or(d.last_assistant_message.as_deref())
+                .or(d.tool_input.as_deref())
+                .or(d.prompt.as_deref()),
+        }
+        .filter(|s| !s.trim().is_empty())
+        .map(String::from);
         Self {
             event_id,
             agent_id: r.owner.id.clone(),
@@ -43,6 +61,7 @@ impl ActivityItem {
             attention_state: r.attention_state,
             outcome: r.outcome,
             ask_kind: r.ask_kind,
+            summary,
             created_ms,
             read: false,
             cleared: false,
@@ -333,15 +352,14 @@ impl ActivityMarksStore {
         now: u64,
         path: &Path,
     ) -> io::Result<super::Delivery> {
-        if let StatusEvent::Upsert(row) = event
-            && context.gate().is_ok()
-            && !context.list_only
-            && matches!(
-                row.attention_state,
-                AttentionState::Asking | AttentionState::Review | AttentionState::Failed
-            )
-        {
-            if let Some(item) = self.get(&id) {
+        if let StatusEvent::Upsert(row) = event {
+            let recordable = context.gate().is_ok()
+                && !context.list_only
+                && matches!(
+                    row.attention_state,
+                    AttentionState::Asking | AttentionState::Review | AttentionState::Failed
+                );
+            if recordable && let Some(item) = self.get(&id) {
                 if item.host_id != row.owner.workspace.host
                     || item.agent_id != row.owner.id
                     || item.turn_id != row.turn_id
@@ -351,14 +369,36 @@ impl ActivityMarksStore {
                 }
                 return Ok(router.event(event, context, item.read || !item.visible(now), now));
             }
-            let item = ActivityItem::new(id.clone(), row, now);
-            if !self.insert(item) {
-                return Err(io::ErrorKind::InvalidInput.into());
-            }
-            if let Err(e) = self.save(path) {
-                self.items.remove(&id);
-                self.note(&id);
-                return Err(e);
+            let stale: Vec<_> = self
+                .items
+                .values()
+                .filter(|i| {
+                    !i.cleared
+                        && i.attention_state == AttentionState::Asking
+                        && i.host_id == row.owner.workspace.host
+                        && i.agent_id == row.owner.id
+                        && i.event_id != id
+                })
+                .map(|i| i.event_id.clone())
+                .collect();
+            if recordable || !stale.is_empty() {
+                let prev = (
+                    self.items.clone(),
+                    self.revision,
+                    self.changed.clone(),
+                    self.floor,
+                );
+                for old in &stale {
+                    self.clear_item(old, now);
+                }
+                if recordable && !self.insert(ActivityItem::new(id.clone(), row, now)) {
+                    (self.items, self.revision, self.changed, self.floor) = prev;
+                    return Err(io::ErrorKind::InvalidInput.into());
+                }
+                if let Err(e) = self.save(path) {
+                    (self.items, self.revision, self.changed, self.floor) = prev;
+                    return Err(e);
+                }
             }
         }
         Ok(router.event(event, context, false, now))

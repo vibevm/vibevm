@@ -172,3 +172,49 @@ fn durable_before_effects() {
     assert_ne!(loaded.snapshot(None).epoch, s.snapshot(None).epoch);
     assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 1);
 }
+#[test]
+fn turn_completion_retires_asking_and_keeps_event_summaries() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let path = tmp.path().join("marks.json");
+    let mut s = ActivityMarksStore::default();
+    let mut rt = router();
+    let c = Context {
+        muted: true,
+        ..Default::default()
+    };
+    let mut ask = row("a", Asking);
+    ask.ask_kind = Some(AskKind::Permission);
+    ask.lead.details.interactive_prompt =
+        Some(r#"{"approval":{"tool":"Read","summary":"src/main.rs"}}"#.into());
+    s.record_event(
+        &mut rt,
+        &StatusEvent::Upsert(Box::new(ask)),
+        EventId("ask-1".into()),
+        c,
+        10,
+        &path,
+    )
+    .unwrap();
+    let visible: Vec<_> = s.visible(10).collect();
+    assert_eq!(visible.len(), 1);
+    assert_eq!(
+        visible[0].summary.as_deref(),
+        Some(r#"{"approval":{"tool":"Read","summary":"src/main.rs"}}"#)
+    );
+    let mut done = row("a", Review);
+    done.lead.details.last_assistant_message = Some("Checks passed".into());
+    s.record_event(
+        &mut rt,
+        &StatusEvent::Upsert(Box::new(done)),
+        EventId("done-1".into()),
+        c,
+        20,
+        &path,
+    )
+    .unwrap();
+    assert!(s.get(&EventId("ask-1".into())).unwrap().cleared);
+    let visible: Vec<_> = s.visible(20).collect();
+    assert_eq!(visible.len(), 1);
+    assert_eq!(visible[0].event_id, EventId("done-1".into()));
+    assert_eq!(visible[0].summary.as_deref(), Some("Checks passed"));
+}

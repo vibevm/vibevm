@@ -107,10 +107,15 @@ impl Roster {
                 .map(|id| (id.clone(), st.title(id).to_owned()))
                 .collect();
             let preview = self.inbox.selected().and_then(|i| {
-                let row =
-                    self.snapshot.rows.iter().find(|r| {
-                        r.owner.id == i.agent_id && r.owner.workspace.host == i.host_id
-                    })?;
+                if let Some(s) = i.summary.as_deref() {
+                    return Some((&i.event_id, s));
+                }
+                let row = self.snapshot.rows.iter().find(|r| {
+                    r.owner.id == i.agent_id
+                        && r.owner.workspace.host == i.host_id
+                        && r.turn_id == i.turn_id
+                        && r.attention_state == i.attention_state
+                })?;
                 let d = &row.lead.details;
                 Some((
                     &i.event_id,
@@ -157,22 +162,43 @@ impl Roster {
 mod input;
 mod search;
 pub(super) fn format_agent_detail(raw: &str, lang: UiLang) -> String {
-    let (event, text) = raw.trim().split_once(':').unwrap_or((raw.trim(), ""));
-    let text = text.trim();
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if trimmed.starts_with(['{', '[']) {
+        return format_json_detail(trimmed, lang);
+    }
+    let (event, rest) = trimmed.split_once(':').unwrap_or((trimmed, ""));
+    let text = rest.trim();
     if event.eq_ignore_ascii_case("PermissionRequest") {
-        let label = lang.tr("permission", "разрешение");
-        let command = text.strip_suffix('?').unwrap_or(text).trim_end();
+        if text.starts_with(['{', '[']) {
+            return format_json_detail(text, lang);
+        }
+        let label = lang.tr("Asks permission", "Просит разрешение");
+        let command = strip_inline_json(text.strip_suffix('?').unwrap_or(text).trim_end(), lang);
         return if command.is_empty() {
             label.into()
         } else {
             format!("{label}: {command}")
         };
     }
+    if event.eq_ignore_ascii_case("AskUserQuestion") {
+        if text.starts_with(['{', '[']) {
+            return format_json_detail(text, lang);
+        }
+        let label = lang.tr("Asks a question", "Задаёт вопрос");
+        let first = first_clean_line(&strip_inline_json(text, lang));
+        return if first.is_empty() {
+            label.into()
+        } else {
+            format!("{label}: {first}")
+        };
+    }
     if [
         "PreToolUse",
         "PostToolUse",
         "PostToolUseFailure",
-        "AskUserQuestion",
         "Notification",
         "UserPromptSubmit",
         "SessionStart",
@@ -183,9 +209,248 @@ pub(super) fn format_agent_detail(raw: &str, lang: UiLang) -> String {
     .iter()
     .any(|name| event.eq_ignore_ascii_case(name))
     {
-        return text.into();
+        return if text.starts_with(['{', '[']) {
+            format_json_detail(text, lang)
+        } else {
+            strip_inline_json(text, lang)
+        };
     }
-    raw.into()
+    strip_inline_json(raw, lang)
+}
+
+fn first_clean_line(s: &str) -> String {
+    s.lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+        .unwrap_or_default()
+}
+
+fn pick_str<'a>(v: &'a serde_json::Value, keys: &[&str]) -> Option<&'a str> {
+    keys.iter()
+        .filter_map(|k| v.get(*k).and_then(serde_json::Value::as_str))
+        .map(str::trim)
+        .find(|s| !s.is_empty())
+}
+
+fn extract_target(v: &serde_json::Value, lang: UiLang) -> String {
+    if let Some(s) = pick_str(
+        v,
+        &[
+            "summary",
+            "file_path",
+            "filepath",
+            "path",
+            "command",
+            "cmd",
+            "CommandLine",
+            "url",
+            "pattern",
+            "target",
+        ],
+    ) {
+        return clean_scalar(s, lang);
+    }
+    for key in ["input", "tool_input", "args"] {
+        if let Some(sub) = v.get(key) {
+            if let Some(s) = sub.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                return clean_scalar(s, lang);
+            }
+            if sub.is_object() {
+                let nested = extract_target(sub, lang);
+                if !nested.is_empty() {
+                    return nested;
+                }
+            }
+        }
+    }
+    String::new()
+}
+
+fn clean_scalar(s: &str, lang: UiLang) -> String {
+    let t = s.trim();
+    if t.starts_with(['{', '[']) {
+        first_clean_line(&format_json_detail(t, lang))
+    } else {
+        first_clean_line(&strip_inline_json(t, lang))
+    }
+}
+
+fn format_permission_line(tool: &str, target: &str, lang: UiLang) -> String {
+    let prefix = lang.tr("Asks permission", "Просит разрешение");
+    match (tool.is_empty(), target.is_empty() || target == tool) {
+        (true, true) => prefix.into(),
+        (false, true) => format!("{prefix}: {tool}"),
+        (true, false) => format!("{prefix}: {target}"),
+        (false, false) => format!("{prefix}: {tool} {target}"),
+    }
+}
+
+fn any_json_string(v: &serde_json::Value, depth: usize) -> Option<String> {
+    if depth > 2 {
+        return None;
+    }
+    match v {
+        serde_json::Value::String(s) => {
+            let t = s.trim();
+            (!t.is_empty() && !t.starts_with(['{', '['])).then(|| first_clean_line(t))
+        }
+        serde_json::Value::Array(items) => items.iter().find_map(|i| any_json_string(i, depth + 1)),
+        serde_json::Value::Object(map) => map.values().find_map(|i| any_json_string(i, depth + 1)),
+        _ => None,
+    }
+}
+
+fn partial_json_field(s: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{key}\"");
+    let rest = s.get(s.find(&needle)? + needle.len()..)?.trim_start();
+    let rest = rest.strip_prefix(':')?.trim_start().strip_prefix('"')?;
+    let mut out = String::new();
+    let mut esc = false;
+    for c in rest.chars() {
+        if esc {
+            out.push(if matches!(c, 'n' | 'r' | 't') { ' ' } else { c });
+            esc = false;
+        } else if c == '\\' {
+            esc = true;
+        } else if c == '"' {
+            break;
+        } else if !matches!(c, '{' | '}' | '[' | ']') {
+            out.push(c);
+        }
+    }
+    let line = first_clean_line(out.trim_end_matches('…'));
+    (!line.is_empty()).then_some(line)
+}
+
+fn format_json_detail(s: &str, lang: UiLang) -> String {
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(s) {
+        if let Some(a) = v.get("approval") {
+            let tool = pick_str(a, &["tool", "tool_name", "toolName", "permission", "name"])
+                .or_else(|| pick_str(&v, &["tool", "tool_name", "toolName", "permission"]))
+                .map(|t| clean_scalar(t, lang))
+                .unwrap_or_default();
+            let mut target = extract_target(a, lang);
+            if target.is_empty() {
+                target = extract_target(&v, lang);
+            }
+            return format_permission_line(&tool, &target, lang);
+        }
+        if v.get("questions").is_some() || v.get("question").is_some() {
+            let q = v["questions"]
+                .as_array()
+                .and_then(|arr| {
+                    arr.iter().find_map(|item| {
+                        pick_str(item, &["question", "title", "label", "text"])
+                            .or_else(|| item.as_str().map(str::trim).filter(|x| !x.is_empty()))
+                    })
+                })
+                .or_else(|| {
+                    pick_str(
+                        &v,
+                        &["question", "summary", "prompt", "title", "message", "text"],
+                    )
+                })
+                .map(|q| clean_scalar(q, lang))
+                .unwrap_or_default();
+            let prefix = lang.tr("Asks a question", "Задаёт вопрос");
+            return if q.is_empty() {
+                prefix.into()
+            } else {
+                format!("{prefix}: {q}")
+            };
+        }
+        if let Some(raw_tool) = pick_str(&v, &["tool", "tool_name", "toolName", "permission"]) {
+            let tool = clean_scalar(raw_tool, lang);
+            let target = extract_target(&v, lang);
+            return format_permission_line(&tool, &target, lang);
+        }
+        if let Some(msg) = pick_str(
+            &v,
+            &[
+                "summary",
+                "message",
+                "text",
+                "prompt",
+                "title",
+                "detail",
+                "description",
+                "reason",
+                "status",
+            ],
+        )
+        .or_else(|| pick_str(&v, &["error"]).filter(|e| !e.eq_ignore_ascii_case("error")))
+        {
+            let clean = clean_scalar(msg, lang);
+            if !clean.is_empty() {
+                return clean;
+            }
+        }
+        if let Some(found) = any_json_string(&v, 0) {
+            return found;
+        }
+        return lang
+            .tr("Details unavailable", "Подробности недоступны")
+            .into();
+    }
+    if s.contains("\"approval\"") || s.contains("\"tool\"") || s.contains("\"tool_name\"") {
+        let tool = partial_json_field(s, "tool")
+            .or_else(|| partial_json_field(s, "tool_name"))
+            .unwrap_or_default();
+        let target = partial_json_field(s, "summary")
+            .or_else(|| partial_json_field(s, "file_path"))
+            .or_else(|| partial_json_field(s, "command"))
+            .unwrap_or_default();
+        return format_permission_line(&tool, &target, lang);
+    }
+    if s.contains("\"questions\"") || s.contains("\"question\"") {
+        let q = partial_json_field(s, "question")
+            .or_else(|| partial_json_field(s, "summary"))
+            .unwrap_or_default();
+        let prefix = lang.tr("Asks a question", "Задаёт вопрос");
+        return if q.is_empty() {
+            prefix.into()
+        } else {
+            format!("{prefix}: {q}")
+        };
+    }
+    for key in ["summary", "message", "text", "prompt", "title", "reason"] {
+        if let Some(val) = partial_json_field(s, key) {
+            return val;
+        }
+    }
+    lang.tr("Details unavailable", "Подробности недоступны")
+        .into()
+}
+
+fn strip_inline_json(s: &str, lang: UiLang) -> String {
+    if !s.contains('{') {
+        return s.into();
+    }
+    s.split('\n')
+        .map(|line| {
+            let t = line.trim();
+            if t.starts_with('{') {
+                return format_json_detail(t, lang);
+            }
+            if let Some(idx) = line.find('{') {
+                let tail = line[idx..].trim();
+                if serde_json::from_str::<serde_json::Value>(tail).is_ok_and(|v| v.is_object())
+                    || tail.contains("\":")
+                {
+                    let head = line[..idx].trim_end();
+                    let summary = format_json_detail(tail, lang);
+                    return if head.is_empty() {
+                        summary
+                    } else {
+                        format!("{head} {summary}")
+                    };
+                }
+            }
+            line.into()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn glyph(c: char, _lang: UiLang) -> Option<&'static str> {

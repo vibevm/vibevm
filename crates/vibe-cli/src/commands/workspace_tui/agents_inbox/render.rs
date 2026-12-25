@@ -6,35 +6,61 @@ use super::super::agents_bridge::format_agent_detail;
 use super::*;
 use crate::commands::tree::tui::theme::{Role, Tier};
 use ratatui_core::{buffer::Buffer, layout::Rect, style::Style};
-use vibe_agents::TurnOutcome;
+use vibe_agents::{
+    AskKind, TurnOutcome,
+    sets::{HostQualifiedId, SetMember},
+};
 
 fn detail(r: &Row) -> &str {
-    let Some(live) = &r.live else {
-        return match r.item.host_id.0.as_str() {
-            "local" => "",
-            host => host,
-        };
-    };
-    let d = &live.lead.details;
-    d.interactive_prompt
-        .as_deref()
-        .or(d.tool_input.as_deref())
-        .or(d.last_assistant_message.as_deref())
-        .or(d.prompt.as_deref())
-        .unwrap_or("")
+    if let Some(summary) = r.item.summary.as_deref() {
+        return summary;
+    }
+    if let Some(live) = r
+        .live
+        .as_ref()
+        .filter(|l| l.attention_state == r.item.attention_state && l.turn_id == r.item.turn_id)
+    {
+        let d = &live.lead.details;
+        return d
+            .interactive_prompt
+            .as_deref()
+            .or(d.tool_input.as_deref())
+            .or(d.last_assistant_message.as_deref())
+            .or(d.prompt.as_deref())
+            .unwrap_or("");
+    }
+    match r.item.host_id.0.as_str() {
+        "local" => "",
+        host => host,
+    }
 }
 fn label(r: &Row, l: UiLang) -> String {
-    if let Some(live) = &r.live {
-        let a = live.label();
-        return l.tr(&a.en, &a.ru).into();
-    }
     match r.item.attention_state {
+        State::Asking => match r.item.ask_kind {
+            Some(AskKind::Question) => l.tr("waiting for you · question", "ждёт вас · вопрос"),
+            Some(AskKind::Permission) => {
+                l.tr("waiting for you · permission", "ждёт вас · разрешение")
+            }
+            _ => l.tr("waiting for you · input", "ждёт вас · ввод"),
+        },
         State::Failed if r.item.outcome == Some(TurnOutcome::Interruption) => {
             l.tr("interrupted", "прерван")
         }
+        State::Failed if r.item.outcome == Some(TurnOutcome::Refusal) => {
+            l.tr("model refusal", "отказ модели")
+        }
+        State::Failed if r.item.outcome == Some(TurnOutcome::OutputLimit) => {
+            l.tr("hit output limit", "упёрся в лимит ответа")
+        }
+        State::Failed if r.item.outcome == Some(TurnOutcome::UsageLimit) => {
+            l.tr("account usage limit", "лимит аккаунта")
+        }
         State::Failed => l.tr("failed", "упал"),
-        State::Asking => l.tr("waiting for you", "ждёт вас"),
-        _ => l.tr("done", "готово"),
+        State::Review => l.tr("ready for review", "готов к проверке"),
+        State::Working => l.tr("working", "работает"),
+        State::Unknown => l.tr("unknown", "неизвестно"),
+        State::Idle => l.tr("idle", "простаивает"),
+        State::Exited => l.tr("exited", "завершён"),
     }
     .into()
 }
@@ -51,9 +77,12 @@ pub(crate) fn draw(
         return;
     }
     let title = |r: &Row| {
-        r.live
-            .as_ref()
-            .and_then(|row| inbox.titles.get(&vibe_agents::sets::SetMember::agent(row)))
+        inbox
+            .titles
+            .get(&SetMember::Agent(HostQualifiedId {
+                host: r.item.host_id.clone(),
+                id: r.item.agent_id.0.clone(),
+            }))
             .map_or(lang.tr("Agent", "Агент"), String::as_str)
     };
     let ascii = theme.tier() == Tier::T0;
@@ -165,12 +194,17 @@ pub(crate) fn draw(
             px + 2,
             py,
             pw,
-            &format!("{}  {}", l.tr("Live preview", "Живое превью"), title(r)),
+            &format!("{}  {}", l.tr("Live preview", "Просмотр"), title(r)),
             iris,
         );
-        let text = preview
-            .filter(|(id, _)| *id == &i.event_id && r.live.is_some())
-            .map(|p| p.1)
+        let text = i
+            .summary
+            .as_deref()
+            .or_else(|| {
+                preview
+                    .filter(|(id, _)| *id == &i.event_id && r.live.is_some())
+                    .map(|p| p.1)
+            })
             .unwrap_or_else(|| detail(r));
         for (n, s) in format_agent_detail(text, l)
             .lines()
@@ -196,9 +230,9 @@ pub(crate) fn draw(
         l.tr(
             "J/K Move  Enter Open  U Read  E/Backspace Clear",
             if ascii {
-                "Вверх/Вниз Выбор  Enter Пульт  П Прочитано  У/Backspace Убрать"
+                "Вверх/Вниз Выбор  Enter Открыть  П Прочитано  У/Backspace Убрать"
             } else {
-                "↑/↓ Выбор  Enter Пульт  П Прочитано  У/Backspace Убрать"
+                "↑/↓ Выбор  Enter Открыть  П Прочитано  У/Backspace Убрать"
             },
         ),
         theme.text(),
@@ -217,4 +251,152 @@ pub(crate) fn draw(
         ),
         iris,
     );
+}
+
+#[cfg(test)]
+mod render_tests {
+    use super::*;
+    use crate::commands::tree::tui::theme::PaletteName;
+    use vibe_agents::{
+        PaneOwner, StatusEngine, StatusEvent, WorkspaceRef,
+        attention::{Context, Router},
+    };
+
+    fn make_row(id: &str, state: State, t: u64) -> AgentStatusRecord {
+        let mut e = StatusEngine::default();
+        assert!(e.register(
+            PaneOwner {
+                id: id.into(),
+                workspace: WorkspaceRef {
+                    host: "local".into(),
+                    worktree_id: "tree".into(),
+                },
+                provider: None,
+                pid: None,
+                session_id: None,
+                launch_token: "launch".into(),
+                structured: false,
+                local: true,
+            },
+            t,
+        ));
+        let mut r = e.snapshot().rows.remove(0);
+        r.attention_state = state;
+        r.state_started_ms = t;
+        r.received_ms = t;
+        r.unseen = true;
+        r
+    }
+
+    #[test]
+    fn turn_permission_then_stop_renders_one_done_row_and_keeps_item_own_text() {
+        let tmp = tempfile::tempdir().unwrap();
+        let marks_path = tmp.path().join("marks.json");
+        let mut marks = ActivityMarksStore::default();
+        let mut router = Router::default();
+        let mut inbox = Inbox::default();
+        let theme = Theme::new(PaletteName::RosePine, Tier::T3);
+        let area = Rect::new(0, 0, 120, 22);
+        let mut agent = make_row("claude", State::Working, 10);
+        inbox
+            .titles
+            .insert(SetMember::agent(&agent), "claude".into());
+        marks
+            .record_event(
+                &mut router,
+                &StatusEvent::Upsert(Box::new(agent.clone())),
+                EventId("e-work".into()),
+                Context::default(),
+                10,
+                &marks_path,
+            )
+            .unwrap();
+        agent.attention_state = State::Asking;
+        agent.ask_kind = Some(AskKind::Permission);
+        agent.lead.details.interactive_prompt =
+            Some(r#"{"approval":{"tool":"Read","summary":"src/main.rs"}}"#.into());
+        marks
+            .record_event(
+                &mut router,
+                &StatusEvent::Upsert(Box::new(agent.clone())),
+                EventId("e-ask".into()),
+                Context::default(),
+                20,
+                &marks_path,
+            )
+            .unwrap();
+        let ask_snap = StatusSnapshot {
+            rows: vec![agent.clone()],
+        };
+        inbox.refresh(&ask_snap, &marks, None, 25);
+        assert_eq!(inbox.rows.len(), 1);
+        for (lang, wait_label, perm_text) in [
+            (
+                UiLang::Ru,
+                "ждёт вас",
+                "Просит разрешение: Read src/main.rs",
+            ),
+            (
+                UiLang::En,
+                "waiting for you",
+                "Asks permission: Read src/main.rs",
+            ),
+        ] {
+            let mut buf = Buffer::empty(area);
+            draw(area, &mut buf, &inbox, &theme, lang, None);
+            let screen: String = buf.content().iter().map(|c| c.symbol()).collect();
+            assert!(screen.contains(wait_label), "{screen}");
+            assert!(screen.contains(perm_text), "{screen}");
+            assert!(!screen.contains('{'), "{screen}");
+        }
+        agent.attention_state = State::Review;
+        agent.ask_kind = None;
+        agent.outcome = Some(TurnOutcome::Success);
+        agent.lead.details.interactive_prompt = None;
+        agent.lead.details.last_assistant_message = Some("Checks passed".into());
+        marks
+            .record_event(
+                &mut router,
+                &StatusEvent::Upsert(Box::new(agent.clone())),
+                EventId("e-stop".into()),
+                Context::default(),
+                30,
+                &marks_path,
+            )
+            .unwrap();
+        let done_snap = StatusSnapshot {
+            rows: vec![agent.clone()],
+        };
+        inbox.refresh(&done_snap, &marks, None, 35);
+        assert_eq!(inbox.rows.len(), 1, "completed turn must yield 1 row");
+        for (lang, sec, status) in [
+            (UiLang::Ru, "Готово", "готов к проверке"),
+            (UiLang::En, "Done", "ready for review"),
+        ] {
+            let mut buf = Buffer::empty(area);
+            draw(area, &mut buf, &inbox, &theme, lang, None);
+            let screen: String = buf.content().iter().map(|c| c.symbol()).collect();
+            assert!(screen.contains(sec), "{screen}");
+            assert_eq!(screen.matches(status).count(), 1, "{screen}");
+            assert!(screen.contains("Checks passed"), "{screen}");
+            assert!(!screen.contains("Read src/main.rs"), "{screen}");
+        }
+        let mut prior_fail = agent.clone();
+        prior_fail.attention_state = State::Failed;
+        prior_fail.outcome = Some(TurnOutcome::Failure);
+        prior_fail.lead.details.last_assistant_message = Some("Build broke earlier".into());
+        marks.insert(ActivityItem::new(EventId("e-fail".into()), &prior_fail, 15));
+        inbox.refresh(&done_snap, &marks, None, 40);
+        assert_eq!(inbox.rows.len(), 2);
+        let mut buf = Buffer::empty(area);
+        draw(area, &mut buf, &inbox, &theme, UiLang::Ru, None);
+        let screen: String = buf.content().iter().map(|c| c.symbol()).collect();
+        assert!(
+            screen.contains("упал") && screen.contains("Build broke earlier"),
+            "{screen}"
+        );
+        assert_eq!(screen.matches("готов к проверке").count(), 1, "{screen}");
+        assert_eq!(screen.matches("Build broke earlier").count(), 1, "{screen}");
+        assert_eq!(screen.matches("Checks passed").count(), 2, "{screen}");
+    }
 }
