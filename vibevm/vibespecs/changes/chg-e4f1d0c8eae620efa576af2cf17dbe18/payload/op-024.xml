@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-BKD-JRL-SEC title="Bounded JSON-Lines RPC Transport with Oversized-Line Classification and Backpressure">
+    <p><W5-BKD-JRL-SEC-RULE fact="true" status="spec/plan">Building on vibevm's stdio transport and JSON-RPC codec, covers per-peer hex-prefixed request IDs, bounded write-queue and pending-request ceilings, non-JSON tolerance, oversized-line response-vs-event classification, read backpressure pausing, forwarded record counting, and deferred close on input-end.</W5-BKD-JRL-SEC-RULE></p>
+    <W5-BKD-JRL-01 title="JSONL-RPC peer correlation, default ceilings, non-JSON tolerance, and oversized-line classification" kind="req" key="W5-BKD-JRL-01">
+      <p><W5-BKD-JRL-01-RULE fact="true" status="spec/plan">Building on vibevm's base stdio JSON-RPC transport, the JSON-lines RPC peer MUST validate positive finite integer limits on construction (defaults: max line size 8 MiB, max queued write size 32 MiB, max pending requests 128, request timeout 30,000 ms) and tag outbound requests with a unique 12-hex per-peer prefix. Incoming non-JSON lines MUST emit a diagnostic and be ignored without closing the peer. Lines exceeding the max line size MUST be classified: an oversized response matching a pending request ID rejects only that pending request, whereas an oversized notification event emits a bounded prefix callback and keeps the connection open. Exceeding the max queued write size or writing to a closed stream MUST fail cleanly with a typed stream-closed error.</W5-BKD-JRL-01-RULE></p>
+      <W5-BKD-JRL-01-S1 title="Oversized event keeps stream open while oversized response rejects only its pending request" kind="scenario" key="W5-BKD-JRL-01-S1">
+        <list ordered="false">
+          <item>**WHEN** Configure a JSON-lines RPC peer with max line size `256` bytes; receive (a) a non-JSON banner line `ready`, (b) a 512-byte notification event of type `delta`, and (c) a 512-byte response line carrying pending request ID `a1b2c3d4e5f6-1` while request `a1b2c3d4e5f6-2` is still in flight.</item>
+          <item>**THEN** (a) Ignored with diagnostic; (b) oversized-event callback fires with bounded prefix and stream stays open; (c) `a1b2c3d4e5f6-1` returns a typed oversized-line error while `a1b2c3d4e5f6-2` remains able to settle normally.</item>
+        </list>
+      </W5-BKD-JRL-01-S1>
+    </W5-BKD-JRL-01>
+    <W5-BKD-JRL-02 title="JSONL-RPC read backpressure, daemon ack record counting, and deferred input-end close" kind="req" key="W5-BKD-JRL-02">
+      <p><W5-BKD-JRL-02-RULE fact="true" status="spec/plan">The JSON-lines RPC peer MUST support pausing and resuming inbound stream framing for read backpressure, wrap inbound record dispatch and rejection with forwarded record counting so daemon ack sequence numbers advance strictly in line order, and allow deferring final stream closure on input end so a process exit report arriving immediately after stdout EOF becomes the terminal error settled on pending callers.</W5-BKD-JRL-02-RULE></p>
+      <W5-BKD-JRL-02-S1 title="Deferred input-end close attaches process exit error to pending RPC callers" kind="scenario" key="W5-BKD-JRL-02-S1">
+        <list ordered="false">
+          <item>**WHEN** A JSON-lines RPC peer with an active pending request receives stdout EOF while the deferred input-end hook holds closure until the child process exits with code 137.</item>
+          <item>**THEN** Pending callers do not settle until the exit error is attached and the deferred finish callback runs, then reject with the code-137 process exit error.</item>
+        </list>
+      </W5-BKD-JRL-02-S1>
+    </W5-BKD-JRL-02>
+  </W5-BKD-JRL-SEC>
+</spec>

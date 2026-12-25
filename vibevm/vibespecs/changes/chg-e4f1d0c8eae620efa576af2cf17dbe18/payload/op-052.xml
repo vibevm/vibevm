@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-HST-SCN-SEC title="Multi-vendor past-session scanning, persistent parse cache, and scanner service resilience">
+    <p><W5-HST-SCN-SEC-RULE fact="true" status="spec/plan">Background discovery, parsing, deduplication, SQLite parse caching, paged unlimited streaming, and resilient child-process startup across vibevm's supported agent storage formats and native structured session journals.</W5-HST-SCN-SEC-RULE></p>
+    <W5-HST-SCN-001 title="Multi-vendor session discovery, native journal recovery, and session-listing contract" kind="req" key="W5-HST-SCN-001">
+      <p><W5-HST-SCN-001-RULE fact="true" status="spec/plan">The session scanner discovers, parses, deduplicates, and sorts past agent sessions across vibevm's supported agents (`claude`, `codex`, `opencode`, `qwen`, `hermes`, `pi`, `agy`, and any agent added later) plus native structured session journals across local hosts, WSL distros, and paired remote runtimes. Native journal scanning recovers closed/tabless conversations across worktree and folder scopes while excluding empty or forgotten chats. Session listing enforces max limit `2000` when unlimited listing is not requested, clamps scope paths to `64` prefixes, supports scope-only filtering, an after-fingerprint (64-character lowercase hex SHA-256), forced refresh, an option to include `agy` IDE sessions, a `150 s` per-host remote list timeout, cancellation via cancellation tokens (returning a typed cancellation refusal), and non-fatal per-source issues. OpenCode session parsing (both SQLite and legacy JSON readers) MUST exclude synthetic text parts added for the model (such as injected mentioned-file contents) from session history previews, first-prompt cards, transcript capture, and full-text session search indexing. On Windows, WSL Session History filesystem scans MUST enforce per-distro scan queue bounds separate from exact live-chat reads (so one distro's backlog rejects only its own excess scans without refusing another distro's scans or starving exact live-chat reads), MUST wait their turn in queue without failing on a pre-start waiter timeout while ahead tasks progress under per-task deadlines, and MUST release their shared concurrency slot after a bounded slot-hold window (keeping only the stalled distro's own lane busy until its deadline expires and quarantines that distro) so a hung distro never blocks healthy distros from scanning; a scan never starts a stopped distro (the WSL and local VMs specification).</W5-HST-SCN-001-RULE></p>
+      <W5-HST-SCN-001-S1 title="Recover tabless native-journal conversations across worktree and folder scopes while filtering empty/forgotten chats" kind="scenario" key="W5-HST-SCN-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Seed a native structured-session journal database with no open session tabs containing one Claude worktree chat with messages, one Claude folder chat with messages, one empty chat, and one forgotten chat, then run a session scan.</item>
+          <item>**THEN** The scan returns both the worktree and folder chats with their titles and message previews while excluding the empty and forgotten chats.</item>
+        </list>
+      </W5-HST-SCN-001-S1>
+      <W5-HST-SCN-001-S2 title="Exclude OpenCode synthetic model-only text parts across SQLite and legacy JSON readers" kind="scenario" key="W5-HST-SCN-001-S2">
+        <list ordered="false">
+          <item>**WHEN** Seed both an OpenCode SQLite database and a legacy OpenCode JSON session where the user message contains plain text `"Fix the port in @config.json"` plus two synthetic text parts containing a Read tool call and file contents, followed by an assistant reply.</item>
+          <item>**THEN** First-prompt capture, preview messages, and transcript messages in both SQLite and legacy JSON readers contain only `"Fix the port in @config.json"` and the assistant reply with zero synthetic file contents.</item>
+        </list>
+      </W5-HST-SCN-001-S2>
+      <W5-HST-SCN-001-S3 title="WSL Session History scans wait per distro, keep live chat reads responsive, and route around stuck distros" kind="scenario" key="W5-HST-SCN-001-S3">
+        <list ordered="false">
+          <item>**WHEN** On Windows, (a) queue a multi-distro Session History scan burst across `Ubuntu`, `Debian`, and `Fedora` exceeding the exact-task queue cap and taking over one minute total; (b) issue an exact live-chat read on `Fedora` while `Ubuntu` and `Debian` fill the scan queue; (c) leave `Stuck` distro scan tasks unresponsive while queueing scans on `Ubuntu` and `Debian`; (d) flood `Ubuntu` scans past its per-distro bound alongside a `Debian` scan.</item>
+          <item>**THEN** (a) Every distro scan waits its turn and succeeds; (b) the exact live-chat read on `Fedora` completes promptly ahead of queued scans; (c) `Stuck` releases its shared concurrency slot after the bounded hold window so `Ubuntu` and `Debian` complete while `Stuck` expires and quarantines; (d) excess `Ubuntu` scans return a typed capacity refusal without refusing `Debian`.</item>
+        </list>
+      </W5-HST-SCN-001-S3>
+    </W5-HST-SCN-001>
+    <W5-HST-SCN-002 title="Persistent SQLite parse cache with fail-closed lost-write eviction and unpaged scan fallback" kind="req" key="W5-HST-SCN-002">
+      <p><W5-HST-SCN-002-RULE fact="true" status="spec/plan">The scanner stores parsed session summaries and incremental resume points in a persistent SQLite parse cache keyed by raw file path, modification time, byte size, and platform to avoid reparsing unchanged logs. If persisting a cached row fails (for example, on a read-only database), the row is immediately evicted from the in-memory cache and the lost-write counter increments so memory never claims a row absent from disk. When a paged unlimited scan observes a lost cache write during execution, it falls back automatically to a full unpaged scan using a derived cancellation token without double-counting progress tallies. After an upgrade that changes how an agent's transcripts are read, vibevm MUST re-read that agent's cached and indexed transcripts once (invalidating affected parse-cache rows and giving entries held out after failed reads in the search index one more try).</W5-HST-SCN-002-RULE></p>
+      <W5-HST-SCN-002-S1 title="Evict an unpersisted row from a read-only parse cache and re-read an agent&apos;s transcripts once after a parser upgrade" kind="scenario" key="W5-HST-SCN-002-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Initialize the SQLite parse cache, switch the database connection to `PRAGMA query_only = ON`, insert a parsed session entry for `rollout.jsonl`, and flush persistence; (b) after a vibevm upgrade that changes how `claude` transcripts are read, reopen a parse cache and search index holding prior cached rows and entries held out after failed reads for `claude` alongside rows for `codex`.</item>
+          <item>**THEN** (a) The lost-write counter increments by `1`, and peeking the in-memory parse cache for `rollout.jsonl` returns no cached value; (b) vibevm re-reads `claude`'s cached and indexed transcripts once (invalidating affected parse cache rows and giving entries held out after failed reads one more try), while leaving `codex`'s rows untouched.</item>
+        </list>
+      </W5-HST-SCN-002-S1>
+    </W5-HST-SCN-002>
+    <W5-HST-SCN-003 title="Scanner child-process startup readiness resilience under busy Windows CPU and sleep contention" kind="req" key="W5-HST-SCN-003">
+      <p><W5-HST-SCN-003-RULE fact="true" status="spec/plan">Background scanning runs in an isolated child process launched through spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam.xml#W1-LAUNCH-SEAM with at most `16` concurrent calls, 5 min idle retirement, and `15 s` idle retirement after background reconciliation. Child startup readiness waits `5 s` on POSIX and `15 s` on Windows to tolerate antivirus and post-sleep contention. If the readiness timer fires more than `1 s` past its scheduled deadline (`elapsed &gt; timeout + 1000 ms`), indicating the parent loop was blocked by a busy CPU or system sleep and the child's readiness message may still be unread, the waiter re-arms for another full timeout window instead of spuriously timing out; a child that still never answers across an unblocked window expires cleanly.</W5-HST-SCN-003-RULE></p>
+      <W5-HST-SCN-003-S1 title="Re-arm scanner readiness deadline after a busy-CPU or sleep stall and expire an unresponsive child" kind="scenario" key="W5-HST-SCN-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Arm a `5,000 ms` scanner readiness waiter, advance the monotonic clock by `12,000 ms` when the `5,000 ms` timer fires (`&gt; 6,000 ms` late), then advance both clock and timer by another `5,000 ms` with no child reply.</item>
+          <item>**THEN** The first late firing does not invoke the timeout callback and re-arms the waiter; the second unblocked `5,000 ms` window invokes the timeout callback once.</item>
+        </list>
+      </W5-HST-SCN-003-S1>
+    </W5-HST-SCN-003>
+    <W5-HST-SCN-004 title="Ordered paged scan streaming and stale-page discard across scanner child respawns" kind="req" key="W5-HST-SCN-004">
+      <p><W5-HST-SCN-004-RULE fact="true" status="spec/plan">Unlimited scans stream result pages (session chunks followed by a terminal result frame) from the scanner child process in deterministic order. If a scanner child exits and respawns mid-request, resending the call discards any partial pages previously accumulated from the retired child and resolves with the complete ordered sequence of pages from the latest attempt.</W5-HST-SCN-004-RULE></p>
+      <W5-HST-SCN-004-S1 title="Discard stale pages from a crashed child and resolve ordered pages from the retried send" kind="scenario" key="W5-HST-SCN-004-S1">
+        <list ordered="false">
+          <item>**WHEN** Send a scan call, receive a partial page `['stale']`, resend the call to a respawned child, receive pages `['a', 'b']` and `['c']`, and then receive the terminal result frame.</item>
+          <item>**THEN** The call resolves with sessions `['a', 'b', 'c']`, excluding `'stale'`.</item>
+        </list>
+      </W5-HST-SCN-004-S1>
+    </W5-HST-SCN-004>
+  </W5-HST-SCN-SEC>
+</spec>

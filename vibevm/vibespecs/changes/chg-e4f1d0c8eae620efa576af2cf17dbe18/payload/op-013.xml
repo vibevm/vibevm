@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-SUB-SEC title="Subagents, background tasks, plan checklists, and task lists inside &quot;Chat&quot; / «Беседа»">
+    <p><W5-SUB-SEC-RULE fact="true" status="spec/plan">Grouping spawned subagent work, tracking background shell/command tasks across turn ends with targeted inspection and stop controls, and parsing structured plan checklists.</W5-SUB-SEC-RULE></p>
+    <W5-SUB-001 title="Expandable subagent groups, role normalization, and summary sanitization" kind="req" key="W5-SUB-001">
+      <p><W5-SUB-001-RULE fact="true" status="spec/plan">When an agent spawns subagents, "Chat" / «Беседа» groups child work under expandable subagent headers showing active status, role label, concise summary text, and drill-down tool activity while reconciling provisional row IDs with final provider aliases. Role labels normalize hyphenated or underscored general-purpose role identifiers to the localized general-purpose label, humanize custom hyphenated roles into sentence-cased words with spaces, and omit the default role badge. Summary text strips Markdown link targets (including addresses containing nested parentheses) and drops both backtick (` ``` `) and tilde (`~~~`) fence lines along with their info strings.</W5-SUB-001-RULE></p>
+      <W5-SUB-001-S1 title="Sanitize nested-parenthesis links and tilde fences in subagent summary and normalize role labels" kind="scenario" key="W5-SUB-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Format subagent message `'Updated [page.tsx](app/(marketing)/page.tsx)\n~~~bash\npnpm test\n~~~'` and format role labels for a general-purpose identifier, custom hyphenated role `schema-auditor`, and the default role.</item>
+          <item>**THEN** Message text strips the parenthesized URL and `~~~bash` / `~~~` fence lines leaving `'Updated page.tsx\n\npnpm test'`; roles resolve to the localized general-purpose label, `Schema auditor`, and omitted respectively.</item>
+        </list>
+      </W5-SUB-001-S1>
+    </W5-SUB-001>
+    <W5-SUB-002 title="Background task rosters, post-turn command verification, and exact command lookup" kind="req" key="W5-SUB-002">
+      <p><W5-SUB-002-RULE fact="true" status="spec/plan">Background shell commands and child tasks launched by an agent are captured in the session's background-task roster and inspectable per child work item, invocation, and generation with targeted per-task stop support that does not terminate the parent conversation. On Claude, background `Bash` tasks emit durable background-task rows transitioning to done on `task_notification`, whereas transient `Monitor` tools leave no new durable row (while still settling any previously kept `working` Monitor row and dropping late historical Monitor notifications if a later `Bash` task reuses the same task ID); late non-terminal `task_updated` frames for any already-settled or excluded task ID MUST be ignored so they never resurrect finished or excluded tasks unless superseded by an explicit aggregate roster. On Codex, commands outliving `turn/completed` are verified against `thread/backgroundTerminals/list` (keeping listed commands matched by item ID or process ID, ending unlisted commands cleanly, retrying after transient list timeout, retaining commands if the server reports unsupported list, and ending commands when the thread is no longer loaded). The session host retains child wake leases and refuses idle-stop eviction until unproven background commands remaining after a `turn/completed` boundary have their liveness confirmed with the provider.</W5-SUB-002-RULE></p>
+      <W5-SUB-002-S1 title="Reconcile Codex commands outliving turn/completed and distinguish Claude Bash vs Monitor tasks" kind="scenario" key="W5-SUB-002-S1">
+        <list ordered="false">
+          <item>**WHEN** On Claude, run a background `Monitor` call and a background `Bash` call both completing via `task_notification`, then deliver a late non-terminal `task_updated` frame for the already-settled Claude `Bash` task and another for the excluded `Monitor` task; on Codex, start three commands (`dropped`, `approved-server`, `unified` with process ID `"proc-1"`), complete the turn, and reconcile against a background terminal list reporting item `"approved-server"` and process `"proc-1"`.</item>
+          <item>**THEN** Claude leaves zero durable rows for `Monitor` and one completed row for `Bash`, and ignores both late non-terminal `task_updated` frames without resurrecting either task; Codex keeps `approved-server` and `unified`, emits a removal child-work evidence event for `dropped`, and ignores late completion frames for `dropped`.</item>
+        </list>
+      </W5-SUB-002-S1>
+    </W5-SUB-002>
+    <W5-SUB-003 title="Structured plan checklist parsing and inline step-label rendering" kind="req" key="W5-SUB-003">
+      <p><W5-SUB-003-RULE fact="true" status="spec/plan">Plan documents consisting exclusively of task checklist items (`- [x]` -&gt; completed, `- [~]` -&gt; in progress, `- [ ]` -&gt; pending, normalized identically for LF and CRLF line endings) are parsed into structured task checklists inside "Chat" / «Беседа», whereas documents mixing headings or prose remain ordinary Markdown. Individual checklist step labels that begin with Markdown block-syntax prefixes (`1.`, `-`, `#`, `&gt;`, `---`, fenced blocks) are escaped so they render strictly as single inline paragraphs matching their task-item appearance without accidentally creating nested headings, lists, or code fences.</W5-SUB-003-RULE></p>
+      <W5-SUB-003-S1 title="Parse LF/CRLF checklist plans and keep prose-mixed plans as Markdown" kind="scenario" key="W5-SUB-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Parse `"- [x] Plan\r\n- [~] Build\r\n- [ ] Ship"` and `"# Plan\n\n- [ ] Build"`, and format step label `"1. Read"`.</item>
+          <item>**THEN** The first parses into three structured task items (Plan completed, Build in progress, and Ship pending); the second returns no structured result (rendered as prose Markdown); `"1. Read"` parses as a single paragraph with plain text `"1. Read"`.</item>
+        </list>
+      </W5-SUB-003-S1>
+    </W5-SUB-003>
+  </W5-SUB-SEC>
+</spec>

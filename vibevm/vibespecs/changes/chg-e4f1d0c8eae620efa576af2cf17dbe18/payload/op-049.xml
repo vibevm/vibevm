@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-HST-WTC-SEC title="Vendor transcript discovery, streaming, decompression, decoding, and live watching">
+    <p><W5-HST-WTC-SEC-RULE fact="true" status="spec/plan">Discovery, bounded streaming, zstd decompression, per-agent record and turn-lifecycle decoding, and live watching of file-backed and SQLite-backed vendor transcripts locally and across WSL/SSH.</W5-HST-WTC-SEC-RULE></p>
+    <W5-HST-WTC-001 title="Compressed .jsonl.zst tail paging, cache invalidation, byte caps, and Windows/WSL path normalization" kind="req" key="W5-HST-WTC-001">
+      <p><W5-HST-WTC-001-RULE fact="true" status="spec/plan">Transcript tail reading decodes reverse-paged windows (limit, before-offset cursor, and has-more flag) directly from zstd-compressed `.jsonl.zst` rollouts, invalidates cached decompressed state whenever file identity/inode changes even with an identical modification timestamp, and rejects payloads exceeding the maximum decompressed byte cap with a typed size-limit error. Multi-home transcript discovery prefers live plain `.jsonl` rollouts over older `.jsonl.zst` twins. On Windows, host-readable transcript resolution strips leading slashes from drive paths (`/C:/...` -&gt; `C:/...`), normalizes `\\?\UNC\wsl.localhost\&lt;distro&gt;\...` into `\\wsl.localhost\&lt;distro&gt;\...` when the distro matches the target running distro, and returns no result when the UNC distro mismatches.</W5-HST-WTC-001-RULE></p>
+      <W5-HST-WTC-001-S1 title="Page a .jsonl.zst rollout, invalidate cache on atomic inode replace, enforce byte cap, and reject mismatched WSL distro" kind="scenario" key="W5-HST-WTC-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Page a 3-turn `.jsonl.zst` rollout with limit `2` then its before-offset cursor, atomically replace the `.jsonl.zst` with new content preserving its mtime, attempt a read with a `256`-byte decompressed cap, and resolve `\\?\UNC\wsl.localhost\Other\home\dev\r.jsonl` for target distro `Ubuntu`.</item>
+          <item>**THEN** The first page returns turn 2 with more pages remaining, the second returns turns 0–1 with no more pages, the post-replace read returns the new content, the `256`-byte cap returns a typed size-limit error, and the mismatched WSL UNC path returns no result.</item>
+        </list>
+      </W5-HST-WTC-001-S1>
+    </W5-HST-WTC-001>
+    <W5-HST-WTC-002 title="Twin-switching compressed transcript watcher, exponential backoff polling, failure guard, and unavailable snapshots" kind="req" key="W5-HST-WTC-002">
+      <p><W5-HST-WTC-002-RULE fact="true" status="spec/plan">The compressed transcript watcher monitors both `.jsonl` and `.jsonl.zst` twin paths, delivering appended frames as a `.jsonl.zst` grows, promoting seamlessly to `.jsonl` on restore, and demoting back on re-compression. If native directory watching fails on a local path, twin observation falls back to exponential backoff polling starting at `5 s` and capping at `30 s`; native file rotation retries back off from `25 ms` up to `2 s`. A compressed-failure guard suppresses repeated decode failures for the same corrupt `.zst` version until file identity or change timestamp (`ctime`) changes (without suppressing transient OS descriptor errors such as `EMFILE`), and unavailable or unreadable files emit structured unavailable snapshots rather than failing with unhandled watcher errors.</W5-HST-WTC-002-RULE></p>
+      <W5-HST-WTC-002-S1 title="Stream .jsonl.zst growth, promote to .jsonl twin, and suppress repeated corrupt-version failures until ctime changes" kind="scenario" key="W5-HST-WTC-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Watch a 1-turn `.jsonl.zst` rollout, append a second compressed turn, write a newer 3-turn plain `.jsonl` twin and trigger twin check; separately record an `EMFILE` error and a `ZSTD_error_prefix_unknown` error on version `v1`, then test `v1` again and `v1` with incremented `ctime`.</item>
+          <item>**THEN** The watcher emits turn 0, then turns 0–1 on growth, then switches to `.jsonl` and delivers turn 2; `EMFILE` does not arm suppression, whereas the zstd decode error suppresses retries on `v1` and clears as soon as `ctime` changes.</item>
+        </list>
+      </W5-HST-WTC-002-S1>
+    </W5-HST-WTC-002>
+    <W5-HST-WTC-003 title="Bounded UTF-8 transcript line streaming and per-agent record and turn-lifecycle decoding" kind="req" key="W5-HST-WTC-003">
+      <p><W5-HST-WTC-003-RULE fact="true" status="spec/plan">Transcript stream line splitting accounts for exact UTF-8 byte lengths across chunk-split multi-byte Unicode scalar values, rejecting any line exceeding the byte limit unless the caller provides a bounded stand-in replacement (which counts full byte length without buffering the oversized payload). Per-agent line decoders normalize raw vendor records (Claude, Codex, OpenCode, Qwen, Hermes, Pi, `agy`, and any agent added later) into unified chat messages and turn-lifecycle states; Claude turn-lifecycle decoding keeps a turn working across display-only Code Mode virtual tool rows until a real non-virtual assistant reply settles the turn.</W5-HST-WTC-003-RULE></p>
+      <W5-HST-WTC-003-S1 title="Enforce UTF-8 byte caps across split chunks and keep Claude turns working through virtual Code Mode tool rows" kind="scenario" key="W5-HST-WTC-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Stream UTF-8 bytes for `'😀é'` split across three chunks under `6`-byte and `5`-byte limits, stream a `32`-byte oversized record with a `{}` stand-in under an `8`-byte limit, and decode a Claude transcript containing a user prompt, a REPL tool call, virtual tool use/result rows, and finally an `end_turn` assistant reply.</item>
+          <item>**THEN** `'😀é'` succeeds at `6` bytes and returns a typed error at `5` bytes; the oversized record emits `{}` with byte length `32` without buffering; Claude lifecycle stays working across the virtual rows and turns completed and ready only after the real reply.</item>
+        </list>
+      </W5-HST-WTC-003-S1>
+    </W5-HST-WTC-003>
+    <W5-HST-WTC-004 title="SQLite-backed live transcript watching for OpenCode and Hermes" kind="req" key="W5-HST-WTC-004">
+      <p><W5-HST-WTC-004-RULE fact="true" status="spec/plan">Vendor SQLite transcript subscribers (OpenCode, Hermes) emit an initial message snapshot and poll for incremental appends. When a burst of new rows creates a sequence gap beyond the incremental window, the subscriber recovers by emitting a pageable replacement frame (with has-more flag, before-offset cursor, and messages carrying transcript offsets) and resumes normal incremental appends for subsequent rows. When an existing database row is rewritten in a way that cannot be represented as an in-place message update, the subscriber emits a replacement frame rather than corrupting live state.</W5-HST-WTC-004-RULE></p>
+      <W5-HST-WTC-004-S1 title="Recover a 2,500-message SQLite transcript burst via pageable replacement and continue appending" kind="scenario" key="W5-HST-WTC-004-S1">
+        <list ordered="false">
+          <item>**WHEN** Subscribe to an OpenCode 2 SQLite session starting at sequence `1`, insert sequences `2` through `2501` in a burst, advance polling, and then insert sequence `2502`.</item>
+          <item>**THEN** Initial snapshot contains message 1; after the burst, a replacement frame arrives indicating more pages remain, before-offset `102`, and messages spanning offsets `102..2501`; inserting `2502` then delivers an incremental append for message 2502.</item>
+        </list>
+      </W5-HST-WTC-004-S1>
+    </W5-HST-WTC-004>
+  </W5-HST-WTC-SEC>
+</spec>

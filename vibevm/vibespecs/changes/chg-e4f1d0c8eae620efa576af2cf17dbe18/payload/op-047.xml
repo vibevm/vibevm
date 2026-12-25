@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-HST-SQL-SEC title="Safe read-only foreign SQLite readers for browsers and external agents">
+    <p><W5-HST-SQL-SEC-RULE fact="true" status="spec/plan">Snapshot-based read-only extraction from locked third-party browser history/cookie stores and foreign agent SQLite databases with typed error classification, presence probes, and isolated worker lanes.</W5-HST-SQL-SEC-RULE></p>
+    <W5-HST-SQL-001 title="Read-only temporary SQLite snapshots and typed lock/privacy diagnostics" kind="req" key="W5-HST-SQL-001">
+      <p><W5-HST-SQL-001-RULE fact="true" status="spec/plan">Reading a third-party SQLite database copies the database and any `-wal` companion into a temporary directory (up to `3` attempts, preferring copy-on-write clones on non-Windows filesystems) and opens only the snapshot read-only with a `250 ms` busy timeout so live external databases are never locked or mutated. Each attempt verifies matching pre- and post-copy `stat` signatures (`dev`, `ino`, `size`, modification time, and change time) for both database and `-wal`, refuses databases with an active non-zeroed rollback-journal header while reading past committed zeroed rollback journals, and sweeps stale temp snapshot directories older than `10 min`. Failures return typed status results classifying missing (`ENOENT`/`ENOTDIR`), permission denied (macOS privacy denial), locked (`EBUSY`, `SQLITE_BUSY`, `SQLITE_LOCKED`, mid-copy change, or Windows sharing `EPERM`/`EACCES`), or generic error, returning typed outcomes without unhandled failures.</W5-HST-SQL-001-RULE></p>
+      <W5-HST-SQL-001-S1 title="Read past a committed zeroed rollback journal and refuse an active hot rollback journal" kind="scenario" key="W5-HST-SQL-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Read a browser history SQLite database accompanied first by a zeroed committed `-journal` file and then by a `-journal` file carrying an active rollback-journal header.</item>
+          <item>**THEN** The committed journal read succeeds with an ok result and cleans up its temporary snapshot directory; the active rollback-journal read retries up to `3` times and returns a locked result without modifying the source database or failing with an unhandled error.</item>
+        </list>
+      </W5-HST-SQL-001-S1>
+    </W5-HST-SQL-001>
+    <W5-HST-SQL-002 title="Browser history timestamp normalization, URL/title caps, and credential/token redaction" kind="req" key="W5-HST-SQL-002">
+      <p><W5-HST-SQL-002-RULE fact="true" status="spec/plan">External browser history extraction integrates with browser data import (the browser data and credentials specification). It reads Chromium (`urls`, microseconds since `1601-01-01 UTC`), Firefox (`moz_places`, Unix microseconds), and Safari (`history_items`/`history_visits`, seconds since `2001-01-01 UTC`) schemas into Unix epoch milliseconds. Extraction excludes hidden or zero-visit rows, rejects non-`http:`/`https:` schemes and URLs longer than `2,048` characters (counting rejected rows in the skipped count), strips embedded HTTP Basic-Auth usernames and passwords, redacts query session tokens (such as Kagi `token=`), truncates titles at `512` characters without splitting a Unicode scalar value, clamps visit count to `100,000`, clamps future timestamps to the current clock, and deduplicates by normalized URL.</W5-HST-SQL-002-RULE></p>
+      <W5-HST-SQL-002-S1 title="Normalize browser timestamps, strip Basic-Auth and query tokens, clamp future dates, and slice emoji titles safely" kind="scenario" key="W5-HST-SQL-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Import a Chromium history database containing a valid `https://` row, a `chrome://settings/` row, a `https://kagi.com/search?token=dummy-token-1&amp;q=hi` row, a `https://alice:dummy-pass-1@creds.example.com/app` row, a year-2099 visit, a zero-timestamp row, a hidden row, and a title of `510` `'a'` characters plus `' 🎉'` and `20` `'z'` characters, alongside Firefox and Safari databases at the same UTC instant.</item>
+          <item>**THEN** All three schemas produce the exact UTC epoch millisecond timestamp; `chrome://` and zero-timestamp rows are counted as `2` skipped rows; Basic-Auth credentials and `dummy-token-1` are stripped; the future visit is clamped below year 2099; and the long title ends cleanly before the emoji without splitting a Unicode scalar value.</item>
+        </list>
+      </W5-HST-SQL-002-S1>
+    </W5-HST-SQL-002>
+    <W5-HST-SQL-003 title="Importable browser site-cookie freshness probing across Chromium and Firefox" kind="req" key="W5-HST-SQL-003">
+      <p><W5-HST-SQL-003-RULE fact="true" status="spec/plan">Importing browser cookies requires its own explicit user consent (the browser data and credentials specification). Site-cookie freshness probing reads Chromium and Firefox cookie stores for an exact domain and its subdomains (escaping SQL `LIKE` wildcards (underscore and percent) literally so look-alike domains never match) and returns the newest importable cookie timestamp or none. Probing ignores expired cookies, Chromium app-bound (`v20`) rows, unreadable schema-22 partitioned rows lacking cross-site ancestor metadata, device-bound session cookies (such as `SIDCC`), and Firefox container cookies (`^userContextId=` origin attribute), while using Chromium `last_update_utc` when available and supporting Firefox default-context CHIPS partitioned cookies across both schema 15 (second) and schema 16 (millisecond) expiry units.</W5-HST-SQL-003-RULE></p>
+      <W5-HST-SQL-003-S1 title="Skip app-bound, device-bound, expired, container, and wildcard-mismatched cookies when probing freshness" kind="scenario" key="W5-HST-SQL-003-S1">
+        <list ordered="false">
+          <item>**WHEN** With explicit cookie-import consent required before import, probe a Chromium store containing valid subdomain cookies, a newer `v20` app-bound cookie, an expired cookie, a `SIDCC` cookie, and `sub.aXb.example` queried as `a_b.example`; then probe Firefox schema 15 and schema 16 stores containing a default-context CHIPS partitioned cookie and a newer `^userContextId=2` container cookie.</item>
+          <item>**THEN** Chromium returns the newest valid subdomain timestamp (ignoring `v20`, expired, and `SIDCC`) and no match for `a_b.example`; both Firefox schema versions return the CHIPS cookie timestamp while excluding the container cookie.</item>
+        </list>
+      </W5-HST-SQL-003-S1>
+    </W5-HST-SQL-003>
+    <W5-HST-SQL-004 title="Foreign SQLite presence probes, isolated worker lanes, and OpenCode credential selection" kind="req" key="W5-HST-SQL-004">
+      <p><W5-HST-SQL-004-RULE fact="true" status="spec/plan">Pre-read presence probes avoid spawning SQLite workers when a foreign database is definitively absent, while treating redirected Codex `sqlite_home` configuration or environment overrides, pending Codex rollout files, `-wal` companions, or permission-denied parent directories as non-absent. Dedicated reader worker lanes isolate host Codex state-database and thread-goal queries from hung WSL reads and stalled OpenCode binder or external profile probes. Reading stored OpenCode credentials from `opencode.db` prefers `/connect` `opencode-go` keys ahead of active OpenCode console OAuth or service-account rows, requires an organization ID and canonical console server on OpenCode console sign-ins, and rejects inactive, external, or expired credentials.</W5-HST-SQL-004-RULE></p>
+      <W5-HST-SQL-004-S1 title="Isolate host Codex reads from hung WSL/OpenCode probes and prioritize opencode-go keys over OpenCode console sign-ins" kind="scenario" key="W5-HST-SQL-004-S1">
+        <list ordered="false">
+          <item>**WHEN** Start a hung WSL Codex backfill read and stalled OpenCode/external profile probes, then issue a host Codex backfill read and a host thread-goal query; separately query an `opencode.db` containing an active OpenCode console OAuth row (`dummy-token-1`, `org_fixture`) and an `opencode-go` key row (`dummy-key-1`).</item>
+          <item>**THEN** Both host Codex reads resolve immediately without waiting on the hung WSL or stalled OpenCode/external probes; the credential reader returns a found credential for `opencode-go` with key `dummy-key-1` ahead of the OpenCode console OAuth row.</item>
+        </list>
+      </W5-HST-SQL-004-S1>
+    </W5-HST-SQL-004>
+  </W5-HST-SQL-SEC>
+</spec>

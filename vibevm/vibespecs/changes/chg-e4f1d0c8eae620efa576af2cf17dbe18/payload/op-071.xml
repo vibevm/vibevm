@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-GFS-SRC-SEC title="Workspace ripgrep search and F1 file-search integration">
+    <p><W5-GFS-SRC-SEC-RULE fact="true" status="impl/work">Full-text streaming workspace search with OS unopenable-path skipping, Quick Open path ranking in F1 "Files" / «Файлы», and selected-text F1 query seeding. Today, global F1 search is already the single search surface without Ctrl+Shift+F and scores word boundaries from index zero, while ripgrep full-text workspace search, a dedicated F1 Files tab with Ctrl+P routing, location parsing, path-depth tie-breaking, and selected-text query seeding are not built yet.</W5-GFS-SRC-SEC-RULE></p>
+    <W5-GFS-SRC-001 title="Ripgrep-compatible full-text workspace search with bounded streaming, abort cleanup, and OS error classification" kind="req" key="W5-GFS-SRC-001">
+      <p><W5-GFS-SRC-001-RULE fact="true" status="spec/plan">Workspace full-text search executes ripgrep-compatible search (`--no-config --json --hidden --max-filesize 5M` semantics) with literal/regex, case-sensitive, whole-word, and include/exclude glob filters while applying `.git`/`.jj` exclusion (`--glob !{.git,.jj}`) last so broad includes never re-admit VCS metadata. Implementation mechanism is the architect's choice, preferring ripgrep's library crates in-process over a bundled binary; if an external binary is used, it MUST be installed through vibevm's installer. Streaming match ingestion enforces a maximum result count (default `2,000`, clamped `[1, 2000]`) and `15 s` timeout, stopping early and marking the result truncated and cleaning up cleanly on limit hit, timeout, or caller abort. Non-fatal OS unopenable-path errors (POSIX `EPERM`/`ENOENT`/`EACCES`; Windows `1`/`2`/`1920`, using POSIX codes when executed inside WSL) are skipped without aborting the scan, while missing workspace directories, unavailable search backends/binaries, and transient spawn resource errors produce distinct diagnostic errors. Include and exclude glob filters containing non-ASCII characters (without bracket character classes `[`) MUST be passed in deduplicated original, NFC, and NFD spellings so composed typed globs match folders stored decomposed (NFD) on macOS, while globs containing `[` MUST be passed verbatim so character-class members are never altered.</W5-GFS-SRC-001-RULE></p>
+      <W5-GFS-SRC-001-S1 title="Stop early at the result limit with truncated flag and distinguish missing cwd from unavailable search engine" kind="scenario" key="W5-GFS-SRC-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Run workspace ripgrep search with a maximum of 5 results on a directory having 50 matches (plus one unreadable `EACCES` file); then run a search with a non-existent root directory.</item>
+          <item>**THEN** The first scan skips the unreadable file without failing, stops cleanly upon collecting 5 matches, and marks the result truncated; the second scan reports a missing-workspace-directory error rather than an unavailable-binary error.</item>
+        </list>
+      </W5-GFS-SRC-001-S1>
+      <W5-GFS-SRC-001-S2 title="Expand non-ASCII include/exclude globs to NFC and NFD spellings while leaving character classes untouched" kind="scenario" key="W5-GFS-SRC-001-S2">
+        <list ordered="false">
+          <item>**WHEN** Run workspace full-text search against a directory whose folder is stored decomposed (NFD) as `'café'` with (a) composed include glob `'café/**'`, (b) composed exclude glob `'café/**'`, and (c) glob `'caf[é]/**'` containing a character class.</item>
+          <item>**THEN** (a) Emits both NFC and NFD include globs and finds matches inside the decomposed folder; (b) emits both NFC and NFD exclude globs and excludes files inside the decomposed folder; (c) passes `'caf[é]/**'` verbatim without splitting or expanding the bracket character class.</item>
+        </list>
+      </W5-GFS-SRC-001-S2>
+    </W5-GFS-SRC-001>
+    <W5-GFS-SRC-002 title="Quick Open file-path ranking feeding F1 &quot;Files&quot; / «Файлы» tab and &quot;Desk&quot; / «Пульт» `Ctrl+P` shortcut" kind="req" key="W5-GFS-SRC-002">
+      <p><W5-GFS-SRC-002-RULE fact="true" status="impl/work">In vibevm, `F1` remains the sole global search surface (spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A09-inbox-and-search.xml) with no separate Quick Open floating modal and no split-pane file search (`F1` "Files" / «Файлы» is the only file search). Quick Open file-path ranking—recency history, nested-worktree awareness, workspace symbol navigation, and the shared filter policy of `W5-GFS-QOP-001`—feeds `F1`'s "Files" / «Файлы» tab directly. In "Desk" / «Пульт» mode, `KEY-NAV-QUICK-OPEN` (`Ctrl+P`) opens `F1` directly on its "Files" / «Файлы» tab if the keymap catalog collision test confirms `Ctrl+P` is free; in Agent mode, `Ctrl+P` belongs to the running program and is NOT intercepted. Location query parsing MUST accept an optional single trailing colon after `&lt;path&gt;:&lt;line&gt;` or `&lt;path&gt;:&lt;line&gt;:&lt;col&gt;` (such as compiler output `pkg/app.py:12:` or `main.go:12:5:`), while preferring an exact listed filename over location parsing whenever the trimmed query literally matches a listed workspace file in `F1` "Files" / «Файлы». Path scoring MUST count path index `0` as a word boundary (equal to `/`, `.`, `-`, `_`) and break exact score ties by shallower path depth (fewer `/` or `\` separators) before filename ordering so top-level files rank above nested namesakes. Today, global F1 search is already the single search surface with Ctrl+P bound outside Agent mode and word-boundary scoring from index zero, while a dedicated workspace Files tab, direct Ctrl+P routing to Files, trailing-colon location parsing, and path-depth tie-breaking are not built yet.</W5-GFS-SRC-002-RULE></p>
+      <W5-GFS-SRC-002-S1 title="Press Ctrl+P in &quot;Desk&quot; / «Пульт» to open F1 &quot;Files&quot; / «Файлы» with recency ranking while leaving Ctrl+P to programs in Agent mode" kind="scenario" key="W5-GFS-SRC-002-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) In "Desk" / «Пульт» mode (with `Ctrl+P` verified free by the keymap collision test), press `Ctrl+P` (`KEY-NAV-QUICK-OPEN`) and type `auth`; (b) switch to Agent mode and press `Ctrl+P`.</item>
+          <item>**THEN** (a) `F1` opens directly on its "Files" / «Файлы» tab with recently opened matching files ranked ahead of unvisited matches and no separate modal; (b) in Agent mode, `Ctrl+P` is forwarded to the active program rather than opening `F1`.</item>
+        </list>
+      </W5-GFS-SRC-002-S1>
+      <W5-GFS-SRC-002-S2 title="Parse trailing-colon compiler locations, prefer exact listed names, and rank root files above nested namesakes" kind="scenario" key="W5-GFS-SRC-002-S2">
+        <list ordered="false">
+          <item>**WHEN** In `F1` "Files" / «Файлы» (the sole workspace file search): (a) query `'pkg/app.py:12:'` and `'main.go:12:5:'` when no file has those literal names; (b) query `'pkg/app.py:12:'` when a listed file is literally named `'pkg/app.py:12:'`; (c) query `'tsconfig'` in a workspace containing `'tsconfig.json'` and `'apps/web/tsconfig.json'`.</item>
+          <item>**THEN** (a) Parses targets `('pkg/app.py', line 12)` and `('main.go', line 12, col 5)`; (b) matches the exact listed file `'pkg/app.py:12:'` first instead of stripping `:12:`; (c) scores index `0` as a word start and breaks the score tie by path depth so `'tsconfig.json'` ranks ahead of `'apps/web/tsconfig.json'`.</item>
+        </list>
+      </W5-GFS-SRC-002-S2>
+    </W5-GFS-SRC-002>
+    <W5-GFS-SRC-003 title="Selected-text query seeding in F1 global search (without Ctrl+Shift+F)" kind="req" key="W5-GFS-SRC-003">
+      <p><W5-GFS-SRC-003-RULE fact="true" status="impl/work">`F1` is vibevm's single global search surface (spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A09-inbox-and-search.xml) with no right-hand utility search drawer. `Ctrl+Shift+F` / `Cmd+Shift+F` is unbound. As a general `F1` rule, whenever `F1` is opened while text is selected in the focused pane, `F1` starts pre-populated with that selected text as its initial query. Today, global F1 search already operates without a right-hand search drawer and does not bind Ctrl+Shift+F, while opening F1 does not yet seed its initial query from selected text in the focused pane.</W5-GFS-SRC-003-RULE></p>
+      <W5-GFS-SRC-003-S1 title="Seed F1 global search from selected text in the focused pane without binding Ctrl+Shift+F" kind="scenario" key="W5-GFS-SRC-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Select `ERR_CONN_RESET` inside the focused pane and open `F1` global search; separately verify whether `Ctrl+Shift+F` / `Cmd+Shift+F` is bound as a default shortcut.</item>
+          <item>**THEN** `F1` opens pre-populated with `ERR_CONN_RESET` as its initial query; `Ctrl+Shift+F` / `Cmd+Shift+F` is unbound.</item>
+        </list>
+      </W5-GFS-SRC-003-S1>
+    </W5-GFS-SRC-003>
+  </W5-GFS-SRC-SEC>
+</spec>

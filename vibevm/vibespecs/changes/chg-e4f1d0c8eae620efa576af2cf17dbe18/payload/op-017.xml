@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-BKD-TPA-SEC title="Third-Party ACP CLI Adapters, Environment Scrubbing, Isolated Discovery, and Managed Hooks">
+    <p><W5-BKD-TPA-SEC-RULE fact="true" status="impl/work">Declarative ACP launch specifications for Qwen and additional third-party ACP-capable coding agent CLIs added later, launch-time permission scrubbing, non-persisted Full access and sandbox-switch refusal, team full-access policy enforcement seam, isolated model discovery folders, and per-launch terminal status hooks. Today, Qwen attaches state-directory status hooks via environment variable and the inspector displays active status source and confidence, while declarative ACP adapters, environment scrubbing, isolated model discovery, and consent-free per-launch hooks for third-party CLIs added later are not yet built.</W5-BKD-TPA-SEC-RULE></p>
+    <W5-BKD-TPA-01 title="Declarative ACP launch specifications for Qwen and third-party agent CLIs" kind="req" key="W5-BKD-TPA-01">
+      <p><W5-BKD-TPA-01-RULE fact="true" status="spec/plan">Declarative ACP launch specifications for `qwen` and additional third-party ACP-capable coding agent CLIs added later MUST launch through `spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam.xml#W1-LAUNCH-SEAM` defining executable discovery paths, minimum CLI version floors (including gating `allow_all` permission-mode config values `off`/`auto`/`on` by the installed CLI's supported version floor), per-agent permission-mode config mappings, standing instruction delivery, skill root loading, CLI resume argument parsing (`-r`/`--resume`/`--continue`/`--session-id`), and transcript import.</W5-BKD-TPA-01-RULE></p>
+      <W5-BKD-TPA-01-S1 title="Third-party ACP launch maps permission mode and parses CLI resume flags" kind="scenario" key="W5-BKD-TPA-01-S1">
+        <list ordered="false">
+          <item>**WHEN** Launch `qwen` CLI version `1.0.120` in `auto` permission mode with additional directory `/repo/extra`; also parse CLI args `['--resume', 'sess-9']`.</item>
+          <item>**THEN** Launch passes `--acp --add-dir /repo/extra` through `spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam.xml#W1-LAUNCH-SEAM`, sets ACP permission config value `auto`, and resume parsing extracts target `sess-9`.</item>
+        </list>
+      </W5-BKD-TPA-01-S1>
+    </W5-BKD-TPA-01>
+    <W5-BKD-TPA-02 title="Launch environment scrubbing, non-persisted Full access with sandbox-switch refusal, and team full-access policy seam" kind="req" key="W5-BKD-TPA-02">
+      <p><W5-BKD-TPA-02-RULE fact="true" status="spec/plan">Before launching an ACP adapter, the host MUST scrub ambient permission-widening environment variables (such as provider-specific allow-all and assisted-approval overrides) so inherited shell variables cannot widen Ask mode or abort startup. For any ACP adapter added later, a session launched with Full access MUST NEVER persist Full access into saved session logs or propagate it into subagent session logs, and the adapter MUST reject mid-session sandbox switches that differ from the launched sandbox mode (while accepting a no-op request matching the launched sandbox mode without stalling dependent session components). Under the team full-access policy seam (deferred until after the MVP; defaults to unblocked when no team policy is configured; when blocked by team policy), ACP launch resolution MUST clear full-access eligibility, re-check immediately before spawn (rejecting stale full-access launches), and force re-acquisition of any live process whose launch arguments granted full access.</W5-BKD-TPA-02-RULE></p>
+      <W5-BKD-TPA-02-S1 title="ACP adapter launched with Full access refuses mid-session sandbox switches and persists zero Full access overrides" kind="scenario" key="W5-BKD-TPA-02-S1">
+        <list ordered="false">
+          <item>**WHEN** Open a session for an ACP adapter added later with Full access enabled and spawn a subagent; request re-applying the launched Full access mode, then attempt to switch the session mid-run to a narrower workspace-scoped sandbox mode, and inspect the saved session and subagent logs.</item>
+          <item>**THEN** Re-applying the launched mode succeeds as a no-op, attempting to switch mid-session to the narrower sandbox mode returns a refusal error, and zero Full access permission overrides are persisted in the saved session log or subagent session logs.</item>
+        </list>
+      </W5-BKD-TPA-02-S1>
+      <W5-BKD-TPA-02-S2 title="Team full-access block arriving mid-launch aborts full-access ACP spawn" kind="scenario" key="W5-BKD-TPA-02-S2">
+        <list ordered="false">
+          <item>**WHEN** An ACP chat begins launch preparation in `full-access` permission mode and the team full-access block (deferred until after the MVP) flips to active before spawn executes.</item>
+          <item>**THEN** The pre-spawn check returns a policy-blocked error refusing to spawn with full-access arguments, and any already-running process launched with full-access arguments is marked requiring re-acquisition.</item>
+        </list>
+      </W5-BKD-TPA-02-S2>
+    </W5-BKD-TPA-02>
+    <W5-BKD-TPA-03 title="Isolated temporary session folders for model discovery on non-deleting ACP providers" kind="req" key="W5-BKD-TPA-03">
+      <p><W5-BKD-TPA-03-RULE fact="true" status="spec/plan">For any ACP provider added later whose protocol lacks session deletion, on-demand model discovery and tool-free helper sessions MUST run inside an isolated `0700` temporary folder outside the user's conversation history store and MUST delete the temporary folder and session artifacts after exit so the user's conversation history remains unpolluted.</W5-BKD-TPA-03-RULE></p>
+      <W5-BKD-TPA-03-S1 title="Model discovery probe cleans up temporary folder after querying models" kind="scenario" key="W5-BKD-TPA-03-S1">
+        <list ordered="false">
+          <item>**WHEN** Trigger on-demand model discovery for an ACP provider added later lacking `session/delete`.</item>
+          <item>**THEN** Discovery spawns inside a private `0700` temporary session folder outside the user's conversation history, collects available models, and removes the temporary folder and session files upon exit.</item>
+        </list>
+      </W5-BKD-TPA-03-S1>
+    </W5-BKD-TPA-03>
+    <W5-BKD-TPA-04 title="Per-launch managed terminal status hooks and fallback observation channels for third-party CLIs" kind="req" key="W5-BKD-TPA-04">
+      <p><W5-BKD-TPA-04-RULE fact="true" status="impl/work">For hook-capable third-party CLIs (`qwen` and any hook-capable third-party agent CLI added later), managed terminal status hooks MUST follow the shared per-launch hook and fallback contract (`spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A27-provider-backends.xml#W5-BKD-HKY-01`), reconciling managed hooks inside vibevm-owned isolated account homes while preserving user-authored hook entries. Today, Qwen writes hooks only to vibevm's state directory and attaches them per launch via environment variable while fallback status channels and inspector source and confidence display exist, but defectively Qwen still passes through the hook consent flow and third-party CLIs added later have no managed per-launch hooks or ledger separation yet.</W5-BKD-TPA-04-RULE></p>
+      <W5-BKD-TPA-04-S1 title="Third-party status hooks attach per launch without modifying foreign settings and fall back when no per-launch route exists" kind="scenario" key="W5-BKD-TPA-04-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Launch a hook-capable third-party CLI whose person-owned settings JSON already contains a user `Stop` hook running `my-notify.sh`; (b) launch a third-party CLI that has no verified per-launch hook route.</item>
+          <item>**THEN** (a) Managed status hooks attach per launch via flag, environment variable, vibevm state overlay, or a vibevm-owned account home (preserving the user `Stop` hook running `my-notify.sh` idempotently inside a vibevm-owned home without requiring consent), no consent screen is shown, and the person's own settings file remains byte-identical after launch; (b) nothing is written to the person's own config, status is derived from OSC 7501, transcript, or screen, and the inspector displays the status source and its confidence.</item>
+        </list>
+      </W5-BKD-TPA-04-S1>
+    </W5-BKD-TPA-04>
+  </W5-BKD-TPA-SEC>
+</spec>

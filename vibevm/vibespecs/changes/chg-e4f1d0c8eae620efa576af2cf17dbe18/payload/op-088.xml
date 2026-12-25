@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-ACC-ANA-SEC title="Off-thread local session usage analytics, integrity-checked caches, and worktree/automation attribution">
+    <p><W5-ACC-ANA-SEC-RULE fact="true" status="spec/plan">Isolated off-thread scanning of local session logs for Claude, Codex, OpenCode, and any provider added later with incremental JSONL checkpoints, gzip SHA-256 integrity caches, worktree/automation attribution, and calendar-range rollup queries.</W5-ACC-ANA-SEC-RULE></p>
+    <W5-ACC-ANA-001 title="Off-thread multi-provider log scanning with raw byte-offset JSONL checkpoints and model pricing" kind="req" key="W5-ACC-ANA-001">
+      <p><W5-ACC-ANA-001-RULE fact="true" status="spec/plan">The usage analytics service MUST scan local provider logs—Claude JSONL transcripts, Codex rollout JSONL files, OpenCode SQLite databases, and logs of any provider added later—inside an isolated off-thread scan worker without blocking the host thread. JSONL scanning MUST resume from exact raw UTF-8 byte offsets in `65536`-byte chunks (preserving exact CRLF and LF terminator offsets and holding back unterminated trailing lines until complete, discarding partial reads if an underlying file snapshot invalidates). Parsed token events MUST be deduplicated and priced using provider model pricing tables into billable token and USD cost totals. When the usage analytics service has not been provisioned on a host, calls MUST reject cleanly with a typed unavailability refusal stating that usage analytics are unavailable on this host.</W5-ACC-ANA-001-RULE></p>
+      <W5-ACC-ANA-001-S1 title="Resume CRLF JSONL transcript from exact byte offset without re-parsing completed lines or losing trailing line" kind="scenario" key="W5-ACC-ANA-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Scan a CRLF-delimited Claude JSONL file containing two terminated lines and one unterminated third line; append the rest of line 3 with `\r\n` and resume from the saved checkpoint offset.</item>
+          <item>**THEN** The first scan commits the exact byte offset after line 2 (accounting for `\r\n`), and the resumed scan parses only line 3 without double-counting lines 1–2.</item>
+        </list>
+      </W5-ACC-ANA-001-S1>
+    </W5-ACC-ANA-001>
+    <W5-ACC-ANA-002 title="Gzip-compressed SHA-256 integrity-checked usage caches and unchanged sidecar preservation" kind="req" key="W5-ACC-ANA-002">
+      <p><W5-ACC-ANA-002-RULE fact="true" status="spec/plan">Usage report snapshots and worker-owned per-source sidecars (mode `0600`) MUST be sealed with a leading integrity SHA-256 hex digest bound to a domain separator and payload body; loading MUST verify both framing and digest, discarding tampered or schema-mismatched caches cleanly. Cache payloads at least `65536` bytes (up to `1073741824` bytes plain maximum) MUST publish in RFC 1952 gzip framing when compression saves space, while smaller caches stay plain JSON; decoding MUST verify the declared uncompressed length against exact decompressed byte count on the same open file handle and reject truncated streams or length mismatches. When a scan produces identical unchanged source records and the existing gzip sidecar's device, inode, link count (`1`), mode (`0600` on POSIX), size, and timestamps still match, the worker MUST keep the existing sidecar without rewriting it, and individual malformed source entries MUST be skipped rather than failing subsequent scans.</W5-ACC-ANA-002-RULE></p>
+      <W5-ACC-ANA-002-S1 title="Reject tampered integrity digest or mismatched gzip length and skip rewrite for unchanged sidecar" kind="scenario" key="W5-ACC-ANA-002-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Load a usage cache whose JSON payload was modified without updating its leading integrity SHA-256 digest; (b) load a gzip cache whose declared footer length disagrees with decompressed bytes; (c) re-run a scan with zero changed source files on an intact mode-`0600` gzip sidecar.</item>
+          <item>**THEN** (a) Verification returns a typed integrity-mismatch refusal and falls back to clean rescan; (b) decoder rejects the gzip stream with a compression-length error; (c) the existing sidecar is preserved without rewriting disk.</item>
+        </list>
+      </W5-ACC-ANA-002-S1>
+    </W5-ACC-ANA-002>
+    <W5-ACC-ANA-003 title="Canonicalized git worktree and automation-run attribution with automatic invalidation" kind="req" key="W5-ACC-ANA-003">
+      <p><W5-ACC-ANA-003-RULE fact="true" status="spec/plan">Usage events MUST be attributed to a worktree, working directory, or unscoped bucket using canonicalized cross-platform path comparisons (accounting for macOS symlink prefixes and Windows/WSL case folding) bounded by a `2000` ms per-path probe timeout and a `10000` ms shared probe budget so stalled mounts cannot hang the scan worker. Each provider store MUST persist a worktree catalog fingerprint; whenever workspace paths or worktrees change, cached source records MUST be automatically re-attributed against the updated fingerprint. Completed automation runs MUST trigger a single forced usage scan when the store's last finished scan attempt (last scan-completed timestamp while scanning, else the later of last scan-started and last scan-completed timestamps) precedes the run's completion timestamp, without retrying failing scans indefinitely.</W5-ACC-ANA-003-RULE></p>
+      <W5-ACC-ANA-003-S1 title="Re-attribute cached sources on worktree fingerprint change and force one post-automation scan" kind="scenario" key="W5-ACC-ANA-003-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Add a new git worktree whose path matches a previously working-directory-attributed usage record so the catalog fingerprint changes; (b) complete an automation run at `t = 50000` when the last finished scan attempt was at `t = 40000`, then let the forced scan fail at `t = 51000`.</item>
+          <item>**THEN** (a) Cached sources are re-attributed to that worktree on the next refresh; (b) the first check after `t = 50000` forces one scan, and after the failed attempt at `t = 51000` no infinite retry loop is triggered.</item>
+        </list>
+      </W5-ACC-ANA-003-S1>
+    </W5-ACC-ANA-003>
+    <W5-ACC-ANA-004 title="Lazy provider lifecycle, calendar-range rollups, enable/disable toggles, and shutdown flush" kind="req" key="W5-ACC-ANA-004">
+      <p><W5-ACC-ANA-004-RULE fact="true" status="spec/plan">Each usage provider store MUST load persisted state lazily on first query so unqueried providers perform zero startup disk I/O. Queries MUST support calendar ranges `7d`, `30d`, `90d`, and `all` (local calendar-day boundaries) returning summary totals, daily series, scoped breakdowns, and recent session rows. Non-forced refreshes MUST reuse cached results for `300000` ms (5 minutes) while the worktree fingerprint is unchanged; a forced refresh bypasses the staleness window. Each provider MUST expose an enable/disable toggle to persist opt-in/opt-out scan state (rejecting toggles once shutdown admission stops), and host shutdown MUST stop new scan admission, await in-flight scans, and flush pending cache snapshots before exit.</W5-ACC-ANA-004-RULE></p>
+      <W5-ACC-ANA-004-S1 title="Skip fresh non-forced rescan within 5 minutes and reject enable/disable toggle during shutdown" kind="scenario" key="W5-ACC-ANA-004-S1">
+        <list ordered="false">
+          <item>**WHEN** Complete a Claude usage scan at `t = 0` with unchanged worktree fingerprint, call non-forced refresh at `t = 120000`, then begin shutdown and toggle provider scanning off.</item>
+          <item>**THEN** The `t = 120000` refresh returns the cached scan state without invoking the scan worker; toggling provider scanning during shutdown rejects cleanly while in-flight cache writes flush before exit.</item>
+        </list>
+      </W5-ACC-ANA-004-S1>
+    </W5-ACC-ANA-004>
+  </W5-ACC-ANA-SEC>
+</spec>

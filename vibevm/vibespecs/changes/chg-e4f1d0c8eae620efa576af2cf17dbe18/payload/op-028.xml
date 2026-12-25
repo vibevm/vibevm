@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-BKD-TRL-SEC title="Daemon-Hosted Persistent Provider Channels and Authenticated Loopback Tool Front">
+    <p><W5-BKD-TRL-SEC-RULE fact="true" status="spec/plan">Terminal-daemon hosting of detached provider processes with byte-credit flow control, spooling, and detached caps, plus an authenticated 127.0.0.1 loopback TCP tool front with 30 s hold, FD budget caps, 503 Retry-After responses, and Windows job-object supervision.</W5-BKD-TRL-SEC-RULE></p>
+    <W5-BKD-TRL-01 title="Daemon provider-channel lifecycle, byte-credit flow control, dialog hold/release, and detached caps" kind="req" key="W5-BKD-TRL-01">
+      <p><W5-BKD-TRL-01-RULE fact="true" status="spec/plan">The host daemon MUST host detached structured provider processes behind the provider-channel protocol (spawn, attach, write, single/batch ack, detach, close, and list), enforcing a 1,024-character chat-key limit, exclusive per-chat spawn fencing, spooled line replay from the last acknowledged sequence with byte-credit delivery windows, typed dialog hold/release across reconnects, detached-channel capacity caps, idle-stop policies, ended-channel retention until output is acknowledged or expires, and bounded 3,000 ms shutdown cleanup. The daemon MUST NOT retire while any live provider channel, held tool connection, active splice pipe, or kept tool grant remains active.</W5-BKD-TRL-01-RULE></p>
+      <W5-BKD-TRL-01-S1 title="Daemon spools output while detached and replays unacknowledged lines under byte-credit flow control" kind="scenario" key="W5-BKD-TRL-01-S1">
+        <list ordered="false">
+          <item>**WHEN** Spawn a daemon-hosted provider channel, emit lines 1..5, client acknowledges seq 2 and detaches; provider emits lines 6..8 while detached; client reattaches at seq 2.</item>
+          <item>**THEN** Daemon replays lines 3..8 in exact order bounded by client byte credits without losing lines 6..8, and reports a live provider-channel count greater than `0` until the process exits and output is acknowledged or retained expiry passes.</item>
+        </list>
+      </W5-BKD-TRL-01-S1>
+    </W5-BKD-TRL-01>
+    <W5-BKD-TRL-02 title="Authenticated loopback TCP tool front with 30 s hold, FD budget caps, and visible cap diagnostics" kind="req" key="W5-BKD-TRL-02">
+      <p><W5-BKD-TRL-02-RULE fact="true" status="spec/plan">Alongside provider channels, the daemon MUST open a loopback TCP tool front bound exclusively to `127.0.0.1` (accepting connections paused until spliced) so kept agents' tool calls continue across app restarts without the daemon ever dialing the app or inspecting request payload bytes. Each accepted tool socket MUST be held up to 30,000 ms until the reconnecting app opens an authenticated tool channel and splices the two sockets, enforcing hard resource caps within a 400-descriptor budget: at most 64 held connections, 128 active spliced pipes (2 FDs each), and 64 answering sockets (total budget `1 + 64 + 64 + 2*128 = 385` FDs, or a configured host-NOFILE-bounded ceiling). Kept tool grants MUST be retained per provider-channel lifetime and revoked when the channel ends or the owner revokes them. Hitting any FD or connection cap MUST NEVER silently drop a connection: saturation MUST always be visible both through `vibe agents doctor` diagnostics and through an HTTP `503 Service Unavailable` response carrying `Retry-After` (per `W5-BKD-TRL-03`).</W5-BKD-TRL-02-RULE></p>
+      <W5-BKD-TRL-02-S1 title="Loopback tool connection splices transparently on reconnect and surfaces cap saturation via HTTP 503 and doctor" kind="scenario" key="W5-BKD-TRL-02-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) A kept agent connects to the daemon's `127.0.0.1` loopback tool front port while no app is attached; 2 seconds later (within the 30,000 ms hold), the app reconnects, registers to serve the front, receives the held front connection identifier, and opens an authenticated tool channel; (b) additional connections exceed the held-connection or descriptor cap.</item>
+          <item>**THEN** (a) The daemon splices the agent TCP socket and app tool channel byte-for-byte without parsing HTTP/JSON-RPC bytes, keeping descriptor usage within the ceiling; (b) the overflow connection is never silently dropped—it receives HTTP `503 Service Unavailable` with `Retry-After` and `vibe agents doctor` reports the cap saturation.</item>
+        </list>
+      </W5-BKD-TRL-02-S1>
+    </W5-BKD-TRL-02>
+    <W5-BKD-TRL-03 title="Loopback tool front 503 Service Unavailable Retry-After response and doctor visibility on hold expiry or cap saturation" kind="req" key="W5-BKD-TRL-03">
+      <p><W5-BKD-TRL-03-RULE fact="true" status="spec/plan">When a held tool-front connection's 30,000 ms hold expires without an app splicing it, or when the front cannot hold or splice the connection (such as FD/connection capacity overflow or shutting down), the daemon loopback tool front MUST NEVER silently drop the connection: it MUST answer immediately with a plain-text HTTP response—status `HTTP/1.1 503 Service Unavailable`, `Content-Type: text/plain; charset=utf-8`, `Retry-After: 5`, `Connection: close`, and a plain-text body stating that vibevm is restarting or at capacity and the agent should wait a few seconds and retry (never an id-less JSON-RPC object, which MCP clients would drop)—keeping answering sockets open at most 5,000 ms for peer read linger. Hitting any FD or connection cap MUST also be recorded and surfaced visibly by `vibe agents doctor`.</W5-BKD-TRL-03-RULE></p>
+      <W5-BKD-TRL-03-S1 title="Expired hold or cap saturation returns plain-text HTTP 503 with Retry-After: 5 and surfaces cap hits in doctor" kind="scenario" key="W5-BKD-TRL-03-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) A kept agent opens a TCP connection to the daemon's loopback tool front and no app reconnects before the 30,000 ms hold timer expires; (b) another connection arrives while the front's FD/connection cap is saturated.</item>
+          <item>**THEN** (a) The front writes `HTTP/1.1 503 Service Unavailable` with `Content-Type: text/plain; charset=utf-8`, `Retry-After: 5`, `Connection: close`, and the plain-text retry body, then closes the socket within the 5,000 ms linger bound; (b) the overflow connection is never silently dropped, receives the same HTTP `503` response with `Retry-After: 5`, and `vibe agents doctor` visibly reports the cap-hit condition.</item>
+        </list>
+      </W5-BKD-TRL-03-S1>
+    </W5-BKD-TRL-03>
+    <W5-BKD-TRL-04 title="Windows kill-on-close job supervision and duplicate-writer prevention for provider channels" kind="req" key="W5-BKD-TRL-04">
+      <p><W5-BKD-TRL-04-RULE fact="true" status="spec/plan">On Windows, daemon-hosted provider channels MUST be enabled only when a kill-on-close job object can bind each agent's process tree to the daemon so closing or reclaiming the channel tears down the bound process tree through that job object. Through that supervision boundary, the daemon MUST prevent duplicate writers beside any live detached Windows provider channel and MUST reject a second writer attempt while a bound detached channel remains live.</W5-BKD-TRL-04-RULE></p>
+      <W5-BKD-TRL-04-S1 title="Windows daemon binds provider channels to kill-on-close job objects and refuses duplicate writers" kind="scenario" key="W5-BKD-TRL-04-S1">
+        <list ordered="false">
+          <item>**WHEN** On Windows, (a) attempt to enable daemon-hosted provider channels when a kill-on-close job object cannot be bound vs when the kill-on-close job object binds the agent process tree; (b) with one detached Windows provider channel running, attempt to start a second writer for the same chat before the detached channel exits.</item>
+          <item>**THEN** (a) Without a kill-on-close job object, daemon-hosted provider channels remain disabled; when bound, the kill-on-close job object ensures closing or reclaiming the channel tears down the bound process tree; (b) the daemon refuses the duplicate writer beside the live detached channel.</item>
+        </list>
+      </W5-BKD-TRL-04-S1>
+    </W5-BKD-TRL-04>
+  </W5-BKD-TRL-SEC>
+</spec>

@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-e4f1d0c8eae620efa576af2cf17dbe18"
+selected_node = "."
+slug = "fold-16-w5-docs"
+title = "Fold W5 agents domain specifications"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-GFS-STG-SEC title="Staged chunked saves, uploads, local imports, and downloads">
+    <p><W5-GFS-STG-SEC-RULE fact="true" status="spec/plan">Per-process private chunked staging for large saves and uploads, local external-path tree import mechanics backing the cross-view OS drag-and-drop file import gesture (deferred until the GUI client exists), and sanitized atomic local downloads.</W5-GFS-STG-SEC-RULE></p>
+    <W5-GFS-STG-001 title="Staged chunked file saves and exclusive uploads with per-save, per-connection, and per-host quotas" kind="req" key="W5-GFS-STG-001">
+      <p><W5-GFS-STG-001-RULE fact="true" status="spec/plan">Payloads exceeding single-request RPC limits stream through staged save (begin, chunk, commit, abort) and staged upload (begin, chunk, commit, abort) operations using 384 KiB raw chunks into an exclusive `0600` temp file inside an owner-only (`0700` / restricted ACL) per-process staging directory. Admissions enforce hard caps of 50 MiB per save, 2 concurrent saves and 100 MiB total declared bytes per connection, 8 concurrent saves per host (rejecting excess with a typed staged-save-limit refusal), and a 2 min inactivity timer refreshed on each chunk; unavailable staging folders fail with a typed staged-save-unavailable refusal. Chunks must arrive strictly sequentially with exact offset matching written bytes and without concurrent in-flight appends or overflow past the declared total byte count (a typed out-of-order refusal), and appends during commit fail with a typed commit-in-progress refusal. Commits verify both written bytes matching declared total bytes and on-disk temp file size (a typed incomplete-save refusal); staged-save commit writes UTF-8 text through the optimistic disk-precondition guarded writer, whereas staged-upload commit creates a new file exclusively and refuses to overwrite an existing destination.</W5-GFS-STG-001-RULE></p>
+      <W5-GFS-STG-001-S1 title="Reject out-of-order chunks, quota overflow, and incomplete commit on staged upload" kind="scenario" key="W5-GFS-STG-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Begin a staged upload for a 64 KiB file, send a chunk at offset 16 KiB before offset 0, then attempt to commit after writing only 32 KiB, and separately request a 3rd concurrent save on the same connection.</item>
+          <item>**THEN** The out-of-order chunk fails with a typed out-of-order refusal; the incomplete commit fails with a typed incomplete-save refusal and removes the temp file; the 3rd concurrent save fails with a typed staged-save-limit refusal.</item>
+        </list>
+      </W5-GFS-STG-001-S1>
+    </W5-GFS-STG-001>
+    <W5-GFS-STG-002 title="Staged-transfer ownership isolation, commit-time re-authorization, disconnect purge, and orphan sweep" kind="req" key="W5-GFS-STG-002">
+      <p><W5-GFS-STG-002-RULE fact="true" status="spec/plan">Each staged transfer is bound to its owning connection and kind (save vs upload): another connection's transfer ID or a mismatched commit kind (committing an upload as a save or a save as an upload) fails with a typed unknown-transfer refusal so IDs cannot be probed across clients. At commit time, the host re-authorizes the original requested path and rejects the commit with a typed target-moved refusal if its resolved real path differs from the path authorized at begin (for example, a swapped symlink). Disconnecting a client aborts all non-committing saves owned by that connection and deletes their temp files once any in-flight append settles, while an already-committing upload finishes cleanly. Before the first save of a process, a startup orphan sweep removes this process's prior folder and folders belonging to exited PIDs while leaving live peer processes' staging folders untouched.</W5-GFS-STG-002-RULE></p>
+      <W5-GFS-STG-002-S1 title="Refuse swapped symlink target at commit and sweep only exited-PID staging folders" kind="scenario" key="W5-GFS-STG-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Begin a staged save targeting `/ws/link.txt`, retarget the symlink to `/ws/other.txt` before committing; separately run startup orphan sweep with folders for an exited PID and a live PID.</item>
+          <item>**THEN** The commit returns a typed target-moved refusal and removes the staged temp file without writing `/ws/other.txt`; startup sweep removes only the exited PID's folder and preserves the live PID's folder.</item>
+        </list>
+      </W5-GFS-STG-002-S1>
+    </W5-GFS-STG-002>
+    <W5-GFS-STG-003 title="Local external-path import pre-scan, self-import prevention, and filename deconfliction" kind="req" key="W5-GFS-STG-003">
+      <p><W5-GFS-STG-003-RULE fact="true" status="spec/plan">Local external file/folder import, backing the cross-view OS drag-and-drop file import gesture (deferred until the GUI client exists), classifies each source path before copying: directory trees are pre-scanned recursively for symlinks and rejected whole as skipped due to a symlink before creating any destination directory, and importing a directory into itself or a descendant is refused. Colliding destination names are deconflicted against both disk entries and in-batch reserved names as `&lt;stem&gt; copy.&lt;ext&gt;`, `&lt;stem&gt; copy 2.&lt;ext&gt;`, … (up to 10,000 attempts, preserving dotfile stems), copied without following symlinks, and reported per item as imported (with destination path, entry kind, and renamed flag), skipped, or failed.</W5-GFS-STG-003-RULE></p>
+      <W5-GFS-STG-003-S1 title="Skip symlinked directory tree and deconflict colliding file import" kind="scenario" key="W5-GFS-STG-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Import two items into `/ws/assets` where `logo.png` already exists: a regular file `logo.png` and a folder `pack/` containing a symlink `pack/escape -&gt; /etc/passwd`.</item>
+          <item>**THEN** `logo.png` imports as `logo copy.png` (reported as imported and renamed); `pack/` is skipped with reason symlink with no partial `pack/` directory created in `/ws/assets`.</item>
+        </list>
+      </W5-GFS-STG-003-S1>
+    </W5-GFS-STG-003>
+    <W5-GFS-STG-004 title="Local file download filename sanitization, chunked session TTL, and atomic promotion" kind="req" key="W5-GFS-STG-004">
+      <p><W5-GFS-STG-004-RULE fact="true" status="spec/plan">Local file downloads (single-shot save and chunked start, append, finish, and cancel operations) sanitize suggested filenames by replacing ASCII control characters (below U+0020) and `&lt; &gt; : " / \ | ? *` with `_`, stripping trailing dots and spaces, and substituting `download` for empty names or Windows reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`, with or without extensions). After the user selects a destination (rejecting directories), payloads write to a sibling temp file on the same volume (with a 30 min idle TTL refreshed per chunk and automatic cleanup on client disconnect, cancel, or failure). Promotion checks that a previously absent destination was not claimed mid-transfer (refusing overwrite), rotates an existing destination via sibling backup with rollback on rename failure, or—for non-overwriting downloads—uses hard-link publication falling back to exclusive-create 1 MiB chunked copy on volumes without hard links (`EPERM`, `ENOTSUP`, `EOPNOTSUPP`, `ENOSYS`, `EXDEV`, `EMLINK`) across up to 8 unique-name retries. On macOS, because FileProvider marks dot-prefixed sibling staging files hidden in iCloud Drive folders and rename/link preserves that inode flag, promotion MUST best-effort clear the macOS `UF_HIDDEN` flag in-process on the newly published destination after new-file, overwrite, or non-overwriting promotion (never altering flags on a restored original backup during rollback, and ignoring flag-clear failures so the download still succeeds).</W5-GFS-STG-004-RULE></p>
+      <W5-GFS-STG-004-S1 title="Sanitize reserved filename and fall back to unique copy when hard links are unsupported" kind="scenario" key="W5-GFS-STG-004-S1">
+        <list ordered="false">
+          <item>**WHEN** Suggest download filename `NUL.txt` and promote a completed temp file onto a volume where hard links fail with `ENOTSUP` while the initial target path collides with an existing file.</item>
+          <item>**THEN** Suggested name sanitizes to `download`; promotion switches to exclusive-create chunked copy, advances to the next free filename, removes the sibling temp file, and leaves the pre-existing file untouched.</item>
+        </list>
+      </W5-GFS-STG-004-S1>
+      <W5-GFS-STG-004-S2 title="Clear macOS hidden flag on promoted downloads without failing download or altering rollback backups" kind="scenario" key="W5-GFS-STG-004-S2">
+        <list ordered="false">
+          <item>**WHEN** On macOS, promote a staged dot-file download into an iCloud Drive folder under (a) new destination, (b) overwrite replacement where promotion succeeds, (c) overwrite replacement where rename fails and restores the original backup, and (d) promotion where clearing the `UF_HIDDEN` flag fails.</item>
+          <item>**THEN** (a) and (b) clear the macOS `UF_HIDDEN` flag in-process on the published destination so it remains visible in Finder; (c) leaves the restored original file's flags untouched; (d) ignores the flag-clear failure and completes the download successfully.</item>
+        </list>
+      </W5-GFS-STG-004-S2>
+    </W5-GFS-STG-004>
+  </W5-GFS-STG-SEC>
+</spec>

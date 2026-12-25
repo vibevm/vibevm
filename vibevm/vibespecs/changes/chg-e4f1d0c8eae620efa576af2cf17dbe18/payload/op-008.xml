@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-CMP-SEC title="Context usage, compaction and clear epochs, and persistent thread goals">
+    <p><W5-CMP-SEC-RULE fact="true" status="spec/plan">Tracking live context utilization and compacting status, establishing new context epochs on `/compact` and `/clear`, and deriving/controlling persistent thread goals.</W5-CMP-SEC-RULE></p>
+    <W5-CMP-001 title="Context-window token formatting and live compacting status publication" kind="req" key="W5-CMP-001">
+      <p><W5-CMP-001-RULE fact="true" status="spec/plan">Structured sessions track live context-window token utilization, prompt-cache timers, and token budgets, and publish compacting status on the host status feed exclusively while the live provider reports compacting activity. Returning to ordinary activity clears the compacting indicator once without emitting redundant status churn on subsequent ordinary activity updates; losing contact with the host or evicting/closing the session drops live-only compacting state while keeping the session row. Context token counts round before unit selection (`999` -&gt; `"999"`, `18640` -&gt; `"18.6k"`, `999949` -&gt; `"999.9k"`, `999950` -&gt; `"1M"`).</W5-CMP-001-RULE></p>
+      <W5-CMP-001-S1 title="Publish compacting status across status subscribers and round boundary token counts" kind="scenario" key="W5-CMP-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Format token counts `999`, `18640`, `999949`, `999950`; during an active turn, emit compacting activity, then `'Reading files'`, then `'Running tests'`, then close the session with `'evict'`.</item>
+          <item>**THEN** Formatted counts are `"999"`, `"18.6k"`, `"999.9k"`, and `"1M"`; status subscribers observe compacting active, then cleared on `'Reading files'` with zero extra status events for `'Running tests'`, and cleared after disconnect/evict.</item>
+        </list>
+      </W5-CMP-001-S1>
+    </W5-CMP-001>
+    <W5-CMP-002 title="Durable context clear and compaction commands with optional custom instructions" kind="req" key="W5-CMP-002">
+      <p><W5-CMP-002-RULE fact="true" status="spec/plan">Clients trigger full context clearing (`/clear`) or context compaction (`/compact`) via the conversation-command operation (with optional instructions up to `256 KiB` UTF-8 allowed ONLY for `/compact`, and optional queue-if-active delivery for `/compact` while a turn runs; `/clear` never queues). Each clear or compaction establishes a new durable context epoch in the journal while retaining prior lineage for navigation, sender resolution, and auditing. Replaying a committed client operation ID returns the recorded command outcome rather than re-running compaction; clearing context immediately resets any open thread goal.</W5-CMP-002-RULE></p>
+      <W5-CMP-002-S1 title="Reject instructions on /clear and queue /compact when a turn is active" kind="scenario" key="W5-CMP-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Send a `/clear` conversation command with instructions `"keep summary"`, then send `/compact` with instructions `"focus on auth"` and queue-if-active delivery during a running turn.</item>
+          <item>**THEN** The `/clear` call fails schema validation with a refusal stating that only `/compact` takes instructions; the `/compact` call returns immediately with a queued card that runs once the active turn settles and opens a new context epoch.</item>
+        </list>
+      </W5-CMP-002-S1>
+    </W5-CMP-002>
+    <W5-CMP-003 title="Persistent thread-goal derivation, 30-second counter throttle, status transitions, and harness-switch isolation" kind="req" key="W5-CMP-003">
+      <p><W5-CMP-003-RULE fact="true" status="spec/plan">Clients set, pause/resume, or clear persistent thread goals (setting a non-blank objective, toggling status between active and paused, or clearing). The active thread goal is derived solely from the latest root-agent goal transition in the journal, stopping backwards scan at any `/clear` boundary or harness-switched divider so a pre-switch goal never bleeds into a newly switched harness. Counter-only goal updates are persisted at most once every `30 seconds` while readers extrapolate elapsed seconds live during an active running turn from the later of the goal's last update and the turn's start time. Allowed status controls depend on goal status: `active` offers `paused`; `paused`, `blocked`, and usage-limited offer `active`; budget-limited and `complete` offer no toggle (only clear or replacement).</W5-CMP-003-RULE></p>
+      <W5-CMP-003-S1 title="Stop goal derivation at harness-switched divider and enforce status transition matrix" kind="scenario" key="W5-CMP-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Project a journal containing a set goal at sequence 1 followed by a harness-switched divider at sequence 2 when host reports no goal, then append a new goal at sequence 3; separately evaluate status transitions for `active`, usage-limited, and budget-limited goals.</item>
+          <item>**THEN** After the switch divider with no host goal, active goal resolves to none; after sequence 3, active goal resolves to the new goal; status transitions return `paused` for `active`, `active` for usage-limited, and none for budget-limited.</item>
+        </list>
+      </W5-CMP-003-S1>
+    </W5-CMP-003>
+  </W5-CMP-SEC>
+</spec>
