@@ -421,7 +421,7 @@ pub(super) fn chrome(s: &mut Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRe
         }
         if let Some(i) = info {
             if !i.branch.is_empty() {
-                add(format!("⎇ {}", i.branch), Role::Subtext);
+                add(format!("{} {}", p.glyph("@", "⎇"), i.branch), Role::Subtext);
             }
             if !i.changes.is_empty() {
                 add(i.changes.clone(), Role::Success);

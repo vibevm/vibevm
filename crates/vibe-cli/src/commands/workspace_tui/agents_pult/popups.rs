@@ -44,18 +44,29 @@ pub(super) fn draw(st: &Stage, p: &mut Paint, a: Rect) -> bool {
         .map(|id| st.title(id).to_string())
         .unwrap_or_default();
     let l = p.lang;
+    let chooser_open = d.rows.iter().any(|(_, v)| matches!(v, Item::Layout(_)));
     let (w,h,margin,dy,hint): (u16,u16,u16,u16,String) = match item {
- Item::Action(_) if d.rows.iter().any(|(_,v)|matches!(v,Item::Action("agents.stop")))=>(43,23,3,2,format!("{} {name} {}",l.tr("Pane menu: right-click or Shift+F10 on","Меню окна: открыто правой кнопкой или Shift+F10 на окне"),l.tr("· dangerous actions in red with …","· опасное — красным и с «…»"))),
- Item::Layout(_)=>(48,22,2,0,l.tr("View: choose a layout from the ribbon; the current layout stays visible","Вид: меню из «Вид ▾» в риббоне; текущая раскладка остаётся видна под меню").into()),
- Item::Run(..)|Item::Slot(_)=>(86,24,4,0,l.tr("Presets: letter — select · $ — shell command, runs after Enter · F7 — new preset","Заготовки: буква — выбрать · $ — команда оболочки, выполнится в окне агента после Enter · F7 — новая заготовка").into()),
- _=>return false};
+        _ if chooser_open => (48,22,2,0,l.tr(
+            "View: choose a layout from the ribbon; the current layout stays visible",
+            "Вид: меню из «Вид ▾» в риббоне; текущая раскладка остаётся видна под меню",
+        ).into()),
+        Item::Action(_) if d.rows.iter().any(|(_,v)|matches!(v,Item::Action("agents.stop"))) => (
+            43,23,3,2,format!("{} {name} {}",
+                l.tr("Pane menu: right-click or Shift+F10 on","Меню окна: открыто правой кнопкой или Shift+F10 на окне"),
+                l.tr("· dangerous actions in red with …","· опасное — красным и с «…»")),
+        ),
+        Item::Run(..)|Item::Slot(_) => (86,24,4,0,l.tr(
+            "Presets: letter — select · $ — shell command, runs after Enter · F7 — new preset",
+            "Заготовки: буква — выбрать · $ — команда оболочки, выполнится в окне агента после Enter · F7 — новая заготовка",
+        ).into()),
+        _=>return false,
+    };
     let t = p.theme;
-    let top =
-        if matches!(item, Item::Layout(_)) && a.y >= 3 && a.bottom() + 3 <= p.buf.area.bottom() {
-            a.y - 3
-        } else {
-            a.y
-        };
+    let top = if chooser_open && a.y >= 3 && a.bottom() + 3 <= p.buf.area.bottom() {
+        a.y - 3
+    } else {
+        a.y
+    };
     let h = h.min(a.bottom() - top);
     let w = w.min(a.width);
     let r = Rect::new(
@@ -75,8 +86,8 @@ pub(super) fn draw(st: &Stage, p: &mut Paint, a: Rect) -> bool {
         p.line(hint_row, 0, hint, t.role_fg(Role::Iris));
     }
     match item {
+        _ if chooser_open => chooser(p, r, d, st.layout.view.preset),
         Item::Action(_) => pane(p, r, d),
-        Item::Layout(_) => chooser(p, r, d, st.layout.view.preset),
         _ => presets(p, r, d, &name, st),
     }
     true
@@ -283,6 +294,11 @@ fn chooser(p: &mut Paint, r: Rect, d: &Dialog, current: Preset) {
         t.role_fg(Role::Iris),
     );
     let f = Rect::new(r.x + 2, r.bottom() - 5, r.width - 4, 4);
+    let (selected_label, selected) = &d.rows[d.index];
+    let equalize = matches!(selected, Item::Action("stage.equalize"));
+    if !equalize && (matches!(selected, Item::Action(_)) || d.index >= 5) {
+        p.line(f, 2, selected_label, t.role_fg_bold(Role::Iris));
+    }
     p.line(f, 0, "─".repeat(f.width as usize), t.dim());
     p.line(
         f,
@@ -291,7 +307,11 @@ fn chooser(p: &mut Paint, r: Rect, d: &Dialog, current: Preset) {
             " Equalize panes              Ctrl+B =",
             " Выровнять окна поровну     Ctrl+B =",
         ),
-        t.text(),
+        if equalize {
+            t.role_fg_bold(Role::Iris)
+        } else {
+            t.text()
+        },
     );
     p.line(
         f,

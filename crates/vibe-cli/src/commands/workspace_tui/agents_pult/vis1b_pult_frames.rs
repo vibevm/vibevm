@@ -349,6 +349,9 @@ fn export_pult() -> anyhow::Result<()> {
             app.draw_chrome(Rect::new(0, 0, w, top), &mut b);
             let text: String = b.content.iter().map(|cell| cell.symbol()).collect();
             assert!(text.contains("vibevm") && text.contains("auth-retry"));
+            if tier == Tier::T0 {
+                assert!(!text.contains(['⎇', '◆', '▌', '╭', '╰']));
+            }
             if w == 120 && tier == Tier::T3 {
                 assert!(
                     text.contains(l.tr("Inbox 3", "Входящие 3"))
