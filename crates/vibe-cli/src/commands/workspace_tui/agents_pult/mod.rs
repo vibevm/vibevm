@@ -109,6 +109,9 @@ impl Paint<'_> {
         self.buf
             .set_stringn(a.x, a.y + y as u16, clean, a.width as usize, style);
     }
+    fn dim_backdrop(&mut self, a: Rect) {
+        crate::commands::tree::tui::ui::scrim::dim_ink(a, self.buf, self.theme);
+    }
     fn clear(&mut self, a: Rect) {
         for y in 0..a.height {
             self.line(
@@ -215,7 +218,7 @@ impl Pult {
         }
         p.clear(a);
         let full = a;
-        let a = overlays::workspace(&mut self.stage, a, p.buf, theme, lang);
+        self.stage.ru = lang == UiLang::Ru;
         if (self.stage.agent || !self.stage.layout.rail)
             && !self.other_modal()
             && let Some(id) = self.stage.layout.current()
@@ -223,7 +226,7 @@ impl Pult {
             self.selection = Some(id.clone());
         }
         self.sync(rows);
-        let a = sets_ui::strip(self, &mut p, a, rows);
+
         let live = desk::active(self, a);
         let grid = live && desk::grid(self);
         let a = if live {
@@ -231,6 +234,8 @@ impl Pult {
         } else {
             a
         };
+        let a = overlays::workspace(&mut self.stage, a, p.buf, theme, lang);
+        let a = sets_ui::strip(self, &mut p, a, rows);
         let wide = a.width >= 100;
         let w = if grid {
             6
@@ -286,7 +291,17 @@ impl Pult {
             overlays::draw_popups(self, &mut p, right, a);
         }
         if let Some(d) = &self.new_dialog {
-            d.draw(&mut p, a)
+            d.draw(
+                &mut p,
+                if live {
+                    Rect {
+                        height: full.height - 3,
+                        ..full
+                    }
+                } else {
+                    a
+                },
+            )
         }
         if let Some(c) = &self.consent {
             c.draw(&mut p, a)

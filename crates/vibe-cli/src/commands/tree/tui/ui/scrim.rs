@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Variant B: desaturate the backdrop and blend it toward the palette base.
 use std::{
     cell::RefCell,
@@ -7,7 +8,7 @@ use std::{
 use ratatui_core::{
     buffer::{Buffer, Cell},
     layout::Rect,
-    style::{Color, Modifier},
+    style::{Color, Modifier, Style},
 };
 
 use crate::commands::tree::tui::theme::{Rgb, Role, Theme, Tier, tier};
@@ -34,6 +35,25 @@ fn resolve(color: Color, reset: Rgb) -> Rgb {
         Color::LightCyan => 14,
         Color::White => 15,
     })
+}
+
+/// Keep inverse badges readable and retain semantic hues on inactive content.
+/// Unlike a modal scrim, the underlying panel fills stay visible.
+pub(crate) fn dim_ink(area: Rect, buf: &mut Buffer, theme: &Theme) {
+    let Some(Color::Rgb(r, g, b)) = theme.base().bg else {
+        buf.set_style(area, Style::default().add_modifier(Modifier::DIM));
+        return;
+    };
+    let blend = |v, base| ((u16::from(v) * 2 + u16::from(base)) / 3) as u8;
+    let text = resolve(theme.color(Role::Text), Rgb(r, g, b));
+    for pos in area.intersection(buf.area).positions() {
+        let cell = &mut buf[pos];
+        let Rgb(x, y, z) = resolve(cell.fg, text);
+        // Base on an accent is already the darkest ink on a dark palette
+        // (or the lightest on a light palette). Blending preserves it.
+        cell.fg = Color::Rgb(blend(x, r), blend(y, g), blend(z, b));
+        cell.modifier.remove(Modifier::DIM);
+    }
 }
 
 fn luma(Rgb(r, g, b): Rgb) -> f64 {

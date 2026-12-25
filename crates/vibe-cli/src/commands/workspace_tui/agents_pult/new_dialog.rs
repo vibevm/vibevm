@@ -218,7 +218,7 @@ impl NewDialog {
             let w = a.width.min(104);
             let h = a.height.min(29);
             let r = Rect::new(a.x + (a.width - w) / 2, a.y + (a.height - h) / 2, w, h);
-            p.buf.set_style(a, p.theme.dim());
+            p.dim_backdrop(a);
             popups::panel(p, r, title, "", Role::Muted);
             Rect::new(r.x + 2, r.y + 1, r.width - 4, r.height - 2)
         } else {
@@ -226,7 +226,7 @@ impl NewDialog {
             p.line(a, 0, title, iris);
             a
         };
-        let wide = a.width >= 100;
+        let wide = a.width >= 100 && a.height >= 23;
         let w = if wide { a.width / 2 } else { a.width };
         let h = a.height as usize;
         let source = p.tr(SOURCES[self.source], RU[self.source]);
@@ -264,12 +264,46 @@ impl NewDialog {
         {
             let right = wide && i >= 5;
             let r = Rect::new(a.x + if right { w } else { 0 }, a.y, w, a.height);
-            let y = if wide { 2 + i % 5 * 2 } else { 2 + i };
+            let y = if wide {
+                [1, 6, 9, 12, 15, 1, 5, 8, 11][i]
+            } else {
+                2 + i
+            };
             let marker = if i == self.field { ">" } else { " " };
             let line = (i == 6)
                 .then(|| self.catalog().settings_line(p.lang == UiLang::Ru))
                 .flatten()
                 .unwrap_or_else(|| format!("{title}: {value}"));
+            if wide {
+                let field = Rect::new(r.x, r.y + y as u16, w - 2, 1);
+                p.line(
+                    field,
+                    0,
+                    title,
+                    p.theme.role_fg_bold(if i == self.field {
+                        Role::Iris
+                    } else {
+                        Role::Subtext
+                    }),
+                );
+                let value_rect = Rect {
+                    y: field.y + 1,
+                    ..field
+                };
+                let style = if i == self.field {
+                    p.theme.row_selection()
+                } else {
+                    p.theme.surface_band()
+                };
+                p.buf.set_style(value_rect, style);
+                let value = if i == 6 && !self.model_enabled() {
+                    &line
+                } else {
+                    value
+                };
+                p.line(value_rect, 0, format!("{marker} {value}"), style);
+                continue;
+            }
             p.line(
                 r,
                 y,
@@ -317,16 +351,38 @@ impl NewDialog {
                 p.theme.warning(),
             ),
         };
-        p.line(a, 11, badge, style);
-        for (i, chunk) in self
-            .command()
-            .chars()
-            .collect::<Vec<_>>()
-            .chunks(a.width as usize)
-            .take(h.saturating_sub(15))
-            .enumerate()
-        {
-            p.line(a, 13 + i, chunk.iter().collect::<String>(), p.theme.dim())
+        let check_y = if wide { h - 7 } else { 11 };
+        if wide {
+            p.line(
+                a,
+                check_y - 1,
+                p.glyph("-", "─").repeat(a.width as usize),
+                p.theme.dim(),
+            );
+            p.line(
+                a,
+                check_y,
+                format!("{}   {badge}", p.tr("Preflight", "Проверка")),
+                style,
+            );
+            p.line(
+                a,
+                check_y + 1,
+                format!("{}   {}", p.tr("Command", "Команда"), self.command()),
+                p.style(Role::Foam),
+            );
+        } else {
+            p.line(a, check_y, badge, style);
+            for (i, chunk) in self
+                .command()
+                .chars()
+                .collect::<Vec<_>>()
+                .chunks(a.width as usize)
+                .take(h.saturating_sub(15))
+                .enumerate()
+            {
+                p.line(a, 13 + i, chunk.iter().collect::<String>(), p.theme.dim())
+            }
         }
         p.line(
             a,

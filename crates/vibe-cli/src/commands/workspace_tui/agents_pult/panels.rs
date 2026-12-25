@@ -205,7 +205,10 @@ pub(super) fn draw(
                     focus,
                     p.ascii,
                     st.ru,
-                )
+                );
+                if live && !focus && matches!(st.layout.view.preset, Preset::Grid(_)) {
+                    p.dim_backdrop(body);
+                }
             } else {
                 p.line(
                     cell,
@@ -395,7 +398,7 @@ pub(super) fn network(
     let footer = if yes {
         l.tr(
             "Enter — open · Esc — cancel · C — copy address",
-            "Enter — открыть · Esc — отмена · С — копировать адрес",
+            "Enter — открыть · Esc — отмена · К — копировать адрес",
         )
     } else {
         l.tr(
@@ -519,7 +522,11 @@ pub(super) fn batch(
             )
             .into(),
         ));
-        m = m.with_secondary_summary().with_offset(0, 1);
+        // 67 columns of Russian text, two for the icon and six for padding.
+        m = m
+            .with_max_width(75)
+            .with_secondary_summary()
+            .with_offset(0, 1);
     }
     m.with_unaffected(notes)
 }

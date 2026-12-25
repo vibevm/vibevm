@@ -123,10 +123,10 @@ fn terminal(i: usize, grid: bool, l: UiLang, ascii: bool) -> Terminal {
         }
         let color = if line.starts_with(['╭', '│', '╰']) {
             "33"
-        } else if line.contains(" + ") {
-            "32"
-        } else if line.contains("regressed") {
-            "31"
+        } else if line.contains(" + ") || line.contains("change: [−") {
+            "38;2;149;195;119"
+        } else if line.contains("regressed") || line.contains("change: [+") {
+            "38;2;224;108;101"
         } else {
             "0"
         };
@@ -134,7 +134,7 @@ fn terminal(i: usize, grid: bool, l: UiLang, ascii: bool) -> Terminal {
     }
     term
 }
-fn populate(app: &mut WorkspaceApp, grid: bool, ascii: bool) {
+pub(super) fn populate(app: &mut WorkspaceApp, grid: bool, ascii: bool) {
     use AttentionState::*;
     let l = app.lang;
     app.roster.fixture = true;
@@ -301,6 +301,90 @@ fn presets(s: &mut Pult, l: UiLang) {
     }
     d.index = 2;
 }
+pub(super) fn backdrop(app: &mut WorkspaceApp, b: &mut Buffer, paused: bool) {
+    let st = &mut app.roster.pult.stage;
+    st.paused = paused.then(|| "pressure".into());
+    st.paused_pending = if paused { 3 } else { 0 };
+    b.set_style(b.area, app.theme.base());
+    let top = app.chrome_height_for(b.area.width);
+    let area = Rect::new(0, top, b.area.width, b.area.height - top);
+    app.roster.draw(area, b, &app.theme, app.lang);
+}
+
+fn architects(app: &mut WorkspaceApp) {
+    let l = app.lang;
+    let rows = &mut app.roster.snapshot.rows;
+    let p = &mut app.roster.pult;
+    p.sets
+        .rename(PINNED, l.tr("Architects", "Архитекторы"))
+        .unwrap();
+    for name in ["UI", "DB", "CI"] {
+        p.sets.create(name).unwrap();
+    }
+    for i in [0, 3] {
+        p.sets.add(PINNED, SetMember::agent(&rows[i])).unwrap();
+    }
+    for i in [2, 4] {
+        rows[i].attention_state = AttentionState::Asking;
+    }
+    p.view = View::OnlySet(PINNED.into());
+}
+
+fn launch(l: UiLang) -> new_dialog::NewDialog {
+    let mut d = new_dialog::NewDialog::default();
+    d.task = l
+        .tr(
+            "Check @auth-retry and add an edge case test",
+            "Проверь @auth-retry и добавь граничный тест",
+        )
+        .into();
+    d.from = "main".into();
+    d.branch = "agent/feed-retry-cap".into();
+    d.tree = "~/wt/vibevm/feed-retry-cap".into();
+    d.provider = Tier1Agent::ALL
+        .iter()
+        .position(|a| *a == Tier1Agent::Claude)
+        .unwrap();
+    d.model = "opus".into();
+    d.effort = "high".into();
+    d.preflight.insert(
+        d.agent(),
+        new_dialog::Preflight {
+            ready: true,
+            model_flag: true,
+            detail: String::new(),
+        },
+    );
+    d
+}
+
+#[test]
+fn dimmed_section_counts_keep_inverse_ink() {
+    use crate::commands::tree::tui::ui::editor_chrome::draw_section_header;
+    let theme = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+    let a = Rect::new(0, 0, 32, 1);
+    for (role, n) in [
+        (Role::Love, 2),
+        (Role::Success, 1),
+        (Role::Foam, 2),
+        (Role::Muted, 4),
+    ] {
+        let mut buf = Buffer::empty(a);
+        draw_section_header(a, "Title", n, role, true, &theme, &mut buf);
+        Paint {
+            buf: &mut buf,
+            theme: &theme,
+            lang: UiLang::Ru,
+            ascii: false,
+        }
+        .dim_backdrop(a);
+        let digit = &buf[(29, 0)];
+        assert_eq!(digit.symbol(), n.to_string());
+        assert_ne!(digit.fg, digit.bg);
+        assert_eq!(Some(digit.fg), theme.section_badge(role).fg);
+    }
+}
+
 #[test]
 fn export_pult() -> anyhow::Result<()> {
     let Some(dir) = std::env::var_os("VIS1_FRAMES_DIR").map(std::path::PathBuf::from) else {
@@ -322,6 +406,8 @@ fn export_pult() -> anyhow::Result<()> {
             "09-pane-menu",
             "10-view-chooser",
             "11-presets",
+            "m6-new",
+            "m11-sets",
         ] {
             let mut app = WorkspaceApp::new(Screen::Agents, None, root.clone(), None, true);
             app.lang = l;
@@ -329,8 +415,7 @@ fn export_pult() -> anyhow::Result<()> {
             populate(&mut app, target == "02-grid", tier == Tier::T0);
             let top = app.chrome_height_for(w);
             let mut b = Buffer::empty(Rect::new(0, 0, w, h));
-            b.set_style(b.area, app.theme.base());
-            let area = Rect::new(0, top, w, h - top);
+
             let p = &mut app.roster.pult;
             let st = &mut p.stage;
             match target {
@@ -343,9 +428,11 @@ fn export_pult() -> anyhow::Result<()> {
                     st.dialog.as_mut().unwrap().index = 4;
                 }
                 "11-presets" => presets(p, l),
+                "m6-new" => p.new_dialog = Some(launch(l)),
+                "m11-sets" => architects(&mut app),
                 _ => {}
             }
-            app.roster.draw(area, &mut b, &app.theme, l);
+            backdrop(&mut app, &mut b, false);
             app.draw_chrome(Rect::new(0, 0, w, top), &mut b);
             let text: String = b.content.iter().map(|cell| cell.symbol()).collect();
             assert!(text.contains("vibevm") && text.contains("auth-retry"));
@@ -354,16 +441,30 @@ fn export_pult() -> anyhow::Result<()> {
             }
             if w == 120 && tier == Tier::T3 {
                 assert!(
-                    text.contains(l.tr("Inbox 3", "Входящие 3"))
-                        && text.contains(l.tr("Pocket 7", "Карман 7"))
+                    text.contains(if target == "m11-sets" {
+                        l.tr("Inbox", "Входящие")
+                    } else {
+                        l.tr("Inbox 3", "Входящие 3")
+                    }) && text.contains(l.tr("Pocket 7", "Карман 7"))
                 );
-                assert!(text.contains(match target {
-                    "01-pult" => "feat/auth-retry",
-                    "02-grid" => "migrate-db",
-                    "09-pane-menu" => l.tr("Copy selection", "Копировать выделенное"),
-                    "10-view-chooser" => l.tr("Equalize panes", "Выровнять окна поровну"),
-                    _ => l.tr("SHELL COMMANDS", "КОМАНДЫ ОБОЛОЧКИ"),
-                }));
+                if target == "m11-sets" {
+                    assert!(
+                        text.contains(l.tr("Outside set: 3 waiting", "Вне подборки: 3 ждут")),
+                        "{text}"
+                    );
+                }
+                assert!(
+                    text.contains(match target {
+                        "01-pult" => "feat/auth-retry",
+                        "02-grid" => "migrate-db",
+                        "09-pane-menu" => l.tr("Copy selection", "Копировать выделенное"),
+                        "10-view-chooser" => l.tr("Equalize panes", "Выровнять окна поровну"),
+                        "m6-new" => l.tr("New agent", "Новый агент"),
+                        "m11-sets" => l.tr("★ Architects · 1 of 4", "★ Архитекторы · 1 из 4"),
+                        _ => l.tr("SHELL COMMANDS", "КОМАНДЫ ОБОЛОЧКИ"),
+                    }),
+                    "{target}: {text}"
+                );
             }
             let locale = l.tr("en", "ru");
             std::fs::write(

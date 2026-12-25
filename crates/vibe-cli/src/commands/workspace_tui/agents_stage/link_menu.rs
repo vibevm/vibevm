@@ -201,7 +201,7 @@ impl Stage {
     pub(super) fn link_key(&mut self, k: KeyEvent) -> bool {
         if self.unc {
             if let K::Char(c) = k.code
-                && "сСcC".contains(c)
+                && "сСкКcC".contains(c)
                 && let Some(h) = &self.link
             {
                 self.copy_text(h.raw.clone());
@@ -508,6 +508,11 @@ mod panel_tests {
         p.stage.open_hit(unc_hit, false);
         assert!(p.stage.unc && p.stage.link_popup);
         let link = p.stage.link.clone().unwrap();
+        for c in "КкСсCc".chars() {
+            p.stage.clipboard = None;
+            assert!(p.stage.link_key(KeyEvent::new(K::Char(c), M::NONE)));
+            assert_eq!(p.stage.clipboard.as_deref(), Some(link.raw.as_str()));
+        }
         assert!(p.stage.link_key(KeyEvent::new(K::Esc, M::NONE)));
         let after = p.stage.link.as_ref().unwrap();
         assert_eq!((&after.raw, after.x, after.y), (&link.raw, link.x, link.y));
