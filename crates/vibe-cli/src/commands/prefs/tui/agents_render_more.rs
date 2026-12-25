@@ -14,6 +14,10 @@ struct Page<'a> {
     small: bool,
 }
 impl Page<'_> {
+    fn at_words(&mut self, x: u16, y: u16, text: &str, style: Style) {
+        let max = usize::from(self.r.width.saturating_sub(x + 3));
+        self.at(x, y, clip_words(text, max, self.t.tier()), style);
+    }
     fn at(&mut self, x: u16, y: u16, text: impl Into<String>, style: Style) {
         let dx = x + 2;
         if dx >= self.r.width || y >= self.r.height {
@@ -468,7 +472,7 @@ impl Page<'_> {
         .enumerate()
         {
             self.at(0, y + 1 + i as u16, label, sub);
-            self.at(16, y + 1 + i as u16, value, t.text());
+            self.at_words(16, y + 1 + i as u16, value, t.text());
         }
         let y = y + if self.small { 6 } else { 7 };
         let band = t.surface_band();
@@ -540,4 +544,37 @@ pub(super) fn draw(a: &PrefsApp, page: usize, b: &mut Buffer, r: Rect) -> bool {
         t,
     );
     true
+}
+
+fn clip_words(text: &str, max: usize, tier: crate::commands::tree::tui::theme::Tier) -> String {
+    use unicode_width::UnicodeWidthStr;
+    if text.width() <= max {
+        return text.to_owned();
+    }
+    let dots = if tier == crate::commands::tree::tui::theme::Tier::T0 {
+        "..."
+    } else {
+        "…"
+    };
+    let budget = max.saturating_sub(dots.width());
+    if budget == 0 {
+        return String::new();
+    }
+    let mut cut = 0;
+    let mut last_space = None;
+    let mut cols = 0;
+    for (idx, ch) in text.char_indices() {
+        let w = unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0);
+        if cols + w > budget {
+            break;
+        }
+        if ch.is_whitespace() {
+            last_space = Some(idx);
+        }
+        cols += w;
+        cut = idx + ch.len_utf8();
+    }
+    let end = last_space.filter(|&i| i > 0).unwrap_or(cut);
+    let head = text[..end].trim_end_matches(|c: char| c.is_whitespace() || c == '·' || c == ',');
+    format!("{head}{dots}")
 }

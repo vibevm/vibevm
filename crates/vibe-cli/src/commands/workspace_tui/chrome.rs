@@ -66,7 +66,7 @@ impl WorkspaceApp {
         };
         let mut pills = Vec::new();
         for (name, key, title) in [
-            ("zen", "F11", l.tr("Full screen", "Полный экран")),
+            ("zen", "F11", l.tr("Full screen", "Весь экран")),
             ("shortcuts", "?", l.tr("Help", "Справка")),
             ("search", "F1", l.tr("Search", "Поиск")),
         ] {

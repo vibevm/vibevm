@@ -241,6 +241,14 @@ impl DangerModal {
             }
         }
         let inner = Window::paint_popup(a, buf, title, p, t.role_fg(self.ink()), t, true);
+        if tier != Tier::T0 {
+            buf.set_style(inner, t.panel());
+            if let Some(bg) = t.panel().bg {
+                for pos in p.positions().filter(|pos| !inner.contains(*pos)) {
+                    buf[pos].bg = bg;
+                }
+            }
+        }
         if tier == Tier::T0 {
             for y in [p.y, p.bottom() - 1] {
                 for x in inner.x..inner.right() {

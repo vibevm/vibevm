@@ -364,7 +364,7 @@ mod w2_settings_preview_parity_tests;
 pub(super) fn startup(value: &str, lang: crate::commands::tg_i18n::UiLang) -> &str {
     match value {
         "full" => lang.tr("With tabs", "С вкладками"),
-        "zen" => lang.tr("Full screen", "Полный экран"),
+        "zen" => lang.tr("Full screen", "Весь экран"),
         "simple" => lang.tr("Simple", "Простой"),
         other => other,
     }

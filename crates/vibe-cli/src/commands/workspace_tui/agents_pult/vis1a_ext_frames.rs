@@ -86,7 +86,7 @@ fn export_extended_confirmations() -> anyhow::Result<()> {
     ] {
         let mut app = WorkspaceApp::new(Screen::Agents, None, root.clone(), None, true);
         app.lang = l;
-        app.theme = Theme::new(PaletteName::RosePine, tier);
+        app.theme = Theme::new(PaletteName::MisanthropicDark, tier);
         for (index, name) in [
             "15-confirm-stop-all",
             "16-confirm-daemon-restart",
