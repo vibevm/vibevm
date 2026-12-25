@@ -1,5 +1,5 @@
 use super::{
-    ClientHost, ClientHostFactory, Frame,
+    ClientEnd, ClientHost, ClientHostFactory, Frame,
     child::Child,
     wire::{Message, Request, dimensions},
 };
@@ -32,6 +32,7 @@ mod windows;
 use crate::bus::parser::Command;
 use dispatch::{Cli, Level, Reply, Target};
 pub(super) struct Actor {
+    ended: BTreeMap<ClientId, ClientEnd>,
     cli: Cli,
     state: MuxState,
     children: BTreeMap<PaneId, Child>,
@@ -79,6 +80,7 @@ impl Actor {
             state.panes.insert(pid, pane);
         }
         Ok(Self {
+            ended: BTreeMap::new(),
             cli: Cli::new(path, children.len() as u64),
             state,
             children,
@@ -92,7 +94,10 @@ impl Actor {
         loop {
             match rx.recv_timeout(Duration::from_millis(20)) {
                 Ok(Message::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                Ok(Message::Closed(id)) => self.detach(id),
+                Ok(Message::Closed(id)) => {
+                    self.detach(id);
+                    self.ended.remove(&id);
+                }
                 Ok(Message::Request(id, req, reply)) => {
                     let _ = reply.send(self.handle(id, req));
                 }
@@ -105,6 +110,12 @@ impl Actor {
         }
     }
     fn detach(&mut self, id: ClientId) {
+        if let Some(client) = self.state.clients.get(&id) {
+            self.ended.entry(id).or_insert_with(|| ClientEnd {
+                session: self.state.sessions[&client.session].name.clone(),
+                closed: false,
+            });
+        }
         self.state.detach(id);
         self.zones.remove(&id);
         self.prefixes.remove(&id);
@@ -112,16 +123,22 @@ impl Actor {
         let _ = catch_unwind(AssertUnwindSafe(|| drop(host)));
     }
     fn handle(&mut self, id: ClientId, req: Request) -> Result<Frame, String> {
+        if let Some(end) = self.ended.get(&id)
+            && !matches!(req, Request::Attach { .. } | Request::Execute { .. })
+        {
+            return Ok(Frame {
+                client: id.0,
+                ended: Some(end.clone()),
+                ..Default::default()
+            });
+        }
         if let Request::Execute { script } = req {
             let screen = self.execute(id, &script)?;
             return Ok(Frame {
                 client: id.0,
-                pid: None,
-                owner: None,
-                desktop: [0; 2],
-                viewport: [0; 4],
-                pty: [0; 4],
                 screen,
+                ended: self.ended.get(&id).cloned(),
+                ..Default::default()
             });
         }
         let mut action = Action::Layout;
@@ -149,6 +166,7 @@ impl Actor {
             {
                 return Err("invalid attach".into());
             }
+            self.ended.remove(&id);
             if let Ok(host) = catch_unwind(AssertUnwindSafe(|| self.factory.create(id))) {
                 self.hosts.insert(id, host);
             }
@@ -158,12 +176,13 @@ impl Actor {
         let wid = self.state.sessions[&client.session].active_window.unwrap();
         let pid = self.state.windows[&wid].active_pane;
         let detach = matches!(req, Request::Detach);
+        let mut view_only_notice = false;
         match req {
             Request::Resize { size: raw } => client.capabilities.size = size(raw)?,
+            Request::Input { bytes } if client.capabilities.read_only => {
+                view_only_notice = !bytes.is_empty();
+            }
             Request::Input { bytes } => {
-                if client.capabilities.read_only {
-                    return Err("view only".into());
-                }
                 if !bytes.is_empty() {
                     action = Action::Key;
                 }
@@ -193,8 +212,9 @@ impl Actor {
             .get_mut(&wid)
             .unwrap()
             .update_size(id, &caps, action, Instant::now());
-        if !detach {
-            self.hook(id, wid, &input);
+        let effects = !detach && self.hook(id, wid, &input);
+        if effects || action == Action::Take {
+            self.tick(true)?;
         }
         let child = self.children.get_mut(&pid).unwrap();
         child.input(&input)?;
@@ -207,7 +227,9 @@ impl Actor {
             .map_err(|_| "terminal lock")?
             .grid()
             .screen_copy(true);
-        let frame = Frame {
+        let mut frame = Frame {
+            ended: None,
+            view_only_notice,
             client: id.0,
             pid: self.state.panes[&pid].pid,
             owner: sizing.owner().map(|o| o.0),
@@ -217,13 +239,14 @@ impl Actor {
             screen,
         };
         if detach {
-            self.detach(id)
+            self.detach(id);
+            frame.ended = self.ended.get(&id).cloned();
         }
         Ok(frame)
     }
-    fn hook(&mut self, id: ClientId, wid: WindowId, input: &[u8]) {
+    fn hook(&mut self, id: ClientId, wid: WindowId, input: &[u8]) -> bool {
         let Some(mut host) = self.hosts.remove(&id) else {
-            return;
+            return false;
         };
         let model = self.state.snapshot();
         let surfaces = self.state.windows[&wid]
@@ -247,16 +270,24 @@ impl Actor {
         let Ok((commands, zones)) = result else {
             self.zones.remove(&id);
             let _ = catch_unwind(AssertUnwindSafe(|| drop(host)));
-            return;
+            return false;
         };
         self.hosts.insert(id, host);
         let caps = &self.state.clients[&id].capabilities;
         if caps.read_only || caps.ignore_size {
-            return;
+            return false;
         }
         self.zones.insert(id, zones);
+        let mut changed = false;
         for command in commands {
             match command {
+                BusCommand::ToggleFloating { window, .. }
+                | BusCommand::MinimizePane { window, .. }
+                | BusCommand::RestoreLastMinimized { window }
+                    if window != wid =>
+                {
+                    continue;
+                }
                 BusCommand::RefreshClient { client, window } if client != id || window != wid => {
                     continue;
                 }
@@ -267,7 +298,11 @@ impl Actor {
                 }
                 _ => (),
             }
-            self.state.dispatch(command, Instant::now());
+            changed |= matches!(
+                self.state.dispatch(command, Instant::now()),
+                CommandResult::Ok
+            );
         }
+        changed
     }
 }

@@ -126,7 +126,7 @@ fn sizing_and_take() {
     assert_eq!(two.owner, Some(one.client));
     assert_eq!(b.input(b"x").unwrap().desktop, [120, 32]);
     let (mut view, _) = attach(&server, 66, true);
-    assert!(view.input(b"\x02r").is_err());
+    assert!(view.input(b"\x02r").unwrap().view_only_notice);
     assert_eq!(
         view.resize(TermSize::cells(210, 40)).unwrap().desktop,
         [120, 32]

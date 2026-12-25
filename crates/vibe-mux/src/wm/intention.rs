@@ -114,7 +114,11 @@ impl ArrangementIntention {
             DesktopIntention::Grid(_) => self.grid_windows.iter().flatten().copied().collect(),
             DesktopIntention::Floating(entries) => entries.iter().map(|e| e.id).collect(),
         };
-        ids.extend(self.floating_overlay.map(|e| e.id));
+        if let Some(e) = self.floating_overlay
+            && !ids.contains(&e.id)
+        {
+            ids.push(e.id);
+        }
         ids
     }
     pub fn is_minimized(&self, id: WindowId) -> bool {

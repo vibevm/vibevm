@@ -12,7 +12,7 @@ use std::{
     sync::{Arc, mpsc},
     thread::{self, JoinHandle},
 };
-pub use wire::{Client, Frame};
+pub use wire::{Client, ClientEnd, Frame};
 
 pub type Surfaces = BTreeMap<PaneId, Arc<Grid>>;
 pub type Effects = (Vec<BusCommand>, ExclusiveZones);

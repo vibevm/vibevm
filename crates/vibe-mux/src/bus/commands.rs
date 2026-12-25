@@ -45,6 +45,10 @@ commands! {
     "split-window" ["splitw"]: "bdfhIvPZ", "ceFlpt";
     "kill-pane" ["killp"]: "a", "t";
     "list-panes" ["lsp"]: "asr", "FfOt";
+    "copy-mode" []: "euq", "t";
+    "toggle-floating" []: "", "t";
+    "minimize-window" []: "", "t";
+    "restore-window" []: "", "t";
     "select-pane" ["selectp"]: "DdeLlMmRUZ", "PtT";
     "last-pane" ["lastp"]: "deZ", "t";
     "resize-pane" ["resizep"]: "DLMRTUZ", "txy";

@@ -46,18 +46,47 @@ impl Actor {
         let mut text = String::new();
         for c in parser::parse(script)?.commands {
             let name = c.spec.name;
-            if self
+            let viewer = self
                 .state
                 .clients
                 .get(&id)
-                .is_some_and(|x| x.capabilities.read_only)
+                .is_some_and(|x| x.capabilities.read_only);
+            if viewer && name == "refresh-client" {
+                continue;
+            }
+            if viewer
+                && !(name == "detach-client"
+                    && !c.has('a')
+                    && c.value('s').is_none()
+                    && c.value('t').is_none())
                 && !name.starts_with("list-")
                 && !name.starts_with("show-")
-                && !matches!(name, "display-message" | "has-session" | "detach-client")
+                && !matches!(name, "display-message" | "has-session" | "copy-mode")
             {
                 return Err("view only".into());
             }
             let result = match name {
+                "copy-mode" => {
+                    // Scroll position is client-local. Only validate the target here.
+                    let target = c.value('t');
+                    if self.sid(id, target).is_err() {
+                        self.resolve(id, target, Level::Pane)?;
+                    }
+                    Ok(String::new())
+                }
+                "toggle-floating" | "minimize-window" | "restore-window" => {
+                    let Target(_, window, pane) = self.resolve(id, c.value('t'), Level::Pane)?;
+                    let command = match name {
+                        "toggle-floating" => BusCommand::ToggleFloating { window, pane },
+                        "minimize-window" => BusCommand::MinimizePane { window, pane },
+                        _ => BusCommand::RestoreLastMinimized { window },
+                    };
+                    if let CommandResult::Error(e) = self.state.dispatch(command, Instant::now()) {
+                        return Err(e);
+                    }
+                    self.tick(true)?;
+                    Ok(String::new())
+                }
                 "start-server" => Ok(String::new()),
                 "kill-server" => {
                     self.cli.stop = true;
@@ -86,7 +115,6 @@ impl Actor {
                 "resize-pane"
                     | "resize-window"
                     | "split-window"
-                    | "refresh-client"
                     | "swap-pane"
                     | "join-pane"
                     | "break-pane"
@@ -250,16 +278,30 @@ impl Actor {
             id
         };
         if name == "detach-client" {
-            if let Some(n) = c.value('s') {
-                let s = self.sid(id, Some(n))?;
-                self.detach_session(s);
-            } else {
-                self.detach(client)
+            let session = c.value('s').map(|n| self.sid(id, Some(n))).transpose()?;
+            let victims: Vec<_> = self
+                .state
+                .clients
+                .iter()
+                .filter_map(|(&other, x)| {
+                    let selected = if c.has('a') {
+                        other != client
+                    } else {
+                        session.is_some() || other == client
+                    };
+                    (selected && session.is_none_or(|s| s == x.session)).then_some(other)
+                })
+                .collect();
+            for victim in victims {
+                self.detach(victim);
             }
             return Ok(String::new());
         }
         if name == "refresh-client" {
             let x = self.state.clients.get_mut(&client).ok_or("not attached")?;
+            if x.capabilities.read_only {
+                return Ok(String::new());
+            }
             if let Some(raw) = c.value('C') {
                 let (a, b) = raw.split_once('x').ok_or("size")?;
                 x.capabilities.size = size([
@@ -276,6 +318,7 @@ impl Actor {
                 Action::Take,
                 Instant::now(),
             );
+            self.tick(true)?;
         } else {
             let Target(s, w, _) = self.resolve(client, c.value('t'), Level::Session)?;
             let d = self.state.windows[&w].sizing().size();
@@ -298,6 +341,7 @@ impl Actor {
             }
             self.focus_window(s, w);
             self.state.attach(client, s, caps.clone());
+            self.ended.remove(&client);
             self.state.windows.get_mut(&w).unwrap().update_size(
                 client,
                 &caps,
@@ -320,6 +364,13 @@ impl Actor {
             .filter_map(|(&i, x)| (x.session == s).then_some(i))
             .collect::<Vec<_>>()
         {
+            self.ended.insert(
+                id,
+                ClientEnd {
+                    session: self.state.sessions[&s].name.clone(),
+                    closed: true,
+                },
+            );
             self.detach(id)
         }
     }

@@ -32,6 +32,9 @@ pub struct ClientCapabilities {
 #[derive(Clone, Debug)]
 pub enum BusCommand {
     Snapshot,
+    ToggleFloating { window: WindowId, pane: PaneId },
+    MinimizePane { window: WindowId, pane: PaneId },
+    RestoreLastMinimized { window: WindowId },
     RefreshClient { client: ClientId, window: WindowId },
     ResizeWindow { window: WindowId, size: Size },
 }

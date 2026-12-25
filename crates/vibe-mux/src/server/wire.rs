@@ -38,7 +38,12 @@ pub(super) enum Request {
     Snapshot,
     Detach,
 }
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ClientEnd {
+    pub session: String,
+    pub closed: bool,
+}
+#[derive(Serialize, Deserialize, Debug, Default)]
 pub struct Frame {
     pub client: u64,
     pub pid: Option<u32>,
@@ -48,6 +53,10 @@ pub struct Frame {
     pub viewport: [u16; 4],
     pub pty: [u16; 4],
     pub screen: String,
+    #[serde(default)]
+    pub ended: Option<ClientEnd>,
+    #[serde(default)]
+    pub view_only_notice: bool,
 }
 pub(super) fn dimensions(s: TermSize) -> [u16; 4] {
     [s.cols, s.rows, s.xpixel, s.ypixel]
@@ -153,7 +162,10 @@ impl Client {
             bytes: bytes.to_vec(),
         })
     }
-    pub fn detach(mut self) -> io::Result<()> {
-        self.request(Request::Detach).map(drop)
+    pub fn detach(self) -> io::Result<()> {
+        self.detach_frame().map(drop)
+    }
+    pub fn detach_frame(mut self) -> io::Result<Frame> {
+        self.request(Request::Detach)
     }
 }
