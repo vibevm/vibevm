@@ -55,7 +55,7 @@ impl SystemCatalogCache {
     pub fn refresh_in_background(&self, env: SystemScanEnv) -> JoinHandle<()> {
         let state = self.0.clone();
         let revision = {
-            let mut n = state.next.lock().unwrap();
+            let mut n = state.next.lock().unwrap_or_else(|e| e.into_inner());
             *n += 1;
             *n
         };
@@ -65,12 +65,21 @@ impl SystemCatalogCache {
                 entries: env.scan().into(),
             };
             // Serialize publication only. Drop the displaced catalog outside the locks.
-            let _publish = state.next.lock().unwrap();
-            if state.current.read().unwrap().revision >= revision {
+            let _publish = state.next.lock().unwrap_or_else(|e| e.into_inner());
+            if state
+                .current
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .revision
+                >= revision
+            {
                 return;
             }
-            let old = std::mem::replace(&mut *state.current.write().unwrap(), snapshot.clone());
-            *state.previous.write().unwrap() = snapshot;
+            let old = std::mem::replace(
+                &mut *state.current.write().unwrap_or_else(|e| e.into_inner()),
+                snapshot.clone(),
+            );
+            *state.previous.write().unwrap_or_else(|e| e.into_inner()) = snapshot;
             drop(_publish);
             drop(old);
         })
