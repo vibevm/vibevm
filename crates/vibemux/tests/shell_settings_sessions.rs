@@ -1,8 +1,15 @@
-use ratatui_core::{buffer::Buffer, layout::Rect, text::Line, widgets::Widget};
+use ratatui_core::{
+    buffer::Buffer,
+    layout::Rect,
+    style::{Color, Modifier, Style},
+    widgets::Widget,
+};
 use vibe_mux::protocol::{PaneId, SessionId, Size};
 use vibe_tui_kit::{
     UiLang, UiTier,
     collision::Terminal,
+    theme::{mix_color, palette::*},
+    widgets::WindowFrame,
     widgets::{RibbonMode, RibbonTarget},
 };
 use vibemux::{
@@ -19,6 +26,10 @@ fn settings(tier: UiTier) -> Settings {
             dock: DockMode::Always,
             leader: LeaderKey::CtrlB,
             reduce_motion: false,
+            theme: Appearance::Dark,
+            mouse: true,
+            slim: true,
+            broadcast: false,
             tier,
         },
         Terminal::default(),
@@ -26,7 +37,7 @@ fn settings(tier: UiTier) -> Settings {
 }
 
 fn frame(name: &str, l: UiLang, tier: UiTier, draw: impl FnOnce(Rect, &mut Buffer)) -> String {
-    let a = Rect::new(0, 0, 120, 36);
+    let a = Rect::new(0, 0, 120, if name.starts_with("13") { 14 } else { 36 });
     let mut b = Buffer::empty(a);
     draw(a, &mut b);
     let ansi = encode_frame(None, &b, tier);
@@ -43,7 +54,7 @@ fn frame(name: &str, l: UiLang, tier: UiTier, draw: impl FnOnce(Rect, &mut Buffe
     {
         std::fs::create_dir_all(&path).unwrap();
         std::fs::write(
-            std::path::PathBuf::from(path).join(format!("{name}.ansi")),
+            std::path::PathBuf::from(path).join(format!("{name}-ru-T3.ansi")),
             ansi,
         )
         .unwrap();
@@ -51,6 +62,151 @@ fn frame(name: &str, l: UiLang, tier: UiTier, draw: impl FnOnce(Rect, &mut Buffe
     b.content.iter().map(|c| c.symbol()).collect()
 }
 
+// Terminal content from the desktop mockup; both overlays receive the same live buffer.
+#[rustfmt::skip]
+const CODE: &[&[(&str, Color)]] = &[
+    &[("use ", PINK), ("std::net::TcpListener;", TXT)],
+    &[("", TXT)],
+    &[("pub fn ", PINK), ("main", BLUE), ("() -> ", TXT), ("Result", TEAL), ("<()> {", TXT)],
+    &[("    let ", PINK), ("cfg = ", TXT), ("Config", TEAL), ("::load(", TXT), ("\"app.toml\"", GREEN), (")?;", TXT)],
+    &[("    let ", PINK), ("listener = ", TXT), ("TcpListener", TEAL), ("::bind(cfg.addr)?;", TXT)],
+    &[("    ", TXT), ("// accept loop, one task per client", DIM)],
+    &[("    for ", PINK), ("stream ", TXT), ("in ", PINK), ("listener.incoming() {", TXT)],
+    &[("        ", TXT), ("spawn", BLUE), ("(handle(stream?));", TXT)],
+    &[("    }", TXT)],
+    &[("    ", TXT), ("Ok", TEAL), ("(())", TXT)],
+    &[("}", TXT)],
+    &[("", TXT)],
+    &[("fn ", PINK), ("handle", BLUE), ("(s: ", TXT), ("TcpStream", TEAL), (") -> ", TXT), ("Task", TEAL), (" {", TXT)],
+    &[("    ", TXT), ("Task", TEAL), ("::new(", TXT), ("async move ", PINK), ("{", TXT)],
+    &[("        let ", PINK), ("req = ", TXT), ("read_request", BLUE), ("(&s).await?;", TXT)],
+    &[("        ", TXT), ("route", BLUE), ("(req).await", TXT)],
+    &[("    })", TXT)],
+    &[("}", TXT)],
+];
+#[rustfmt::skip]
+const TESTS: &[&[(&str, Color)]] = &[
+    &[("$ ", DIM), ("cargo test", TXT)],
+    &[("   Compiling ", GREEN), ("app v0.4.0", TXT)],
+    &[("    Finished ", GREEN), ("test profile in 6.12s", TXT)],
+    &[("running 124 tests", TXT)],
+    &[("test api::login ... ", TXT), ("ok", GREEN)],
+    &[("test api::logout ... ", TXT), ("ok", GREEN)],
+    &[("test db::pool ... ", TXT), ("ok", GREEN)],
+    &[("test db::retry ... ", TXT), ("FAILED", RED)],
+    &[("test router::match ... ", TXT), ("ok", GREEN)],
+    &[("", TXT)],
+    &[("failures: db::retry", RED)],
+    &[("test result: ", TXT), ("FAILED", RED), (". 123 passed; 1 failed", TXT)],
+];
+#[rustfmt::skip]
+const LOGS: &[&[(&str, Color)]] = &[
+    &[("14:32:01 ", DIM), ("GET  ", BLUE), ("/health      ", TXT), ("200", GREEN)],
+    &[("14:32:02 ", DIM), ("GET  ", BLUE), ("/users       ", TXT), ("200", GREEN)],
+    &[("14:32:04 ", DIM), ("POST ", AMBER), ("/login       ", TXT), ("401", RED)],
+    &[("14:32:04 ", DIM), ("POST ", AMBER), ("/login       ", TXT), ("200", GREEN)],
+    &[("14:32:07 ", DIM), ("GET  ", BLUE), ("/orders?p=2  ", TXT), ("200", GREEN)],
+    &[("14:32:09 ", DIM), ("GET  ", BLUE), ("/orders?p=3  ", TXT), ("200", GREEN)],
+    &[("14:32:11 ", DIM), ("PUT  ", AMBER), ("/orders/77   ", TXT), ("204", GREEN)],
+    &[("14:32:15 ", DIM), ("GET  ", BLUE), ("/health      ", TXT), ("200", GREEN)],
+];
+
+fn paint(tier: UiTier, fg: Color, bg: Color) -> Style {
+    if tier == UiTier::T3 {
+        Style::default().fg(fg).bg(bg)
+    } else {
+        Style::default()
+    }
+}
+fn desktop(tier: UiTier, b: &mut Buffer) {
+    let style = |fg| paint(tier, fg, PANEL);
+    b.set_style(b.area, style(TXT));
+    b.set_style(Rect::new(0, 0, 120, 1), paint(tier, TXT, BAR));
+    let mut bar = |x, t: &str, col, bold| {
+        let mut st = paint(tier, col, BAR);
+        if bold {
+            st = st.add_modifier(Modifier::BOLD)
+        }
+        b.set_string(x, 0, t, st);
+    };
+    bar(1, "≡", ACC, true);
+    bar(3, "Ctrl+B — меню", DIM, false);
+    bar(38, "◉", ACC, false);
+    bar(40, "1 editor", TXT, true);
+    bar(51, "○ 2 tests", DIM, false);
+    bar(61, "●", AMBER, false);
+    bar(65, "○ 3 logs", DIM, false);
+    bar(76, "○ 4 notes", DIM, false);
+    bar(86, "!", RED, true);
+    bar(90, "+", DIM, false);
+    bar(96, "app · 2 клиента · 14:32", DIM, false);
+    for (r, title, path, badge, col, lines) in [
+        (
+            Rect::new(0, 1, 72, 35),
+            "◆ nvim",
+            "~/src/app/main.rs ",
+            "",
+            TXT,
+            CODE,
+        ),
+        (
+            Rect::new(72, 1, 48, 18),
+            "▸ cargo test",
+            "~/src/app",
+            " ✕ 1 ",
+            RED,
+            TESTS,
+        ),
+        (
+            Rect::new(72, 19, 48, 17),
+            "≡ tail -f",
+            "logs/api.log",
+            " ● ",
+            AMBER,
+            LOGS,
+        ),
+    ] {
+        let active = r.x == 0;
+        WindowFrame {
+            tier,
+            active,
+            title,
+            lock_badge: None,
+        }
+        .render(r, b);
+        // Only the focused title is bold, not the surrounding chrome.
+        if active {
+            for y in r.y..r.bottom() {
+                for x in r.x..r.right() {
+                    if y != r.y || !(8..15).contains(&x) {
+                        b[(x, y)].modifier.remove(Modifier::BOLD);
+                    }
+                }
+            }
+        }
+        let x = r.x + 9 + title.chars().count() as u16;
+        b.set_string(x, r.y, path, style(if active { DIM } else { FAINT }));
+        b.set_string(
+            r.right() - 1 - badge.chars().count() as u16,
+            r.y,
+            badge,
+            style(col).add_modifier(Modifier::BOLD),
+        );
+        for (i, line) in lines.iter().enumerate() {
+            let mut x = r.x + 2;
+            for &(part, fg) in *line {
+                let ink = if active {
+                    fg
+                } else {
+                    // The sample rounds half-channel values toward the panel.
+                    mix_color(fg, PANEL, 0.250_001)
+                };
+                b.set_string(x, r.y + 1 + i as u16, part, style(ink));
+                x += part.len() as u16;
+            }
+        }
+    }
+}
 #[test]
 fn dual_settings() {
     for l in [UiLang::Ru, UiLang::En] {
@@ -64,21 +220,41 @@ fn dual_settings() {
                 s.page(l, "L1", &[], a, b)
             });
             for text in [
-                l.tr("0 Settings", "0 Настройки"),
-                "s7",
-                l.tr("F12 received", "F12 получена"),
-                "L1",
+                l.tr("Settings ▸ Keys ▸ Leader", "Настройки ▸ Клавиши ▸ Вход"),
+                l.tr("Key check", "Проверка клавиши"),
+                l.tr("Terminal delivers", "Терминал доставляет"),
+                l.tr(
+                    "default · file does not set it",
+                    "по умолчанию · файл не задаёт",
+                ),
             ] {
-                assert!(page.contains(text));
+                assert!(page.contains(text), "{text}");
+            }
+            for id in ["0 Настройки", "0 Settings", "s7", "L1"] {
+                assert!(!page.contains(id));
             }
             let ribbon = frame("10-ribbon-settings", l, tier, |a, b| {
-                assert_eq!(s.ribbon(l, a, b).len(), 7)
+                desktop(tier, b);
+                let hits = s.ribbon(l, a, b);
+                assert!(
+                    hits.iter()
+                        .any(|(target, _)| *target == RibbonTarget::Command(5))
+                );
             });
-            assert!(ribbon.contains(l.tr("All settings…", "Все настройки…")));
+            for text in [
+                l.tr("All settings…", "Все настройки…"),
+                l.tr("System", "Как в системе"),
+                "tail -f",
+            ] {
+                assert!(ribbon.contains(text));
+            }
             assert_eq!(
                 s.command(RibbonTarget::Command(5)),
                 Some(SettingsIntent::OpenPage)
             );
+            s.activate(Setting::Theme);
+            assert_eq!(s.draft.theme, Appearance::Light);
+            assert_eq!(s.draft.tier, tier);
             s.selected = Setting::Dock;
             for (mode, title) in [
                 (DockMode::Always, l.tr("Always", "Всегда")),
@@ -88,30 +264,19 @@ fn dual_settings() {
                 assert_eq!(s.draft.dock, mode);
                 let a = Rect::new(0, 0, 120, 36);
                 let mut b = Buffer::empty(a);
-                s.ribbon(l, a, &mut b);
+                s.page(l, "", &[], a, &mut b);
                 let labels: String = b.content.iter().map(|c| c.symbol()).collect();
-                assert!(labels.contains(&format!("Dock: {title}")));
+                assert!(labels.contains(title));
                 assert!(matches!(
                     s.command(RibbonTarget::Command(1)),
                     Some(SettingsIntent::Preview(Setting::Dock, _))
                 ));
             }
             s.selected = Setting::Grids;
-            let a = Rect::new(0, 0, 120, 36);
-            let mut b = Buffer::empty(a);
-            s.page(l, "L1", &[], a, &mut b);
-            assert!(
-                b.content
-                    .iter()
-                    .map(|c| c.symbol())
-                    .collect::<String>()
-                    .contains("vibemux.grids")
-            );
             assert_eq!(s.activate(s.selected), SettingsIntent::OpenGridEditor);
         }
     }
 }
-
 #[test]
 fn running_only_and_return() {
     let id = SessionId(7);
@@ -126,37 +291,83 @@ fn running_only_and_return() {
         id,
         Exit {
             pane: PaneId(3),
-            code: Some(42),
+            code: Some(101),
         },
     );
-    let history = h.attach(id, small).unwrap();
+    let history = h.attach(id, size).unwrap();
+    let split = [
+        Rect::new(0, 0, 72, 36),
+        Rect::new(72, 0, 48, 22),
+        Rect::new(72, 22, 48, 14),
+    ];
+    let three = [
+        Rect::new(0, 0, 40, 36),
+        Rect::new(40, 0, 40, 36),
+        Rect::new(80, 0, 40, 36),
+    ];
+    let one = [Rect::new(0, 0, 120, 36)];
+    let desk = |windows| Desktop {
+        name: "",
+        size,
+        windows,
+    };
     for l in [UiLang::Ru, UiLang::En] {
         for tier in [UiTier::T3, UiTier::T0] {
-            let activity = l.tr("Build finished", "Сборка завершена");
-            let rows = [Running {
-                id,
-                name: "dev",
-                clients: &["laptop", "ssh"],
-                activity,
-                desktops: &[Desktop {
-                    name: "src",
-                    size,
-                    windows: &[Rect::new(0, 0, 60, 36), Rect::new(60, 0, 60, 36)],
-                }],
-            }];
+            let activity = l.tr(
+                "since then: output in 3 windows · 1 bell · 1 failed",
+                "с тех пор: вывод в 3 окнах · 1 звонок · 1 упал",
+            );
+            let rows = [
+                Running {
+                    id,
+                    name: "app",
+                    path: "~/src/app",
+                    clients: &[],
+                    detached_since: l.tr(
+                        " · detached 2 h 14 min ago",
+                        " · отключились 2 ч 14 мин назад",
+                    ),
+                    activity,
+                    desktops: &[desk(&split), desk(&three), desk(&one)],
+                },
+                Running {
+                    id: SessionId(8),
+                    name: "infra",
+                    path: "~/ops/infra",
+                    clients: &["212×58 · ssh"],
+                    detached_since: "",
+                    activity: l.tr(
+                        "active now · terraform plan 4:12",
+                        "активен сейчас · terraform plan идёт 4:12",
+                    ),
+                    desktops: &[desk(&one), desk(&split)],
+                },
+            ];
             let mut picker = SessionPicker::default();
+            picker.host_status = l
+                .tr(
+                    "· host vibemux · up 3 days",
+                    "· хост vibemux · работает 3 дня",
+                )
+                .into();
+            picker.folder = "~/src/vibevm".into();
+            picker.name = "vibevm".into();
+            picker.grid = l.tr("Code and tests ▾", "Код и тесты ▾").into();
             let page = frame("11-sessions", l, tier, |a, b| {
                 picker.render(&rows, l, tier, a, b)
             });
             for text in [
-                "src",
-                "laptop, ssh",
+                "app",
+                "infra",
+                "212×58 · ssh",
                 activity,
                 l.tr("New session", "Новая сессия"),
             ] {
-                assert!(page.contains(text));
+                assert!(page.contains(text), "{text}");
             }
-            assert!(!page.contains("Можно восстановить") && !page.contains("Restorable"));
+            for text in ["$7", "МОЖНО ВОССТАНОВИТЬ", "RESTORABLE"] {
+                assert!(!page.to_uppercase().contains(text));
+            }
             assert_eq!(
                 picker.key(KeyCode::Char('V'), &rows),
                 Some(SessionIntent::Attach {
@@ -165,35 +376,86 @@ fn running_only_and_return() {
                 })
             );
             picker.key(KeyCode::Down, &rows);
+            picker.key(KeyCode::Down, &rows);
             assert_eq!(picker.key(KeyCode::Enter, &rows), Some(SessionIntent::New));
-            let card = frame("12-welcome-back", l, tier, |a, b| {
-                ReturnCard {
-                    history: &history,
-                    size: small,
-                    activity,
-                    lang: l,
-                    tier,
-                }
-                .render(a, b)
+            let events = [
+                (
+                    "tail -f",
+                    Event::Output(l.tr("output: 1 412 lines", "вывод: 1 412 строк")),
+                ),
+                ("cargo test", Event::Exit(0)),
+                (
+                    "notes",
+                    Event::Bell(l.tr("bell at 13:02", "звонок в 13:02")),
+                ),
+                (
+                    "cargo build --release",
+                    Event::Finished(l.tr("done · 3 min 40 s", "готово · 3 мин 40 с")),
+                ),
+            ];
+            assert!(!history.resize_adapted);
+            let card = |hist, sz| ReturnCard {
+                history: hist,
+                size: sz,
+                session: "app",
+                away: l.tr(
+                    "away 2 h 14 min · disconnected at 12:18",
+                    "вас не было 2 ч 14 мин · связь прервалась в 12:18",
+                ),
+                events: &events,
+                lang: l,
+                tier,
+            };
+            let text = frame("12-welcome-back", l, tier, |a, b| {
+                desktop(tier, b);
+                card(&history, size).render(a, b)
             });
-            for text in [
-                activity,
-                "42",
-                "80×24",
-                l.tr("Welcome back", "С возвращением"),
-                l.tr("larger screen", "большом экране"),
+            for name in [
+                "101",
+                "Ctrl+B ↓",
+                "nvim",
+                l.tr("Welcome back to app", "С возвращением в app"),
             ] {
-                assert!(card.contains(text));
+                assert!(text.contains(name));
             }
-            let summary = detached(l, "dev\n", "vibemux attach dev");
-            assert_eq!(summary.lines().count(), 1);
-            let outer = frame("13-detached", l, tier, |a, b| {
-                Line::from(summary).render(a, b)
-            });
+            assert!(!text.contains("%3"));
+            h.detach(id, size);
+            let adapted = h.attach(id, small).unwrap();
+            let a = Rect::new(0, 0, 80, 24);
+            let mut b = Buffer::empty(a);
+            card(&adapted, small).render(a, &mut b);
             assert!(
-                outer.contains(l.tr("Detached", "Отключено"))
-                    && outer.contains("vibemux attach dev")
+                b.content
+                    .iter()
+                    .map(|c| c.symbol())
+                    .collect::<String>()
+                    .contains("80×24")
             );
+            let mut summary = Detached {
+                lang: l,
+                name: "app\n",
+                desktops: 3,
+                windows: 7,
+                ssh_host: None,
+            };
+            let local = summary.to_string();
+            assert_eq!(local.lines().count(), 2);
+            assert!(!local.contains("ssh") && !local.contains(" ."));
+            assert!(local.ends_with(": vibemux"));
+            summary.ssh_host = Some("box");
+            let outer = frame("13-detached", l, tier, |_, b| {
+                b.set_style(b.area, paint(tier, TXT, BG));
+                for y in [1, 6] {
+                    b.set_string(1, y, "~/src/app ", paint(tier, TEAL, BG));
+                    b.set_string(11, y, "main ", paint(tier, PINK, BG));
+                    b.set_string(16, y, "❯ ", paint(tier, ACC, BG));
+                }
+                b.set_string(18, 1, "vibemux", paint(tier, TXT, BG));
+                b.set_string(18, 6, "▏", paint(tier, ACC, BG));
+                summary.render(tier, Rect::new(1, 3, 119, 2), b);
+            });
+            assert!(outer.contains("ssh box -t vibemux"));
+            assert!(outer.contains(l.tr("Detached from app.", "Отключено от app.")));
         }
     }
 }
