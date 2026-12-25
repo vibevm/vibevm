@@ -1,0 +1,19 @@
+[package]
+name = "vibe-tui-kit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Shared terminal UI primitives, theme tokens, keymap bridge, and collision matrix for vibevm and vibemux"
+
+[dependencies]
+ratatui-core.workspace = true
+ratatui-widgets.workspace = true
+ratatui-crossterm.workspace = true
+vibe-actions.workspace = true
+unicode-width = "0.2.2"
+unicode-segmentation = "1.13.3"

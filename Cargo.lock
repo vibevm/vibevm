@@ -6983,6 +6983,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "signal-hook",
  "tar",
  "tempfile",
  "thiserror 2.0.18",
@@ -7136,6 +7137,7 @@ dependencies = [
  "vibe-lifecycle",
  "vibe-llm",
  "vibe-mcp",
+ "vibe-mux",
  "vibe-native-loader-compiler-fixture",
  "vibe-native-loader-fixture",
  "vibe-native-loader-json-backend-fixture",
@@ -7156,6 +7158,7 @@ dependencies = [
  "vibe-template",
  "vibe-test-support",
  "vibe-trace",
+ "vibe-tui-kit",
  "vibe-wire",
  "vibe-workflow",
  "vibe-workspace",
@@ -7493,7 +7496,9 @@ dependencies = [
  "icu_normalizer",
  "nix 0.29.0",
  "nix 0.30.1",
+ "proptest",
  "regex",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "subtle",
@@ -7921,6 +7926,18 @@ dependencies = [
  "vibe-safefs",
  "vibe-wire",
  "vibe-workspace",
+]
+
+[[package]]
+name = "vibe-tui-kit"
+version = "1.0.16"
+dependencies = [
+ "ratatui-core",
+ "ratatui-crossterm",
+ "ratatui-widgets",
+ "unicode-segmentation",
+ "unicode-width",
+ "vibe-actions",
 ]
 
 [[package]]
