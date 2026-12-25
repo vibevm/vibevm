@@ -207,18 +207,7 @@ impl Settings {
         let mut c = Canvas(a, b, d.tier);
         c.fill(Rect::new(0, 0, a.width, 7), CARD);
         let mut x = 2;
-        for (i, (tab, k)) in [
-            (l.tr("Desktops", "Столы"), l.tr("D", "С")),
-            (l.tr("Windows", "Окна"), l.tr("W", "О")),
-            (l.tr("Layout", "Раскладка"), l.tr("L", "Р")),
-            (l.tr("Copy", "Копирование"), l.tr("C", "К")),
-            (l.tr("Sessions", "Сессии"), l.tr("S", "Е")),
-            (l.tr("View", "Вид"), l.tr("V", "В")),
-            (l.tr("Settings", "Настройки"), l.tr("T", "Н")),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        for (i, (tab, k)) in crate::shell::desktop::ribbon::tab_labels(l).enumerate() {
             let start = x;
             x = if i == 6 {
                 c.badge(x - 1, 0, tab)

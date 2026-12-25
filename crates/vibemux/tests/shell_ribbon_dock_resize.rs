@@ -96,7 +96,7 @@ fn reservations_and_routes() {
                 .any(|(_, a)| *a == ShellAction::SearchEverywhere)
         );
     }
-    let mut router = InputRouter::new(LeaderKey::CtrlB).with_tips(key_tips());
+    let mut router = InputRouter::new(LeaderKey::CtrlB).with_tips(key_tips(l));
     let mut press = |key| {
         router.key(
             key,
@@ -110,7 +110,7 @@ fn reservations_and_routes() {
     let key = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
     assert!(matches!(
         press(key('w')),
-        InputRoute::Shell(ShellAction::RibbonTab('w'))
+        InputRoute::Shell(ShellAction::RibbonTab('W'))
     ));
     assert!(matches!(
         press(key('n')),
@@ -326,7 +326,7 @@ impl Scene {
 fn large_frames(l: UiLang, t: UiTier) {
     let mut s = Scene::new(LARGE, t, l, 0.0);
     s.tiles(Rect::new(0, 1, 120, 35), true);
-    let ribbon = ribbon(LARGE, t, l, RibbonMode::AutoHide, true, 't').unwrap();
+    let ribbon = ribbon(LARGE, t, l, RibbonMode::AutoHide, true, 'D').unwrap();
     assert!(ribbon.surface.opacity_dim);
     ribbon.paint(&mut s.b, t);
     assert!(text(&s.b).contains(l.tr("Desktops", "Столы")));
@@ -540,7 +540,7 @@ fn small_ribbons_use_keytips_only() {
             UiLang::En,
             RibbonMode::Expanded,
             true,
-            't',
+            'D',
         )
         .unwrap();
         let line = text(&r.surface.cells);

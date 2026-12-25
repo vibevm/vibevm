@@ -163,7 +163,7 @@ impl Grid {
             v.put(b, x + 2, y + 1, 1, info.symbol(), bold(ACC));
             let mut end = x + w - 2;
             let badge = if item.minimized {
-                Some((v.lang.tr("[Dock]", "[Док]"), TEAL))
+                Some(("[Dock]", TEAL))
             } else {
                 info.mark
             };

@@ -508,7 +508,7 @@ fn render_desktop(lang: UiLang, tier: UiTier) {
             assert!(text(&b).contains("Окно уедет на новый стол справа"));
             assert!(!text(&b).contains("В новое окно терминала"));
             assert_eq!(b[(6, 11)].symbol(), "─");
-            assert_eq!(b[(48, 12)].symbol(), "g");
+            assert_eq!(b[(48, 12)].symbol(), "G");
             assert_eq!(b[(4, 20)].symbol(), "╰");
         }
         assert_eq!(b[(72, 1)].fg, FAINT);
@@ -570,5 +570,23 @@ fn export(name: &str, l: UiLang, t: UiTier, b: &Buffer) {
         write(dir.clone());
         fs::remove_file(dir.join(file)).unwrap();
         fs::remove_dir(dir).unwrap();
+    }
+}
+
+#[test]
+fn green_menu_grid_shortcut_and_fixed_intent() {
+    use green_menu::Action::*;
+    assert_eq!(green_menu::action(11), Some(GridSlot));
+    assert_eq!(green_menu::action(13), Some(FixedSize));
+    assert_eq!(green_menu::action(14), Some(Minimize));
+    for (lang, label) in [
+        (UiLang::En, "Fixed size"),
+        (UiLang::Ru, "Фиксированный размер"),
+    ] {
+        let menu = green_menu::render(Display { lang, ..WIDE }, 13);
+        let body = text(&menu.cells);
+        assert!(body.contains("Ctrl+B G"));
+        assert!(!body.contains("Ctrl+B g"));
+        assert!(body.contains(label));
     }
 }

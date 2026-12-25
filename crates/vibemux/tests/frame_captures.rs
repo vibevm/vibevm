@@ -446,7 +446,7 @@ fn frame_captures() {
             let (b, slots, m) = render(d, 1);
             capture(d, "01-desktop", &b);
             let mut overlay = b.clone();
-            ribbon(b.area, tier, lang, RibbonMode::AutoHide, true, 't')
+            ribbon(b.area, tier, lang, RibbonMode::AutoHide, true, 'D')
                 .unwrap()
                 .paint(&mut overlay, tier);
             capture(d, "02-ribbon", &overlay);

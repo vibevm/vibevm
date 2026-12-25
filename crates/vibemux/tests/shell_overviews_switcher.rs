@@ -93,7 +93,7 @@ fn frames_and_layout() {
             assert!(d.contains(label));
         }
         let windows = AllWindows::default().render(v, &items);
-        assert!(text(&windows.cells).contains(lang.tr("[Dock]", "[Док]")));
+        assert!(text(&windows.cells).contains("[Dock]"));
         assert!(
             windows
                 .cells

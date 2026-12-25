@@ -294,3 +294,23 @@ mod unix {
         assert!(on.contains("doneOFF"));
     }
 }
+
+#[test]
+fn command_resolution() {
+    let mut f = Fixture::new();
+    f.run("new -d -s lab; a -t lab");
+    assert_eq!(f.run("display -p '#{session_name}'"), "lab\n");
+    for (input, candidates) in [
+        ("n", "new-session, new-window, next-window"),
+        ("p", "paste-buffer, previous-window"),
+        (
+            "l",
+            "last-pane, last-window, list-buffers, list-clients, list-keys, list-panes, list-sessions, list-windows",
+        ),
+    ] {
+        assert_eq!(
+            f.client.execute(input).unwrap_err().to_string(),
+            format!("ambiguous command: {input}, could be: {candidates}")
+        );
+    }
+}

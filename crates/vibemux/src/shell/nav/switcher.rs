@@ -114,7 +114,7 @@ impl<'a> Switcher<'a> {
             };
             v.put(b, center(item.title), 8, tw - 2, item.title, style);
             if item.minimized {
-                let dock = v.lang.tr("[Dock]", "[Док]");
+                let dock = "[Dock]";
                 v.put(b, center(dock), 9, tw - 2, dock, v.paint(TEAL, bg));
             }
             if let Some((num, name)) = info.desktop {

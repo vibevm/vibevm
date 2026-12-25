@@ -39,7 +39,7 @@ impl Entry {
 }
 const TABS: &[(Entry, &[Entry])] = &[
     (
-        Entry("Desktops", "Столы", "С", "t", ""),
+        Entry("Desktops", "Столы", "С", "D", ""),
         &[
             Entry("New desktop", "Новый стол", "▣", "C", "new-desktop"),
             Entry(
@@ -61,7 +61,7 @@ const TABS: &[(Entry, &[Entry])] = &[
         ],
     ),
     (
-        Entry("Windows", "Окна", "О", "w", ""),
+        Entry("Windows", "Окна", "О", "W", ""),
         &[
             Entry("New window", "Новое окно", "□", "n", "new-window"),
             Entry("All windows", "Все окна", "▦", "a", "expose"),
@@ -71,44 +71,44 @@ const TABS: &[(Entry, &[Entry])] = &[
         ],
     ),
     (
-        Entry("Layout", "Раскладка", "Р", "l", ""),
+        Entry("Layout", "Раскладка", "Р", "L", ""),
         &[Entry("Grids", "Сетки", "▥", "g", "grid-picker")],
     ),
     (
-        Entry("Copy", "Копирование", "К", "k", ""),
+        Entry("Copy", "Копирование", "К", "C", ""),
         &[Entry("Scroll [", "Прокрутка [", "▤", "c", "scroll")],
     ),
     (
-        Entry("Sessions", "Сессии", "Е", "e", ""),
+        Entry("Sessions", "Сессии", "Е", "S", ""),
         &[Entry("Sessions", "Сессии", "≡", "s", "sessions")],
     ),
     (
-        Entry("View", "Вид", "В", "v", ""),
+        Entry("View", "Вид", "В", "V", ""),
         &[Entry("All windows", "Все окна", "▤", "a", "expose")],
     ),
     (
-        Entry("Settings", "Настройки", "Н", "p", ""),
+        Entry("Settings", "Настройки", "Н", "T", ""),
         &[
             Entry("All settings…", "Все настройки…", "⚙", "a", "settings"),
             Entry("Help", "Справка", "?", "h", "help"),
         ],
     ),
 ];
-pub fn key_tips() -> Vec<KeyTip> {
+pub(crate) fn tab_labels(lang: UiLang) -> impl Iterator<Item = (&'static str, &'static str)> {
+    TABS.iter()
+        .map(move |(tab, _)| (tab.title(lang), lang.tr(tab.3, tab.2)))
+}
+
+pub fn key_tips(lang: UiLang) -> Vec<KeyTip> {
     let mut tips = Vec::new();
-    for (tab, items) in TABS {
-        for letter in [
-            tab.key(),
-            tab.2.chars().next().unwrap(),
-            tab.2.to_lowercase().chars().next().unwrap(),
-        ] {
-            for item in *items {
-                tips.push(KeyTip {
-                    tab: letter,
-                    key: item.key(),
-                    action: item.4,
-                });
-            }
+    for ((_, items), (_, badge)) in TABS.iter().zip(tab_labels(lang)) {
+        let tab = badge.chars().next().unwrap();
+        for item in *items {
+            tips.push(KeyTip {
+                tab,
+                key: item.key(),
+                action: item.4,
+            });
         }
     }
     tips
@@ -186,7 +186,9 @@ pub fn ribbon(
     cells.set_style(rect, style(TXT));
     let active = TABS
         .iter()
-        .position(|(e, _)| e.key() == tab || e.2 == tab.to_uppercase().to_string())
+        .position(|(e, _)| {
+            e.key().eq_ignore_ascii_case(&tab) || e.2 == tab.to_uppercase().to_string()
+        })
         .unwrap_or(0);
     let items = TABS[active].1;
     let mut hits = vec![];
@@ -234,7 +236,15 @@ pub fn ribbon(
                 Span::styled(format!(" {} ", lang.tr(e.3, e.2)), badge),
             ]);
             let w = line.width() as u16;
-            put(x, 0, line, end, Some(ShellAction::RibbonTab(e.key())));
+            put(
+                x,
+                0,
+                line,
+                end,
+                Some(ShellAction::RibbonTab(
+                    lang.tr(e.3, e.2).chars().next().unwrap(),
+                )),
+            );
             x += w + 2;
         }
     }

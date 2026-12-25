@@ -96,7 +96,7 @@ impl Invocation {
             }
         }
         let name = words.next().ok_or("missing command")?;
-        let spec = commands::lookup(&name).ok_or_else(|| format!("unknown command {name}"))?;
+        let spec = commands::lookup(&name)?;
         let mut flags = Vec::new();
         while let Some(option) = words.next_if(|s| s.starts_with('-') && s != "-") {
             if option == "--" {

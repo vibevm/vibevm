@@ -60,7 +60,8 @@ impl ClientHostFactory for Factory {
             client,
             mailbox,
             shell: ShellHost::default(),
-            input: InputRouter::new(LeaderKey::CtrlB).with_tips(ribbon::key_tips()),
+            input: InputRouter::new(LeaderKey::CtrlB),
+            input_lang: None,
             compositor: Compositor::new(UiTier::T0),
             views: Views::default(),
             previous: None,
@@ -73,6 +74,7 @@ struct Host {
     mailbox: Mailbox,
     shell: ShellHost,
     input: InputRouter,
+    input_lang: Option<UiLang>,
     compositor: Compositor,
     views: Views,
     previous: Option<ratatui_core::buffer::Buffer>,
@@ -97,6 +99,10 @@ impl ClientHost for Host {
             tier: if m.color { UiTier::T3 } else { UiTier::T0 },
             lang: if m.russian { UiLang::Ru } else { UiLang::En },
         };
+        if self.input_lang != Some(d.lang) {
+            self.input = InputRouter::new(LeaderKey::CtrlB).with_tips(ribbon::key_tips(d.lang));
+            self.input_lang = Some(d.lang);
+        }
         self.compositor.tier = d.tier;
         if std::mem::take(&mut m.blocked) {
             self.views.local.blocked();
@@ -120,7 +126,7 @@ impl ClientHost for Host {
         );
         if before != self.shell.restart_count() {
             self.views = Views::default();
-            self.input = InputRouter::new(LeaderKey::CtrlB).with_tips(ribbon::key_tips());
+            self.input = InputRouter::new(LeaderKey::CtrlB).with_tips(ribbon::key_tips(d.lang));
             pending = Pending::default();
         }
         let scene = self
@@ -245,6 +251,14 @@ fn dispatch(
                             GridSlot => views.action(A::GridPicker, out),
                             Minimize => views.action(A::Minimize(wid), out),
                             ToggleFloating => views.action(A::ToggleFloating(wid), out),
+                            FixedSize if readonly => views.local.blocked(),
+                            FixedSize => {
+                                f.commands
+                                    .push(vibe_mux::protocol::BusCommand::ResizeWindow {
+                                        window: wid,
+                                        size: window.sizing().size(),
+                                    })
+                            }
                             OwnDesktop => out.script = Some("break-pane".into()),
                             _ => (),
                         }

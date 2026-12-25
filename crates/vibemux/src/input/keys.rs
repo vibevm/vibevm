@@ -47,7 +47,7 @@ const PREFIX: &str = "123456789 o;gGhH>@Frds\"%cxz,&:?q{}[";
 const MOVE: &str = "123456789abcdefghijklmnopqrstuvwxyz";
 
 fn stroke(c: char) -> KeyEvent {
-    let shift = c.is_ascii_uppercase() || ">@\"%&:?{}".contains(c);
+    let shift = c.is_uppercase() || ">@\"%&:?{}".contains(c);
     KeyEvent::new(K::Char(c), if shift { M::SHIFT } else { M::NONE })
 }
 
@@ -87,7 +87,7 @@ impl InputRouter {
     pub fn table(&self) -> KeyTable {
         self.table
     }
-    /// Reserved prefix bindings take precedence over Ribbon tab letters.
+    /// Install only the badges displayed in the current UI language.
     pub fn with_tips(mut self, tips: Vec<KeyTip>) -> Self {
         self.tips = tips;
         self
@@ -186,12 +186,31 @@ impl InputRouter {
                 _ => {}
             }
         }
-        let Some(c) = character(&ev, PREFIX.chars()) else {
-            if let Some(tab) = character(&ev, self.tips.iter().map(|t| t.tab)) {
+        let binding = character(&ev, PREFIX.chars());
+        // Lowercase tmux bindings win; uppercase badges select tabs even
+        // when their physical key also has a shifted binding (Р / H).
+        if let K::Char(ch) = ev.code
+            && (ev.modifiers - M::SHIFT).is_empty()
+            && (binding.is_none() || ch.is_uppercase() || ev.modifiers.contains(M::SHIFT))
+        {
+            let upper = ch.to_uppercase().next().unwrap_or(ch);
+            let tabs = || self.tips.iter().map(|t| t.tab);
+            let tab = tabs()
+                .find(|t| t.to_uppercase().next() == Some(upper))
+                .or_else(|| {
+                    let physical = event_to_key_with_repeat(&stroke(upper))?;
+                    tabs().find(|t| {
+                        let badge = t.to_uppercase().next().unwrap_or(*t);
+                        event_to_key_with_repeat(&stroke(badge)).as_ref() == Some(&physical)
+                    })
+                });
+            if let Some(tab) = tab {
                 self.tab = Some(tab);
                 self.table = KeyTable::Prefix;
                 return Shell(RibbonTab(tab));
             }
+        }
+        let Some(c) = binding else {
             return Consumed;
         };
         Shell(match c {

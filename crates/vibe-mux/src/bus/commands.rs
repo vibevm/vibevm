@@ -17,7 +17,7 @@ macro_rules! commands {
 
 commands! {
     "new-session" ["new"]: "AdDEPX", "cefFnstxy";
-    "attach-session" ["attach", "a"]: "dErx", "cft";
+    "attach-session" ["attach"]: "dErx", "cft";
     "detach-client" ["detach"]: "aP", "Est";
     "kill-session": "aC", "t";
     "kill-server": "", "";
@@ -33,9 +33,9 @@ commands! {
     "kill-window" ["killw"]: "a", "t";
     "list-windows" ["lsw"]: "ar", "FfOt";
     "select-window" ["selectw"]: "lnpT", "t";
-    "next-window" ["next", "n"]: "a", "t";
-    "previous-window" ["prev", "p"]: "a", "t";
-    "last-window" ["last", "l"]: "", "t";
+    "next-window" ["next"]: "a", "t";
+    "previous-window" ["prev"]: "a", "t";
+    "last-window" ["last"]: "", "t";
     "rename-window" ["renamew"]: "", "t";
     "move-window" ["movew"]: "abdkr", "st";
     "swap-window" ["swapw"]: "d", "st";
@@ -75,8 +75,26 @@ commands! {
     "set-environment" ["setenv"]: "Fghru", "t";
 }
 
-pub fn lookup(name: &str) -> Option<&'static CommandSpec> {
-    COMMANDS
+pub fn lookup(name: &str) -> Result<&'static CommandSpec, String> {
+    if let Some(spec) = COMMANDS
         .iter()
-        .find(|spec| spec.name == name || spec.aliases.contains(&name))
+        .find(|s| s.name == name)
+        .or_else(|| COMMANDS.iter().find(|s| s.aliases.contains(&name)))
+    {
+        return Ok(spec);
+    }
+    let mut matches = COMMANDS.iter().filter(|s| s.name.starts_with(name));
+    let Some(first) = matches.next() else {
+        return Err(format!("unknown command {name}"));
+    };
+    let mut names = vec![first.name];
+    names.extend(matches.map(|s| s.name));
+    if names.len() == 1 {
+        return Ok(first);
+    }
+    names.sort_unstable();
+    Err(format!(
+        "ambiguous command: {name}, could be: {}",
+        names.join(", ")
+    ))
 }

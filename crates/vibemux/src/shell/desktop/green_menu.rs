@@ -53,7 +53,7 @@ const TILES: [(Action, &str, &str, &str); 9] = [
     (BottomRight, "◲", "bottom right", "справа внизу"),
     (Full, "▣", "full desktop", "на весь стол"),
 ];
-const ITEMS: [(Action, &str, &str, &str, &str); 7] = [
+const ITEMS: [(Action, &str, &str, &str, &str); 8] = [
     (Zoom, "▣", "Fill desktop", "На весь стол", "Ctrl+B z"),
     (
         OwnDesktop,
@@ -62,8 +62,9 @@ const ITEMS: [(Action, &str, &str, &str, &str); 7] = [
         "На отдельный стол",
         "Ctrl+B !",
     ),
-    (GridSlot, "◳", "To grid slot…", "В слот сетки…", "Ctrl+B g"),
+    (GridSlot, "◳", "To grid slot…", "В слот сетки…", "Ctrl+B G"),
     (ToggleFloating, "◱", "Floating", "Плавающее", "Ctrl+B F"),
+    (FixedSize, "◇", "Fixed size", "Фиксированный размер", ""),
     (
         Minimize,
         "−",
@@ -156,7 +157,7 @@ pub fn render(d: Display, selected: usize) -> LayerSurface {
     menu(d, selected, &Target::default())
 }
 fn menu(d: Display, selected: usize, target: &Target<'_>) -> LayerSurface {
-    let (w, h) = (d.width.min(48), d.height.saturating_sub(1).min(19));
+    let (w, h) = (d.width.min(48), d.height.min(19));
     let mut c = Card::new(
         d,
         15,

@@ -13,7 +13,7 @@ use vibe_mux::{
 fn command_surface() {
     let rows = [
         "new-session new",
-        "attach-session attach a",
+        "attach-session attach",
         "detach-client detach",
         "kill-session",
         "kill-server",
@@ -28,9 +28,9 @@ fn command_surface() {
         "kill-window killw",
         "list-windows lsw",
         "select-window selectw",
-        "next-window next n",
-        "previous-window prev p",
-        "last-window last l",
+        "next-window next",
+        "previous-window prev",
+        "last-window last",
         "rename-window renamew",
         "move-window movew",
         "swap-window swapw",
@@ -243,4 +243,25 @@ fn snapshot_and_projection() {
     ctx.set("vibemux_stack_count", 2);
     ctx.set("vibemux_grid_id", 7);
     assert_eq!(ctx.expand("#{vibemux_desktop_mode} #{vibemux_pane_minimized} #{vibemux_pane_floating} #{vibemux_pane_fixed_size} #{vibemux_size_class} #{vibemux_stack_count} #{vibemux_grid_id}"),"tile 1 0 0 tiny 2 7");
+}
+
+#[test]
+fn command_resolution() {
+    assert_eq!(parse("a").unwrap().commands[0].spec.name, "attach-session");
+    assert_eq!(parse("missing").unwrap_err(), "unknown command missing");
+    assert_eq!(parse("new").unwrap().commands[0].spec.name, "new-session");
+    assert!(!COMMANDS.iter().any(|s| s.aliases.contains(&"a")));
+    for (input, candidates) in [
+        ("n", "new-session, new-window, next-window"),
+        ("p", "paste-buffer, previous-window"),
+        (
+            "l",
+            "last-pane, last-window, list-buffers, list-clients, list-keys, list-panes, list-sessions, list-windows",
+        ),
+    ] {
+        assert_eq!(
+            parse(input).unwrap_err(),
+            format!("ambiguous command: {input}, could be: {candidates}")
+        );
+    }
 }

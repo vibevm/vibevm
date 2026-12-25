@@ -235,3 +235,38 @@ fn hit_priority_and_drags() {
         assert!(matches!(m.drag(area, 2, 2), Consumed));
     }
 }
+
+#[test]
+fn localized_badges_and_physical_fallback() {
+    use vibe_tui_kit::UiLang::*;
+    use vibemux::shell::desktop::ribbon::key_tips;
+    let t = Instant::now();
+    for (lang, badges, fallback) in [(En, "DWLCSVT", "ВЦДСЫМЕ"), (Ru, "СОРКЕВН", "CJHRTDY")]
+    {
+        let mut r = InputRouter::default().with_tips(key_tips(lang));
+        for (tab, alt) in badges.chars().zip(fallback.chars()) {
+            for ch in [tab, alt] {
+                for mods in [M::NONE, M::SHIFT] {
+                    prefix(&mut r, t);
+                    assert_eq!(
+                        shell(key(&mut r, KeyEvent::new(K::Char(ch), mods), t)),
+                        RibbonTab(tab)
+                    );
+                    key(&mut r, plain(K::Esc), t);
+                }
+            }
+        }
+        for (ch, action) in [
+            ('d', Detach),
+            ('c', NewWindow),
+            ('s', Sessions),
+            ('G', GridPicker),
+        ] {
+            prefix(&mut r, t);
+            assert_eq!(shell(key(&mut r, plain(K::Char(ch)), t)), action);
+        }
+        prefix(&mut r, t);
+        key(&mut r, plain(K::Char('g')), t);
+        assert_eq!(r.table(), KeyTable::Move);
+    }
+}
