@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-bc47d158560f06231e4f8bf400eed3a5"
+selected_node = "."
+slug = "fold-20-w10"
+title = "FOLD-20-W10: automations and bots specs (PROP-A51..A52)"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true
