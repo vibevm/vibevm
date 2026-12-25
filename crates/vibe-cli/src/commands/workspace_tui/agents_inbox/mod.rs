@@ -81,9 +81,9 @@ impl Row {
         Some(SuggestionCard {
             title: l.tr("Suggested review", "Предлагается проверка"),
             summary: self.suggestion_summary()?,
-            primary: l.tr("Mark reviewed", "Отметить проверенным"),
+            primary: l.tr("Open", "Открыть"),
             options: [
-                l.tr("Unread", "Не прочитано"),
+                l.tr("Mark read", "Прочитано"),
                 l.tr("Snooze 15m", "Отложить 15 мин"),
                 l.tr("Clear", "Убрать"),
             ],

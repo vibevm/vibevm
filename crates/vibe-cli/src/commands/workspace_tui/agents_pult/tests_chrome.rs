@@ -70,7 +70,7 @@ fn english_desk_labels_and_toggle_hit_width() {
     assert!(t3_desk.contains("Focus · Desk · V View"), "{t3_desk}");
     assert!(
         t3_desk.contains(
-            "Desk | Agent · Enter — enter agent · 1 2 3 — answer from Desk · Ctrl+] — to Desk"
+            "Desk · Agent · Enter — enter agent · 1 2 3 — answer from Desk · Ctrl+] — to Desk"
         ),
         "{t3_desk}"
     );
@@ -78,7 +78,10 @@ fn english_desk_labels_and_toggle_hit_width() {
         !t3_desk.contains("Pult") && !t3_desk.contains("Console"),
         "{t3_desk}"
     );
-    assert_eq!(p.stage.layout.toggle.width, "Desk | Agent".len() as u16);
+    assert_eq!(
+        p.stage.layout.toggle.width,
+        "Desk · Agent".chars().count() as u16
+    );
 
     let t0_desk = render_text(&mut p, &r, 120, Tier::T0, UiLang::En);
     assert!(t0_desk.contains("Focus - Desk - V View"), "{t0_desk}");
@@ -94,7 +97,7 @@ fn english_desk_labels_and_toggle_hit_width() {
     );
     assert_eq!(p.stage.layout.toggle.width, "[Desk] | Agent".len() as u16);
 
-    // Clicking Desk | Agent toggles into Agent mode using the Desk hit-box width.
+    // Clicking Desk · Agent toggles into Agent mode using the Desk hit-box width.
     let toggle = p.stage.layout.toggle;
     assert!(p.stage.mouse(MouseEvent {
         kind: MouseEventKind::Down(MouseButton::Left),
@@ -145,7 +148,7 @@ fn pass_all_single_line_header_and_footer_without_ctrl_bracket() {
             UiLang::Ru,
             Tier::T3,
             "Агент · Проброс · F12 — вернуть внешний",
-            "Пульт | Агент · Проброс · F12 — вернуть внешний",
+            "Пульт · Агент · Проброс · F12 — вернуть внешний",
         ),
         (
             UiLang::Ru,
@@ -157,7 +160,7 @@ fn pass_all_single_line_header_and_footer_without_ctrl_bracket() {
             UiLang::En,
             Tier::T3,
             "Agent · Pass-through · F12 to unlock",
-            "Desk | Agent · Pass-through · F12 to unlock",
+            "Desk · Agent · Pass-through · F12 to unlock",
         ),
         (
             UiLang::En,
@@ -266,7 +269,7 @@ fn composer_keeps_rail_footer_non_overlapping_stage_modal_and_localized_copy() {
     let ru_t3 = render_text(&mut p, &r, 120, Tier::T3, UiLang::Ru);
     // A7.1: rail footer stays visible while composer is open.
     assert!(
-        ru_t3.contains("* Закрепить s Подборки f Заверш."),
+        ru_t3.contains("* Закрепить s Подборки f Завершённые"),
         "{ru_t3}"
     );
     // A7.2: bottom line has composer keys only, never Enter — войти в агента / 1 2 3.
@@ -334,7 +337,7 @@ fn composer_keeps_rail_footer_non_overlapping_stage_modal_and_localized_copy() {
             .lines()
             .last()
             .unwrap()
-            .contains("Desk | Agent · F2 / Ctrl+Enter send · F5 to · F6 Pocket · Esc close"),
+            .contains("Desk · Agent · F2 / Ctrl+Enter send · F5 to · F6 Pocket · Esc close"),
         "{large_en}"
     );
 }

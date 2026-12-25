@@ -187,9 +187,7 @@ impl WorkspaceApp {
             return Some(match result {
                 I::Open(id) => self.focus_agent(id, false),
                 I::AnswerInPlace { agent_id, .. } => self.focus_agent(agent_id, true),
-                I::SuggestionPrimary { .. } | I::SuggestionOption { .. } | I::Changed => {
-                    Control::Changed
-                }
+                I::SuggestionOption { .. } | I::Changed => Control::Changed,
                 I::Ignored => unreachable!(),
             });
         }

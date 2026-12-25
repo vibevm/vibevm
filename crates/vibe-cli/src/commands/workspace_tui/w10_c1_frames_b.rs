@@ -30,7 +30,7 @@ fn card_actions_and_bridge_own_focus() {
         let r = &mut app.roster;
         let id = EventId("review".into());
         let expected = match code {
-            Enter => InboxAction::SuggestionPrimary { id },
+            Enter => InboxAction::Open(r.snapshot.rows[0].owner.id.clone()),
             Char(c @ '1'..='3') => InboxAction::SuggestionOption {
                 id,
                 choice: c as u8 - b'0',
@@ -44,12 +44,12 @@ fn card_actions_and_bridge_own_focus() {
         );
         let mut app = review();
         assert!(app.agent_input(key, false).is_some());
-        assert!(app.active == Screen::Agents && app.roster.inbox_active);
+        assert!(app.active == Screen::Agents);
+        assert_eq!(app.roster.inbox_active, code != Enter);
         let mark = app.roster.marks.get(&EventId("review".into())).unwrap();
         match code {
-            Enter => assert!(mark.read),
-            Char('1') => assert!(mark.manual_unread),
-            Char('2') => assert!(mark.snoozed_until_ms.is_some()),
+            Enter | Char('1') => assert!(mark.read && !mark.manual_unread),
+            Char('2') => assert!(mark.snoozed_until_ms == Some(900_100)),
             Char('3') => assert!(mark.cleared),
             _ => assert!(!mark.read),
         }
@@ -86,7 +86,11 @@ fn capture_ru_t3() {
     buf.set_style(area, theme.panel());
     r.draw(area, &mut buf, &theme, UiLang::Ru);
     let text = ansi(&buf);
-    for label in ["Enter", "[1]", "[2]", "[3]", "…"] {
+    for label in [
+        "Enter Открыть",
+        "1 Прочитано · 2 Отложить 15 мин · 3 Убрать",
+        "…",
+    ] {
         assert!(text.contains(label));
     }
     std::fs::write(dir.join("03-suggestion-card-ru-T3.ansi"), text).unwrap();
@@ -133,4 +137,50 @@ fn ansi(buf: &Buffer) -> String {
         text.push_str("\x1b[0m\n");
     }
     text
+}
+
+#[test]
+fn w10_c2_frames() -> anyhow::Result<()> {
+    use super::super::shell;
+    let mut app = review();
+    app.lang = UiLang::Ru;
+    app.theme = Theme::new(PaletteName::RosePine, Tier::T3);
+    let r = &mut app.roster;
+    r.snapshot.rows[0].lead.details.last_assistant_message = Some("Тесты прошли. Проверьте изменения в настройках клавиатуры и в списке доступных сочетаний клавиш.".into());
+    r.snapshot.rows.push(row("build", State::Asking, 20));
+    r.snapshot.rows.push(row("docs", State::Asking, 30));
+    r.marks = store(&r.snapshot);
+    let st = &mut r.pult.stage;
+    st.sync(&r.snapshot.rows);
+    for (id, name) in st
+        .order
+        .iter()
+        .zip(["Проверка кода", "Сборка", "Документация"])
+    {
+        st.sessions.get_mut(id).unwrap().title = name.into();
+    }
+    st.paused = Some("pressure".into());
+    for (i,(name, expected)) in [
+        ("01-paused-banner", "Автоматизации на паузе: высокая нагрузка · К — возобновить"),
+        ("02-resume-prompt-n3", "Возобновить автоматизации? Пропущенные на паузе запуски не выполнятся: 3 · Enter — да · Esc — отмена"),
+        ("03-resume-prompt-n0", "Возобновить автоматизации? · Enter — да · Esc — отмена"),
+        ("04-review-card-focused", "1 Прочитано · 2 Отложить 15 мин · 3 Убрать"),
+        ("05-inbox-truncated-row", "Тесты прошли."),
+    ].into_iter().enumerate() {
+        let st=&mut app.roster.pult.stage;
+        st.confirm_resume=matches!(i,1|2);
+        st.paused_pending=if i<2 {3} else {0};
+        if i>=3 {st.paused=None;}
+        app.roster.inbox.filter.state=if i==3 {Some(State::Review)} else {None};
+        let mut b=Buffer::empty(Rect::new(0,0,120,36));
+        shell::draw(b.area,&mut b,&mut app);
+        let text=b.content.chunks_exact(120).map(|row| row.iter().map(|c| c.symbol()).collect::<String>()).collect::<Vec<_>>().join("\n");
+        assert!(text.contains(expected),"{text}");
+        if i==3 {assert!(text.contains("Enter Открыть") && text.contains("Проверка кода готов к проверке") && text.contains("…"),"{text}");}
+        if let Some(dir)=std::env::var_os("W10_C2_FRAMES_DIR").map(std::path::PathBuf::from){
+            std::fs::create_dir_all(&dir)?;
+            std::fs::write(dir.join(format!("{name}-ru-T3.ansi")),ansi(&b))?;
+        }
+    }
+    Ok(())
 }

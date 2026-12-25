@@ -450,15 +450,7 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
         }
     }
     let foot = if s.view == View::All {
-        p.tr(
-            "* Pin  s Sets  f Finished",
-            if a.width >= 34 {
-                "* Закрепить s Подборки f Заверш."
-            } else {
-                "* Закрепить  s Подборки"
-            },
-        )
-        .to_owned()
+        all_footer(p, a.width).to_owned()
     } else {
         format!(
             "{}: {} {} · {}",
@@ -469,6 +461,18 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
         )
     };
     p.line(a, h - 1, foot, iris)
+}
+
+pub(super) fn all_footer(p: &Paint, width: u16) -> &'static str {
+    let full = p.tr(
+        "* Pin  s Sets  f Finished",
+        "* Закрепить s Подборки f Завершённые",
+    );
+    if disp_width(full, p.ascii, p.lang) <= usize::from(width) {
+        full
+    } else {
+        p.tr("* Pin  s Sets", "* Закрепить  s Подборки")
+    }
 }
 
 fn disp_width(s: &str, ascii: bool, lang: UiLang) -> usize {

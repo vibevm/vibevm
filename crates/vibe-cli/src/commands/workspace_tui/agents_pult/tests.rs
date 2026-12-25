@@ -318,7 +318,7 @@ fn mode_and_footer() {
     let text = frame(&mut p, &r, 120, Tier::T0, UiLang::Ru);
     assert!(
         text.contains("[Пульт] | Агент - Notice")
-            && text.contains("* Закрепить s Подборки f Заверш.")
+            && text.contains("* Закрепить s Подборки f Завершённые")
             && !text.contains('?'),
         "{text}"
     );

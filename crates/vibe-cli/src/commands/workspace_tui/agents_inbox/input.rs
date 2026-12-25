@@ -12,7 +12,6 @@ pub(crate) enum InboxAction {
     Ignored,
     Changed,
     Open(AgentId),
-    SuggestionPrimary { id: EventId },
     SuggestionOption { id: EventId, choice: u8 },
     AnswerInPlace { agent_id: AgentId, choice: u8 },
 }
@@ -52,22 +51,20 @@ impl Inbox {
         if prior.as_ref().map(|i| &i.event_id) != self.selected().map(|i| &i.event_id) {
             return Changed;
         }
-        if self.suggestion_focused() && matches!(code, Enter | Char(' ' | '0'..='9')) {
+        if self.suggestion_focused() && code == Enter && key.kind != KeyEventKind::Press {
+            return Changed;
+        }
+        if self.suggestion_focused() && matches!(code, Char(' ' | '0'..='9')) {
             if key.kind != KeyEventKind::Press {
                 return Changed;
             }
             let item = &self.rows[self.cursor].item;
             let id = item.event_id.clone();
             let result = match code {
-                Enter => {
-                    marks.mark_all_visible_read(std::slice::from_ref(&id), now);
-                    SuggestionPrimary { id }
-                }
                 Char(c @ '1'..='3') => {
                     match c {
                         '1' => {
-                            self.opened.remove(&(id.clone(), item.created_ms));
-                            marks.mark_read(&id, false, now, now, item.revision);
+                            marks.mark_read(&id, true, now, now, item.revision);
                         }
                         '2' => {
                             marks.snooze_item(&id, DEFAULT_SNOOZE_MS, now);

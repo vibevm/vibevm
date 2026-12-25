@@ -372,23 +372,27 @@ impl Stage {
     pub fn pause_line(&self) -> String {
         if self.confirm_resume {
             let n = self.paused_pending;
-            return if self.ru {
-                format!(
-                    "Возобновить автоматизации? Запустится {n} ожидающих · Enter — да · Esc — отмена"
-                )
-            } else {
-                format!("Resume automations? {n} pending will start · Enter — yes · Esc — cancel")
+            return match (self.ru, n) {
+                (true, 0) => "Возобновить автоматизации? · Enter — да · Esc — отмена".into(),
+                (false, 0) => "Resume automations? · Enter — yes · Esc — cancel".into(),
+                (true, _) => format!(
+                    "Возобновить автоматизации? Пропущенные на паузе запуски не выполнятся: {n} · Enter — да · Esc — отмена"
+                ),
+                (false, _) => format!(
+                    "Resume automations? Runs skipped while paused will not start: {n} · Enter — yes · Esc — cancel"
+                ),
             };
         }
         let Some(reason) = &self.paused else {
             return String::new();
         };
         let reason = match (reason.as_str(), self.ru) {
-            ("pressure", true) => "нагрузка",
+            ("pressure", true) => "высокая нагрузка",
             ("manual", true) => "вручную",
             ("manual", false) => "manual",
             ("low_memory" | "нехватка памяти", true) => "не хватает памяти",
-            ("pressure" | "low_memory" | "low memory", false) => "low memory",
+            ("pressure", false) => "high load",
+            ("low_memory" | "low memory", false) => "low memory",
             ("unclean" | "unclean_shutdown", true) => "аварийное завершение работы",
             ("unclean" | "unclean_shutdown", false) => "unexpected shutdown",
             (_, true) => "нужна проверка",
@@ -397,7 +401,7 @@ impl Stage {
         if self.ru {
             format!("Автоматизации на паузе: {reason} · К — возобновить")
         } else {
-            format!("Automation paused: {reason} · R — resume")
+            format!("Automations paused: {reason} · R — resume")
         }
     }
     pub fn status_line(&self) -> String {

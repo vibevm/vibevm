@@ -231,8 +231,8 @@ impl Pult {
                         .set_string(left.right(), y, p.glyph("|", "│"), divider);
                 }
             }
-            let full_footer = left.width < 34
-                && a.width >= 34
+            let full_footer = left.width < 36
+                && a.width >= 36
                 && self.view == View::All
                 && (self.stage.activated || self.stage.message.is_some())
                 && left.height > 2;
@@ -244,10 +244,7 @@ impl Pult {
                 p.line(
                     line,
                     0,
-                    p.tr(
-                        "* Pin  s Sets  f Finished",
-                        "* Закрепить s Подборки f Заверш.",
-                    ),
+                    rail::all_footer(&p, line.width),
                     p.style(Role::Iris),
                 );
             }

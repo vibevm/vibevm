@@ -204,7 +204,7 @@ impl WorkspaceApp {
                     let mut w =
                         Span::raw(digit).width() + 1 + Span::raw(label(screen, compact)).width();
                     if screen == Screen::Agents && waiting > 0 {
-                        w += 1 + if waiting.min(99) >= 10 { 2 } else { 1 };
+                        w += 3 + if waiting.min(99) >= 10 { 2 } else { 1 };
                     }
                     if active && ascii {
                         w += 2;
@@ -283,28 +283,17 @@ impl WorkspaceApp {
             } else {
                 format!("{} {}", digit, label(screen, compact))
             };
-            let text = if screen == Screen::Agents && waiting > 0 {
-                format!("{text} {}", waiting.min(99))
+            let count = if screen == Screen::Agents {
+                waiting.min(99)
             } else {
-                text
-            };
-            let text = if active && ascii {
-                format!("[{text}]")
-            } else {
-                text
+                0
             };
             let mut style = theme.tab_block(block.tab_number(), active);
             let hit = hit.unwrap_or(HitTarget::Key(KeyCode::Null, M::NONE));
             if self.mouse.hovered == Some(hit) {
                 style = style.add_modifier(Modifier::UNDERLINED);
             }
-            let (end, _) = buf.set_stringn(
-                x,
-                bar.y + 1,
-                text,
-                bar.right().saturating_sub(x) as usize,
-                style,
-            );
+            let end = draw_tab(buf, bar, x, bar.y + 1, &text, count, ascii, active, style);
             self.mouse
                 .hits
                 .push(Rect::new(x, bar.y + 1, end - x, 1), hit);
@@ -325,22 +314,18 @@ impl WorkspaceApp {
                 .enumerate()
             {
                 let active = self.roster.inbox_active == (i == 1);
-                let mut text = format!("{}{} {}", if ascii { "Shift+" } else { "⇧" }, i + 1, name);
-                if i == 1 && n > 0 {
-                    text.push_str(&format!(" {n}"))
-                }
-                if ascii && active {
-                    text = format!("[{text}]")
-                };
-                let end = buf
-                    .set_stringn(
-                        x,
-                        bar.y + 2,
-                        text,
-                        bar.right().saturating_sub(x) as usize,
-                        theme.tab_block(1, active),
-                    )
-                    .0;
+                let text = format!("{}{} {}", if ascii { "Shift+" } else { "⇧" }, i + 1, name);
+                let end = draw_tab(
+                    buf,
+                    bar,
+                    x,
+                    bar.y + 2,
+                    &text,
+                    if i == 1 { n } else { 0 },
+                    ascii,
+                    active,
+                    theme.tab_block(1, active),
+                );
                 self.mouse.hits.push(
                     Rect::new(x, bar.y + 2, end.saturating_sub(x), 1),
                     HitTarget::Key(KeyCode::Char(if i == 0 { '1' } else { '2' }), M::SHIFT),
@@ -429,4 +414,41 @@ impl WorkspaceApp {
             x = end.saturating_add(3).min(bar.right());
         }
     }
+}
+
+fn draw_tab(
+    buf: &mut Buffer,
+    bar: Rect,
+    mut x: u16,
+    y: u16,
+    label: &str,
+    count: usize,
+    ascii: bool,
+    active: bool,
+    style: ratatui_core::style::Style,
+) -> u16 {
+    let mut put = |text: &str, style| {
+        x = buf
+            .set_stringn(x, y, text, bar.right().saturating_sub(x) as usize, style)
+            .0;
+    };
+    if ascii && active {
+        put("[", style);
+    }
+    put(label, style);
+    if count > 0 {
+        put(" ", style);
+        if ascii {
+            put(&format!("({count})"), style);
+        } else {
+            put(
+                &format!(" {count} "),
+                style.add_modifier(Modifier::REVERSED | Modifier::BOLD),
+            );
+        }
+    }
+    if ascii && active {
+        put("]", style);
+    }
+    x
 }

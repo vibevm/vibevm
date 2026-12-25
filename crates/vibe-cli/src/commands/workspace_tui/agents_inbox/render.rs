@@ -111,7 +111,9 @@ pub(crate) fn draw(
                 host: r.item.host_id.clone(),
                 id: r.item.agent_id.0.clone(),
             }))
-            .map_or(lang.tr("Agent", "Агент"), String::as_str)
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(lang.tr("Agent", "Агент"))
     };
     let ascii = theme.tier() == Tier::T0;
     let l = lang;
@@ -182,7 +184,7 @@ pub(crate) fn draw(
             theme.text()
         };
         lines.push((
-            format!("{cursor}{mark} {}  {}", title(r), label(r, l)),
+            format!("{cursor}{mark} {} {}", title(r), label(r, l)),
             style,
         ));
         if !inbox.filter.compact {
@@ -229,7 +231,7 @@ pub(crate) fn draw(
             px + 2,
             height - 1,
             pw,
-            &format!("Enter  {}", card.primary),
+            &format!("Enter {}", card.primary),
             theme.warning(),
         );
     } else if let Some(r) = inbox.rows.get(inbox.cursor) {
@@ -272,7 +274,7 @@ pub(crate) fn draw(
             .options
             .iter()
             .enumerate()
-            .map(|(n, label)| format!("[{}] {label}", n + 1))
+            .map(|(n, label)| format!("{} {label}", n + 1))
             .collect::<Vec<_>>()
             .join(if ascii { " | " } else { " · " });
         put(0, height, area.width, &options, theme.text());

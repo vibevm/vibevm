@@ -55,7 +55,7 @@ fn pane_replay_frames() -> Result<()> {
                     if name == "ceiling-256-refusal" {
                         assert!(text.contains(lang.tr(
                             "* Pin  s Sets  f Finished",
-                            "* Закрепить s Подборки f Заверш."
+                            "* Закрепить s Подборки f Завершённые"
                         )));
                     }
                     std::fs::write(

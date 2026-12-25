@@ -250,8 +250,7 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
     let switch = match (p.ascii, st.agent) {
         (true, true) => p.tr("Desk | [Agent]", "Пульт | [Агент]"),
         (true, false) => p.tr("[Desk] | Agent", "[Пульт] | Агент"),
-        _ if st.status.contains('→') => p.tr("Desk · Agent", "Пульт · Агент"),
-        _ => p.tr("Desk | Agent", "Пульт | Агент"),
+        _ => p.tr("Desk · Agent", "Пульт · Агент"),
     };
     let mut status = if st.message.is_some() {
         p.tr(

@@ -55,21 +55,22 @@ fn launched_agent_is_confined_to_its_live_pane() {
     };
     let open = json!({"provider":"codex","cwd":std::env::current_dir().unwrap()});
     let call = |b: &mut Bridge, method, params| b.handle(&owner_req(method, params)).unwrap();
-    assert_eq!(
-        call(&mut b, "automation.pause", json!({}))["paused"],
-        "manual"
-    );
-    let mut automated = open.clone();
-    automated["automated"] = json!(true);
-    assert_eq!(call(&mut b, "pty.open", automated)["queued"], true);
-    assert_eq!(call(&mut b, "service.health", json!({}))["pending"], 1);
+    let pause = call(&mut b, "automation.pause", json!({}));
+    assert_eq!(pause["paused"], "manual");
+    let auto = json!({"provider":"codex","cwd":open["cwd"],"automated":true});
+    for _ in 0..3 {
+        assert_eq!(call(&mut b, "pty.open", auto.clone())["skipped"], true);
+    }
     assert!(b.live.is_empty());
-    assert_eq!(call(&mut b, "automation.resume", json!({}))["pending"], 0);
+    let own = call(&mut b, "pty.open", open.clone())["id"].clone();
+    assert_eq!(call(&mut b, "service.health", json!({}))["pending"], 3);
     assert_eq!(b.live.len(), 1);
+    assert_eq!(call(&mut b, "automation.resume", json!({}))["pending"], 0);
+    assert_eq!(call(&mut b, "service.health", json!({}))["pending"], 0);
+    assert_eq!(b.live.len(), 1);
+    let other = b.launch(&auto).unwrap()["id"].clone();
     b.update_power();
     assert_eq!(b.awake.handle_count(), 1);
-    let own = b.launch(&open).unwrap()["id"].clone();
-    let other = b.launch(&open).unwrap()["id"].clone();
     let token = b.live[own.as_str().unwrap()].token.clone();
     let request = |method: &str, id: &Value| {
         serde_json::from_value(json!({
@@ -401,7 +402,6 @@ fn asking_hold_writes_zero_bytes_and_auto_releases_on_idle_or_done() {
         writes.lock().unwrap().is_empty(),
         "0 PTY bytes must be written during Asking"
     );
-
     emit(json!({"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"done"}));
     let after = b
         .handle(&owner_req("delivery.queue.list", json!({"id":pane_id})))
@@ -427,7 +427,6 @@ fn structured_without_transport_respects_stop_and_writes_only_plain_paste() {
     ))
     .unwrap();
     assert_eq!(writes.lock().unwrap().as_slice(), [b"\x03".to_vec()]);
-
     let held = b
         .handle(&owner_req(
             "delivery.send",
