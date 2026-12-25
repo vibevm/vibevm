@@ -76,15 +76,30 @@ fn values(s: &Settings) -> Table {
 }
 impl Preferences {
     pub fn open(app: &mut WorkspaceApp) -> Result<Self> {
-        let mut layers = vec![];
         let state = crate::commands::agents::state_dir()?;
-        if !app.is_selector()
-            && let Some(global) = vibe_core::settings::settings_dir()
-        {
+        let global = vibe_core::settings::settings_dir();
+        let selector = app.is_selector();
+        Self::open_stage(
+            &mut app.roster.pult.stage,
+            &app.root,
+            selector,
+            global.as_deref(),
+            &state,
+        )
+    }
+    fn open_stage(
+        stage: &mut crate::commands::workspace_tui::agents_stage::Stage,
+        root: &std::path::Path,
+        selector: bool,
+        global: Option<&std::path::Path>,
+        state: &std::path::Path,
+    ) -> Result<Self> {
+        let mut layers = vec![];
+        if !selector && let Some(global) = global {
             for (name, path) in [
                 ("user", global.join("settings.toml")),
-                ("repository", app.root.join(".vibe/settings.toml")),
-                ("local", app.root.join(".vibe/settings.local.toml")),
+                ("repository", root.join(".vibe/settings.toml")),
+                ("local", root.join(".vibe/settings.local.toml")),
             ] {
                 layers.push(LayerFile::open(
                     path,
@@ -102,13 +117,11 @@ impl Preferences {
             projection =
                 vibe_settings::agents::AgentSettings::resolve(&raw).map_err(anyhow::Error::msg)?;
         }
-        let selector = app.is_selector();
-        let stage = &mut app.roster.pult.stage;
         stage.slots = projection.presets;
         stage.pocket = if selector {
             vibe_agents::transfer::KarmanStore::new(projection.ring_capacity)
         } else {
-            open_karman(&state, projection.ring_capacity)
+            open_karman(state, projection.ring_capacity)
         };
         let s = &mut stage.settings;
         s.grants = projection.osc52_allow_providers;
@@ -117,6 +130,7 @@ impl Preferences {
         s.ring = projection.ring_capacity;
         s.policy = projection.osc52_policy as usize;
         s.click = projection.click_mode as usize;
+        s.load_link_preview = projection.load_link_preview;
         let t = LayerFile::resolve(&layers.iter().collect::<Vec<_>>());
         for (k, v) in [
             ("closeGuard", &mut s.guard),
@@ -225,10 +239,13 @@ fn delivery(s: &Settings) -> Table {
         ),
         (
             "links".into(),
-            V::Table(Table::from_iter([(
-                "click_mode".into(),
-                V::String(["menu", "open", "none"][s.click.min(2)].into()),
-            )])),
+            V::Table(Table::from_iter([
+                (
+                    "click_mode".into(),
+                    V::String(["menu", "open", "none"][s.click.min(2)].into()),
+                ),
+                ("load_preview".into(), V::Boolean(s.load_link_preview)),
+            ])),
         ),
         (
             "karman".into(),
@@ -399,5 +416,46 @@ fn persisted_karman_and_preset_wire_roundtrip() -> Result<()> {
     };
     let local = from_wire_preset(wire.clone());
     assert_eq!(to_wire_preset(&local), wire);
+    Ok(())
+}
+
+#[test]
+fn load_link_preview_saves_under_links_and_survives_reopen() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let global = dir.path().join("global");
+    let repo = dir.path().join("repo");
+    let state = dir.path().join("state");
+    std::fs::create_dir_all(&global)?;
+    std::fs::create_dir_all(repo.join(".vibe"))?;
+    std::fs::create_dir_all(&state)?;
+
+    let mut stage = crate::commands::workspace_tui::agents_stage::Stage::default();
+    let mut prefs = Preferences::open_stage(&mut stage, &repo, false, Some(&global), &state)?;
+    assert!(stage.settings.load_link_preview);
+
+    stage.settings.load_link_preview = false;
+    prefs.save(&stage.settings)?;
+    drop(prefs);
+
+    let raw = vibe_settings::loader::load_layer(&global.join("settings.toml"))?;
+    assert_eq!(
+        raw.get("agents")
+            .and_then(|a| a.get("links"))
+            .and_then(|l| l.get("load_preview"))
+            .and_then(V::as_bool),
+        Some(false)
+    );
+    assert_eq!(
+        raw.get("agents")
+            .and_then(|a| a.get("links"))
+            .and_then(|l| l.get("click_mode"))
+            .and_then(V::as_str),
+        Some("menu")
+    );
+
+    let mut reopened = crate::commands::workspace_tui::agents_stage::Stage::default();
+    assert!(reopened.settings.load_link_preview);
+    let _prefs = Preferences::open_stage(&mut reopened, &repo, false, Some(&global), &state)?;
+    assert!(!reopened.settings.load_link_preview);
     Ok(())
 }

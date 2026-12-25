@@ -6,30 +6,7 @@ pub(super) fn draw_popups(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect) {
     let st = &mut s.stage;
     let iris = p.style(if st.agent { Role::Gold } else { Role::Iris });
     let normal = p.theme.text();
-    if let Some(h) = &st.hints {
-        for hit in &h.hits {
-            if hit.x < all.right() && hit.y < all.bottom() {
-                let badge = if hit.picked {
-                    format!("*{}", hit.label)
-                } else {
-                    format!("[{}]", hit.label)
-                };
-                let left = hit.x.saturating_sub(badge.chars().count() as u16);
-                let x = if left >= r.x && (left..hit.x).all(|x| p.buf[(x, hit.y)].symbol() == " ") {
-                    left
-                } else {
-                    hit.x
-                };
-                p.buf.set_stringn(
-                    x,
-                    hit.y,
-                    badge,
-                    (all.right() - x) as usize,
-                    iris.add_modifier(Modifier::REVERSED),
-                );
-            }
-        }
-    }
+    st.paint_hints(p.buf, all, iris.add_modifier(Modifier::REVERSED));
     if let Some(h) = &st.link {
         if h.x < all.right() && h.y < all.bottom() {
             p.buf[(h.x, h.y)].set_style(iris.add_modifier(Modifier::REVERSED));
@@ -63,70 +40,8 @@ pub(super) fn draw_popups(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect) {
                     ),
                 );
                 p.line(rect, 0, &h.raw, iris);
-                if st.unc {
-                    p.line(
-                        rect,
-                        1,
-                        p.tr(
-                            "Network path · Enter allow · Esc stop",
-                            "Сетевой путь · Enter да · Esc нет",
-                        ),
-                        normal,
-                    );
-                } else if web {
-                    p.line(
-                        rect,
-                        1,
-                        p.tr("Enter Open in browser", "Enter Открыть в браузере"),
-                        iris,
-                    );
-                    if let Some(preview) = &st.preview
-                        && let Ok(data) = preview.lock()
-                        && let Some(text) = data.as_ref()
-                    {
-                        p.line(rect, 2, text, normal);
-                    }
-                    p.line(rect, 3, p.tr("D Add to Pocket", "В Взять в Карман"), normal);
-                    p.line(
-                        rect,
-                        4,
-                        p.tr("W Quote in Message", "Ц Цитировать в сообщение"),
-                        normal,
-                    );
-                    p.line(rect, 5, p.tr("R Copy URL", "К Копировать URL"), normal);
-                    p.line(
-                        rect,
-                        6,
-                        p.tr("Tab next link · Esc", "Tab — следующая ссылка · Esc"),
-                        normal,
-                    );
-                } else {
-                    let labels = if st.ru {
-                        [
-                            "Enter Открыть в редакторе",
-                            "Alt+Enter Открыть рядом с агентом",
-                            "В Взять в Карман",
-                            "Ц Цитировать в сообщение",
-                            "Ф Показать в 2 Файлы",
-                            "Ж История строки в 4 Журнал",
-                            "К Копировать путь",
-                            "Tab — следующая ссылка · Esc",
-                        ]
-                    } else {
-                        [
-                            "Enter Open in editor",
-                            "Alt+Enter Open next to agent",
-                            "D Add to Pocket",
-                            "W Quote in Message",
-                            "A Show in 2 Files",
-                            "; Line history in 4 Log",
-                            "R Copy path",
-                            "Tab next link · Esc",
-                        ]
-                    };
-                    for (i, label) in labels.iter().enumerate() {
-                        p.line(rect, i + 1, label, normal);
-                    }
+                for (row, accent, text) in st.link_popup_rows() {
+                    p.line(rect, row, text, if accent { iris } else { normal });
                 }
             }
         }

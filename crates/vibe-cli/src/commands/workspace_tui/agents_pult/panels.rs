@@ -5,6 +5,7 @@ use super::*;
 pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[AgentStatusRecord]) {
     let pult_depth = s.depth;
     let st = &mut s.stage;
+    st.presets_rect = None;
     st.layout.toggle = Rect::default();
     st.rail_height = all.height;
     st.layout.dividers.clear();
@@ -81,7 +82,20 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
             )
         };
         let header = if !st.agent {
-            format!("{header} · {}", p.tr("Presets", "Заготовки"))
+            use unicode_width::UnicodeWidthStr;
+            let presets = p.tr("Presets", "Заготовки");
+            let prefix = format!("{header} · ");
+            if r.height > 0 {
+                let pre_w =
+                    super::super::agents_bridge::display_text(&prefix, p.ascii, p.lang).width();
+                let lbl_w =
+                    super::super::agents_bridge::display_text(presets, p.ascii, p.lang).width();
+                let rw = usize::from(r.width);
+                let x = r.x.saturating_add(pre_w.min(rw) as u16);
+                let w = lbl_w.min(rw.saturating_sub(pre_w)) as u16;
+                st.presets_rect = Some(Rect::new(x, r.y, w, 1));
+            }
+            format!("{prefix}{presets}")
         } else {
             header
         };

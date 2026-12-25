@@ -338,3 +338,197 @@ fn composer_keeps_rail_footer_non_overlapping_stage_modal_and_localized_copy() {
         "{large_en}"
     );
 }
+
+#[test]
+fn pult_col0_hints_shift_target_right_without_hiding_chars() {
+    let r = test_rows(1);
+    let mut p = Pult::default();
+    p.stage.sync(&r);
+    let id = SetMember::agent(&r[0]);
+    let mut term = vibe_agents::term::Terminal::new(60, 22, 10);
+    term.feed(b"src/main.rs:88:5\r\n    https://example.org/guide");
+    let sess = p.stage.sessions.get_mut(&id).unwrap();
+    sess.hosted = true;
+    sess.title = "worker".into();
+    sess.terminal = Some(std::sync::Arc::new(std::sync::Mutex::new(term)));
+    p.stage.place(id.clone(), 1, false);
+    p.stage.layout.rail = false;
+
+    let _ = render_text(&mut p, &r, 120, Tier::T3, UiLang::Ru);
+    let mut hints = p.stage.hints.take().unwrap_or_default();
+    hints.hits = p.stage.hits(true);
+    p.stage.hints = Some(hints);
+    let ru = render_text(&mut p, &r, 120, Tier::T3, UiLang::Ru);
+    assert!(ru.contains("[а]src/main.rs:88:5"), "{ru}");
+    assert!(ru.contains(" [б]https://example.org/guide"), "{ru}");
+    assert!(!ru.contains("[а]/main.rs"), "{ru}");
+
+    p.stage.hints = None;
+    let mut many = vibe_agents::term::Terminal::new(60, 22, 10);
+    for i in 0..16 {
+        many.feed(format!("https://a.org/search/{i} https://b.org/{i}\r\n").as_bytes());
+    }
+    p.stage.sessions.get_mut(&id).unwrap().terminal =
+        Some(std::sync::Arc::new(std::sync::Mutex::new(many)));
+    let _ = render_text(&mut p, &r, 120, Tier::T3, UiLang::Ru);
+    let mut hints = p.stage.hints.take().unwrap_or_default();
+    hints.hits = p.stage.hits(true);
+    p.stage.hints = Some(hints);
+    let overflow = render_text(&mut p, &r, 120, Tier::T3, UiLang::Ru);
+    assert!(
+        overflow.contains("[аа]https://a.org/search/0 [аб]https://b.org/0"),
+        "{overflow}"
+    );
+}
+
+#[test]
+fn pult_unc_and_link_popups_render_localized_rows_and_status_bar() {
+    let r = test_rows(1);
+    let mut p = Pult::default();
+    p.stage.sync(&r);
+    p.stage.settings.load_link_preview = false;
+    let id = SetMember::agent(&r[0]);
+    let mut term = vibe_agents::term::Terminal::new(60, 14, 10);
+    term.feed(b"src/main.rs:88:5\r\nhttps://example.org/guide");
+    let sess = p.stage.sessions.get_mut(&id).unwrap();
+    sess.hosted = true;
+    sess.title = "links".into();
+    sess.terminal = Some(std::sync::Arc::new(std::sync::Mutex::new(term)));
+    p.stage.place(id, 1, false);
+    p.stage.layout.rail = false;
+
+    let _ = render_text(&mut p, &r, 120, Tier::T3, UiLang::Ru);
+    let hits = p.stage.hits(false);
+    assert_eq!(hits.len(), 2);
+
+    let mut unc_hit = hits[0].clone();
+    unc_hit.raw = r"\\server\share\main.rs".into();
+    p.stage.link = Some(unc_hit);
+    p.stage.link_popup = true;
+    p.stage.unc = true;
+    let ru_unc = render_text(&mut p, &r, 120, Tier::T3, UiLang::Ru);
+    assert!(
+        ru_unc.contains("Открыть сетевой путь? · Enter — да · Esc — нет"),
+        "{ru_unc}"
+    );
+    let ru_unc_foot = ru_unc.lines().last().unwrap().trim_end();
+    assert!(
+        !ru_unc_foot.is_empty() && ru_unc_foot.contains("Enter — да · Esc — нет"),
+        "{ru_unc}"
+    );
+    let en_unc = render_text(&mut p, &r, 120, Tier::T3, UiLang::En);
+    assert!(
+        en_unc.contains("Open network path? · Enter yes · Esc no"),
+        "{en_unc}"
+    );
+    assert!(
+        en_unc
+            .lines()
+            .last()
+            .unwrap()
+            .contains("Enter yes · Esc no"),
+        "{en_unc}"
+    );
+
+    p.stage.link = Some(hits[0].clone());
+    p.stage.unc = false;
+    p.stage.link_popup = true;
+    let ru_file = render_text(&mut p, &r, 120, Tier::T3, UiLang::Ru);
+    assert!(
+        ru_file.contains("Ф Показать в Файлах (2)")
+            && ru_file.contains("Ж История строки в Журнале (4)"),
+        "{ru_file}"
+    );
+    assert!(
+        ru_file.lines().last().unwrap().contains("Enter — открыть"),
+        "{ru_file}"
+    );
+    let en_file = render_text(&mut p, &r, 120, Tier::T3, UiLang::En);
+    assert!(
+        en_file.contains("A Show in Files (2)") && en_file.contains("; Line history in Log (4)"),
+        "{en_file}"
+    );
+    assert!(
+        en_file.lines().last().unwrap().contains("Enter open"),
+        "{en_file}"
+    );
+
+    p.stage.link = Some(hits[1].clone());
+    p.stage.link_popup = true;
+    let ru_web = render_text(&mut p, &r, 120, Tier::T3, UiLang::Ru);
+    assert!(ru_web.contains("К Копировать адрес"), "{ru_web}");
+    assert!(
+        !ru_web.lines().last().unwrap().trim().is_empty(),
+        "{ru_web}"
+    );
+    let en_web = render_text(&mut p, &r, 120, Tier::T3, UiLang::En);
+    assert!(en_web.contains("C Copy URL"), "{en_web}");
+    assert!(
+        !en_web.lines().last().unwrap().trim().is_empty(),
+        "{en_web}"
+    );
+}
+
+#[test]
+fn clicking_top_strip_presets_span_opens_presets_modal_across_layouts() {
+    let r = test_rows(2);
+    let mut p = Pult::default();
+    p.stage.sync(&r);
+    let id0 = SetMember::agent(&r[0]);
+    let id1 = SetMember::agent(&r[1]);
+    p.stage.sessions.get_mut(&id0).unwrap().hosted = true;
+    p.stage.sessions.get_mut(&id1).unwrap().hosted = true;
+    p.stage.place(id0, 1, false);
+    p.stage.place(id1, 2, false);
+    p.stage.layout.rail = false;
+
+    let area = Rect::new(0, 0, 120, 36);
+    for (preset, zoomed, lang, tier, title) in [
+        (Preset::Focus, false, UiLang::Ru, Tier::T3, "Заготовки"),
+        (
+            Preset::Pair(Some(Axis::Across)),
+            false,
+            UiLang::Ru,
+            Tier::T0,
+            "Заготовки",
+        ),
+        (Preset::Grid(4), false, UiLang::En, Tier::T3, "Presets"),
+        (Preset::Custom, true, UiLang::En, Tier::T0, "Presets"),
+    ] {
+        p.stage.dialog = None;
+        if p.stage.layout.zoomed() {
+            p.stage.layout.zoom(true);
+        }
+        p.stage.layout.preset(preset);
+        if zoomed {
+            p.stage.layout.zoom(false);
+        }
+        let mut buf = Buffer::empty(area);
+        p.render(
+            &mut buf,
+            area,
+            &Theme::new(PaletteName::RosePine, tier),
+            lang,
+            &r,
+        );
+        let hit = p.stage.presets_hit_rect().expect("top-strip presets rect");
+        let rendered: String = (hit.x..hit.right())
+            .map(|x| buf[(x, hit.y)].symbol())
+            .collect();
+        assert_eq!(rendered, title);
+        assert_eq!(buf[(hit.x - 1, hit.y)].symbol(), " ");
+        if hit.right() < area.right() {
+            assert_eq!(buf[(hit.right(), hit.y)].symbol(), " ");
+        }
+        assert!(p.stage.mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: hit.right() - 1,
+            row: hit.y,
+            modifiers: M::NONE,
+        }));
+        assert_eq!(
+            p.stage.dialog.as_ref().map(|d| d.title.as_str()),
+            Some(title)
+        );
+    }
+}
