@@ -96,8 +96,22 @@ impl WorkspaceApp {
             buf.set_stringn(right, bar.y, label, w as usize, style);
             right = right.saturating_sub(1);
         }
+        let origin = self
+            .return_stack
+            .peek()
+            .map(|frame| frame.screen)
+            .filter(|&screen| screen != self.active)
+            .or_else(|| {
+                (self.active == Screen::Tree)
+                    .then_some(self.tree_origin.as_ref())
+                    .flatten()
+                    .map(|origin| match origin {
+                        TreeOrigin::Contribute => Screen::Contribute,
+                        TreeOrigin::Worktrees { .. } => Screen::Worktrees,
+                    })
+            });
         let free = right.saturating_sub(bar.x);
-        let coord_width = if self.active == Screen::Tree || !self.return_stack.is_empty() {
+        let coord_width = if self.active == Screen::Tree || origin.is_some() {
             free / 2
         } else {
             free
@@ -114,19 +128,6 @@ impl WorkspaceApp {
             theme.status_value(),
         );
         let mut x = end.saturating_add(1);
-        let origin = self
-            .return_stack
-            .peek()
-            .map(|frame| frame.screen)
-            .or_else(|| {
-                (self.active == Screen::Tree)
-                    .then_some(self.tree_origin.as_ref())
-                    .flatten()
-                    .map(|origin| match origin {
-                        TreeOrigin::Contribute => Screen::Contribute,
-                        TreeOrigin::Worktrees { .. } => Screen::Worktrees,
-                    })
-            });
         if let Some(screen) = origin {
             let label = format!("{} {}", if ascii { "<-" } else { "←" }, screen.numbered(l));
             let width = Span::raw(&label).width() as u16;
@@ -184,43 +185,92 @@ impl WorkspaceApp {
             Screen::Repos => l.tr("Repos", "Репо"),
             _ => s.label(l, compact),
         };
-        let width = |compact| {
-            tabs.clone()
-                .map(|s| Span::raw(label(s, compact)).width() + 4)
-                .sum::<usize>()
-                + 10
-                + usize::from(ascii) * 2
+        let selected = if self.active == Screen::Agents && self.roster.pult.stage.page.is_some() {
+            Screen::Settings
+        } else {
+            self.active
         };
-        let compact = width(false) > bar.width as usize;
-        let narrow = width(true) > bar.width as usize;
+        let waiting = self.roster.badges().waiting_count;
+        let tab_width = |compact: bool| -> usize {
+            tabs.clone()
+                .map(|screen| {
+                    let active = screen.digit() == selected.digit();
+                    let name = if screen == Screen::Projects {
+                        "cycle".to_owned()
+                    } else {
+                        format!("screen.{}", actions_catalog::scope_for_screen(screen, None))
+                    };
+                    let (digit, _) = binding(&name, &screen.digit().to_string());
+                    let mut w =
+                        Span::raw(digit).width() + 1 + Span::raw(label(screen, compact)).width();
+                    if screen == Screen::Agents && waiting > 0 {
+                        w += 1 + if waiting.min(99) >= 10 { 2 } else { 1 };
+                    }
+                    if active && ascii {
+                        w += 2;
+                    }
+                    w
+                })
+                .sum()
+        };
+        let avail = usize::from(bar.width);
+        let full_tabs = tab_width(false);
+        let (compact, tight_sep, narrow) = if full_tabs + 30 <= avail {
+            (false, 0u8, false)
+        } else if full_tabs + 22 <= avail {
+            (false, 1, false)
+        } else if full_tabs + 9 <= avail {
+            (false, 2, false)
+        } else {
+            let short_tabs = tab_width(true);
+            if short_tabs + 30 <= avail {
+                (true, 0, false)
+            } else if short_tabs + 22 <= avail {
+                (true, 1, false)
+            } else if short_tabs + 9 <= avail {
+                (true, 2, false)
+            } else {
+                (true, 2, true)
+            }
+        };
         x = bar.x;
         let mut block = ScreenBlock::Agents;
+        let mut first = true;
         for screen in tabs {
-            if screen.block() != block {
-                let (end, _) = buf.set_stringn(
-                    x,
-                    bar.y + 1,
-                    match (narrow, ascii) {
-                        (true, true) => "|",
-                        (true, false) => "│",
-                        (false, true) => " | ",
-                        (false, false) => " │ ",
-                    },
-                    bar.right().saturating_sub(x) as usize,
-                    theme.panel_border(false),
-                );
-                x = end;
-                block = screen.block();
+            if !first {
+                if screen.block() != block {
+                    let pre_gap = if narrow {
+                        1
+                    } else if tight_sep == 0 {
+                        2
+                    } else {
+                        0
+                    };
+                    x = x.saturating_add(pre_gap).min(bar.right());
+                    let (end, _) = buf.set_stringn(
+                        x,
+                        bar.y + 1,
+                        match (narrow || tight_sep >= 2, ascii) {
+                            (true, true) => "|",
+                            (true, false) => "│",
+                            (false, true) => " | ",
+                            (false, false) => " │ ",
+                        },
+                        bar.right().saturating_sub(x) as usize,
+                        theme.panel_border(false),
+                    );
+                    x = end;
+                    block = screen.block();
+                } else {
+                    x = x
+                        .saturating_add(if narrow || tight_sep >= 2 { 1 } else { 2 })
+                        .min(bar.right());
+                }
             }
+            first = false;
             if x >= bar.right() {
                 break;
             }
-            let selected = if self.active == Screen::Agents && self.roster.pult.stage.page.is_some()
-            {
-                Screen::Settings
-            } else {
-                self.active
-            };
             let active = screen.digit() == selected.digit();
             let name = if screen == Screen::Projects {
                 "cycle".to_owned()
@@ -233,9 +283,8 @@ impl WorkspaceApp {
             } else {
                 format!("{} {}", digit, label(screen, compact))
             };
-            let n = self.roster.badges().waiting_count;
-            let text = if screen == Screen::Agents && n > 0 {
-                format!("{text} {}", n.min(99))
+            let text = if screen == Screen::Agents && waiting > 0 {
+                format!("{text} {}", waiting.min(99))
             } else {
                 text
             };
@@ -259,9 +308,7 @@ impl WorkspaceApp {
             self.mouse
                 .hits
                 .push(Rect::new(x, bar.y + 1, end - x, 1), hit);
-            x = end
-                .saturating_add(if narrow { 1 } else { 2 })
-                .min(bar.right());
+            x = end;
         }
         if bar.height < 3 {
             return;
@@ -273,7 +320,7 @@ impl WorkspaceApp {
         if self.active == Screen::Agents {
             let b = self.roster.badges();
             let n = b.unread_inbox_count.max(b.waiting_count);
-            for (i, name) in [l.tr("Pult", "Пульт"), l.tr("Inbox", "Входящие")]
+            for (i, name) in [l.tr("Desk", "Пульт"), l.tr("Inbox", "Входящие")]
                 .iter()
                 .enumerate()
             {

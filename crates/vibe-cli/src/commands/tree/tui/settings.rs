@@ -1,21 +1,8 @@
 #![deny(unsafe_code)]
 //! The vibe-settings bridge for the `vibe tree` TUI (PROP-037 §9, PROP-040).
-//! Owns the one place the TUI touches the settings system: the `vibe.tree.*`
-//! schema (palette, tier, mode, sort, shape, static-first), the launch-time
-//! [`load`](TreeSettings::load), the [`theme`](TreeSettings::theme) + UI-state
-//! snapshot built from the resolved prefs, and the atomic
-//! [`set`](TreeSettings::set) that persists a single key when the F2/F3 menus
-//! change it. Every key is application/user preference (NOT `vibe.toml`),
-//! declared up front in a [`Schema`] so typos surface and the surface is
-//! introspectable (PROP-040 §6 `#schema-first`).
-//!
-//! Scope (PROP-040 §7): palette + tier + mode + sort + shape + static-first are
-//! all [`Scope::User`] — they roam across the L1/L2/L3 layers; the TUI persists
-//! them to L1 (`~/.vibe/settings.toml`) by default.
-//!
-//! Frontend-agnostic reads + a thin write seam: a corrupt or missing settings
-//! file is swallowed and warned via `tracing` (PROP-037 §9 "missing/corrupt →
-//! defaults"), never a hard error — the TUI always launches with *some* theme.
+//! Owns the `vibe.tree.*` schema, launch-time [`load`](TreeSettings::load),
+//! [`theme`](TreeSettings::theme) + UI-state snapshot, and atomic [`set`](TreeSettings::set).
+//! Corrupt or missing settings files warn via `tracing` and fall back to defaults.
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#settings");
 
@@ -304,10 +291,13 @@ impl TreeSettings {
     #[must_use]
     pub fn theme(&self, prefs: &ResolvedPrefs) -> Theme {
         let palette = parse_palette(prefs.get(KEY_PALETTE).and_then(toml::Value::as_str));
-        let tier = prefs
-            .get(KEY_TIER)
-            .and_then(toml::Value::as_integer)
-            .and_then(tier_from_int)
+        let tier = ui_prefs::env_ui_tier()
+            .or_else(|| {
+                prefs
+                    .get(KEY_TIER)
+                    .and_then(toml::Value::as_integer)
+                    .and_then(tier_from_int)
+            })
             .unwrap_or_else(detect_env_tier);
         Theme::new_with_syntax(palette, syntax_theme(prefs), tier)
     }
@@ -565,9 +555,11 @@ fn tier_from_int(n: i64) -> Option<Tier> {
 
 /// Auto-detect the tier from `COLORTERM`/`TERM` (PROP-037 §2.2.3).
 pub(crate) fn detect_env_tier() -> Tier {
-    let colorterm = std::env::var("COLORTERM").ok();
-    let term = std::env::var("TERM").ok();
-    detect_tier(colorterm.as_deref(), term.as_deref())
+    ui_prefs::env_ui_tier().unwrap_or_else(|| {
+        let colorterm = std::env::var("COLORTERM").ok();
+        let term = std::env::var("TERM").ok();
+        detect_tier(colorterm.as_deref(), term.as_deref())
+    })
 }
 
 /// Locate the L1 root (PROP-040 §3) — `<settings-dir>` via the one

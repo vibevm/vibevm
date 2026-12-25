@@ -41,13 +41,7 @@ fn scoped_navigation_and_persisted_branches() -> Result<()> {
     let layout = tui_store::TuiStoreLayout::from_settings_dir(&settings);
     app.save_ui(&layout);
     let shell_path = layout.shell_file();
-    if !shell_path.exists() {
-        let probe = layout.write_toml(&shell_path, &toml::value::Table::new());
-        anyhow::bail!(
-            "save_ui did not create {}: probe={probe:?}",
-            shell_path.display()
-        );
-    }
+    anyhow::ensure!(shell_path.exists(), "missing {}", shell_path.display());
     assert!(std::fs::read_to_string(&shell_path)?.contains("last_screen = \"branches\""));
     let mut restored = WorkspaceApp::new(Worktrees, None, root.path().into(), None, true);
     restored.restore_ui(&layout);
@@ -62,25 +56,26 @@ fn scoped_navigation_and_persisted_branches() -> Result<()> {
 fn return_labels_follow_every_screen() {
     let mut app = app(Some(tree()), UiLang::En);
     app.tree.as_mut().unwrap().theme = Theme::new(PaletteName::RosePine, Tier::T3);
+    let draw_top = |a: &mut WorkspaceApp| -> String {
+        let mut b = Buffer::empty(Rect::new(0, 0, 240, 2));
+        a.draw_chrome(b.area, &mut b);
+        b.content.iter().map(|c| c.symbol()).collect()
+    };
     for lang in [UiLang::En, UiLang::Ru] {
         app.lang = lang;
         for screen in Screen::ORDER {
-            let mut frame =
-                app.capture_current_return_frame(return_stack::NavReturnReason::ScreenJump);
-            frame.screen = screen;
-            app.push_return_frame(frame);
-            let area = Rect::new(0, 0, 240, 2);
-            let mut buf = Buffer::empty(area);
-            app.draw_chrome(area, &mut buf);
-            let text: String = buf.content.iter().map(|c| c.symbol()).collect();
-            assert!(
-                text.contains(&format!(
-                    "← [{}] {}",
-                    screen.digit(),
-                    screen.label(lang, false)
-                )),
-                "{text}"
-            );
+            let mut f = app.capture_current_return_frame(return_stack::NavReturnReason::ScreenJump);
+            f.screen = screen;
+            app.push_return_frame(f);
+            app.active = screen;
+            assert!(!draw_top(&mut app).contains("← ["));
+            app.active = if screen == Screen::Agents {
+                Screen::Files
+            } else {
+                Screen::Agents
+            };
+            let expected = format!("← [{}] {}", screen.digit(), screen.label(lang, false));
+            assert!(draw_top(&mut app).contains(&expected));
         }
     }
 }
@@ -99,14 +94,15 @@ fn ansi(buf: &Buffer) -> String {
                         write!(text, "\x1b[{prefix};2;{r};{g};{b}m").unwrap();
                     }
                 }
-                for (flag, n) in [
-                    (Modifier::BOLD, 1),
-                    (Modifier::DIM, 2),
-                    (Modifier::ITALIC, 3),
-                    (Modifier::UNDERLINED, 4),
-                    (Modifier::REVERSED, 7),
+                use Modifier as Mf;
+                for (f, n) in [
+                    (Mf::BOLD, 1),
+                    (Mf::DIM, 2),
+                    (Mf::ITALIC, 3),
+                    (Mf::UNDERLINED, 4),
+                    (Mf::REVERSED, 7),
                 ] {
-                    if cell.modifier.contains(flag) {
+                    if cell.modifier.contains(f) {
                         write!(text, "\x1b[{n}m").unwrap();
                     }
                 }
@@ -138,12 +134,8 @@ fn five_block_frames() -> Result<()> {
                     shell::draw(area, &mut buf, &mut app);
                     let row = |y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>();
                     let tabs = row(1);
-                    assert_eq!(
-                        tabs.matches(if tier == Tier::T0 { '|' } else { '│' })
-                            .count(),
-                        4,
-                        "{tabs}"
-                    );
+                    let sep = if tier == Tier::T0 { '|' } else { '│' };
+                    assert_eq!(tabs.matches(sep).count(), 4, "{tabs}");
                     if w == 120 {
                         for target in Screen::ORDER {
                             if target.subtabs().first().is_some_and(|&s| s != target) {
@@ -157,17 +149,14 @@ fn five_block_frames() -> Result<()> {
                             );
                         }
                     }
+                    let badge = if tier == Tier::T0 { "Shift+" } else { "⇧" };
+                    if screen == Screen::Agents {
+                        let desk = format!("{badge}1 {}", lang.tr("Desk", "Пульт"));
+                        assert!(row(2).contains(&desk), "{}", row(2));
+                    }
                     for (i, sub) in screen.subtabs().iter().enumerate() {
-                        let badge = if tier == Tier::T0 { "Shift+" } else { "⇧" };
-                        assert!(
-                            row(2).contains(&format!(
-                                "{badge}{} {}",
-                                i + 1,
-                                sub.label(lang, false)
-                            )),
-                            "{}",
-                            row(2)
-                        );
+                        let sub_lbl = format!("{badge}{} {}", i + 1, sub.label(lang, false));
+                        assert!(row(2).contains(&sub_lbl), "{}", row(2));
                     }
                     if let Some(dir) = &output {
                         let file = format!("{screen:?}-{locale}-{tier:?}-{w}x{h}.ansi");
@@ -228,48 +217,33 @@ fn roster(root: &std::path::Path, n: usize) -> WorkspaceApp {
     }
     roster.snapshot = engine.snapshot();
     for (i, r) in roster.snapshot.rows.iter_mut().enumerate() {
-        r.attention_state = [
-            State::Working,
-            State::Failed,
-            State::Review,
-            State::Asking,
-            State::Unknown,
-            State::Idle,
-            State::Asking,
-        ]
-        .get(i)
-        .copied()
-        .unwrap_or(State::Working);
+        use State::*;
+        r.attention_state = [Working, Failed, Review, Asking, Unknown, Idle, Asking]
+            .get(i)
+            .copied()
+            .unwrap_or(Working);
         r.unseen = true;
         r.fresh = true;
         provenance(r);
         r.state_started_ms = 1000 + i as u64 * 100;
         r.received_ms = r.state_started_ms;
-        if r.attention_state == State::Failed {
+        if r.attention_state == Failed {
             r.outcome = Some(TurnOutcome::Interruption)
         }
-        if r.attention_state == State::Asking {
+        if r.attention_state == Asking {
             r.ask_kind = Some(vibe_agents::AskKind::Permission);
             r.lead.details.interactive_prompt = Some("PermissionRequest: cargo test?".into());
         }
-        roster.pult.info.insert(
-            SetMember::agent(r),
-            agents_pult::CardInfo {
-                repo: "vibevm".into(),
-                branch: "feature/search".into(),
-                name: r.owner.id.0.clone(),
-                ..Default::default()
-            },
-        );
-        if matches!(
-            r.attention_state,
-            State::Asking | State::Review | State::Failed
-        ) {
-            roster.marks.insert(ActivityItem::new(
-                EventId(format!("event-{i}")),
-                r,
-                r.received_ms,
-            ));
+        let card = agents_pult::CardInfo {
+            repo: "vibevm".into(),
+            branch: "feature/search".into(),
+            name: r.owner.id.0.clone(),
+            ..Default::default()
+        };
+        roster.pult.info.insert(SetMember::agent(r), card);
+        if matches!(r.attention_state, Asking | Review | Failed) {
+            let id = EventId(format!("event-{i}"));
+            roster.marks.insert(ActivityItem::new(id, r, r.received_ms));
         }
     }
     app
@@ -297,17 +271,25 @@ fn search_agents(app: &mut WorkspaceApp) {
 }
 #[test]
 fn roster_navigation_and_localized_chrome() -> Result<()> {
+    use Screen::*;
     let tmp = tempfile::tempdir()?;
     let mut a = roster(tmp.path(), 7);
     a.theme = Theme::new(PaletteName::RosePine, Tier::T0);
-    for (screen, key) in [
-        (Screen::Files, '`'),
-        (Screen::Log, 'ё'),
-        (Screen::Settings, '`'),
-    ] {
+    let top_tabs = |app: &mut WorkspaceApp| {
+        let b = frame(app, 120, 36);
+        (0..120).map(|x| b[(x, 1)].symbol()).collect::<String>()
+    };
+    let n = a.roster.badges().waiting_count;
+    assert!(n > 0);
+    let r_agents = top_tabs(&mut a);
+    assert!(r_agents.contains(&format!("[1 Агенты {n}]")) && r_agents.contains("0 Настройки"));
+    a.active = Settings;
+    let r_prefs = top_tabs(&mut a);
+    assert!(r_prefs.contains(&format!("1 Агенты {n}")) && r_prefs.contains("[0 Настройки]"));
+    for (screen, key) in [(Files, '`'), (Log, 'ё'), (Settings, '`')] {
         a.active = screen;
         press(&mut a, key, M::NONE)?;
-        assert_eq!(a.active, Screen::Agents);
+        assert_eq!(a.active, Agents);
         assert_eq!(
             a.roster.pult.selected(),
             Some(&SetMember::agent(&a.roster.snapshot.rows[3]))
@@ -389,12 +371,12 @@ fn roster_detail_and_hook_results() -> Result<()> {
             let mut a = roster(tmp.path(), 7);
             a.lang = lang;
             a.theme = Theme::new(PaletteName::RosePine, tier);
-            let render = |a: &mut WorkspaceApp| {
+            let render = |a: &mut WorkspaceApp| -> String {
                 frame(a, 160, 36)
                     .content
                     .iter()
                     .map(|c| c.symbol())
-                    .collect::<String>()
+                    .collect()
             };
             let rich = tier == Tier::T3;
             let rail = render(&mut a);
@@ -404,16 +386,17 @@ fn roster_detail_and_hook_results() -> Result<()> {
                     && !rail.contains("local")
                     && !rail.contains("PermissionRequest")
             );
-            assert!(rail.contains(&format!(
+            let wait_hdr = format!(
                 "{} {}",
                 if rich { "▾" } else { "-" },
                 lang.tr("WAITING FOR YOU", "ЖДУТ ВАС")
-            )));
-            assert!(rail.contains(&format!(
+            );
+            let done_hdr = format!(
                 "{} {}",
                 if rich { "▸" } else { "+" },
                 lang.tr("FINISHED", "ЗАВЕРШЕНЫ")
-            )));
+            );
+            assert!(rail.contains(&wait_hdr) && rail.contains(&done_hdr));
             assert_eq!(rail.chars().step_by(160).filter(|c| *c == '>').count(), 1);
             a.roster.inbox_active = true;
             let inbox = render(&mut a);
@@ -520,14 +503,12 @@ fn wave_one_frames() -> Result<()> {
                     .position(|v| *v == Tier1Agent::Hermes)
                     .unwrap();
                 d.task = "Review navigation".into();
-                d.preflight.insert(
-                    Tier1Agent::Hermes,
-                    agents_pult::new_dialog::Preflight {
-                        ready: true,
-                        model_flag: false,
-                        detail: "ready".into(),
-                    },
-                );
+                let ready = agents_pult::new_dialog::Preflight {
+                    ready: true,
+                    model_flag: false,
+                    detail: "ready".into(),
+                };
+                d.preflight.insert(Tier1Agent::Hermes, ready);
                 a.roster.pult.new_dialog = Some(d);
                 save("new-agent-m6", &mut a)?;
                 let mut a = make(7);
@@ -538,38 +519,36 @@ fn wave_one_frames() -> Result<()> {
                 std::fs::set_permissions(&path, original)?;
                 let mut a = make(7);
                 for r in &mut a.roster.snapshot.rows {
+                    use State::*;
                     let slug = r.owner.provider.unwrap().slug();
                     let sample = evidence
                         .as_ref()
                         .and_then(|v| v["snapshots"].as_array())
                         .and_then(|rows| rows.iter().find(|x| x["provider"] == slug));
-                    let state = sample.and_then(|v| v["attention_state"].as_str());
-                    r.attention_state = match state {
-                        Some("Working") => State::Working,
-                        Some("Exited") => State::Exited,
-                        Some("Idle") => State::Idle,
-                        Some("Failed") => State::Failed,
-                        Some("Asking") => State::Asking,
-                        _ if slug == "qwen" => State::Asking,
-                        _ => State::Unknown,
+                    r.attention_state = match sample.and_then(|v| v["attention_state"].as_str()) {
+                        Some("Working") => Working,
+                        Some("Exited") => Exited,
+                        Some("Idle") => Idle,
+                        Some("Failed") => Failed,
+                        Some("Asking") => Asking,
+                        _ if slug == "qwen" => Asking,
+                        _ => Unknown,
                     };
-                    r.outcome =
-                        (r.attention_state == State::Failed).then_some(TurnOutcome::Interruption);
+                    r.outcome = (r.attention_state == Failed).then_some(TurnOutcome::Interruption);
                     r.ask_kind = (slug == "qwen").then_some(vibe_agents::AskKind::Permission);
                     provenance(r);
-                    r.lead.details.interactive_prompt = None;
-                    if slug == "qwen" {
-                        let prompt = sample
+                    r.lead.details.interactive_prompt = (slug == "qwen").then(|| {
+                        let p = sample
                             .and_then(|s| s["prompt"].as_str())
                             .unwrap_or("Allow execution of printf?");
-                        r.lead.details.interactive_prompt = Some(
-                            if prompt == "Allow execution of printf?" {
-                                lang.tr(prompt, "Разрешить выполнение printf?")
-                            } else {
-                                prompt
-                            }
-                            .into(),
-                        );
+                        if p == "Allow execution of printf?" {
+                            lang.tr(p, "Разрешить выполнение printf?")
+                        } else {
+                            p
+                        }
+                        .into()
+                    });
+                    if slug == "qwen" {
                         a.roster.pult.select(SetMember::agent(r));
                     }
                 }
@@ -581,8 +560,39 @@ fn wave_one_frames() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn nested_ui_env() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    if std::env::var_os("VIBE_TEST_UI_ENV_CHILD").is_some() {
+        let env = vibe_agents::daemon::spawn::PaneContext {
+            service: "outer",
+            pane: "one",
+        }
+        .environment();
+        assert_eq!(env.get("VIBE_UI_LANG").map(String::as_str), Some("ru"));
+        assert_eq!(env.get("VIBE_UI_TIER").map(String::as_str), Some("T0"));
+        assert!(!env.contains_key("COLORTERM"));
+        let ws = WorkspaceApp::new(Screen::Agents, Some(tree()), tmp.path().into(), None, true);
+        assert_eq!((ws.lang, ws.theme.tier()), (UiLang::Ru, Tier::T0));
+        let tr = ws.tree.as_ref().unwrap();
+        assert_eq!((tr.lang, tr.theme.tier()), (UiLang::Ru, Tier::T0));
+        return Ok(());
+    }
+    let out = std::process::Command::new(std::env::current_exe()?)
+        .env("VIBE_TEST_UI_ENV_CHILD", "1")
+        .env("VIBE_UI_LANG", "ru")
+        .env("VIBE_UI_TIER", "T0")
+        .env("COLORTERM", "truecolor")
+        .env("HOME", tmp.path())
+        .args([
+            "--exact",
+            "commands::workspace_tui::tests::tab_layout_tests::nested_ui_env",
+        ])
+        .output()?;
+    assert!(out.status.success());
+    Ok(())
+}
 #[path = "pane_frames.rs"]
 mod pane_frames;
-
 #[path = "w3_frames.rs"]
 mod w3_frames;

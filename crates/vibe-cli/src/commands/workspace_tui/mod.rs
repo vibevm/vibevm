@@ -309,7 +309,7 @@ impl WorkspaceApp {
             tree,
             repos,
             theme,
-            lang: current_lang(),
+            lang: super::tree::tui::settings::ui_prefs::env_ui_lang().unwrap_or_else(current_lang),
             roster: Default::default(),
             omni: Default::default(),
             flash: None,

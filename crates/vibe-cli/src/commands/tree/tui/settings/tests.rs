@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Tests for the `vibe.tree.*` settings bridge (PROP-037 §9).
 //!
 //! File-backed submodule of [`super`] — split out so the cell stays under the
@@ -399,5 +400,89 @@ fn wtw1_worktree_defaults_clamps_round_trip_and_shadowed_writes() -> anyhow::Res
         assert_eq!(wt().split_percent, 42);
     }
     assert!(std::fs::read_to_string(paths.l1)?.contains("split_percent = 60"));
+    Ok(())
+}
+
+#[test]
+fn env_ui_lang_and_tier_parse_and_initialize_tree_tui() -> anyhow::Result<()> {
+    use super::ui_prefs::*;
+    use crate::commands::{
+        tg_i18n::UiLang,
+        tree::{
+            model::*,
+            tui::{render, snapshot, state::App, theme::Tier},
+        },
+    };
+    use ratatui_core::{buffer::Buffer, layout::Rect};
+
+    assert_eq!(parse_ui_lang_env(Some("ru")), Some(UiLang::Ru));
+    assert_eq!(parse_ui_lang_env(Some("EN")), Some(UiLang::En));
+    assert_eq!(parse_ui_lang_env(Some("de")), None);
+    assert_eq!(parse_ui_tier_env(Some("T0")), Some(Tier::T0));
+    assert_eq!(parse_ui_tier_env(Some("t3")), Some(Tier::T3));
+    assert_eq!(parse_ui_tier_env(Some("0")), Some(Tier::T0));
+    assert_eq!(ui_lang_code(UiLang::Ru), "ru");
+    assert_eq!(ui_tier_code(Tier::T0), "T0");
+
+    let tmp = tempdir()?;
+    if std::env::var_os("VIBE_TEST_TREE_ENV_CHILD").is_some() {
+        let tree = PackageTree {
+            schema_version: SCHEMA_VERSION,
+            generated_at: None,
+            tool_version: None,
+            project: Project {
+                root: "/tmp/x".into(),
+                name: None,
+                is_workspace: false,
+                self_coord: "org.vibevm.core/vibevm".into(),
+            },
+            roots: vec![],
+            packages: vec![],
+            boot: Boot {
+                renamed_anchors: vec![],
+                static_lane_name: "STATIC.xml".into(),
+                static_md: None,
+                index_md: IndexLane {
+                    present: false,
+                    state: LaneState::Absent,
+                    error: None,
+                    path: String::new(),
+                    static_pointer: None,
+                    entries: vec![],
+                },
+            },
+            in_place_specs: vec![],
+            diagnostics: vec![],
+        };
+        let mut app = App::new(tree);
+        assert_eq!((app.lang, app.theme.tier()), (UiLang::Ru, Tier::T0));
+        app.apply_prefs(settings_in(tmp.path()));
+        assert_eq!((app.lang, app.theme.tier()), (UiLang::Ru, Tier::T0));
+        let mut buf = Buffer::empty(Rect::new(0, 0, 80, 12));
+        render::draw(buf.area, &mut buf, &mut app);
+        let text = snapshot::to_text(&buf);
+        assert!(
+            text.contains("Пакеты: 0") && text.contains("порядок"),
+            "{text}"
+        );
+        return Ok(());
+    }
+    let test =
+        "commands::tree::tui::settings::tests::env_ui_lang_and_tier_parse_and_initialize_tree_tui";
+    let out = std::process::Command::new(std::env::current_exe()?)
+        .envs([
+            ("VIBE_TEST_TREE_ENV_CHILD", "1"),
+            ("VIBE_UI_LANG", "ru"),
+            ("VIBE_UI_TIER", "T0"),
+            ("COLORTERM", "truecolor"),
+        ])
+        .env("HOME", tmp.path())
+        .args(["--exact", test])
+        .output()?;
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     Ok(())
 }

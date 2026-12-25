@@ -524,6 +524,54 @@ fn write_pref_l1(paths: &LayerPaths, key: &str, value: toml::Value) -> Result<Mo
     Ok(ModeWriteOutcome { shadowed_by })
 }
 
+pub const ENV_UI_LANG: &str = "VIBE_UI_LANG";
+pub const ENV_UI_TIER: &str = "VIBE_UI_TIER";
+
+pub(crate) fn parse_ui_lang_env(raw: Option<&str>) -> Option<crate::commands::tg_i18n::UiLang> {
+    use crate::commands::tg_i18n::UiLang;
+    match raw.map(str::trim) {
+        Some(v) if v.eq_ignore_ascii_case("ru") => Some(UiLang::Ru),
+        Some(v) if v.eq_ignore_ascii_case("en") => Some(UiLang::En),
+        _ => None,
+    }
+}
+
+pub(crate) fn parse_ui_tier_env(raw: Option<&str>) -> Option<super::super::theme::Tier> {
+    use super::super::theme::Tier;
+    match raw.map(str::trim) {
+        Some(v) if v.eq_ignore_ascii_case("t0") || v == "0" => Some(Tier::T0),
+        Some(v) if v.eq_ignore_ascii_case("t1") || v == "1" => Some(Tier::T1),
+        Some(v) if v.eq_ignore_ascii_case("t2") || v == "2" => Some(Tier::T2),
+        Some(v) if v.eq_ignore_ascii_case("t3") || v == "3" => Some(Tier::T3),
+        _ => None,
+    }
+}
+
+pub(crate) fn env_ui_lang() -> Option<crate::commands::tg_i18n::UiLang> {
+    parse_ui_lang_env(std::env::var(ENV_UI_LANG).ok().as_deref())
+}
+
+pub(crate) fn env_ui_tier() -> Option<super::super::theme::Tier> {
+    parse_ui_tier_env(std::env::var(ENV_UI_TIER).ok().as_deref())
+}
+
+pub(crate) const fn ui_lang_code(lang: crate::commands::tg_i18n::UiLang) -> &'static str {
+    match lang {
+        crate::commands::tg_i18n::UiLang::En => "en",
+        crate::commands::tg_i18n::UiLang::Ru => "ru",
+    }
+}
+
+pub(crate) const fn ui_tier_code(tier: super::super::theme::Tier) -> &'static str {
+    use super::super::theme::Tier;
+    match tier {
+        Tier::T0 => "T0",
+        Tier::T1 => "T1",
+        Tier::T2 => "T2",
+        Tier::T3 => "T3",
+    }
+}
+
 #[cfg(test)]
 #[path = "editor_prefs_tests.rs"]
 mod editor_prefs_tests;

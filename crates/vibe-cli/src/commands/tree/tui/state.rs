@@ -142,16 +142,18 @@ pub struct App {
 }
 
 impl App {
-    /// Build the app over an already-analysed model and flatten it once. The
-    /// theme defaults to Rosé Pine / Tier 3 and `settings` is `None` — the
-    /// workspace launch path follows this with [`App::apply_prefs`] to
-    /// load the resolved `vibe.tree.*` settings and re-skin/re-mode the app.
+    /// Build the app over an already-analysed model and flatten it once.
     pub fn new(tree: PackageTree) -> Self {
+        let theme = super::settings::ui_prefs::env_ui_tier().map_or_else(Theme::default, |t| {
+            Theme::new(super::theme::PaletteName::RosePine, t)
+        });
+        let lang = super::settings::ui_prefs::env_ui_lang()
+            .unwrap_or(crate::commands::tg_i18n::UiLang::En);
         let mut app = App {
             tree,
-            theme: Theme::default(),
+            theme,
             settings: None,
-            lang: crate::commands::tg_i18n::UiLang::En,
+            lang,
             help_open: false,
             card_scroll: 0,
             rows: Vec::new(),
@@ -179,22 +181,19 @@ impl App {
         app
     }
 
-    /// Load the resolved `vibe.tree.*` settings and apply them: rebuild the
-    /// theme (palette + tier) and set the model's mode / sort / shape /
-    /// static-first from the snapshot, then reflatten (PROP-037 §9). Stores
-    /// the [`TreeSettings`] on the app so later menu changes can persist back.
-    /// Called by the launch path after [`App::new`]; a no-op for the theme when
-    /// settings are absent/corrupt (the defaults already in place win).
+    /// Load resolved `vibe.tree.*` settings, honoring `VIBE_UI_LANG`/`VIBE_UI_TIER`.
     pub fn apply_prefs(&mut self, settings: TreeSettings) {
         let prefs = settings.load();
         use crate::commands::tg_i18n::UiLang;
-        self.lang = match prefs
-            .get(super::settings::KEY_UI_LANGUAGE)
-            .and_then(toml::Value::as_str)
-        {
-            Some("ru") => UiLang::Ru,
-            _ => UiLang::En,
-        };
+        self.lang = super::settings::ui_prefs::env_ui_lang().unwrap_or(
+            match prefs
+                .get(super::settings::KEY_UI_LANGUAGE)
+                .and_then(toml::Value::as_str)
+            {
+                Some("ru") => UiLang::Ru,
+                _ => UiLang::En,
+            },
+        );
         self.theme = settings.theme(&prefs);
         let snap = settings.snapshot(&prefs);
         self.display_mode = snap.mode;
