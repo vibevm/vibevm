@@ -1,6 +1,8 @@
+#![deny(unsafe_code)]
 //! Archive extraction: plain entries, refusals and symbolic links.
 
 use super::*;
+use std::fs::OpenOptions;
 use std::io::Write;
 use zip::write::SimpleFileOptions;
 
@@ -9,6 +11,11 @@ fn zip_with(entries: &[(&str, &[u8])]) -> (tempfile::TempDir, PathBuf) {
     let path = dir.path().join("payload.zip");
     let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
     for (name, bytes) in entries {
+        if name.ends_with('/') && bytes.is_empty() {
+            zip.add_directory(*name, SimpleFileOptions::default())
+                .unwrap();
+            continue;
+        }
         zip.start_file(*name, SimpleFileOptions::default().unix_permissions(0o755))
             .unwrap();
         zip.write_all(bytes).unwrap();
@@ -162,73 +169,54 @@ fn node_like(dir: &Path) -> PathBuf {
             Entry::Link("node-v1/bin/npm", "../lib/node_modules/npm/bin/npm-cli.js"),
             Entry::Link("node-v1/bin/npm-again", "./npm"),
             Entry::Link("node-v1/share", "lib/node_modules"),
-            // Outside the payload root: discarded with it, never checked.
+            // Links outside the selected root must also be refused.
             Entry::Link("elsewhere", "/etc/passwd"),
         ],
     )
 }
 
 #[test]
-#[cfg(unix)]
-#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-059#installer-separation")]
-fn relative_links_inside_the_payload_are_kept_as_links() {
-    let dir = tempfile::tempdir().unwrap();
-    let archive = node_like(dir.path());
-    let out = dir.path().join("out");
-    let extracted = extract_with(
-        &archive,
-        ArchiveFormat::TarGz,
-        Some(Path::new("node-v1")),
-        &out,
-        LinkMode::Symlink,
-    )
-    .unwrap();
-    assert!(extracted.notes.is_empty(), "{:?}", extracted.notes);
-    assert_eq!(
-        fs::read_link(out.join("bin/npm")).unwrap(),
-        Path::new("../lib/node_modules/npm/bin/npm-cli.js")
-    );
-    assert_eq!(fs::read(out.join("bin/npm")).unwrap(), b"npm");
-    assert_eq!(fs::read(out.join("bin/npm-again")).unwrap(), b"npm");
-    assert_eq!(
-        fs::read(out.join("share/npm/bin/npm-cli.js")).unwrap(),
-        b"npm"
-    );
-    assert!(!dir.path().join("out.unpack").exists());
-}
-
-#[test]
-#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-059#installer-separation")]
-fn the_copy_mode_copies_linked_files_and_notes_directory_links() {
-    let dir = tempfile::tempdir().unwrap();
-    let archive = node_like(dir.path());
-    let out = dir.path().join("out");
-    let extracted = extract_with(
-        &archive,
-        ArchiveFormat::TarGz,
-        Some(Path::new("node-v1")),
-        &out,
-        LinkMode::Copy,
-    )
-    .unwrap();
-    for copy in ["bin/npm", "bin/npm-again"] {
-        let metadata = fs::symlink_metadata(out.join(copy)).unwrap();
-        assert!(metadata.is_file(), "{copy} is a plain copy");
-        assert_eq!(fs::read(out.join(copy)).unwrap(), b"npm");
+fn both_modes_refuse_links_even_outside_selected_payload() {
+    for mode in [LinkMode::Symlink, LinkMode::Copy] {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = node_like(dir.path());
+        let out = dir.path().join("out");
+        assert!(
+            extract_with(
+                &archive,
+                ArchiveFormat::TarGz,
+                Some(Path::new("node-v1")),
+                &out,
+                mode
+            )
+            .is_err()
+        );
+        assert!(!out.exists());
+        let archive = tar_with(
+            dir.path(),
+            &[Entry::File("p/f", b"f"), Entry::Link("outside", "p/f")],
+        );
+        assert!(
+            extract_with(
+                &archive,
+                ArchiveFormat::TarGz,
+                Some(Path::new("p")),
+                &out,
+                mode
+            )
+            .is_err()
+        );
     }
-    assert!(fs::symlink_metadata(out.join("share")).is_err());
-    assert_eq!(extracted.notes.len(), 1, "{:?}", extracted.notes);
-    assert!(
-        extracted.notes[0].contains("`node-v1/share`"),
-        "{:?}",
-        extracted.notes
-    );
 }
 
 #[test]
 #[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-059#installer-separation")]
 fn links_that_could_leave_or_write_through_the_payload_are_refused() {
     let cases: &[(&str, &[Entry<'_>])] = &[
+        (
+            "internal",
+            &[Entry::File("p/f", b"f"), Entry::Link("p/a", "f")],
+        ),
         (
             "absolute",
             &[Entry::File("p/f", b"f"), Entry::Link("p/a", "/etc/passwd")],
@@ -237,62 +225,14 @@ fn links_that_could_leave_or_write_through_the_payload_are_refused() {
             "escape",
             &[Entry::File("p/f", b"f"), Entry::Link("p/a", "../../f")],
         ),
-        // Inside the archive, but above the declared payload root.
-        (
-            "above the payload root",
-            &[
-                Entry::File("p/f", b"f"),
-                Entry::File("other/f", b"o"),
-                Entry::Link("p/a", "../other/f"),
-            ],
-        ),
-        (
-            "through a link",
-            &[
-                Entry::File("p/sub/f", b"f"),
-                Entry::Link("p/l", "sub"),
-                Entry::Link("p/m", "l/f"),
-            ],
-        ),
-        (
-            "a link popped by `..`",
-            &[
-                Entry::File("p/deep/er/f", b"f"),
-                Entry::Link("p/l", "deep/er"),
-                Entry::Link("p/m", "l/../f"),
-            ],
-        ),
-        (
-            "inside a link",
-            &[
-                Entry::File("p/sub/f", b"f"),
-                Entry::Link("p/l", "sub"),
-                Entry::Link("p/l/x", "../sub/f"),
-            ],
-        ),
-        (
-            "cycle",
-            &[
-                Entry::File("p/f", b"f"),
-                Entry::Link("p/a", "b"),
-                Entry::Link("p/b", "a"),
-            ],
-        ),
         (
             "dangling",
             &[Entry::File("p/f", b"f"), Entry::Link("p/a", "missing")],
         ),
+        ("chain", &[Entry::Link("p/a", "b"), Entry::Link("p/b", "a")]),
         (
-            "contains itself",
-            &[Entry::File("p/sub/f", b"f"), Entry::Link("p/sub/up", "..")],
-        ),
-        (
-            "collides with a directory",
-            &[Entry::File("p/a/f", b"f"), Entry::Link("p/a", "a/f")],
-        ),
-        (
-            "backslash",
-            &[Entry::File("p/f", b"f"), Entry::Link("p/a", "..\\f")],
+            "parent",
+            &[Entry::Link("p/a", "sub"), Entry::File("p/a/f", b"f")],
         ),
     ];
     for mode in [LinkMode::Symlink, LinkMode::Copy] {
@@ -321,7 +261,7 @@ fn links_that_could_leave_or_write_through_the_payload_are_refused() {
 
 #[test]
 #[cfg(unix)]
-fn a_zip_symlink_entry_is_admitted_like_a_tar_one() {
+fn zip_symlinks_are_refused() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("links.zip");
     let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
@@ -350,7 +290,7 @@ fn a_zip_symlink_entry_is_admitted_like_a_tar_one() {
         LinkMode::Symlink,
     )
     .unwrap_err();
-    assert!(error.to_string().contains("app/bin/evil"), "{error}");
+    assert!(error.to_string().contains("app/bin/tool"), "{error}");
 
     let path = dir.path().join("good.zip");
     let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
@@ -364,17 +304,290 @@ fn a_zip_symlink_entry_is_admitted_like_a_tar_one() {
     )
     .unwrap();
     zip.finish().unwrap();
-    extract_with(
-        &path,
+    for mode in [LinkMode::Symlink, LinkMode::Copy] {
+        assert!(
+            extract_with(
+                &path,
+                ArchiveFormat::Zip,
+                Some(Path::new("app")),
+                &out,
+                mode
+            )
+            .is_err()
+        );
+        assert!(!out.exists());
+    }
+}
+
+#[test]
+fn zip_exact_budgets_and_one_over() {
+    let (dir, archive) = zip_with(&[("a", b"1234"), ("b", b"5678")]);
+    let exact = Limits {
+        input: fs::metadata(&archive).unwrap().len(),
+        expanded: 8,
+        member: 4,
+        entries: 2,
+    };
+    for limits in [
+        Limits {
+            input: exact.input - 1,
+            ..exact
+        },
+        Limits {
+            expanded: 7,
+            ..exact
+        },
+        Limits { member: 3, ..exact },
+        Limits {
+            entries: 1,
+            ..exact
+        },
+    ] {
+        assert!(
+            extract_bounded(
+                &archive,
+                ArchiveFormat::Zip,
+                None,
+                &dir.path().join("out"),
+                limits
+            )
+            .is_err()
+        );
+        assert!(!dir.path().join("out").exists());
+    }
+    extract_bounded(
+        &archive,
         ArchiveFormat::Zip,
-        Some(Path::new("app")),
-        &out,
-        LinkMode::Symlink,
+        None,
+        &dir.path().join("out"),
+        exact,
     )
     .unwrap();
-    assert_eq!(
-        fs::read_link(out.join("bin/tool")).unwrap(),
-        Path::new("../lib/tool.js")
+}
+
+#[test]
+fn tar_exact_budgets_and_trailing_gzip_member() {
+    let dir = tempfile::tempdir().unwrap();
+    let archive = tar_with(
+        dir.path(),
+        &[Entry::File("a", b"1234"), Entry::File("b", b"5678")],
     );
-    assert_eq!(fs::read(out.join("bin/tool")).unwrap(), b"tool");
+    let bytes = fs::read(&archive).unwrap();
+    let expanded = io::copy(
+        &mut flate2::read::MultiGzDecoder::new(bytes.as_slice()),
+        &mut io::sink(),
+    )
+    .unwrap();
+    let exact = Limits {
+        input: bytes.len() as u64,
+        expanded,
+        member: 4,
+        entries: 2,
+    };
+    for limits in [
+        Limits {
+            input: exact.input - 1,
+            ..exact
+        },
+        Limits {
+            expanded: expanded - 1,
+            ..exact
+        },
+        Limits { member: 3, ..exact },
+        Limits {
+            entries: 1,
+            ..exact
+        },
+    ] {
+        assert!(
+            extract_bounded(
+                &archive,
+                ArchiveFormat::TarGz,
+                None,
+                &dir.path().join("out"),
+                limits
+            )
+            .is_err()
+        );
+        assert!(!dir.path().join("out").exists());
+    }
+    extract_bounded(
+        &archive,
+        ArchiveFormat::TarGz,
+        None,
+        &dir.path().join("out"),
+        exact,
+    )
+    .unwrap();
+    let file = OpenOptions::new().append(true).open(&archive).unwrap();
+    let mut gzip = flate2::write::GzEncoder::new(file, flate2::Compression::fast());
+    gzip.write_all(b"x").unwrap();
+    gzip.finish().unwrap();
+    assert!(
+        extract_bounded(
+            &archive,
+            ArchiveFormat::TarGz,
+            None,
+            &dir.path().join("out2"),
+            Limits {
+                input: u64::MAX - 1,
+                ..exact
+            }
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn raw_paths_and_identity_conflicts_are_refused() {
+    for name in [
+        "/a",
+        "../a",
+        "a//b",
+        "a/./b",
+        "a/",
+        "C:a",
+        "C:/a",
+        "\\server/a",
+        "a\\b",
+        "a/NUL",
+        "",
+    ] {
+        assert!(portable_path(name).is_err(), "{name:?}");
+    }
+    for names in [
+        ["a", "a/b"],
+        ["a/b", "a"],
+        ["É/a", "E\u{301}/b"],
+        ["A/a", "a/b"],
+    ] {
+        let (dir, archive) = zip_with(&[(names[0], b"a"), (names[1], b"b")]);
+        assert!(extract(&archive, ArchiveFormat::Zip, None, &dir.path().join("out")).is_err());
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn refuses_destination_links_and_leaves_foreign_stage_untouched() {
+    let (dir, archive) = zip_with(&[("a", b"a")]);
+    let foreign = dir.path().join("out.unpack");
+    fs::create_dir(&foreign).unwrap();
+    fs::write(foreign.join("sentinel"), b"keep").unwrap();
+    std::os::unix::fs::symlink(&foreign, dir.path().join("alias")).unwrap();
+    for out in [dir.path().join("alias"), dir.path().join("alias/out")] {
+        assert!(extract(&archive, ArchiveFormat::Zip, None, &out).is_err());
+    }
+    extract(&archive, ArchiveFormat::Zip, None, &dir.path().join("out")).unwrap();
+    assert_eq!(fs::read(foreign.join("sentinel")).unwrap(), b"keep");
+}
+
+#[test]
+fn directories_count_toward_zip_entry_budget_and_cannot_hold_bytes() {
+    let (dir, archive) = zip_with(&[("dir/", b""), ("dir/f", b"f")]);
+    let limits = Limits {
+        entries: 1,
+        ..Limits::default()
+    };
+    assert!(
+        extract_bounded(
+            &archive,
+            ArchiveFormat::Zip,
+            None,
+            &dir.path().join("out"),
+            limits
+        )
+        .is_err()
+    );
+    extract_bounded(
+        &archive,
+        ArchiveFormat::Zip,
+        None,
+        &dir.path().join("out"),
+        Limits {
+            entries: 2,
+            ..limits
+        },
+    )
+    .unwrap();
+    let (dir, archive) = zip_with(&[("dir/", b"bad"), ("f", b"f")]);
+    assert!(extract(&archive, ArchiveFormat::Zip, None, &dir.path().join("out")).is_err());
+}
+
+#[test]
+fn zip_special_types_and_invalid_utf8_are_refused() {
+    for mode in [0o020644_u32, 0o040644, 0o120777] {
+        let (dir, archive) = zip_with(&[("f", b"f")]);
+        let mut bytes = fs::read(&archive).unwrap();
+        let offset = bytes.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+        bytes[offset + 38..offset + 42].copy_from_slice(&(mode << 16).to_le_bytes());
+        fs::write(&archive, bytes).unwrap();
+        assert!(extract(&archive, ArchiveFormat::Zip, None, &dir.path().join("out")).is_err());
+    }
+    let (dir, archive) = zip_with(&[("f", b"f")]);
+    let mut bytes = fs::read(&archive).unwrap();
+    let offset = bytes.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+    bytes[30] = 0xff;
+    bytes[offset + 46] = 0xff;
+    fs::write(&archive, bytes).unwrap();
+    assert!(extract(&archive, ArchiveFormat::Zip, None, &dir.path().join("out")).is_err());
+}
+
+#[test]
+fn tar_hardlinks_and_special_entries_are_refused_in_both_modes() {
+    for kind in [
+        tar::EntryType::Link,
+        tar::EntryType::Fifo,
+        tar::EntryType::Char,
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("payload.tgz");
+        let encoder = flate2::write::GzEncoder::new(
+            File::create(&archive).unwrap(),
+            flate2::Compression::fast(),
+        );
+        let mut tar = tar::Builder::new(encoder);
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(kind);
+        header.set_size(0);
+        header.set_cksum();
+        tar.append_data(&mut header, "bad", io::empty()).unwrap();
+        tar.into_inner().unwrap().finish().unwrap();
+        for mode in [LinkMode::Symlink, LinkMode::Copy] {
+            assert!(
+                extract_with(
+                    &archive,
+                    ArchiveFormat::TarGz,
+                    None,
+                    &dir.path().join("out"),
+                    mode
+                )
+                .is_err()
+            );
+        }
+    }
+}
+
+#[test]
+fn invalid_roots_and_short_or_long_streams_never_publish() {
+    let (dir, archive) = zip_with(&[("app/tool", &[0; 65536])]);
+    let out = dir.path().join("out");
+    for path in ["../app", "app/.", "/app", "app//tool", "app/tool"] {
+        let root = Some(Path::new(path));
+        assert!(extract(&archive, ArchiveFormat::Zip, root, &out).is_err());
+        assert!(!out.exists());
+    }
+    let tree = vibe_safefs::Project::open(dir.path()).unwrap();
+    for declared in [1, 3] {
+        let mut input = &b"ab"[..];
+        assert!(write_file(&mut input, &tree, Path::new("bad"), declared, None, 3).is_err());
+        assert!(!dir.path().join("bad").exists());
+    }
+    extract(&archive, ArchiveFormat::Zip, None, &out).unwrap();
+    let tool = out.join("app/tool");
+    assert_eq!(fs::read(&tool).unwrap(), vec![0; 65536]);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_ne!(fs::metadata(tool).unwrap().permissions().mode() & 0o111, 0);
+    }
 }

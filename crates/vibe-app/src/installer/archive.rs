@@ -1,17 +1,14 @@
-//! Zip and tar.gz payload extraction. Plain files and directories with
-//! portable, non-traversing, case-unique relative names are accepted, and
-//! so are symbolic links that stay inside the payload (`links`); hard
-//! links and special entries are refused.
+//! Bounded, staged extraction of plain files and directories only.
+#![deny(unsafe_code)]
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-059#installer-separation");
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read};
-use std::path::{Component, Path, PathBuf};
+use std::fs::{self, File};
+use std::io::{self, Cursor, Read};
+use std::path::{Path, PathBuf};
 
 use specmark::spec;
-use vibe_core::manifest::is_windows_unsafe_component;
 
 use crate::error::InstallerError;
 
@@ -26,8 +23,7 @@ pub enum ArchiveFormat {
     TarGz,
 }
 
-/// What an extraction could not carry over as declared: one line per link
-/// the platform's [`LinkMode`] left out.
+/// Extraction notes. Links are always refused, so successful extraction has none.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-059#installer-separation")]
 pub struct Extracted {
@@ -36,8 +32,7 @@ pub struct Extracted {
 
 /// Extract `archive` into the new directory `destination`, then keep only
 /// `payload_root` (when declared) as the payload: the selected subtree is
-/// what `destination` holds on success. Links are made the platform's way
-/// ([`LinkMode::native`]).
+/// what `destination` holds on success. All links are refused.
 pub fn extract(
     archive: &Path,
     format: ArchiveFormat,
@@ -63,168 +58,259 @@ pub fn extract_with(
     destination: &Path,
     mode: LinkMode,
 ) -> Result<Extracted, InstallerError> {
-    let name = destination
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let unpacked = destination.with_file_name(format!("{name}.unpack"));
-    fs::create_dir(&unpacked).map_err(|source| super::io("creating", &unpacked, source))?;
-    let result = unpack(archive, format, &unpacked).and_then(|(files, found)| {
-        if files == 0 {
-            return Err(refuse("the archive contains no files"));
-        }
-        let base = payload_root
-            .map(|root| portable_path(&root.to_string_lossy()))
-            .transpose()?;
-        let selected = match &base {
-            Some(root) => unpacked.join(root),
-            None => unpacked.clone(),
-        };
-        if !selected.is_dir() {
-            return Err(refuse(
-                "the declared payload_root is not a directory of the archive",
-            ));
-        }
-        let notes = links::place(&selected, base.as_deref(), &found, mode)?;
-        fs::rename(&selected, destination)
-            .map_err(|source| super::io("placing payload", destination, source))?;
-        Ok(Extracted { notes })
-    });
-    let _ = fs::remove_dir_all(&unpacked);
-    result
+    let _ = mode; // Both compatibility modes refuse every link.
+    extract_bounded(
+        archive,
+        format,
+        payload_root,
+        destination,
+        Limits::default(),
+    )
 }
 
-/// Write every plain entry under `root`; links are collected, checked for
-/// names like files, and created only after all plain entries exist.
-fn unpack(
+#[derive(Clone, Copy)]
+struct Limits {
+    input: u64,
+    expanded: u64,
+    member: u64,
+    entries: usize,
+}
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            input: 256 * 1024 * 1024,
+            expanded: 512 * 1024 * 1024,
+            member: 64 * 1024 * 1024,
+            entries: 100_000,
+        }
+    }
+}
+
+fn safe_ancestors(path: &Path) -> Result<(), InstallerError> {
+    for ancestor in path.ancestors() {
+        if ancestor.as_os_str().is_empty() {
+            continue;
+        }
+        let meta = fs::symlink_metadata(ancestor)
+            .map_err(|e| super::io("checking ancestor", ancestor, e))?;
+        #[allow(unused_mut)]
+        let mut unsafe_type = meta.file_type().is_symlink() || !meta.is_dir();
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            unsafe_type |= meta.file_attributes() & 0x400 != 0;
+        }
+        if unsafe_type {
+            return Err(refuse("unsafe destination ancestor"));
+        }
+    }
+    Ok(())
+}
+
+fn extract_bounded(
     archive: &Path,
     format: ArchiveFormat,
-    root: &Path,
-) -> Result<(usize, Vec<links::Link>), InstallerError> {
-    let open = || File::open(archive).map_err(|source| super::io("opening", archive, source));
+    payload_root: Option<&Path>,
+    destination: &Path,
+    limits: Limits,
+) -> Result<Extracted, InstallerError> {
+    let base = payload_root
+        .map(|p| {
+            p.to_str()
+                .ok_or_else(|| refuse("payload_root is not UTF-8"))
+                .and_then(portable_path)
+        })
+        .transpose()?;
+    let parent = destination
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    safe_ancestors(parent)?;
+    let anchor = vibe_safefs::Project::open(parent).map_err(|e| refuse(&e.to_string()))?;
+    let identity = anchor.root_identity().map_err(|e| refuse(&e.to_string()))?;
+    if fs::symlink_metadata(destination).is_ok() {
+        return Err(refuse("destination already exists"));
+    }
+    let mut bytes = Vec::new();
+    File::open(archive)
+        .map_err(|e| super::io("opening", archive, e))?
+        .take(limits.input + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| super::io("reading", archive, e))?;
+    if bytes.len() as u64 > limits.input {
+        return Err(refuse("archive input exceeds budget"));
+    }
+    if format == ArchiveFormat::TarGz {
+        let count = io::copy(
+            &mut flate2::read::MultiGzDecoder::new(bytes.as_slice()).take(limits.expanded + 1),
+            &mut io::sink(),
+        )
+        .map_err(|e| refuse(&format!("invalid gzip: {e}")))?;
+        if count > limits.expanded {
+            return Err(refuse("expanded gzip exceeds budget"));
+        }
+    }
+    let stage = tempfile::Builder::new()
+        .prefix(".payload-")
+        .tempdir_in(parent)
+        .map_err(|e| super::io("staging", parent, e))?;
+    let unpacked = stage.path().join("tree");
+    fs::create_dir(&unpacked).map_err(|e| super::io("creating", &unpacked, e))?;
+    let stage_fs = vibe_safefs::Project::open(&unpacked).map_err(|e| refuse(&e.to_string()))?;
+    let files = unpack(&bytes, format, &stage_fs, limits)?;
+    if files == 0 {
+        return Err(refuse("the archive contains no files"));
+    }
+    let selected = base.map_or_else(|| unpacked.clone(), |base| unpacked.join(base));
+    vibe_safefs::ensure_no_follow_walk(stage.path(), &selected, false)
+        .map_err(|e| refuse(&e.to_string()))?;
+    if !selected.is_dir() {
+        return Err(refuse(
+            "the declared payload_root is not a directory of the archive",
+        ));
+    }
+    safe_ancestors(parent)?;
+    let visible = vibe_safefs::Project::open(parent).map_err(|e| refuse(&e.to_string()))?;
+    if visible
+        .root_identity()
+        .map_err(|e| refuse(&e.to_string()))?
+        != identity
+    {
+        return Err(refuse("destination parent changed during extraction"));
+    }
+    if fs::symlink_metadata(destination).is_ok() {
+        return Err(refuse("destination appeared during extraction"));
+    }
+    fs::rename(&selected, destination).map_err(|e| super::io("placing payload", destination, e))?;
+    Ok(Extracted::default())
+}
+
+fn unpack(
+    bytes: &[u8],
+    format: ArchiveFormat,
+    root: &vibe_safefs::Project,
+    limits: Limits,
+) -> Result<usize, InstallerError> {
     let mut names = Names::default();
     let mut files = 0;
-    let mut found = Vec::new();
+    let mut remaining = limits.expanded;
     match format {
         ArchiveFormat::Zip => {
-            let mut zip = zip::ZipArchive::new(open()?)
-                .map_err(|error| refuse(&format!("unreadable zip: {error}")))?;
+            let mut zip = zip::ZipArchive::new(Cursor::new(bytes))
+                .map_err(|e| refuse(&format!("unreadable zip: {e}")))?;
+            if zip.len() > limits.entries {
+                return Err(refuse("archive entry count exceeds budget"));
+            }
             for index in 0..zip.len() {
                 let mut entry = zip
                     .by_index(index)
-                    .map_err(|error| refuse(&format!("unreadable zip entry: {error}")))?;
-                let name = entry.name().to_owned();
+                    .map_err(|e| refuse(&format!("unreadable zip entry: {e}")))?;
+                let name = std::str::from_utf8(entry.name_raw())
+                    .map_err(|_| refuse("zip path is not UTF-8"))?
+                    .to_owned();
+                let dir = entry.is_dir();
                 let mode = entry.unix_mode();
-                let kind = mode.map(|mode| mode & 0o170000).filter(|kind| *kind != 0);
-                if entry.is_dir() {
-                    if kind.is_some_and(|kind| kind != 0o040000) {
-                        return Err(refuse(&format!("`{name}` is a special directory entry")));
+                let kind = mode.unwrap_or(0) & 0o170000;
+                if kind != 0 && kind != if dir { 0o040000 } else { 0o100000 } {
+                    return Err(refuse(&format!(
+                        "link or special entry `{name}` is forbidden"
+                    )));
+                }
+                let path = names.check(&name, dir)?;
+                if dir {
+                    if entry.size() != 0
+                        || entry
+                            .read(&mut [0u8; 1])
+                            .map_err(|e| refuse(&e.to_string()))?
+                            != 0
+                    {
+                        return Err(refuse("nonempty ZIP directory"));
                     }
-                    names.check(&name, true)?;
+                    create_directory(root, &path)?;
                     continue;
                 }
-                if kind == Some(0o120000) {
-                    let path = names.check(&name, false)?;
-                    let size = entry.size();
-                    let target = link_target(&mut entry, size, &name)?;
-                    found.push(links::Link { path, name, target });
-                    continue;
-                }
-                if kind.is_some_and(|kind| kind != 0o100000) {
-                    return Err(refuse(&format!("`{name}` is a special entry")));
-                }
-                let path = names.check(&name, false)?;
                 let size = entry.size();
-                write_file(&mut entry, &root.join(path), size, mode)?;
+                write_file(
+                    &mut entry,
+                    root,
+                    &path,
+                    size,
+                    mode,
+                    limits.member.min(remaining),
+                )?;
+                remaining -= size;
                 files += 1;
             }
         }
         ArchiveFormat::TarGz => {
-            let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(open()?));
-            let entries = tar
+            let mut tar = tar::Archive::new(flate2::read::MultiGzDecoder::new(bytes));
+            for (index, entry) in tar
                 .entries()
-                .map_err(|error| refuse(&format!("unreadable tar.gz: {error}")))?;
-            for entry in entries {
-                let mut entry =
-                    entry.map_err(|error| refuse(&format!("unreadable tar entry: {error}")))?;
-                let name = entry
-                    .path()
-                    .map_err(|error| refuse(&format!("unreadable tar path: {error}")))?
-                    .to_str()
-                    .ok_or_else(|| refuse("a tar path is not UTF-8"))?
+                .map_err(|e| refuse(&format!("unreadable tar: {e}")))?
+                .enumerate()
+            {
+                if index >= limits.entries {
+                    return Err(refuse("archive entry count exceeds budget"));
+                }
+                let mut entry = entry.map_err(|e| refuse(&format!("unreadable tar entry: {e}")))?;
+                let name = std::str::from_utf8(&entry.path_bytes())
+                    .map_err(|_| refuse("tar path is not UTF-8"))?
                     .to_owned();
                 let kind = entry.header().entry_type();
-                // PAX global and per-entry extension headers carry metadata
-                // for the entries that follow (GitHub tarballs start with
-                // `pax_global_header`); they are not payload.
+                // Compatibility: yielded PAX metadata is bounded by the full gzip preflight.
                 if matches!(
                     kind,
                     tar::EntryType::XGlobalHeader | tar::EntryType::XHeader
                 ) {
                     continue;
                 }
+                if !kind.is_file() && !kind.is_dir() {
+                    return Err(refuse(&format!(
+                        "link `{name}` or special entry is forbidden"
+                    )));
+                }
+                let path = names.check(&name, kind.is_dir())?;
                 if kind.is_dir() {
-                    names.check(&name, true)?;
+                    create_directory(root, &path)?;
                     continue;
                 }
-                if kind == tar::EntryType::Symlink {
-                    let path = names.check(&name, false)?;
-                    let target = entry
-                        .link_name()
-                        .map_err(|error| refuse(&format!("unreadable tar link: {error}")))?
-                        .ok_or_else(|| refuse(&format!("link `{name}` has no target")))?
-                        .to_str()
-                        .ok_or_else(|| refuse(&format!("link `{name}` target is not UTF-8")))?
-                        .to_owned();
-                    found.push(links::Link { path, name, target });
-                    continue;
-                }
-                if !kind.is_file() {
-                    return Err(refuse(&format!("`{name}` is a hard link or special entry")));
-                }
-                let path = names.check(&name, false)?;
                 let size = entry.size();
                 let mode = entry.header().mode().ok();
-                write_file(&mut entry, &root.join(path), size, mode)?;
+                write_file(
+                    &mut entry,
+                    root,
+                    &path,
+                    size,
+                    mode,
+                    limits.member.min(remaining),
+                )?;
+                remaining -= size;
                 files += 1;
             }
         }
     }
-    Ok((files, found))
-}
-
-/// A zip link stores its target as the entry's contents.
-fn link_target(input: &mut impl Read, size: u64, name: &str) -> Result<String, InstallerError> {
-    if size > links::MAX_TARGET_BYTES {
-        return Err(refuse(&format!("link `{name}` has an oversized target")));
-    }
-    let mut target = String::new();
-    input
-        .take(links::MAX_TARGET_BYTES)
-        .read_to_string(&mut target)
-        .map_err(|_| refuse(&format!("link `{name}` target is not UTF-8")))?;
-    Ok(target)
+    Ok(files)
 }
 
 /// Duplicate and case-conflict detection across all entries.
 #[derive(Default)]
 struct Names {
-    seen: BTreeSet<String>,
-    prefixes: BTreeMap<String, String>,
+    declared: BTreeSet<String>,
+    prefixes: BTreeMap<String, (String, bool)>,
 }
-
 impl Names {
     fn check(&mut self, name: &str, directory: bool) -> Result<PathBuf, InstallerError> {
         let trimmed = if directory {
-            name.trim_end_matches('/')
+            name.strip_suffix('/').unwrap_or(name)
         } else {
             name
         };
         let path = portable_path(trimmed)?;
-        if !self.seen.insert(trimmed.to_ascii_lowercase()) && !directory {
-            return Err(refuse(&format!(
-                "`{name}` is duplicated or case-conflicting"
-            )));
+        if !self
+            .declared
+            .insert(vibe_safefs::path_identity_key(trimmed))
+        {
+            return Err(refuse("duplicate archive member"));
         }
         let mut prefix = String::new();
         for component in trimmed.split('/') {
@@ -232,78 +318,66 @@ impl Names {
                 prefix.push('/');
             }
             prefix.push_str(component);
-            let previous = self
-                .prefixes
-                .insert(prefix.to_ascii_lowercase(), prefix.clone());
-            if previous.is_some_and(|previous| previous != prefix) {
-                return Err(refuse(&format!(
-                    "`{name}` has a case-conflicting component"
-                )));
+            let dir = prefix != trimmed || directory;
+            let key = vibe_safefs::path_identity_key(&prefix);
+            if let Some((old, old_dir)) = self.prefixes.get(&key) {
+                if old != &prefix || !old_dir || !dir {
+                    return Err(refuse(&format!(
+                        "`{name}` is duplicated, aliased or has conflicting types"
+                    )));
+                }
+            } else {
+                self.prefixes.insert(key, (prefix.clone(), dir));
             }
         }
         Ok(path)
     }
 }
 
-/// A relative archive path with portable components only.
+/// Validate raw relative segments before the host can normalize them.
 pub fn portable_path(value: &str) -> Result<PathBuf, InstallerError> {
-    if value.is_empty() || value.contains('\\') || value.starts_with('/') || value.contains(':') {
-        return Err(refuse(&format!(
-            "`{value}` is not a portable relative path"
-        )));
-    }
-    let path = PathBuf::from(value);
-    let portable = path.components().all(|part| match part {
-        Component::Normal(name) => name
-            .to_str()
-            .is_some_and(|name| !is_windows_unsafe_component(name)),
-        _ => false,
-    });
-    if !portable {
-        return Err(refuse(&format!(
-            "`{value}` traverses or has an unsafe component"
-        )));
-    }
-    Ok(path)
+    vibe_safefs::split_relative(value).map_err(|e| refuse(&e.to_string()))?;
+    Ok(PathBuf::from(value))
+}
+
+fn create_directory(root: &vibe_safefs::Project, relative: &Path) -> Result<(), InstallerError> {
+    let relative = relative.to_str().ok_or_else(|| refuse("non-UTF-8 path"))?;
+    root.dir(&relative.split('/').collect::<Vec<_>>(), true)
+        .map_err(|e| refuse(&e.to_string()))?;
+    Ok(())
 }
 
 fn write_file(
     input: &mut impl Read,
-    destination: &Path,
+    root: &vibe_safefs::Project,
+    relative: &Path,
     size: u64,
     mode: Option<u32>,
+    limit: u64,
 ) -> Result<(), InstallerError> {
-    if let Some(parent) = destination.parent() {
-        fs::create_dir_all(parent).map_err(|source| super::io("creating", parent, source))?;
+    if size > limit {
+        return Err(refuse("archive member exceeds byte budget"));
     }
-    let mut output = OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(destination)
-        .map_err(|source| super::io("extracting", destination, source))?;
-    let copied = io::copy(&mut input.take(size.saturating_add(1)), &mut output)
-        .map_err(|source| super::io("extracting", destination, source))?;
-    if copied != size {
-        return Err(refuse(&format!(
-            "`{}` does not match its declared size",
-            destination.display()
-        )));
+    let mut bytes = Vec::new();
+    input
+        .take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| refuse(&format!("reading member: {e}")))?;
+    if bytes.len() as u64 != size {
+        return Err(refuse("archive member does not match its declared size"));
     }
-    set_mode(destination, mode)
-}
-
-#[cfg(unix)]
-fn set_mode(path: &Path, mode: Option<u32>) -> Result<(), InstallerError> {
-    use std::os::unix::fs::PermissionsExt;
-    match mode {
-        Some(mode) => fs::set_permissions(path, fs::Permissions::from_mode(mode & 0o777))
-            .map_err(|source| super::io("setting permissions on", path, source)),
-        None => Ok(()),
+    let relative = relative.to_str().ok_or_else(|| refuse("non-UTF-8 path"))?;
+    if root
+        .read_file(relative)
+        .map_err(|e| refuse(&e.to_string()))?
+        .is_some()
+    {
+        return Err(refuse("archive destination already occupied"));
     }
-}
-
-#[cfg(not(unix))]
-fn set_mode(_path: &Path, _mode: Option<u32>) -> Result<(), InstallerError> {
+    // Safefs creates its file stage exclusively, walks parents no-follow, and
+    // applies permissions on the held file before publication in our private tree.
+    root.write_atomic_with_mode(relative, &bytes, mode.map(|m| m & 0o777))
+        .map_err(|e| refuse(&e.to_string()))?;
     Ok(())
 }
 
