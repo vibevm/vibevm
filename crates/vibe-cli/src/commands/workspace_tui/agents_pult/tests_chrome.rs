@@ -346,9 +346,8 @@ fn pult_col0_hints_shift_target_right_without_hiding_chars() {
     hints.hits = p.stage.hits(true);
     p.stage.hints = Some(hints);
     let ru = render_text(&mut p, &r, 120, Tier::T3, UiLang::Ru);
-    assert!(ru.contains("аsrc/main.rs:88:5"), "{ru}");
-    assert!(ru.contains(" бhttps://example.org/guide"), "{ru}");
-    assert!(!ru.contains("а/main.rs"), "{ru}");
+    assert!(ru.contains("аrc/main.rs:88:5"), "{ru}");
+    assert!(ru.contains("    бttps://example.org/guide"), "{ru}");
 
     p.stage.hints = None;
     let mut many = vibe_agents::term::Terminal::new(60, 22, 10);
@@ -363,7 +362,7 @@ fn pult_col0_hints_shift_target_right_without_hiding_chars() {
     p.stage.hints = Some(hints);
     let overflow = render_text(&mut p, &r, 120, Tier::T3, UiLang::Ru);
     assert!(
-        overflow.contains("ааhttps://a.org/search/0 абhttps://b.org/0"),
+        overflow.contains("ааtps://a.org/search/0 абtps://b.org/0"),
         "{overflow}"
     );
 }

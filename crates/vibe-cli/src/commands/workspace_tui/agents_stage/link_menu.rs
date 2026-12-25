@@ -476,12 +476,12 @@ mod panel_tests {
         assert!(text.contains("| To: "));
     }
     #[test]
-    fn hints_reveal_full_target_and_use_blank_prefix() {
+    fn hints_place_badge_on_first_cell_and_preserve_surrounding_spaces() {
         let mut p = fixture();
         p.stage.hint_key(KeyEvent::new(K::Char(';'), M::NONE));
         let text = render(&mut p);
-        assert!(text.contains("[a] src/main.rs:88:5"));
-        assert!(text.contains("[b]https://example.org"));
+        assert!(text.contains(" arc/main.rs:88:5"), "{text}");
+        assert!(text.contains(" bttps://example.org"), "{text}");
     }
     #[test]
     fn unc_question_link_labels_footer_and_preview_gate() {
