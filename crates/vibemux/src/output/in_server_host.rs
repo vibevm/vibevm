@@ -194,7 +194,7 @@ pub(super) fn dispatch(
 ) -> crate::shell::host::ShellFrame {
     use crate::{
         compositor::{CompositorLayer, LayerSurface},
-        input::{InputRoute, KeyTable, ShellAction as A},
+        input::{InputRoute, KeyCode as K, KeyTable, ShellAction as A},
         shell::desktop::{dock, resize_ui, slim_bar},
     };
     use ratatui_core::layout::Rect;
@@ -270,6 +270,15 @@ pub(super) fn dispatch(
             && state.green_menu.is_none()
         {
             key = None;
+            // The first arrow in the Move table starts the keyboard gesture.
+            let mut k = k;
+            if router.table() == KeyTable::Move
+                && k.modifiers == crate::input::KeyModifiers::SHIFT
+                && matches!(k.code, K::Left | K::Right | K::Up | K::Down)
+            {
+                motion.1 = true;
+                k.modifiers = crate::input::KeyModifiers::NONE;
+            }
             match router.key(k, std::time::Instant::now(), id, wid, bytes) {
                 InputRoute::Command(_) | InputRoute::PaneBytes(_) if readonly => {
                     views.local.blocked()
@@ -428,7 +437,7 @@ pub(super) fn dispatch(
                 pane,
                 start_move || move_arrow,
                 motion,
-                m.panes[&pane].floating,
+                (m.panes[&pane].floating, &intention.desktop),
                 out,
             );
         } else {

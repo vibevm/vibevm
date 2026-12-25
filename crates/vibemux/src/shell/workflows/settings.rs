@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Both entry points edit a client draft. The host owns preview rollback and persistence.
 use crate::input::{InputRouter, KeyEvent, KeyEventKind, LeaderKey};
 use ratatui_core::{buffer::Buffer, layout::Rect};
@@ -70,6 +71,67 @@ pub struct Settings {
     pub selected: Setting,
     pub terminal: Terminal,
     received: bool,
+}
+
+impl Preview {
+    fn leader(&self) -> &'static str {
+        if self.leader == LeaderKey::CtrlB {
+            "Ctrl+B"
+        } else {
+            "F12"
+        }
+    }
+    fn segments(&self, l: UiLang, key: Setting) -> ([&'static str; 3], usize) {
+        if key == Theme {
+            (
+                [
+                    l.tr("Dark", "Тёмная"),
+                    l.tr("Light", "Светлая"),
+                    l.tr("System", "Как в системе"),
+                ],
+                self.theme as usize,
+            )
+        } else {
+            (
+                [
+                    l.tr("Hide", "Скрывать"),
+                    l.tr("Tabs", "Вкладки"),
+                    l.tr("Expanded", "Раскрыта"),
+                ],
+                match self.ribbon {
+                    RibbonMode::Expanded => 2,
+                    RibbonMode::TabsOnly => 1,
+                    _ => 0,
+                },
+            )
+        }
+    }
+    pub(crate) fn label(&self, setting: Setting, l: UiLang) -> &'static str {
+        let on = match setting {
+            Leader => return self.leader(),
+            Theme | Ribbon => {
+                let (labels, active) = self.segments(l, setting);
+                return labels[active];
+            }
+            Dock => {
+                return match self.dock {
+                    DockMode::Always => l.tr("Always", "Всегда"),
+                    DockMode::Hide => l.tr("Hide", "Скрывать"),
+                    DockMode::Off => l.tr("Off", "Выкл."),
+                };
+            }
+            Motion => self.reduce_motion,
+            Mouse => self.mouse,
+            Slim => self.slim,
+            Broadcast => self.broadcast,
+            All | Grids => return "",
+        };
+        if on {
+            l.tr("On", "Вкл.")
+        } else {
+            l.tr("Off", "Выкл.")
+        }
+    }
 }
 
 impl Settings {
@@ -147,38 +209,6 @@ impl Settings {
         audit_catalogue(&bindings, self.draft.leader, self.terminal)
     }
 
-    fn leader(&self) -> &str {
-        if self.draft.leader == LeaderKey::CtrlB {
-            "Ctrl+B"
-        } else {
-            "F12"
-        }
-    }
-    fn segments(&self, l: UiLang, key: Setting) -> ([&str; 3], usize) {
-        if key == Theme {
-            (
-                [
-                    l.tr("Dark", "Тёмная"),
-                    l.tr("Light", "Светлая"),
-                    l.tr("System", "Как в системе"),
-                ],
-                self.draft.theme as usize,
-            )
-        } else {
-            (
-                [
-                    l.tr("Hide", "Скрывать"),
-                    l.tr("Tabs", "Вкладки"),
-                    l.tr("Expanded", "Раскрыта"),
-                ],
-                match self.draft.ribbon {
-                    RibbonMode::Expanded => 2,
-                    RibbonMode::TabsOnly => 1,
-                    _ => 0,
-                },
-            )
-        }
-    }
     #[rustfmt::skip]
     pub fn ribbon(&self, l: UiLang, area: Rect, b: &mut Buffer) -> Vec<(RibbonTarget, Rect)> {
         let a = area.intersection(b.area);
@@ -273,7 +303,7 @@ impl Settings {
         ] {
             c.text(33, y, label, DIM, CARD, false);
             let mut x = 39;
-            let (options, active) = self.segments(l, key);
+            let (options, active) = self.draft.segments(l, key);
             for (i, title) in options.iter().enumerate() {
                 x = if i == active {
                     c.badge(x, y, title)
@@ -286,7 +316,7 @@ impl Settings {
         c.text(33, 4, l.tr("Desktop grid", "Сетка стола"), DIM, CARD, false);
         hit(RibbonTarget::Command(9), 33, 4, c.text(46, 4, l.tr(" Three columns ▾ ", " Три колонки ▾ "), TXT, CARD2, false));
         c.text(81, 3, l.tr("Key: ", "Вход: "), DIM, CARD, false);
-        hit(RibbonTarget::Command(2), 81, 3, c.text(87, 3, &format!(" {} ▾ ", self.leader()), TXT, CARD2, false));
+        hit(RibbonTarget::Command(2), 81, 3, c.text(87, 3, &format!(" {} ▾ ", self.draft.leader()), TXT, CARD2, false));
         c.text(81, 4, l.tr("⚙ All settings…", "⚙ Все настройки…"), ACC, CARD, true);
         hit(RibbonTarget::Command(5), 81, 4, c.badge(99, 4, ","));
         c.text(2, 6, l.tr("Changes appear immediately · Esc — hide ribbon", "Изменения видны сразу · Esc — скрыть ленту"), DIM, CARD, false);
@@ -362,14 +392,14 @@ impl Settings {
             c.text((w - 3).saturating_sub(value.chars().count() as u16).max(x + 1), y, value, if sel { ACC } else { TXT }, bg, sel);
         };
         if category == 1 {
-            let backup = if self.leader() == "F12" {
+            let backup = if self.draft.leader() == "F12" {
                 "Ctrl+B"
             } else {
                 l.tr("F12 · disabled", "F12 · выключен")
             };
             let show = l.tr("Show ribbon on leader", "Показывать ленту по нажатию входа");
             let set = l.tr("vibemux (based on tmux)", "vibemux (на основе tmux)");
-            row(0, l.tr("Leader key", "Клавиша входа"), self.leader(), true);
+            row(0, l.tr("Leader key", "Клавиша входа"), self.draft.leader(), true);
             row(1, l.tr("Backup key", "Запасной вход"), backup, false);
             row(2, l.tr("Repeat window", "Окно для повтора"), l.tr("0.5 s", "0,5 с"), false);
             row(3, show, l.tr("yes", "да"), false);
@@ -385,35 +415,19 @@ impl Settings {
                 _ => l.tr("configured", "задано в настройках"),
             };
             c.fill(Rect::new(0, h - 3, w, 1), BAR);
-            c.text(2, h - 3, &format!("tmux: prefix · {}: {} · {source}", l.tr("current", "сейчас"), self.leader()), DIM, BAR, false);
+            c.text(2, h - 3, &format!("tmux: prefix · {}: {} · {source}", l.tr("current", "сейчас"), self.draft.leader()), DIM, BAR, false);
         } else if category == 2 {
             row(0, l.tr("Desktop grids", "Сетки столов"), l.tr("Grid Editor", "Редактор сеток"), true);
         } else {
             let d = self.draft;
-            let mut option = |i, k, label, value| row(i, label, value, k == self.selected);
-            let value = |k| {
-                let (v, n) = self.segments(l, k);
-                v[n]
-            };
-            let dock = [
-                l.tr("Always", "Всегда"),
-                l.tr("Hide", "Скрывать"),
-                l.tr("Off", "Выкл."),
-            ];
-            let state = |on| {
-                if on {
-                    l.tr("On", "Вкл.")
-                } else {
-                    l.tr("Off", "Выкл.")
-                }
-            };
-            option(0, Theme, l.tr("Theme", "Тема"), value(Theme));
-            option(1, Ribbon, l.tr("Ribbon", "Лента"), value(Ribbon));
-            option(2, Dock, "Dock", dock[d.dock as usize]);
-            option(3, Motion, l.tr("Reduce motion", "Меньше движения"), state(d.reduce_motion));
-            option(4, Mouse, l.tr("Mouse", "Мышь"), state(d.mouse));
-            option(5, Slim, l.tr("Slim bar", "Тонкая строка"), state(d.slim));
-            option(6, Broadcast, l.tr("Broadcast", "Ввод во все окна"), state(d.broadcast));
+            let mut option = |i, k, label| row(i, label, d.label(k, l), k == self.selected);
+            option(0, Theme, l.tr("Theme", "Тема"));
+            option(1, Ribbon, l.tr("Ribbon", "Лента"));
+            option(2, Dock, "Dock");
+            option(3, Motion, l.tr("Reduce motion", "Меньше движения"));
+            option(4, Mouse, l.tr("Mouse", "Мышь"));
+            option(5, Slim, l.tr("Slim bar", "Тонкая строка"));
+            option(6, Broadcast, l.tr("Broadcast", "Ввод во все окна"));
         }
         c.footer(
             PANEL,

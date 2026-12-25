@@ -91,7 +91,7 @@ const TABS: &[(Entry, &[Entry])] = &[
     (
         Entry("Settings", "Настройки", "Н", "T", ""),
         &[
-            Entry("All settings…", "Все настройки…", "⚙", "a", "settings"),
+            Entry("Quick settings", "Быстрые настройки", "⚙", "a", "settings"),
             Entry("Help", "Справка", "?", "h", "help"),
         ],
     ),
@@ -188,6 +188,14 @@ pub(crate) fn chord(leader: LeaderKey, key: &str) -> String {
         }
     )
 }
+pub(crate) fn command_action(id: &'static str, lang: UiLang) -> ShellAction {
+    if id == "settings" {
+        ShellAction::RibbonTab(if lang == UiLang::Ru { 'Н' } else { 'T' })
+    } else {
+        ShellAction::RibbonAction(id)
+    }
+}
+
 pub(crate) fn commands(
     lang: UiLang,
     leader: LeaderKey,

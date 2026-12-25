@@ -162,7 +162,7 @@ fn tips_and_shortcuts() {
     for (tab, id, label) in [
         ('С', "new-desktop", "Новый стол · Ctrl+B c"),
         ('О', "new-window", "Новое окно · Ctrl+B О n"),
-        ('Н', "settings", "Все настройки… · Ctrl+B Н"),
+        ('Н', "settings", "Быстрые настройки · Ctrl+B Н"),
     ] {
         let view = pinned(tab, id);
         assert_eq!(view.surface.rect.height, 3);

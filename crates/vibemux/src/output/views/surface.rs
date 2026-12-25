@@ -378,15 +378,57 @@ impl Views {
     }
 }
 
+pub(super) enum MoveUndo {
+    Swap(PaneId),
+    Resize(char, u32),
+}
+
+// The server moves a divider, not necessarily the trailing edge of the pane.
+// Absolute sizes work on either side and undo even a partially clamped step.
+fn tiled_resize(
+    desktop: &wm::DesktopIntention,
+    area: wm::Rect,
+    pane: PaneId,
+    key: K,
+) -> Option<(char, u32, u32)> {
+    let wm::DesktopIntention::Tiled(tree) = desktop else {
+        return None;
+    };
+    let (axis, delta) = match key {
+        K::Left => ('x', -4),
+        K::Right => ('x', 4),
+        K::Up => ('y', -2),
+        K::Down => ('y', 2),
+        _ => return None,
+    };
+    let g = tree.geometry(
+        wm::split::WideRect {
+            x: area.x.into(),
+            y: area.y.into(),
+            width: area.width.into(),
+            height: area.height.into(),
+        },
+        (1, 1),
+    )?;
+    let r = g.panes.iter().find(|t| t.0 == pane.0)?.1;
+    let (old, full) = if axis == 'x' {
+        (r.width, area.width)
+    } else {
+        (r.height, area.height)
+    };
+    let new = old.saturating_add_signed(delta).max(1);
+    (old < u32::from(full) && old != new).then_some((axis, old, new))
+}
+
 impl super::pointer::Pointer {
-    // Tiled swaps apply immediately; floating moves preview until confirmed.
+    // Tiled swaps and resizes apply immediately; floating moves preview until confirmed.
     pub fn keyboard_move(
         &mut self,
         p: &mut FrameProjection,
         pane: PaneId,
         start: bool,
         (key, resize): (Option<K>, bool),
-        floating: bool,
+        (floating, desktop): (bool, &wm::DesktopIntention),
         out: &mut Pending,
     ) {
         let area = self.area;
@@ -395,23 +437,28 @@ impl super::pointer::Pointer {
             return;
         };
         if start {
-            self.move_swaps.clear();
+            self.move_undo.clear();
             self.moving = Some((pane, tile.rect()));
         }
         let Some((id, mut r)) = self.moving.take() else {
             return;
         };
         if pane != id || area.width == 0 || area.height == 0 {
-            self.move_swaps.clear();
+            self.move_undo.clear();
             return;
         }
         if key == Some(K::Esc) {
-            if !self.move_swaps.is_empty() {
+            if !self.move_undo.is_empty() {
                 let mut commands: Vec<_> = self
-                    .move_swaps
+                    .move_undo
                     .drain(..)
                     .rev()
-                    .map(|(a, b)| format!("swap-pane -s {a} -t {b}"))
+                    .map(|op| match op {
+                        MoveUndo::Swap(other) => format!("swap-pane -s {pane} -t {other}"),
+                        MoveUndo::Resize(axis, old) => {
+                            format!("resize-pane -t {pane} -{axis} {old}")
+                        }
+                    })
                     .collect();
                 commands.push(format!("select-pane -t {pane}"));
                 out.script = Some(commands.join(" ; "));
@@ -421,11 +468,18 @@ impl super::pointer::Pointer {
         if !floating {
             let current = tile.rect();
             if key == Some(K::Enter) {
-                self.move_swaps.clear();
+                self.move_undo.clear();
             } else {
                 self.moving = Some((pane, current));
-                if let Some(other) = key.and_then(|k| Self::neighbour(p, current, k)) {
-                    self.move_swaps.push((pane, other));
+                if resize {
+                    if let Some((axis, old, new)) =
+                        key.and_then(|k| tiled_resize(desktop, area, pane, k))
+                    {
+                        self.move_undo.push(MoveUndo::Resize(axis, old));
+                        out.script = Some(format!("resize-pane -t {pane} -{axis} {new}"));
+                    }
+                } else if let Some(other) = key.and_then(|k| Self::neighbour(p, current, k)) {
+                    self.move_undo.push(MoveUndo::Swap(other));
                     out.script = Some(format!(
                         "swap-pane -s {pane} -t {other} ; select-pane -t {pane}"
                     ));

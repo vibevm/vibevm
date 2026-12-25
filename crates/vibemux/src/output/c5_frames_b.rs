@@ -302,3 +302,114 @@ fn search_routes_green_menu_desktop_picker_and_move_table() {
         Some("swap-pane -s %1 -t %2 ; select-pane -t %1")
     );
 }
+
+const C7: &str = "VMX_C7_FRAMES_DIR";
+
+#[test]
+fn c7_search_and_quick_settings() {
+    for (query, label, name) in [
+        ("Лента", "Скрывать", "01-search-setting-preview"),
+        ("Быстрые настройки", "Ctrl+B Н", "02-quick-settings-label"),
+    ] {
+        let mut l = Live::new(false);
+        l.tick(b"\x02");
+        l.tick(b" ");
+        for ch in query.chars() {
+            l.tick(ch.encode_utf8(&mut [0; 4]).as_bytes());
+        }
+        let text = l.rows.join("\n");
+        assert!(text.contains(label), "{text}");
+        write_frame(C7, name, l.ansi.clone());
+        if query == "Быстрые настройки" {
+            l.tick(b"\r");
+            assert!(
+                l.rows.join("").contains("Все настройки…"),
+                "{}",
+                l.rows.join("\n")
+            );
+        }
+    }
+    let mut l = Live::new(false);
+    l.tick(b"\x02");
+    l.tick("Н".as_bytes());
+    assert!(l.rows.join("").contains("Все настройки…"));
+}
+
+fn tiled_geometry(l: &Live) -> vibe_mux::wm::split::Geometry<u64> {
+    let DesktopIntention::Tiled(tree) = &l.state.windows[&WindowId(1)].intention.desktop else {
+        panic!()
+    };
+    tree.geometry(
+        vibe_mux::wm::split::WideRect {
+            x: 0,
+            y: 0,
+            width: 120,
+            height: 32,
+        },
+        (1, 1),
+    )
+    .unwrap()
+}
+
+// Apply the server's absolute width command to the right tile's leading divider.
+fn apply_width(l: &mut Live, cmd: &str) {
+    let width: u32 = cmd
+        .strip_prefix("resize-pane -t %1 -x ")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let g = tiled_geometry(l);
+    let DesktopIntention::Tiled(tree) = &mut l
+        .state
+        .windows
+        .get_mut(&WindowId(1))
+        .unwrap()
+        .intention
+        .desktop
+    else {
+        panic!()
+    };
+    assert!(tree.drag(&g.dividers[0], 119 - width, 0));
+    l.tick(b"");
+}
+
+#[test]
+fn c7_tiled_swap_and_resize() {
+    for cancel in [false, true] {
+        let mut l = Live::new(false);
+        let initial = tiled_geometry(&l).panes;
+        l.menu(16);
+        l.tick(b"\r");
+        let swap = l.tick(b"\x1b[C").script.unwrap();
+        apply_move(&mut l, &swap);
+        let before = l.views.pointer.moving.unwrap().1;
+        assert!(before.x >= 59);
+        let resize = l.tick(b"\x1b[1;2C").script.unwrap();
+        apply_width(&mut l, &resize);
+        let after = l.views.pointer.moving.unwrap().1;
+        assert!(after.width > before.width && after.width > 60);
+        assert!(l.rows[35].contains("Shift+стрелки"));
+        let wider = tiled_geometry(&l).panes;
+        assert_eq!(wider[1].0, 1);
+        assert_eq!(wider[1].1.width, 63);
+        if cancel {
+            let undo = l.tick(b"\x1b").script.unwrap();
+            let (resize, swap) = undo.split_once(" ; ").unwrap();
+            apply_width(&mut l, resize);
+            apply_move(&mut l, swap);
+            assert_eq!(tiled_geometry(&l).panes, initial);
+        } else {
+            write_frame(C7, "03-tiled-move-shift-resize", l.ansi.clone());
+            assert!(l.tick(b"\r").script.is_none());
+            assert_eq!(tiled_geometry(&l).panes, wider);
+        }
+        assert!(l.views.pointer.moving.is_none());
+        assert!(!l.state.panes[&PaneId(1)].floating);
+        assert!(
+            l.state.windows[&WindowId(1)]
+                .intention
+                .floating_overlay
+                .is_none()
+        );
+    }
+}

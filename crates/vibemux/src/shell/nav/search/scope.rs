@@ -124,37 +124,19 @@ pub(crate) fn options(
         input::ShellAction as A,
         shell::{desktop::ribbon, workflows::settings::Setting::*},
     };
-    let toggle = |on| {
-        if on {
-            l.tr("On", "Вкл.")
-        } else {
-            l.tr("Off", "Выкл.")
-        }
-        .to_owned()
-    };
-    for (setting, en, ru, preview) in [
-        (Leader, "Leader", "Клавиша входа", format!("{:?}", p.leader)),
-        (Ribbon, "Ribbon", "Лента", format!("{:?}", p.ribbon)),
-        (Dock, "Dock", "Dock", format!("{:?}", p.dock)),
-        (
-            Motion,
-            "Reduce motion",
-            "Меньше движения",
-            toggle(p.reduce_motion),
-        ),
-        (Theme, "Theme", "Тема", format!("{:?}", p.theme)),
-        (Mouse, "Mouse", "Мышь", toggle(p.mouse)),
-        (Slim, "Slim bar", "Тонкая строка", toggle(p.slim)),
-        (
-            Broadcast,
-            "Broadcast",
-            "Ввод во все окна",
-            toggle(p.broadcast),
-        ),
+    for (setting, en, ru) in [
+        (Leader, "Leader", "Клавиша входа"),
+        (Ribbon, "Ribbon", "Лента"),
+        (Dock, "Dock", "Dock"),
+        (Motion, "Reduce motion", "Меньше движения"),
+        (Theme, "Theme", "Тема"),
+        (Mouse, "Mouse", "Мышь"),
+        (Slim, "Slim bar", "Тонкая строка"),
+        (Broadcast, "Broadcast", "Ввод во все окна"),
     ] {
         items.push(Item {
             name: l.tr(en, ru).into(),
-            preview,
+            preview: p.label(setting, l).into(),
             intent: Intent::Setting(setting),
         });
     }
@@ -173,7 +155,7 @@ pub(crate) fn options(
                 "rename-desktop" => A::RenameWindow,
                 "scroll" => A::EnterScroll,
                 "close-window" => A::KillPane,
-                _ => A::RibbonAction(id),
+                _ => ribbon::command_action(id, l),
             },
         );
     }
@@ -222,5 +204,82 @@ pub(crate) fn options(
         ),
     ] {
         add(l.tr(en, ru), ribbon::chord(p.leader, key), a);
+    }
+}
+
+#[test]
+fn localized_setting_previews_and_quick_command() {
+    use crate::{
+        input::LeaderKey,
+        shell::workflows::settings::{Appearance, DockMode, Preview},
+    };
+    use vibe_tui_kit::{UiTier, widgets::RibbonMode};
+    for l in [UiLang::En, UiLang::Ru] {
+        for (ribbon, dock, theme, leader) in [
+            (
+                RibbonMode::AutoHide,
+                DockMode::Always,
+                Appearance::Dark,
+                LeaderKey::CtrlB,
+            ),
+            (
+                RibbonMode::TabsOnly,
+                DockMode::Hide,
+                Appearance::Light,
+                LeaderKey::F12,
+            ),
+            (
+                RibbonMode::Expanded,
+                DockMode::Off,
+                Appearance::System,
+                LeaderKey::CtrlB,
+            ),
+        ] {
+            let on = leader == LeaderKey::CtrlB;
+            let p = Preview {
+                ribbon,
+                dock,
+                theme,
+                leader,
+                tier: UiTier::T3,
+                reduce_motion: on,
+                mouse: !on,
+                slim: on,
+                broadcast: !on,
+            };
+            let mut items = vec![];
+            options(&mut items, l, p);
+            let mut count = 0;
+            for item in &items {
+                if let Intent::Setting(k) = item.intent {
+                    count += 1;
+                    let v = item.preview.as_str();
+                    assert_eq!(v, p.label(k, l));
+                    assert!(!matches!(
+                        v,
+                        "" | "CtrlB" | "AutoHide" | "TabsOnly" | "Compact" | "true" | "false"
+                    ));
+                    if l == UiLang::Ru {
+                        assert!(!matches!(
+                            v,
+                            "Expanded"
+                                | "Always"
+                                | "Hide"
+                                | "Dark"
+                                | "Light"
+                                | "System"
+                                | "On"
+                                | "Off"
+                                | "Tabs"
+                        ));
+                    }
+                }
+            }
+            assert_eq!(count, 8);
+            if on {
+                let name = l.tr("Quick settings\tCtrl+B T a", "Быстрые настройки\tCtrl+B Н");
+                assert!(items.iter().any(|i| i.name == name));
+            }
+        }
     }
 }
