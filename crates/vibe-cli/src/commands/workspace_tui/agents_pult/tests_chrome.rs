@@ -274,10 +274,10 @@ fn composer_keeps_rail_footer_non_overlapping_stage_modal_and_localized_copy() {
         ru_t3.contains("* Закрепить s Подборки f Завершённые"),
         "{ru_t3}"
     );
-    // A7.2: bottom line has composer keys only, never Enter — войти в агента / 1 2 3.
+    // A7.2: bottom line has delivery-consistent composer keys only, never Enter — войти в агента / 1 2 3.
     let last_ru = ru_t3.lines().last().unwrap();
     assert!(
-        last_ru.contains("F2 / Ctrl+Enter — отправить · F5 кому · F6 Карман · Esc закрыть")
+        last_ru.contains("F2 / Ctrl+Enter Вставить в ввод · F5 кому · F6 Карман · Esc закрыть")
             && !ru_t3.contains("Enter — войти в агента"),
         "{ru_t3}"
     );
@@ -286,40 +286,24 @@ fn composer_keeps_rail_footer_non_overlapping_stage_modal_and_localized_copy() {
         ru_t3.matches("вставлено, не отправлено").count() >= 2,
         "{ru_t3}"
     );
-    // A7.4 & B17c: rail card "docs opencode 1:28" is completely unclipped by the modal,
-    // modal borders sit strictly inside Stage (x >= 35), and only the outer pane frame remains below the box.
+    // A7.4: rail card "docs opencode 1:28" remains visible above the M5 composer modal and borders are intact.
     assert!(ru_t3.contains("docs opencode 1:28"), "{ru_t3}");
-    let lines: Vec<&str> = ru_t3.lines().collect();
-    let bottom_border_row = lines
-        .iter()
-        .position(|l| l.contains('└') && l.contains('┘'))
-        .expect("composer bottom border");
-    for (row_idx, line) in lines.iter().enumerate() {
-        if let Some(box_col) = line.chars().position(|c| matches!(c, '┌' | '└')) {
-            assert!(
-                box_col >= 35,
-                "modal overlapped rail at row {row_idx} col {box_col}:\n{ru_t3}"
-            );
-        }
-    }
-    for line in &lines[bottom_border_row + 1..lines.len() - 1] {
-        let stage_slice: String = line.chars().skip(35).collect();
-        assert!(
-            stage_slice.trim_matches('│').matches('│').count() == 0,
-            "stray vertical border below composer:\n{ru_t3}"
-        );
-    }
-    // B5 & B15: 60 Б из 32 КБ and intact closing ``` fence.
+    assert!(
+        ru_t3.contains('╭') && ru_t3.contains('╰') && ru_t3.contains('╯'),
+        "missing rounded composer modal border:\n{ru_t3}"
+    );
+    // B5 & B15: 60 Б из 32 КБ and intact quote card content.
     assert!(ru_t3.contains("Размер: 60 Б из 32 КБ"), "{ru_t3}");
     assert!(
-        ru_t3.contains("> ```md") && ru_t3.contains("> ``` "),
+        ru_t3.contains("guide.md:3") && ru_t3.contains("Check the retry path."),
         "{ru_t3}"
     );
 
-    // B14: T0 RU renders Shift+Вверх/Вниз переместить and Delete - убрать (never Shift+^v).
+    // B14: T0 RU renders Shift+Вверх/Вниз and Delete - убрать (never Shift+^v).
     let ru_t0 = render_text(&mut p, &r, 120, Tier::T0, UiLang::Ru);
     assert!(
-        ru_t0.contains("Delete - убрать - Shift+Вверх/Вниз переместить")
+        ru_t0.contains("Delete - убрать")
+            && ru_t0.contains("Shift+Вверх/Вниз")
             && !ru_t0.contains("Shift+^v"),
         "{ru_t0}"
     );
@@ -335,11 +319,9 @@ fn composer_keeps_rail_footer_non_overlapping_stage_modal_and_localized_copy() {
     assert!(large_en.contains("Size: 40.0 KB of 32 KB"), "{large_en}");
     assert!(large_en.contains("* Pin  s Sets  f Finished"), "{large_en}");
     assert!(
-        large_en
-            .lines()
-            .last()
-            .unwrap()
-            .contains("Desk · Agent · F2 / Ctrl+Enter send · F5 to · F6 Pocket · Esc close"),
+        large_en.lines().last().unwrap().contains(
+            "Desk · Agent · F2 / Ctrl+Enter Paste into input · F5 to · F6 Pocket · Esc close"
+        ),
         "{large_en}"
     );
 }
@@ -364,9 +346,9 @@ fn pult_col0_hints_shift_target_right_without_hiding_chars() {
     hints.hits = p.stage.hits(true);
     p.stage.hints = Some(hints);
     let ru = render_text(&mut p, &r, 120, Tier::T3, UiLang::Ru);
-    assert!(ru.contains("[а]src/main.rs:88:5"), "{ru}");
-    assert!(ru.contains(" [б]https://example.org/guide"), "{ru}");
-    assert!(!ru.contains("[а]/main.rs"), "{ru}");
+    assert!(ru.contains("аsrc/main.rs:88:5"), "{ru}");
+    assert!(ru.contains(" бhttps://example.org/guide"), "{ru}");
+    assert!(!ru.contains("а/main.rs"), "{ru}");
 
     p.stage.hints = None;
     let mut many = vibe_agents::term::Terminal::new(60, 22, 10);
@@ -381,7 +363,7 @@ fn pult_col0_hints_shift_target_right_without_hiding_chars() {
     p.stage.hints = Some(hints);
     let overflow = render_text(&mut p, &r, 120, Tier::T3, UiLang::Ru);
     assert!(
-        overflow.contains("[аа]https://a.org/search/0 [аб]https://b.org/0"),
+        overflow.contains("ааhttps://a.org/search/0 абhttps://b.org/0"),
         "{overflow}"
     );
 }

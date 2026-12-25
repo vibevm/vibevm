@@ -227,12 +227,13 @@ pub(super) fn draw(
         (true, false) => p.tr("[Desk] | Agent", "[Пульт] | Агент"),
         _ => p.tr("Desk · Agent", "Пульт · Агент"),
     };
-    let mut status = if st.message.is_some() {
-        p.tr(
-            "F2 / Ctrl+Enter send · F5 to · F6 Pocket · Esc close",
-            "F2 / Ctrl+Enter — отправить · F5 кому · F6 Карман · Esc закрыть",
-        )
-        .into()
+    let mut status = if let Some(m) = &st.message {
+        let act = m.action(st.ru);
+        if st.ru {
+            format!("F2 / Ctrl+Enter {act} · F5 кому · F6 Карман · Esc закрыть")
+        } else {
+            format!("F2 / Ctrl+Enter {act} · F5 to · F6 Pocket · Esc close")
+        }
     } else {
         let mut s_line = st.status_line();
         if let Some(h) = &st.hints
@@ -328,6 +329,11 @@ pub(super) fn draw(
                 });
             }
         }
+        st.draw_hint_status(
+            p.buf,
+            Rect::new(all.x, all.y + y, available as u16, 1),
+            p.theme,
+        );
     }
 }
 

@@ -325,7 +325,7 @@ fn export_pult() -> anyhow::Result<()> {
         ] {
             let mut app = WorkspaceApp::new(Screen::Agents, None, root.clone(), None, true);
             app.lang = l;
-            app.theme = Theme::new(PaletteName::RosePine, tier);
+            app.theme = Theme::new(PaletteName::MisanthropicDark, tier);
             populate(&mut app, target == "02-grid", tier == Tier::T0);
             let top = app.chrome_height_for(w);
             let mut b = Buffer::empty(Rect::new(0, 0, w, h));

@@ -207,7 +207,7 @@ fn inbox_frames() {
         ] {
             let mut app = WorkspaceApp::new(Screen::Agents, None, std::env::temp_dir(), None, true);
             app.lang = l;
-            app.theme = Theme::new(PaletteName::RosePine, tier);
+            app.theme = Theme::new(PaletteName::MisanthropicDark, tier);
             app.roster.fixture = true;
             app.roster.inbox_active = true;
             let i = fixture(zero, l);
@@ -294,7 +294,7 @@ mod render_tests {
         let mut marks = ActivityMarksStore::default();
         let mut router = Router::default();
         let mut inbox = Inbox::default();
-        let theme = Theme::new(PaletteName::RosePine, Tier::T3);
+        let theme = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
         let area = Rect::new(0, 0, 120, 22);
         let mut agent = make_row("claude", State::Working, 10);
         inbox

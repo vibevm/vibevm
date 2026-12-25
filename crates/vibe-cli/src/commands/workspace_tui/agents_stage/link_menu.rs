@@ -327,36 +327,39 @@ impl Stage {
             .unwrap_or(area)
             .intersection(area)
             .intersection(b.area);
-        if !pane.contains((h.x, h.y).into()) {
+        if pane.width < 8 || pane.height < 3 {
             return;
         }
         let iris = t.section_badge(Role::Iris);
-        b.set_style(
-            Rect::new(
-                h.x,
-                h.y,
-                (h.raw.width().min((pane.right() - h.x) as usize)) as u16,
-                1,
-            ),
-            iris,
-        );
-        if !self.link_popup || self.unc || pane.width < 8 {
+        if pane.contains((h.x, h.y).into()) {
+            b.set_style(
+                Rect::new(
+                    h.x,
+                    h.y,
+                    (h.raw.width().min((pane.right() - h.x) as usize)) as u16,
+                    1,
+                ),
+                iris,
+            );
+        }
+        if !self.link_popup || self.unc {
             return;
         }
         let mut rows = self.link_popup_rows();
         let w = pane.width.min((h.raw.width() + 4).clamp(42, 80) as u16);
-        let below = pane.bottom() - h.y - 1;
-        let above = h.y - pane.y;
+        let hy = h.y.clamp(pane.y, pane.bottom() - 1);
+        let below = pane.bottom() - hy - 1;
+        let above = hy - pane.y;
         // Tab/Esc are also available on the status bar. Prefer keeping the source visible.
         if below.max(above) == rows.len() as u16 + 2 {
             rows.pop();
         }
         let height = (rows.len() as u16 + 3).min(pane.height);
-        let x = h.x.min(pane.right() - w);
-        let y = if pane.bottom() - h.y > height {
-            h.y + 1
+        let x = h.x.max(pane.x).min(pane.right() - w);
+        let y = if pane.bottom() - hy > height {
+            hy + 1
         } else {
-            h.y.saturating_sub(height).max(pane.y)
+            hy.saturating_sub(height).max(pane.y)
         };
         let ascii = t.tier() == Tier::T0;
         let (top, side, bottom) = if ascii {
