@@ -26,7 +26,10 @@ struct Scroll {
 impl Scroll {
     fn sync(&mut self, len: usize) {
         if self.offset > 0 {
-            self.offset = (self.offset + len.saturating_sub(self.last_history_len)).min(len);
+            // Reflow can pull history back into the live grid before output
+            // pushes it out again. Preserve the first visible history row.
+            let first = self.last_history_len.saturating_sub(self.offset);
+            self.offset = len.checked_sub(first).unwrap_or(len);
         }
         self.last_history_len = len;
     }
@@ -175,6 +178,8 @@ fn scroll_is_per_display_and_stays_anchored() {
     viewer.enter(pane, 20);
     let s = viewer.scroll.get_mut(&pane).unwrap();
     s.offset = 4;
+    s.sync(19);
+    assert_eq!(s.offset, 3);
     s.sync(27);
     assert_eq!(viewer.offset(pane), 11);
     assert_eq!(live.offset(pane), 0);
