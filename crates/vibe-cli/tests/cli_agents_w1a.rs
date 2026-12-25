@@ -269,6 +269,12 @@ fn concurrent_clients_preserve_both_edits_and_queue_sync() {
             json!({"hook_event_name":"PermissionRequest", "session_id":"root"}),
         );
     }
+    // Hook emission can finish before the server ingests both requests.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while service.snapshot().unwrap().1.unread_inbox_count != 2 {
+        assert!(std::time::Instant::now() < deadline, "hooks not ingested");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     let state = r.json(&["status"]);
     let items = state["inbox"].as_array().unwrap();
     assert_eq!(items.len(), 2);

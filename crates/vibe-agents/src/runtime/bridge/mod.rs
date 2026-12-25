@@ -225,7 +225,10 @@ impl Bridge {
         })
     }
     pub fn reap(&mut self) {
-        let tick = self.ticked.elapsed().as_secs() >= 1;
+        self.reap_with_tick(true);
+    }
+    fn reap_with_tick(&mut self, allow_tick: bool) {
+        let tick = allow_tick && self.ticked.elapsed().as_secs() >= 1;
         if tick {
             self.ticked = Instant::now();
         }
@@ -275,7 +278,9 @@ impl Bridge {
             let _ = service.deliveries();
         }
         self.flush_service_deliveries();
-        self.update_power();
+        if allow_tick {
+            self.update_power();
+        }
     }
     fn working(&self) -> bool {
         self.service.as_ref().is_some_and(|s| {
@@ -291,7 +296,9 @@ impl Bridge {
     }
     pub fn dispatch(&mut self, r: Request) -> Value {
         let result = self.handle(&r);
-        self.update_power();
+        if r.method != "vibe.pty.bind" {
+            self.update_power();
+        }
         let mut response = reply(&r.id, &self.rpc.runtime_id, result, false);
         if response["error"]["code"] == "sleeping" && r.params["en"] != true {
             response["error"]["message"] = json!("спит");
@@ -299,7 +306,8 @@ impl Bridge {
         response
     }
     fn handle(&mut self, r: &Request) -> Result<Value, Code> {
-        self.reap();
+        // Periodic disk sync can outlast the terminal's synchronized-frame hold.
+        self.reap_with_tick(r.method != "vibe.pty.bind");
         let caller = self.rpc.admit(
             r,
             false,

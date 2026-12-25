@@ -504,8 +504,11 @@ fn synchronized_frame_hold_and_large_osc52_pocket_provenance() {
         )
     };
     b.handle(&bind()).unwrap();
+    let overdue = Instant::now() - std::time::Duration::from_secs(2);
+    b.ticked = overdue;
     term.lock().unwrap().feed(b"\x1b[?2026hpartial");
     assert_eq!(b.handle(&bind()).unwrap(), json!({"synchronized":true}));
+    assert_eq!(b.ticked, overdue, "bind must defer the periodic tick");
     term.lock().unwrap().feed(b"-complete\x1b[?2026l");
     let ready_frame = b.handle(&bind()).unwrap();
     assert!(
