@@ -86,7 +86,7 @@ fn capture_ru_t3() {
     buf.set_style(area, theme.panel());
     r.draw(area, &mut buf, &theme, UiLang::Ru);
     let text = ansi(&buf);
-    for label in ["Enter", "[1]", "[2]", "[3]"] {
+    for label in ["Enter", "[1]", "[2]", "[3]", "…"] {
         assert!(text.contains(label));
     }
     std::fs::write(dir.join("03-suggestion-card-ru-T3.ansi"), text).unwrap();

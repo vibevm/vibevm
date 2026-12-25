@@ -64,6 +64,34 @@ fn label(r: &Row, l: UiLang) -> String {
     }
     .into()
 }
+fn clip_ellipsis(text: &str, max: usize, ascii: bool) -> String {
+    use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+    if UnicodeWidthStr::width(text) <= max {
+        return text.to_owned();
+    }
+    let suffix = if ascii { "..." } else { "…" };
+    let sw = UnicodeWidthStr::width(suffix);
+    if max <= sw {
+        return suffix.chars().take(max).collect();
+    }
+    let limit = max - sw;
+    let mut out = String::new();
+    let mut used = 0;
+    for ch in text.chars() {
+        let cw = UnicodeWidthChar::width(ch).unwrap_or(0);
+        if used + cw > limit {
+            break;
+        }
+        out.push(ch);
+        used += cw;
+    }
+    while out.ends_with(' ') {
+        out.pop();
+    }
+    out.push_str(suffix);
+    out
+}
+
 /// Preview lines are supplied by the owning viewport for this event only.
 pub(crate) fn draw(
     area: Rect,
@@ -105,14 +133,13 @@ pub(crate) fn draw(
         if x >= area.width || y >= area.height {
             return;
         }
+        let max = usize::from(w.min(area.width - x));
+        if max == 0 {
+            return;
+        }
         let safe = super::super::agents_bridge::display_text(text, ascii, l);
-        buf.set_stringn(
-            area.x + x,
-            area.y + y,
-            safe,
-            usize::from(w.min(area.width - x)),
-            style,
-        );
+        let shown = clip_ellipsis(&safe, max, ascii);
+        buf.set_stringn(area.x + x, area.y + y, shown, max, style);
     };
     put(0, 0, width, l.tr("Inbox", "Входящие"), iris);
     let mut lines = Vec::new();

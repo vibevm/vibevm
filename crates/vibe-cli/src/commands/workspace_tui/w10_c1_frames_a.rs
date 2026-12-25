@@ -20,7 +20,7 @@ fn resume_confirmation() -> anyhow::Result<()> {
     for (name, expected) in [
         (
             "01-paused-banner-ru-T3",
-            "Автоматика на паузе: нагрузка · К — возобновить",
+            "Автоматизации на паузе: нагрузка · К — возобновить",
         ),
         (
             "02-resume-confirm-ru-T3",

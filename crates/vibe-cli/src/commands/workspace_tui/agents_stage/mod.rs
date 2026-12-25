@@ -395,7 +395,7 @@ impl Stage {
             (_, false) => "review required",
         };
         if self.ru {
-            format!("Автоматика на паузе: {reason} · К — возобновить")
+            format!("Автоматизации на паузе: {reason} · К — возобновить")
         } else {
             format!("Automation paused: {reason} · R — resume")
         }
