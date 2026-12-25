@@ -11,6 +11,9 @@ use std::{
 };
 use subtle::ConstantTimeEq;
 pub type Code = &'static str;
+#[path = "work.rs"]
+mod work;
+pub use work::WorkApi;
 #[derive(Copy, Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum Caller {
