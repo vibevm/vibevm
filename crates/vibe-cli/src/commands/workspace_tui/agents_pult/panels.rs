@@ -250,6 +250,7 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
     let switch = match (p.ascii, st.agent) {
         (true, true) => p.tr("Desk | [Agent]", "Пульт | [Агент]"),
         (true, false) => p.tr("[Desk] | Agent", "[Пульт] | Агент"),
+        _ if st.status.contains('→') => p.tr("Desk · Agent", "Пульт · Агент"),
         _ => p.tr("Desk | Agent", "Пульт | Агент"),
     };
     let mut status = if st.message.is_some() {
@@ -287,41 +288,49 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect, rows: &[Agen
         };
     }
     if !status.is_empty() {
-        let text = super::super::agents_bridge::display_text(&status, p.ascii, p.lang);
-        let mut lines = vec![String::new()];
-        for word in text.split_whitespace() {
-            let line = lines.last_mut().unwrap();
-            if line.is_empty() {
-                line.push_str(word)
-            } else if line.chars().count() + 1 + word.chars().count() <= all.width as usize {
-                line.push(' ');
-                line.push_str(word)
-            } else {
-                lines.push(word.to_owned())
-            }
-        }
+        let back = p.tr("Ctrl+] — to Desk", "Ctrl+] — к пульту");
         if st.agent && !st.pass_all && st.message.is_none() {
-            lines.push(p.tr("Ctrl+] — to Desk", "Ctrl+] — к пульту").into());
+            let body = status
+                .strip_prefix(switch)
+                .unwrap_or(&status)
+                .trim_start_matches(" · ");
+            let hints = body
+                .split(" · ")
+                .filter(|h| !h.is_empty() && *h != back)
+                .collect::<Vec<_>>();
+            status = [switch, back]
+                .into_iter()
+                .chain(hints)
+                .collect::<Vec<_>>()
+                .join(" · ");
         }
-        let y = all.height.saturating_sub(lines.len() as u16);
+        let display = |s: &str| super::super::agents_bridge::display_text(s, p.ascii, p.lang);
+        let mut line = display(&status);
+        while unicode_width::UnicodeWidthStr::width(line.as_str()) > usize::from(all.width) {
+            let Some((shorter, _)) = status.rsplit_once(" · ") else {
+                line = clip_status(&line, all.width.into(), p.ascii);
+                break;
+            };
+            status.truncate(shorter.len());
+            line = display(&status);
+        }
+        let y = all.height.saturating_sub(1);
         st.rail_height = y;
         let toggle = switch;
-        if lines[0].starts_with(toggle) {
+        if line.starts_with(toggle) {
             st.layout.toggle = Rect::new(all.x, all.y + y, toggle.chars().count() as u16, 1);
         }
         p.clear(Rect::new(all.x, all.y + y, all.width, all.height - y));
-        for (i, line) in lines.iter().enumerate() {
-            p.line(all, y as usize + i, line, iris);
-            if i == 0 && !p.ascii && line.starts_with(toggle) && y < all.height {
-                let split = p.tr("Desk", "Пульт").chars().count() as u16;
-                for x in 0..st.layout.toggle.width.min(all.width) {
-                    let active = if st.agent { x >= split + 3 } else { x < split };
-                    p.buf[(all.x + x, all.y + y)].set_style(if active {
-                        iris.add_modifier(Modifier::BOLD)
-                    } else {
-                        p.theme.dim()
-                    });
-                }
+        p.line(all, y as usize, &line, iris);
+        if !p.ascii && line.starts_with(toggle) && y < all.height {
+            let split = p.tr("Desk", "Пульт").chars().count() as u16;
+            for x in 0..st.layout.toggle.width.min(all.width) {
+                let active = if st.agent { x >= split + 3 } else { x < split };
+                p.buf[(all.x + x, all.y + y)].set_style(if active {
+                    iris.add_modifier(Modifier::BOLD)
+                } else {
+                    p.theme.dim()
+                });
             }
         }
     }
@@ -347,4 +356,20 @@ pub(super) fn pane_depth_tag(
     } else {
         String::new()
     }
+}
+
+pub(super) fn clip_status(text: &str, width: usize, ascii: bool) -> String {
+    use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+    let suffix = if ascii { "..." } else { "…" };
+    let mut left = width.saturating_sub(suffix.width());
+    let mut out = String::new();
+    for c in text.chars() {
+        let Some(rest) = left.checked_sub(c.width().unwrap_or(0)) else {
+            break;
+        };
+        left = rest;
+        out.push(c);
+    }
+    out.extend(suffix.chars().take(width));
+    out
 }

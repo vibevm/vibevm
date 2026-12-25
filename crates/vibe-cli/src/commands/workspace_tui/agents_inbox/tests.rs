@@ -96,7 +96,7 @@ fn cards_skip_missing_and_blank_details() {
     draw(area, &mut buf, &inbox, &theme, En, None);
     let text = buf.content.iter().map(|c| c.symbol()).collect::<String>();
     assert!(
-        text.contains("Live preview  Build") && text.matches("Build").count() > 1,
+        text.contains("Preview  Build") && text.matches("Build").count() > 1,
         "{text}"
     );
     let lines: Vec<String> = buf
@@ -150,7 +150,7 @@ fn split_and_stacked_preview_bilingual() {
                         "Done",
                         "Read today",
                         "interrupted",
-                        "Live preview",
+                        "Preview",
                         "Enter Open",
                         "Shift+U",
                         "Z Snooze",

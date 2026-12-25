@@ -238,7 +238,7 @@ pub(crate) fn draw(
             px + 2,
             py,
             pw,
-            &format!("{}  {}", l.tr("Live preview", "Просмотр"), title(r)),
+            &format!("{}  {}", l.tr("Preview", "Просмотр"), title(r)),
             iris,
         );
         let text = i

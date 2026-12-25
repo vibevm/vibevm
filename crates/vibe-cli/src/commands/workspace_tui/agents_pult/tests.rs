@@ -508,3 +508,70 @@ fn t0_spinner_cycles_without_double_star() {
         assert!(!f.contains("**"), "double star at {step}:\n{f}");
     }
 }
+
+#[test]
+fn width_sweep() {
+    use super::super::{Screen, WorkspaceApp};
+    let r = rows(1);
+    for w in [80, 100, 120] {
+        for (l, desk, inbox, restart) in [
+            (UiLang::Ru, "Пульт", "Входящие", "Перезапустить демон"),
+            (UiLang::En, "Desk", "Inbox", "Restart daemon"),
+        ] {
+            for t in [Tier::T0, Tier::T3] {
+                let ascii = t == Tier::T0;
+                let mut app =
+                    WorkspaceApp::new(Screen::Agents, None, std::env::temp_dir(), None, true);
+                app.theme = Theme::new(PaletteName::RosePine, t);
+                app.lang = l;
+                app.roster.fixture = true;
+                app.roster.snapshot.rows = r.clone();
+                app.roster.pult.stage.sync(&r);
+                app.roster
+                    .pult
+                    .stage
+                    .place(SetMember::agent(&r[0]), 1, false);
+                for agent in [false, true] {
+                    app.roster.pult.stage.agent = agent;
+                    let mut buf = Buffer::empty(Rect::new(0, 0, w, 3));
+                    app.draw_chrome(buf.area, &mut buf);
+                    let strip = buf
+                        .content
+                        .iter()
+                        .skip(2 * w as usize)
+                        .map(|c| c.symbol())
+                        .collect::<String>();
+                    let shift = if ascii { "Shift+" } else { "⇧" };
+                    assert!(
+                        strip.contains(&format!("{shift}1 {desk}"))
+                            && strip.contains(&format!("{shift}2 {inbox}")),
+                        "{strip}"
+                    );
+                    let dots = if ascii { "..." } else { "…" };
+                    assert!(
+                        !strip.contains(&restart[..4])
+                            || strip.trim_end().ends_with(&format!("{restart}{dots}")),
+                        "{strip}"
+                    );
+                    let p = &mut app.roster.pult;
+                    p.stage.status = "Notice · ".repeat(40);
+                    let text = frame(p, &r, w, t, l);
+                    let last = text.lines().last().unwrap();
+                    assert_eq!(
+                        p.stage.rail_height as usize + 1,
+                        text.lines().count(),
+                        "{text}"
+                    );
+                    assert_eq!(last.matches("Ctrl+]").count(), usize::from(agent), "{text}");
+                    assert!(last.trim_end().ends_with("Notice"), "{last}");
+                    let clipped = panels::clip_status(&"界".repeat(150), w.into(), ascii);
+                    assert!(
+                        clipped.ends_with(dots)
+                            && unicode_width::UnicodeWidthStr::width(clipped.as_str())
+                                <= w as usize
+                    );
+                }
+            }
+        }
+    }
+}

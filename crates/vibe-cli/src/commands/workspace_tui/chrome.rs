@@ -362,6 +362,14 @@ impl WorkspaceApp {
                         l.tr("Restart daemon…", "Перезапустить демон…"),
                     ),
                 ] {
+                    let label = if ascii {
+                        label.replace('…', "...")
+                    } else {
+                        label.to_owned()
+                    };
+                    if Span::raw(&label).width() > bar.right().saturating_sub(x) as usize {
+                        break;
+                    }
                     let end = buf
                         .set_stringn(
                             x,
