@@ -16,7 +16,7 @@ use ratatui_crossterm::crossterm::event::{
     KeyEvent, KeyModifiers as Mods,
 };
 use vibe_agents::{PaneOwner, StatusEngine, TurnOutcome, WorkspaceRef};
-fn row(id: &str, state: State, t: u64) -> AgentStatusRecord {
+pub(super) fn row(id: &str, state: State, t: u64) -> AgentStatusRecord {
     let mut e = StatusEngine::default();
     assert!(e.register(
         PaneOwner {
@@ -44,7 +44,7 @@ fn row(id: &str, state: State, t: u64) -> AgentStatusRecord {
     }
     r
 }
-fn store(snapshot: &StatusSnapshot) -> ActivityMarksStore {
+pub(super) fn store(snapshot: &StatusSnapshot) -> ActivityMarksStore {
     let mut m = ActivityMarksStore::default();
     for r in &snapshot.rows {
         assert!(m.insert(ActivityItem::new(
@@ -139,8 +139,8 @@ fn split_and_stacked_preview_bilingual() {
                         "прерван",
                         "Просмотр",
                         "Enter Открыть",
-                        "Shift+П",
-                        "О Отложить",
+                        "Shift+Г",
+                        "Я Отложить",
                         "У/Backspace",
                     ]
                 } else {
@@ -207,7 +207,7 @@ fn clear_advances_then_falls_back_to_list() {
 }
 #[test]
 fn marks_snooze_and_bulk_are_scoped() {
-    for (toggle, snooze) in [('П', 'О'), ('U', 'Z')] {
+    for (toggle, snooze) in [('Г', 'Я'), ('U', 'Z')] {
         let (mut i, s, mut m) = fixture();
         i.handle(key(Char(toggle)), false, &s, &mut m, None, 100);
         assert!(i.selected().unwrap().read);
@@ -232,6 +232,32 @@ fn marks_snooze_and_bulk_are_scoped() {
         assert!(!m.get(&EventId("c".into())).unwrap().read);
         i.refresh(&s, &m, None, 900100);
         assert_eq!(ids(&i), "abc");
+    }
+}
+#[test]
+fn physical_triage_commutes_with_command_normalization() {
+    use super::super::screens::normalize_command_char;
+    for (raw, en, mods) in [
+        ('г', 'u', Mods::NONE),
+        ('Г', 'U', Mods::SHIFT),
+        ('у', 'e', Mods::NONE),
+        ('я', 'z', Mods::NONE),
+        ('о', 'j', Mods::NONE),
+        ('л', 'k', Mods::NONE),
+    ] {
+        let run = |c| {
+            let (mut i, s, mut m) = fixture();
+            i.cursor = 1;
+            let result = i.handle(KeyEvent::new(Char(c), mods), false, &s, &mut m, None, 100);
+            (
+                result,
+                i.cursor,
+                ids(&i),
+                ["a", "b", "c"].map(|id| m.get(&EventId(id.into())).cloned()),
+            )
+        };
+        assert_eq!(run(raw), run(en));
+        assert_eq!(run(raw), run(normalize_command_char(raw)));
     }
 }
 #[test]

@@ -127,6 +127,26 @@ fn group_order_interrupt_and_density() {
     }
 }
 #[test]
+fn russian_overflow_plural() {
+    for (n, verb) in [
+        (1, "ждёт"),
+        (2, "ждут"),
+        (5, "ждут"),
+        (11, "ждут"),
+        (21, "ждёт"),
+    ] {
+        let mut r = rows(100);
+        for (idx, row) in r.iter_mut().enumerate() {
+            row.attention_state = if idx < n { Asking } else { Working };
+        }
+        let mut s = Pult::default();
+        frame(&mut s, &r, 120, Tier::T3, UiLang::Ru);
+        key(&mut s, &r, K::End);
+        let text = frame(&mut s, &r, 120, Tier::T3, UiLang::Ru);
+        assert!(text.contains(&format!("▲ выше: {n} {verb}")), "{text}");
+    }
+}
+#[test]
 fn overflow_warns_and_sticks() {
     let r = rows(200);
     for w in [64, 120] {
@@ -184,7 +204,7 @@ fn selector_and_inner_escape() {
     let f = frame(&mut s, &r, 120, Tier::T3, UiLang::Ru);
     assert!(f.contains("★ Закреплённые") && f.contains("★ TEAM") && f.contains("ЖДУТ ВАС 0"));
     key(&mut s, &r, K::Char(']'));
-    assert!(frame(&mut s, &r, 120, Tier::T3, UiLang::Ru).contains("Вне подборки: 1 ждут"));
+    assert!(frame(&mut s, &r, 120, Tier::T3, UiLang::Ru).contains("Вне подборки: 1 ждёт"));
     key(&mut s, &r, K::Tab);
     assert_eq!(s.view, View::OnlySet(id));
     for k in [K::Char('s'), K::Char('n'), K::Esc] {

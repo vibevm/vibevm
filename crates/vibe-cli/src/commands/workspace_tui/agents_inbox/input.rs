@@ -12,6 +12,8 @@ pub(crate) enum InboxAction {
     Ignored,
     Changed,
     Open(AgentId),
+    SuggestionPrimary { id: EventId },
+    SuggestionOption { id: EventId, choice: u8 },
     AnswerInPlace { agent_id: AgentId, choice: u8 },
 }
 impl Inbox {
@@ -31,16 +33,58 @@ impl Inbox {
         }
         let shift = key.modifiers.contains(Mods::SHIFT);
         let code = match key.code {
-            Char(c) => Char(c.to_lowercase().next().unwrap_or(c)),
+            Char(_) => {
+                use crate::commands::tree::tui::keymap_bridge::event_to_key;
+                use ratatui_crossterm::crossterm::event::Event;
+                let event = Event::Key(KeyEvent::new(key.code, key.modifiers));
+                match event_to_key(&event).map(|k| k.code) {
+                    Some(vibe_actions::KeyCode::Char(c)) => Char(c.to_ascii_lowercase()),
+                    _ => key.code,
+                }
+            }
             other => other,
         };
-        if shift && !matches!(code, Char('п' | 'u' | 'j' | 'k')) {
+        if shift && !matches!(code, Char('u' | 'j' | 'k')) {
             return Ignored;
         }
         let prior = self.selected().cloned();
         self.refresh(snapshot, marks, scope, now);
         if prior.as_ref().map(|i| &i.event_id) != self.selected().map(|i| &i.event_id) {
             return Changed;
+        }
+        if self.suggestion_focused() && matches!(code, Enter | Char(' ' | '0'..='9')) {
+            if key.kind != KeyEventKind::Press {
+                return Changed;
+            }
+            let item = &self.rows[self.cursor].item;
+            let id = item.event_id.clone();
+            let result = match code {
+                Enter => {
+                    marks.mark_all_visible_read(std::slice::from_ref(&id), now);
+                    SuggestionPrimary { id }
+                }
+                Char(c @ '1'..='3') => {
+                    match c {
+                        '1' => {
+                            self.opened.remove(&(id.clone(), item.created_ms));
+                            marks.mark_read(&id, false, now, now, item.revision);
+                        }
+                        '2' => {
+                            marks.snooze_item(&id, DEFAULT_SNOOZE_MS, now);
+                        }
+                        _ => {
+                            marks.clear_item(&id, now);
+                        }
+                    }
+                    SuggestionOption {
+                        id,
+                        choice: c as u8 - b'0',
+                    }
+                }
+                _ => return Changed,
+            };
+            self.refresh(snapshot, marks, scope, now);
+            return result;
         }
         match code {
             Down | Char('j') => {
@@ -52,7 +96,7 @@ impl Inbox {
                 return Changed;
             }
             Right | Left => self.filter.expand_read = code == Right,
-            Char('п' | 'u') if shift => {
+            Char('u') if shift => {
                 self.opened.clear();
                 marks.mark_all_visible_read(
                     &self
@@ -83,14 +127,14 @@ impl Inbox {
                             choice: c as u8 - b'0',
                         };
                     }
-                    Char('п' | 'u') => {
+                    Char('u') => {
                         self.opened.remove(&(id.clone(), i.created_ms));
                         marks.toggle_read(id, now);
                     }
-                    Char('у' | 'e') | Backspace => {
+                    Char('e') | Backspace => {
                         marks.clear_item(id, now);
                     }
-                    Char('о' | 'z') => {
+                    Char('z') => {
                         marks.snooze_item(id, DEFAULT_SNOOZE_MS, now);
                     }
                     _ => return Ignored,

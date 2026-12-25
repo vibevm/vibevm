@@ -57,7 +57,7 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
                     .count()
             ),
             v.waiting,
-            p.tr("waiting", "ждут")
+            p.tr("waiting", waiting_verb(v.waiting))
         ),
         p.theme.title(),
     );
@@ -77,14 +77,7 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
                 b.set.title(ru).to_uppercase(),
                 b.rows.len(),
                 b.waiting,
-                p.tr(
-                    "waiting",
-                    if b.waiting == 1 {
-                        "ждёт"
-                    } else {
-                        "ждут"
-                    }
-                )
+                p.tr("waiting", waiting_verb(b.waiting))
             ),
             Role::Iris,
             b.set.collapsed,
@@ -381,7 +374,7 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
             format!(
                 "▲ {}: {above} {}  Home",
                 p.tr("above", "выше"),
-                p.tr("waiting", "ждут")
+                p.tr("waiting", waiting_verb(above))
             ),
             p.style(Role::Love),
         );
@@ -471,7 +464,7 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
             "{}: {} {} · {}",
             p.tr("Outside set", "Вне подборки"),
             v.outside_set_summary,
-            p.tr("waiting", "ждут"),
+            p.tr("waiting", waiting_verb(v.outside_set_summary)),
             p.tr("show a", "показать a")
         )
     };
@@ -542,4 +535,12 @@ fn fit_timed_row(
         truncate_to(title, mid, ascii, lang)
     };
     format!("{lead}{middle}{tail}")
+}
+
+fn waiting_verb(n: usize) -> &'static str {
+    if n % 10 == 1 && n % 100 != 11 {
+        "ждёт"
+    } else {
+        "ждут"
+    }
 }

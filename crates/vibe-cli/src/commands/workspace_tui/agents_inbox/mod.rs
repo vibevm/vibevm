@@ -60,7 +60,36 @@ struct Row {
     live: Option<AgentStatusRecord>,
     priority: bool,
 }
+// Review summaries offer local triage, never terminal input or an implicit tab switch.
+struct SuggestionCard<'a> {
+    title: &'static str,
+    summary: &'a str,
+    primary: &'static str,
+    options: [&'static str; 3],
+}
 impl Row {
+    fn suggestion_summary(&self) -> Option<&str> {
+        if self.item.attention_state != State::Review {
+            return None;
+        }
+        self.item
+            .summary
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+    }
+    fn suggestion(&self, l: UiLang) -> Option<SuggestionCard<'_>> {
+        Some(SuggestionCard {
+            title: l.tr("Suggested review", "Предлагается проверка"),
+            summary: self.suggestion_summary()?,
+            primary: l.tr("Mark reviewed", "Отметить проверенным"),
+            options: [
+                l.tr("Unread", "Не прочитано"),
+                l.tr("Snooze 15m", "Отложить 15 мин"),
+                l.tr("Clear", "Убрать"),
+            ],
+        })
+    }
+
     fn asking(&self) -> bool {
         self.item.attention_state == State::Asking
             && self
@@ -144,6 +173,12 @@ fn matches_query(
         })
 }
 impl Inbox {
+    pub fn suggestion_focused(&self) -> bool {
+        self.rows
+            .get(self.cursor)
+            .and_then(Row::suggestion_summary)
+            .is_some()
+    }
     pub fn selected(&self) -> Option<&ActivityItem> {
         self.rows.get(self.cursor).map(|r| &r.item)
     }
@@ -289,3 +324,6 @@ impl Inbox {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+#[path = "../w10_c1_frames_b.rs"]
+mod w10_c1_frames_b;

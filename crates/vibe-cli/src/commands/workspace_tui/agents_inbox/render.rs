@@ -188,7 +188,24 @@ pub(crate) fn draw(
     for y in py..height {
         put(px, y, 1, if ascii { "|" } else { "│" }, iris)
     }
-    if let Some(r) = inbox.rows.get(inbox.cursor) {
+    let card = inbox.rows.get(inbox.cursor).and_then(|r| r.suggestion(l));
+    if let Some(card) = &card {
+        put(px + 2, py, pw, card.title, iris);
+        for (n, line) in format_agent_detail(card.summary, l)
+            .lines()
+            .take(usize::from(height.saturating_sub(py + 2)))
+            .enumerate()
+        {
+            put(px + 2, py + 1 + n as u16, pw, line, theme.text());
+        }
+        put(
+            px + 2,
+            height - 1,
+            pw,
+            &format!("Enter  {}", card.primary),
+            theme.warning(),
+        );
+    } else if let Some(r) = inbox.rows.get(inbox.cursor) {
         let i = &r.item;
         put(
             px + 2,
@@ -223,6 +240,24 @@ pub(crate) fn draw(
             )
         }
     }
+    if let Some(card) = card {
+        let options = card
+            .options
+            .iter()
+            .enumerate()
+            .map(|(n, label)| format!("[{}] {label}", n + 1))
+            .collect::<Vec<_>>()
+            .join(if ascii { " | " } else { " · " });
+        put(0, height, area.width, &options, theme.text());
+        put(
+            0,
+            height + 1,
+            area.width,
+            l.tr("J/K Move", "↑/↓ Выбор"),
+            iris,
+        );
+        return;
+    }
     put(
         0,
         height,
@@ -230,9 +265,9 @@ pub(crate) fn draw(
         l.tr(
             "J/K Move  Enter Open  U Read  E/Backspace Clear",
             if ascii {
-                "Вверх/Вниз Выбор  Enter Открыть  П Прочитано  У/Backspace Убрать"
+                "Вверх/Вниз Выбор  Enter Открыть  Г Прочитано  У/Backspace Убрать"
             } else {
-                "↑/↓ Выбор  Enter Открыть  П Прочитано  У/Backspace Убрать"
+                "↑/↓ Выбор  Enter Открыть  Г Прочитано  У/Backspace Убрать"
             },
         ),
         theme.text(),
@@ -244,9 +279,9 @@ pub(crate) fn draw(
         l.tr(
             "Z Snooze 15m  Shift+U Read visible  Right/Left History",
             if ascii {
-                "О Отложить 15 мин  Shift+П Прочитать все  Вправо/Влево История"
+                "Я Отложить 15 мин  Shift+Г Прочитать все  Вправо/Влево История"
             } else {
-                "О Отложить 15 мин  Shift+П Прочитать все  →/← История"
+                "Я Отложить 15 мин  Shift+Г Прочитать все  →/← История"
             },
         ),
         iris,

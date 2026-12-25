@@ -133,6 +133,17 @@ pub struct EffectiveLayoutMap {
     layouts: Vec<&'static KeyboardLayoutSpec>,
     custom: Option<[char; 3]>,
 }
+pub(super) fn shifted_symbol(layout: &str, c: char) -> Option<u8> {
+    let symbols = match layout {
+        "us" => "!@#$%^&*()",
+        "ru" => r#"!"№;%:?*()"#,
+        _ => return None,
+    };
+    symbols
+        .chars()
+        .position(|v| v == c)
+        .map(|i| ((i + 1) % 10) as u8)
+}
 impl EffectiveLayoutMap {
     pub fn from_ids(ids: &[String], custom: Option<[char; 3]>) -> Self {
         let mut layouts: Vec<_> = ids
@@ -149,6 +160,7 @@ impl EffectiveLayoutMap {
             .iter()
             .chain(self.layouts.iter().map(|l| &l.shift_digits))
             .find_map(|chars| chars.iter().position(|v| *v == c).map(|i| (i + 1) as u8))
+            .or_else(|| self.layouts.iter().find_map(|l| shifted_symbol(l.id, c)))
     }
     pub fn detect_foreign_shift_punctuation(
         &self,
