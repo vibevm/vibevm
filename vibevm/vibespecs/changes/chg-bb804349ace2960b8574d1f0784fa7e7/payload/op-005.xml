@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-MD-003 title="Inline math expression detection and safe local-link unwrapping" kind="req" key="W5-MD-003">
+    <p><W5-MD-003-RULE fact="true" status="spec/plan">Extending vibevm's existing Markdown editor, inline `$...$` math detection MUST recognize algebraic and scientific expressions (including nested braces like `$5 \text{a {b {c}} mol}$`, suffixed forms like `$n$th`, and coefficient-led forms like `3$\pi$`) while rejecting currency prices (`$5 mol x^2$`, `~$180/t`, `100$ ... 100$`) and route parameters (`teams.$member.tsx`, `($region).catalog.$parcel.tsx`). A companion local-link unwrapper MUST rewrite local `file://`, POSIX absolute, relative, and Windows file links, image embeds, and `&lt;file://...&gt;` autolinks (including angle-bracketed paths with spaces or parentheses and nested image-in-link syntax) to their safe label or decoded basename in a single linear pass without leaking host directory paths, while leaving `http:`, `https:`, and `mailto:` links and links inside inline code spans or fenced code blocks untouched.</W5-MD-003-RULE></p>
+    <W5-MD-003-S1 title="Math distinguishes equations from prices/routes and local-link unwrapper strips host paths only outside code" kind="scenario" key="W5-MD-003-S1">
+      <list ordered="false">
+        <item>**WHEN** (a) Math input `'It costs $5 ($x$ units) and routes/$slug.tsx with $x/y$.'`; (b) local-link input `'Inline `[report.pdf](/Users/x/report.pdf)`. Outside [Quarterly Report](/Users/x/report.pdf), [](/Users/x/my%20report.pdf), and [Docs](https://example.com/a).'`.</item>
+        <item>**THEN** (a) Emits inline math nodes `['x', 'x/y']` and treats `$5` and `$slug` as plain text; (b) outputs `'Inline `[report.pdf](/Users/x/report.pdf)`. Outside Quarterly Report, my report.pdf, and [Docs](https://example.com/a).'`.</item>
+      </list>
+    </W5-MD-003-S1>
+  </W5-MD-003>
+</spec>

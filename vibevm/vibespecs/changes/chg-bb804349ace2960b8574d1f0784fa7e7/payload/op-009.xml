@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W7-AGT-GRB-003 title="Host-boundary grab payload clamping, URL and attribute allowlisting, and secret redaction" kind="req" key="W7-AGT-GRB-003">
+    <p><W7-AGT-GRB-003-RULE fact="true" status="spec/plan">The host MUST revalidate and clamp every grabbed element payload at the receiving boundary: restrict the sanitized page URL and `href`/`src`/`action` attributes to `http:`, `https:`, `file:`, or `about:blank` while stripping query strings and fragments (showing safe display paths for local document previews); redact query session tokens from URL-valued page titles and clamp titles to `500` UTF-8 bytes at valid character boundaries with a truncation suffix; filter attributes strictly to the allowlist (`id`, `class`, `name`, `type`, `role`, `href`, `src`, `alt`, `title`, `placeholder`, `for`, `action`, `method`, plus `aria-*`); replace any attribute or metadata value carrying credential-bearing parameters (such as RFC 6749 OAuth 2.0 `access_token`, `client_secret`, and `state`, API keys, session identifiers, CSRF tokens, passwords, and cloud signature prefixes) with `[redacted]`; and enforce field caps (text snippet `&lt;= 200`, HTML snippet `&lt;= 4096`, selector `&lt;= 700`, nearby text `&lt;= 10 × 200`, ancestor path `&lt;= 10 × 200`, comment `&lt;= 2000`, `&lt;= 20` annotations per page).</W7-AGT-GRB-003-RULE></p>
+    <W7-AGT-GRB-003-S1 title="Redact URL-valued title tokens, strip non-allowlisted attributes, redact secrets, and avoid splitting emoji at 500-char cap" kind="scenario" key="W7-AGT-GRB-003-S1">
+      <list ordered="false">
+        <item>**WHEN** Clamp grab payloads with (a) `title: "https://kagi.com/search?token=dummy-token-1&amp;q=one"` and `attributes: { "data-raw": "x", "aria-label": "access_token=dummy-secret-1", "href": "https://example.com/p?s=1#h" }`; (b) `title` of 499 `'a'` chars followed by `'😀tail'`.</item>
+        <item>**THEN** (a) the clamped page title becomes `"https://kagi.com/search?q=one"`, `data-raw` is dropped, `aria-label` becomes `"[redacted]"`, and `href` strips query and hash to `"https://example.com/p"`; (b) the clamped page title becomes 499 `'a'` chars plus the truncation suffix without splitting the multi-byte emoji character.</item>
+      </list>
+    </W7-AGT-GRB-003-S1>
+  </W7-AGT-GRB-003>
+</spec>

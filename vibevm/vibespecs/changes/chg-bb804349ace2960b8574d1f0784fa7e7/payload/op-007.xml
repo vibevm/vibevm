@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-HST-SQL-003-S1 title="Skip app-bound, device-bound, expired, container, and wildcard-mismatched cookies when probing freshness" kind="scenario" key="W5-HST-SQL-003-S1">
+    <list ordered="false">
+      <item>**WHEN** With explicit cookie-import consent required before import, probe a Chromium store containing valid subdomain cookies, a newer `v20` app-bound cookie, an expired cookie, a `SIDCC` cookie, and `sub.cat9dog.example` queried as `cat_dog.example`; then probe Firefox schema 15 and schema 16 stores containing a default-context CHIPS partitioned cookie and a newer `^userContextId=2` container cookie.</item>
+      <item>**THEN** Chromium returns the newest valid subdomain timestamp (ignoring `v20`, expired, and `SIDCC`) and no match for `cat_dog.example`; both Firefox schema versions return the CHIPS cookie timestamp while excluding the container cookie.</item>
+    </list>
+  </W5-HST-SQL-003-S1>
+</spec>
