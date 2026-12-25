@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Stateless projection of immutable pane snapshots and client-owned surfaces.
 mod ansi;
 mod preview;
@@ -203,7 +204,11 @@ fn scrim(cells: &mut [Cell], tier: UiTier) {
         if tier == UiTier::T0 {
             cell.modifier.insert(Modifier::DIM);
         } else {
-            cell.fg = mix(cell.fg, cell.bg, 65);
+            // Inverted badges use canvas-colored ink. Mixing it toward the
+            // badge by 65% would exactly match the dimmed background.
+            if cell.fg != BG {
+                cell.fg = mix(cell.fg, cell.bg, 65);
+            }
             cell.bg = mix_bg(cell.bg, BG, 35);
         }
     }

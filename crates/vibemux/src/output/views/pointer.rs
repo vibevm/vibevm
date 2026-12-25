@@ -12,6 +12,7 @@ pub(crate) struct Pointer {
     pub hover: Option<(u16, u16)>,
     pub dock_focus: Option<WindowId>,
     pub submenu: Option<usize>,
+    pub(super) move_swaps: Vec<(PaneId, PaneId)>,
     pub moving: Option<(PaneId, R)>,
     last_title: Option<(WindowId, Instant)>,
     pub dock_revealed: bool,
@@ -440,6 +441,55 @@ impl Views {
                 _ => self.action(a, out),
             }
         }
+    }
+}
+
+#[test]
+fn floating_move_and_resize_only_release_on_enter() {
+    let layout = wm::ArrangementIntention::new(wm::DesktopIntention::Floating(Default::default()));
+    let area = R::new(0, 0, 80, 24);
+    let initial = R::new(4, 3, 32, 12);
+    for finish in [K::Esc, K::Enter] {
+        let mut pointer = Pointer::default();
+        let mut out = Pending::default();
+        for (start, key, resize) in [
+            (true, K::Right, false),
+            (false, K::Down, true),
+            (false, finish, false),
+        ] {
+            // Every tick starts from the unchanged server projection.
+            let mut p = wm::project(
+                &layout,
+                wm::Size { cols: 80, rows: 24 },
+                Default::default(),
+                1,
+                wm::DEFAULT_MIN_TILE,
+            );
+            p.tiles = vec![ProjectedTile::Window {
+                id: 1,
+                rect: initial,
+                floating: true,
+            }];
+            pointer.project(&mut p, area);
+            pointer.keyboard_move(
+                &mut p,
+                PaneId(1),
+                start,
+                (Some(key), resize),
+                true,
+                &mut out,
+            );
+            assert!(out.script.is_none());
+            if key == K::Enter {
+                assert_eq!(pointer.released, Some((PaneId(1), R::new(5, 3, 32, 13))));
+            } else {
+                assert!(pointer.released.is_none());
+            }
+            if key == K::Esc {
+                assert_eq!(p.tiles[0].rect(), initial);
+            }
+        }
+        assert!(pointer.moving.is_none());
     }
 }
 

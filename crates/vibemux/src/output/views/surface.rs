@@ -395,19 +395,37 @@ impl super::pointer::Pointer {
             return;
         };
         if start {
+            self.move_swaps.clear();
             self.moving = Some((pane, tile.rect()));
         }
         let Some((id, mut r)) = self.moving.take() else {
             return;
         };
-        if pane != id || key == Some(K::Esc) || area.width == 0 || area.height == 0 {
+        if pane != id || area.width == 0 || area.height == 0 {
+            self.move_swaps.clear();
+            return;
+        }
+        if key == Some(K::Esc) {
+            if !self.move_swaps.is_empty() {
+                let mut commands: Vec<_> = self
+                    .move_swaps
+                    .drain(..)
+                    .rev()
+                    .map(|(a, b)| format!("swap-pane -s {a} -t {b}"))
+                    .collect();
+                commands.push(format!("select-pane -t {pane}"));
+                out.script = Some(commands.join(" ; "));
+            }
             return;
         }
         if !floating {
             let current = tile.rect();
-            if key != Some(K::Enter) {
+            if key == Some(K::Enter) {
+                self.move_swaps.clear();
+            } else {
                 self.moving = Some((pane, current));
                 if let Some(other) = key.and_then(|k| Self::neighbour(p, current, k)) {
+                    self.move_swaps.push((pane, other));
                     out.script = Some(format!(
                         "swap-pane -s {pane} -t {other} ; select-pane -t {pane}"
                     ));

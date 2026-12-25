@@ -6,10 +6,13 @@ use vibe_mux::{
 };
 
 fn save(l: &Live, name: &str) {
-    if let Some(dir) = std::env::var_os("VMX_C5_FRAMES_DIR").map(std::path::PathBuf::from) {
+    write_frame("VMX_C5_FRAMES_DIR", name, l.ansi.clone());
+}
+fn write_frame(env: &str, name: &str, bytes: Vec<u8>) {
+    if let Some(dir) = std::env::var_os(env).map(std::path::PathBuf::from) {
         std::fs::create_dir_all(&dir).unwrap();
         // Convert absolute row starts to lines for the static ANSI renderer.
-        let mut frame = String::from_utf8(l.ansi.clone())
+        let mut frame = String::from_utf8(bytes)
             .unwrap()
             .replace("\x1b[?2026h", "")
             .replace("\x1b[?2026l", "")
@@ -59,7 +62,8 @@ fn tiled_move() {
         } else {
             assert!(l.tick(b"\x1b[D").script.is_some());
         }
-        assert!(l.tick(if menu { b"\r" } else { b"\x1b" }).script.is_none());
+        let result = l.tick(if menu { b"\r" } else { b"\x1b" });
+        assert_eq!(result.script.is_none(), menu);
         assert!(l.views.pointer.moving.is_none());
         assert!(
             l.state.windows[&WindowId(1)]
@@ -71,6 +75,148 @@ fn tiled_move() {
         assert!(!l.rows[35].contains("Shift+стрелки"));
         if menu {
             save(&l, "02b-tiled-move-after-enter");
+        }
+    }
+}
+
+const C6: &str = "VMX_C6_FRAMES_DIR";
+
+fn apply_move(l: &mut Live, script: &str) {
+    let DesktopIntention::Tiled(tree) = &mut l
+        .state
+        .windows
+        .get_mut(&WindowId(1))
+        .unwrap()
+        .intention
+        .desktop
+    else {
+        panic!()
+    };
+    let commands = script
+        .strip_suffix(" ; select-pane -t %1")
+        .unwrap()
+        .split(" ; ");
+    for cmd in commands {
+        let target = cmd.strip_prefix("swap-pane -s %1 -t %").unwrap();
+        tree.swap(1, target.parse().unwrap());
+    }
+    l.tick(b"");
+}
+
+#[test]
+fn tiled_move_two_swaps() {
+    for cancel in [true, false] {
+        let mut l = Live::new(false);
+        let mut third = l.state.panes[&PaneId(2)].clone();
+        third.title = "Проверка".into();
+        l.state.panes.insert(PaneId(3), third);
+        let w = l.state.windows.get_mut(&WindowId(1)).unwrap();
+        let DesktopIntention::Tiled(tree) = &mut w.intention.desktop else {
+            panic!()
+        };
+        assert!(tree.split(2, 3, vibe_mux::wm::split::Axis::Vertical));
+        let initial = w.intention.clone();
+        l.tick(b"");
+        l.menu(16);
+        l.tick(b"\r");
+        for (arrow, target) in [(b"\x1b[C", 2), (b"\x1b[B", 3)] {
+            let script = l.tick(arrow).script.unwrap();
+            assert_eq!(
+                script,
+                format!("swap-pane -s %1 -t %{target} ; select-pane -t %1")
+            );
+            apply_move(&mut l, &script);
+        }
+        let moved = l.state.windows[&WindowId(1)].intention.clone();
+        assert_ne!(initial, moved);
+        if cancel {
+            let undo = l.tick(b"\x1b").script.unwrap();
+            apply_move(&mut l, &undo);
+            assert_eq!(l.state.windows[&WindowId(1)].intention, initial);
+            write_frame(C6, "01-tiled-move-esc-undo", l.ansi.clone());
+        } else {
+            assert!(l.tick(b"\r").script.is_none());
+            assert_eq!(l.state.windows[&WindowId(1)].intention, moved);
+        }
+        assert!(l.views.pointer.moving.is_none());
+        assert!(!l.state.panes[&PaneId(1)].floating);
+    }
+}
+
+#[test]
+fn search_over_ribbon_and_launch_footer() {
+    use crate::{
+        input::LeaderKey,
+        shell::{
+            desktop::ribbon,
+            nav::search::{self, Intent, Scope, Search},
+            workflows::settings::{self, Setting},
+        },
+    };
+    use ratatui_core::buffer::Buffer;
+    use vibe_tui_kit::{
+        UiLang::{En, Ru},
+        UiTier::T3,
+        widgets::RibbonMode,
+    };
+    let mut live = Live::new(false);
+    live.tick(b"");
+    let mut b = live.frame.take().unwrap();
+    let save = |name, frame: &Buffer| {
+        write_frame(C6, name, crate::compositor::encode_frame(None, frame, T3))
+    };
+    let text = |b: &Buffer| b.content.iter().map(|c| c.symbol()).collect::<String>();
+    for lang in [En, Ru] {
+        let mut s = Search::default();
+        s.set(Scope::Launch, "", &[], lang);
+        let launch = s.compose(b.clone(), T3, lang);
+        assert!(text(&launch).contains(lang.tr("«+» on the top bar", "«+» в верхней строке")));
+        let mut items = vec![];
+        search::options(
+            &mut items,
+            lang,
+            settings::Preview {
+                leader: LeaderKey::CtrlB,
+                ribbon: RibbonMode::Expanded,
+                dock: settings::DockMode::Always,
+                tier: T3,
+                reduce_motion: false,
+                theme: settings::Appearance::Dark,
+                mouse: true,
+                slim: false,
+                broadcast: true,
+            },
+        );
+        let mut count = 0;
+        for item in &items {
+            if let Intent::Setting(setting) = item.intent {
+                assert!(!matches!(item.preview.as_str(), "true" | "false"));
+                let expected = match setting {
+                    Setting::Mouse | Setting::Broadcast => lang.tr("On", "Вкл."),
+                    Setting::Slim | Setting::Motion => lang.tr("Off", "Выкл."),
+                    _ => continue,
+                };
+                assert_eq!(item.preview, expected);
+                count += 1;
+            }
+        }
+        assert_eq!(count, 4);
+        if lang == Ru {
+            save("02-launch-footer", &launch);
+            let ribbon = ribbon::ribbon(b.area, T3, Ru, RibbonMode::Expanded, false, 'О').unwrap();
+            ribbon.paint(&mut b, T3);
+            s.set(Scope::All, "окно", &items, Ru);
+            let frame = s.compose(b.clone(), T3, Ru);
+            for cell in &frame.content[..360] {
+                if !cell.symbol().trim().is_empty() {
+                    assert_ne!(cell.fg, cell.bg, "{}", cell.symbol());
+                }
+            }
+            save("03-search-over-ribbon", &frame);
+            s.set(Scope::Settings, "Мышь", &items, Ru);
+            let frame = s.compose(b.clone(), T3, Ru);
+            assert!(text(&frame).contains("Вкл."));
+            save("04-search-boolean", &frame);
         }
     }
 }

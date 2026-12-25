@@ -124,6 +124,14 @@ pub(crate) fn options(
         input::ShellAction as A,
         shell::{desktop::ribbon, workflows::settings::Setting::*},
     };
+    let toggle = |on| {
+        if on {
+            l.tr("On", "Вкл.")
+        } else {
+            l.tr("Off", "Выкл.")
+        }
+        .to_owned()
+    };
     for (setting, en, ru, preview) in [
         (Leader, "Leader", "Клавиша входа", format!("{:?}", p.leader)),
         (Ribbon, "Ribbon", "Лента", format!("{:?}", p.ribbon)),
@@ -132,16 +140,16 @@ pub(crate) fn options(
             Motion,
             "Reduce motion",
             "Меньше движения",
-            p.reduce_motion.to_string(),
+            toggle(p.reduce_motion),
         ),
         (Theme, "Theme", "Тема", format!("{:?}", p.theme)),
-        (Mouse, "Mouse", "Мышь", p.mouse.to_string()),
-        (Slim, "Slim bar", "Тонкая строка", p.slim.to_string()),
+        (Mouse, "Mouse", "Мышь", toggle(p.mouse)),
+        (Slim, "Slim bar", "Тонкая строка", toggle(p.slim)),
         (
             Broadcast,
             "Broadcast",
             "Ввод во все окна",
-            p.broadcast.to_string(),
+            toggle(p.broadcast),
         ),
     ] {
         items.push(Item {

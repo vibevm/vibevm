@@ -323,7 +323,7 @@ impl Search {
         let hints = if self.launcher.picking {
             l.tr("Enter — pin to Favorites", "Enter — закрепить в избранном")
         } else if gallery {
-            l.tr("←→↑↓ select · Enter — open in new window · Tab — actions · Ctrl+B a or «+» on the bar","←→↑↓ выбор · Enter — открыть в новом окне · Tab — действия · Ctrl+B a или «+» в строке")
+            l.tr("←→↑↓ select · Enter — open in new window · Tab — actions · Ctrl+B a or «+» on the top bar","←→↑↓ выбор · Enter — открыть в новом окне · Tab — действия · Ctrl+B a или «+» в верхней строке")
         } else if launch {
             l.tr(
                 "↑↓ select · Enter — open · Tab — actions · «:» — arguments · Esc",
