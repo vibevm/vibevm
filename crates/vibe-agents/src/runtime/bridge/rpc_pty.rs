@@ -143,9 +143,12 @@ impl Bridge {
                 let frame = t.frame();
                 let used = serde_json::to_vec(&frame).map_or(usize::MAX, |v| v.len());
                 let history = t.recent_history(1_000_000usize.saturating_sub(used));
-                return Ok(
-                    json!({"lineCount":lines,"image":t.image(),"frame":frame,"history":history,"wrapped":g.rows.iter().map(|r|r.wrapped).collect::<Vec<_>>(),"cols":g.cols,"rows":g.rows.len(),"process":process,"cropped":e.size.banner(client,false).is_some()}),
-                );
+                let mut out = json!({"lineCount":lines,"image":t.image(),"frame":frame,"history":history,"wrapped":g.rows.iter().map(|r|r.wrapped).collect::<Vec<_>>(),"cols":g.cols,"rows":g.rows.len(),"process":process,"cropped":e.size.banner(client,false).is_some()});
+                if e.signals.take_pocket_offloaded() {
+                    out["pocket"] = json!(true);
+                    out["pocketRoute"] = json!("file");
+                }
+                return Ok(out);
             }
             let size = if method == "pty.snapshot" {
                 dimensions(p)?
@@ -198,12 +201,20 @@ impl Bridge {
         if method == "pty.send" {
             let bytes = p["text"].as_str().ok_or("invalid_argument")?.as_bytes();
             let written = s.write(bytes).map_err(|_| "write_failed")?;
-            if written > 0
-                && (bytes == [3] || bytes == [27] && e.row["provider"] == "claude")
-                && e.row["kind"] == "agent"
-                && let Some(service) = &self.service
-            {
-                let _ = service.update(|engine, now| engine.record_cancel_intent(&id.into(), now));
+            let interrupt = written > 0
+                && (bytes == [3]
+                    || bytes == b"\x1b[19~"
+                    || p["interrupt"] == true
+                    || bytes == [27] && e.row["provider"] == "claude");
+            if interrupt {
+                if e.row["kind"] == "agent"
+                    && let Some(service) = &self.service
+                {
+                    let _ =
+                        service.update(|engine, now| engine.record_cancel_intent(&id.into(), now));
+                }
+                let id_owned = id.to_owned();
+                self.arm_turn_stop(&id_owned);
             }
             return Ok(json!({"written":written}));
         }
@@ -290,7 +301,7 @@ impl Bridge {
                     pid: None,
                     session_id: None,
                     launch_token: token.clone(),
-                    structured: false,
+                    structured: p["structured"] == true,
                     local: true,
                 };
                 if !live.update(|e, now| e.register(owner, now))? {
@@ -339,7 +350,7 @@ impl Bridge {
             .elapsed()
             .unwrap_or_default()
             .as_secs();
-        let row = json!({"id":id,"startedAt":started_at,"provider":provider,"name":title,"cwd":cwd,"external":p["client"].is_null(),"kind":if shell{"shell"}else{"agent"},"kindRu":if shell{"оболочка"}else{"агент"}});
+        let row = json!({"id":id,"startedAt":started_at,"provider":provider,"name":title,"cwd":cwd,"structured":p["structured"]==true,"external":p["client"].is_null(),"kind":if shell{"shell"}else{"agent"},"kindRu":if shell{"оболочка"}else{"агент"}});
         self.live.insert(
             id,
             Entry {

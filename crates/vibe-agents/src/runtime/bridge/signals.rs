@@ -12,14 +12,19 @@ pub(super) struct Signals {
     arbiter: Osc133Arbiter,
     last: Option<Instant>,
     serial: u64,
+    pocket_offloaded: bool,
 }
 impl Signals {
     pub(super) fn human(&mut self, now: Instant) {
         self.last = Some(now)
     }
+    pub(super) fn take_pocket_offloaded(&mut self) -> bool {
+        std::mem::replace(&mut self.pocket_offloaded, false)
+    }
 }
 impl Bridge {
     pub(super) fn drain_signals(&mut self, tick: bool) {
+        let mut settled = Vec::new();
         for (id, entry) in &mut self.live {
             let Some(session) = self.host.session(id) else {
                 continue;
@@ -45,11 +50,19 @@ impl Bridge {
                         }
                     }
                     Event::CustomOsc { code: 7501, body } => {
-                        frames.extend(crate::osc7501::parse(&body))
+                        let parsed = crate::osc7501::parse(&body);
+                        if parsed
+                            .iter()
+                            .any(|f| matches!(f, crate::osc7501::Frame::Prompt))
+                        {
+                            settled.push(id.clone());
+                        }
+                        frames.extend(parsed);
                     }
                     Event::ShellMark(mark) => {
                         if mark == vibe_mux::term::ShellMark::Prompt {
                             frames.push(crate::osc7501::Frame::Prompt);
+                            settled.push(id.clone());
                         }
                         let pane = Pane {
                             pty: id,
@@ -89,9 +102,22 @@ impl Bridge {
                 });
             }
         }
+        for id in settled {
+            self.clear_turn_stop(&id);
+        }
     }
     pub(super) fn signal_rpc(&mut self, method: &str, p: &Value) -> Result<Value, Code> {
         let id = p["id"].as_str().ok_or("invalid_argument")?;
+        if let Some(root) = self.receipts.clone() {
+            self.configure_transfer_store(&root)
+                .map_err(|_| "storage")?;
+        }
+        let live_title = self
+            .host
+            .session(id)
+            .and_then(|s| s.screen().lock().ok().map(|t| t.title().trim().to_owned()))
+            .filter(|s| !s.is_empty());
+        let host_label = self.rpc.source_id.clone().or_else(|| Some("local".into()));
         let entry = self.live.get_mut(id).ok_or("pty_missing")?;
 
         use crate::runtime::osc52::Policy;
@@ -123,10 +149,15 @@ impl Bridge {
         let mut result = Response::Silent;
         let mut denied = false;
         let mut allowed = false;
+        let mut personal = false;
         if let Some((at, w)) = write {
             signals.serial = signals.serial.wrapping_add(1);
             if let Some(last) = signals.last {
-                gate.human_send(clock(last));
+                let last_ms = clock(last);
+                gate.human_send(last_ms);
+                personal = clock(at)
+                    .checked_sub(last_ms)
+                    .is_some_and(|age| age <= 1000);
             }
             if now.duration_since(at).as_secs() < 60 {
                 result = gate.tick(clock(at), Some(&mut self.consent), [w]);
@@ -153,6 +184,22 @@ impl Bridge {
             .as_str()
             .filter(|s| !s.is_empty())
             .unwrap_or(id);
+        let terminal_title = live_title
+            .or_else(|| {
+                entry.row["name"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+            })
+            .or_else(|| {
+                entry.row["provider"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+            })
+            .unwrap_or_else(|| id.to_owned());
         let strip = gate.strip(
             clock(now),
             name,
@@ -161,20 +208,38 @@ impl Bridge {
         );
         let mut reply = json!({"allowedProvider":allowed,"denied":denied,"serial":signals.serial,"strip":strip,"blocked":matches!(result,Response::BlockedNotice)});
         if let Response::Capture(a) = result {
-            if a.text.len() > 64 * 1024 {
+            let origin = if personal {
+                "osc52-personal"
+            } else {
+                "osc52-spontaneous"
+            };
+            if a.text.len() > 65_536 {
+                let captured_at_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis() as u64;
+                let provenance = crate::transfer::Provenance {
+                    source_kind: crate::transfer::SourceKind::Output,
+                    agent_id: Some(id.to_owned()),
+                    host: host_label,
+                    terminal_title: Some(terminal_title),
+                    url: Some(origin.to_owned()),
+                    captured_at_ms,
+                    ..Default::default()
+                };
                 self.transfers
                     .pocket
-                    .capture(crate::transfer::Fragment::output(
-                        &a.text,
-                        None,
-                        Default::default(),
-                    ))
+                    .capture(crate::transfer::Fragment::output(&a.text, None, provenance))
                     .map_err(|_| "capture_failed")?;
+                signals.pocket_offloaded = true;
                 reply["pocket"] = json!(true);
+                reply["pocketRoute"] = json!("file");
+                reply["pocketOrigin"] = json!(origin);
                 return Ok(reply);
             }
             reply["text"] = json!(a.text);
             reply["primary"] = json!(a.primary);
+            reply["pocketOrigin"] = json!(origin);
         }
         Ok(reply)
     }

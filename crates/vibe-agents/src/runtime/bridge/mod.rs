@@ -30,9 +30,13 @@ struct Entry {
 }
 pub struct Bridge {
     service: Option<crate::AgentsService>,
+    started: Instant,
+    epoch_ms: u64,
     ticked: Instant,
     pub(super) receipts: Option<std::path::PathBuf>,
     transfers: transfers::Transfers,
+    stops: crate::delivery::holds::TurnStopRegister,
+    structured_transport: Option<delivery::StructuredTransport>,
     consent: super::osc52::Settings,
     rpc: Dispatcher,
     declined: bool,
@@ -51,7 +55,66 @@ impl Bridge {
         let mut service = crate::AgentsService::held(dir.into(), [])?;
         service.open()?;
         b.service = Some(service);
+        b.configure_transfer_store(dir)?;
         Ok(b)
+    }
+    pub fn set_structured_transport(
+        &mut self,
+        transport: impl FnMut(&str, &crate::delivery::Request) -> Result<(), crate::delivery::Refusal>
+        + Send
+        + 'static,
+    ) {
+        self.structured_transport = Some(Box::new(transport));
+    }
+    pub(super) fn now_ms(&self) -> u64 {
+        self.epoch_ms
+            .saturating_add(self.started.elapsed().as_millis() as u64)
+    }
+    pub(super) fn arm_turn_stop(&mut self, id: &str) {
+        let now = self.now_ms();
+        let rec = self
+            .service
+            .as_ref()
+            .and_then(|s| s.update(|e, _| e.get(&id.into()).cloned()).ok())
+            .flatten();
+        let service_turn = rec
+            .as_ref()
+            .and_then(|r| r.turn_id.as_ref())
+            .map(|t| t.0.clone());
+        let active_service_turn = rec
+            .as_ref()
+            .filter(|r| {
+                !r.ended
+                    && r.source.is_some()
+                    && !matches!(
+                        r.attention_state,
+                        crate::AttentionState::Idle
+                            | crate::AttentionState::Review
+                            | crate::AttentionState::Exited
+                            | crate::AttentionState::Failed
+                    )
+            })
+            .map(|r| {
+                r.turn_id
+                    .as_ref()
+                    .map_or_else(|| "active".into(), |t| t.0.clone())
+            });
+        let Some(entry) = self.live.get_mut(id) else {
+            return;
+        };
+        entry.mail.armed_service_turn = active_service_turn;
+        let turn = match service_turn {
+            Some(t) => format!("{}:{t}", entry.mail.turn_seq),
+            None => format!("turn-{}", entry.mail.turn_seq),
+        };
+        let _ = self.stops.arm(id, &turn, id, now);
+    }
+    pub(super) fn clear_turn_stop(&mut self, id: &str) {
+        let _ = self.stops.release(id, true);
+        if let Some(entry) = self.live.get_mut(id) {
+            entry.mail.armed_service_turn = None;
+            entry.mail.turn_seq = entry.mail.turn_seq.wrapping_add(1);
+        }
     }
     pub fn new(owner: &str, limit: Limit) -> io::Result<Self> {
         if let Some(msg) = limit.configuration_warning() {
@@ -134,18 +197,27 @@ impl Bridge {
         }
         rpc.gates.open(Phase::Accounts);
         rpc.gates.open(Phase::UnshownPlacement);
+        let started = Instant::now();
+        let epoch_ms = std::time::UNIX_EPOCH
+            .elapsed()
+            .unwrap_or_default()
+            .as_millis() as u64;
         Ok(Self {
             service: None,
-            ticked: Instant::now(),
+            started,
+            epoch_ms,
+            ticked: started,
             receipts: None,
             transfers: Default::default(),
+            stops: Default::default(),
+            structured_transport: None,
             consent: Default::default(),
             rpc,
             declined: false,
             awake: Default::default(),
             power: Default::default(),
             finished: Default::default(),
-            host: Daemon::configured(Instant::now(), limit, crate::daemon::service::config()),
+            host: Daemon::configured(started, limit, crate::daemon::service::config()),
             live: BTreeMap::new(),
             sleeping: BTreeMap::new(),
             launch_session: spawn,
@@ -159,6 +231,7 @@ impl Bridge {
         }
         self.drain_signals(tick);
         self.host.reap();
+        let stops = &mut self.stops;
         self.live.retain(|id, item| {
             if self.host.session(id).is_some() {
                 true
@@ -183,6 +256,7 @@ impl Bridge {
                         return true;
                     }
                 }
+                let _ = stops.retire(id);
                 item.mail.rescue(id, &mut self.transfers.pocket);
                 self.rpc.tokens.revoke(&item.token);
                 if self.finished.len() >= 256 {
@@ -200,6 +274,7 @@ impl Bridge {
             }
             let _ = service.deliveries();
         }
+        self.flush_service_deliveries();
         self.update_power();
     }
     fn working(&self) -> bool {

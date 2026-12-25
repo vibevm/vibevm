@@ -193,3 +193,20 @@ fn win32_paste_overrides_bracketed_mode() {
     t.feed(b"\x1b[?2004h\x1b[?9001h");
     assert_eq!(t.paste("a\nb").concat(), b"a\x1b\rb");
 }
+
+#[test]
+fn large_osc52_payload_streams_through_terminal_parser() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let mut t = Terminal::new(80, 24, 0);
+    let payload = "Карман-payload\n".repeat(5000);
+    assert!(payload.len() > 65_536);
+    let seq = format!("\x1b]52;c;{}\x07", STANDARD.encode(&payload));
+    assert!(t.feed(seq.as_bytes()).is_empty());
+    assert_eq!(
+        t.events().collect::<Vec<_>>(),
+        [Event::Osc52(Osc52Write {
+            selections: "c".into(),
+            text: payload,
+        })]
+    );
+}
