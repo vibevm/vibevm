@@ -41,16 +41,20 @@ pub(crate) fn draw_live(
         return;
     }
     buf.set_style(area, app.theme.panel());
-    let [status, body, footer] = Layout::vertical([
-        Constraint::Length(1),
-        Constraint::Min(0),
-        Constraint::Length(1),
-    ])
-    .areas(area);
+    if let Some(page) = app.agent_page() {
+        super::agents_render::draw(area, buf, app, page, hits);
+    } else {
+        let [status, body, footer] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Min(0),
+            Constraint::Length(1),
+        ])
+        .areas(area);
 
-    render_status(status, buf, app);
-    render_body(body, buf, app, hits);
-    render_footer(footer, buf, app, hits, label);
+        render_status(status, buf, app);
+        render_body(body, buf, app, hits);
+        render_footer(footer, buf, app, hits, label);
+    }
     if let Some(choice) = app.unsaved_choice() {
         hits.block(area);
         render_unsaved(area, buf, app, choice, hits);
@@ -71,6 +75,95 @@ pub(crate) fn draw_live(
 
 /// The status line: the surface title + the active session context (project /
 /// user-machine only) + the leaf-page count.
+pub(super) fn agent_footer(r: Rect, b: &mut Buffer, app: &PrefsApp, title: &str) {
+    use crate::commands::tree::tui::theme::Role;
+    let (t, l) = (&app.theme, app.lang);
+    let compact = r.width < 90;
+    let (name, hint, style) = if app.agents.reset_confirm.is_some() {
+        (
+            l.tr("Confirmation", "Подтверждение"),
+            l.tr(
+                "dangerous action — Cancel focused by default",
+                "опасное действие — фокус по умолчанию на «Отмена»",
+            ),
+            t.role_fg(Role::Love),
+        )
+    } else {
+        let hint = if app.agents.edit.is_some() {
+            l.tr(
+                "Enter — apply · Esc — cancel",
+                "Enter — принять · Esc — отмена",
+            )
+        } else if !app.form_focused {
+            l.tr(
+                "↑↓ — page · Tab — settings",
+                "↑↓ — страница · Tab — настройки",
+            )
+        } else if compact {
+            l.tr(
+                "↑↓ field · ←→ value · Tab pages",
+                "↑↓ поле · ←→ значение · Tab страницы",
+            )
+        } else {
+            l.tr(
+                "↑↓ — setting · ←→ — value · Enter — edit · Tab — pages · / — find",
+                "↑↓ — настройка · ←→ — значение · Enter — изменить · Tab — к страницам · / — найти",
+            )
+        };
+        (title, hint, t.settings_accent())
+    };
+    let count = app.agents.dirty;
+    let status = if count == 0 {
+        l.tr("no unsaved changes", "несохранённых изменений нет")
+            .to_owned()
+    } else {
+        format!(
+            "{}: {count} · F2 — {}",
+            l.tr("unsaved changes", "изменено и не сохранено"),
+            l.tr("save", "сохранить")
+        )
+    };
+    let status = if compact && count > 0 {
+        status
+    } else {
+        format!(
+            "0 {} ▸ {} ▸ {title} · {status}",
+            l.tr("Settings", "Настройки"),
+            l.tr("Agents", "Агенты")
+        )
+    };
+    super::agents_render::show(
+        b,
+        r,
+        r.height - 3,
+        Line::from(vec![
+            Span::styled(format!("{name}: "), style),
+            Span::styled(hint, t.role_fg(Role::Subtext)),
+        ]),
+        t,
+    );
+    super::agents_render::show(
+        b,
+        r,
+        r.height - 2,
+        Line::styled(
+            app.flash.clone().unwrap_or(status),
+            t.role_fg(Role::Subtext),
+        ),
+        t,
+    );
+    use crate::commands::tree::tui::ui::editor_chrome::draw_agents_fkeys;
+    let keys = [
+        ("F1", l.tr("Search", "Поиск")),
+        ("F2", l.tr("Save", "Сохранить")),
+        ("F3", l.tr("Reset", "Сброс")),
+        ("F5", l.tr("Layer", "Слой")),
+        ("F7", l.tr("Find", "Найти")),
+        ("F9", l.tr("Ribbon", "Лента")),
+        ("F10", l.tr("Exit", "Выход")),
+    ];
+    draw_agents_fkeys(Rect::new(r.x, r.bottom() - 1, r.width, 1), &keys, t, b);
+}
 fn render_status(area: Rect, buf: &mut Buffer, app: &PrefsApp) {
     if area.width == 0 {
         return;

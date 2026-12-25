@@ -1,0 +1,292 @@
+#![deny(unsafe_code)]
+use super::{
+    input, render,
+    settings_agents_pages::PAGES,
+    state::{PrefsApp, PrefsCtx},
+};
+use crate::commands::{
+    tg_i18n::UiLang::{self, *},
+    tree::tui::{
+        theme::{PaletteName, Role, Theme, Tier},
+        ui::hit_map::HitMap,
+    },
+};
+use ratatui_core::{
+    buffer::Buffer,
+    layout::Rect,
+    style::{Color, Modifier},
+    text::{Line, Span},
+};
+use ratatui_crossterm::crossterm::event::{Event, KeyCode as K, KeyEvent, KeyModifiers};
+use vibe_settings::{loader::LayeredRaw, resolver::resolve, schema::Schema};
+fn fixture(page: usize, l: UiLang, tier: Tier) -> PrefsApp {
+    let schema = Schema::new();
+    let prefs = resolve(
+        LayeredRaw::default(),
+        &schema,
+        Default::default(),
+        Default::default(),
+    );
+    let mut app = PrefsApp::new(prefs, schema, PrefsCtx::new(true));
+    app.lang = l;
+    app.theme = Theme::new(PaletteName::MisanthropicDark, tier);
+    app.folded = app
+        .rows
+        .iter()
+        .filter(|r| r.is_group && r.id != super::settings::GROUP_AGENTS)
+        .map(|r| r.id.clone())
+        .collect();
+    app.rebuild();
+    assert!(app.select_search_target(&format!("vibe.prefs.agents.{}", PAGES[page].0), None));
+    let mut live = crate::commands::workspace_tui::agents_stage::settings::Settings::default();
+    live.shell.clear();
+    live.args = "-l".into();
+    live.separators = l.tr("space ()[]{}'\",;:", "пробел ()[]{}'\",;:").into();
+    live.appearance.blink = true;
+    for (id, names, date) in [
+        (
+            "claude",
+            "auth-retry, docs-fix",
+            l.tr("Dec 24 14:02", "24 дек 14:02"),
+        ),
+        ("codex", "ui-polish", l.tr("Dec 25 09:40", "25 дек 09:40")),
+    ] {
+        live.grants.insert(id.into());
+        app.agents
+            .details
+            .insert(id.into(), (names.into(), date.into()));
+    }
+    app.agents.sync(&live);
+    app.agents.default_shell = "/bin/zsh".into();
+    app.agents.selected[2] = 2;
+    app
+}
+fn key(app: &mut PrefsApp, k: K) {
+    let _ = input::handle(&Event::Key(KeyEvent::new(k, KeyModifiers::NONE)), app).unwrap();
+}
+fn frame(app: &mut PrefsApp, w: u16, h: u16) -> Buffer {
+    let (t, l) = (&app.theme, app.lang);
+    let mut b = Buffer::empty(Rect::new(0, 0, w, h));
+    b.set_style(b.area, t.base());
+    let (_, en, ru) = PAGES[app.agent_page().unwrap()];
+    let sep = if t.tier() == Tier::T0 { " > " } else { " ▸ " };
+    let title = [
+        " vibevm",
+        l.tr("Settings", "Настройки"),
+        l.tr("Agents", "Агенты"),
+        l.tr(en, ru),
+    ]
+    .join(sep);
+    b.set_stringn(0, 0, title, w as usize, t.text());
+    if w >= 100 {
+        let right = l.tr(
+            "F1 Search  ? Help  F11 Full screen",
+            "F1 Поиск  ? Справка  F11 Весь экран",
+        );
+        b.set_string(w - right.chars().count() as u16 - 1, 0, right, t.dim());
+    }
+    b.set_style(Rect::new(0, 1, w, 1), t.surface_band());
+    let mut line = Line::default();
+    for (i, label) in l
+        .tr(
+            "Agents|Files|Commit|Log|Worktrees|Tree|Repo|Network|Projects|Settings",
+            "Агенты|Файлы|Коммит|Журнал|Рабочие деревья|Дерево|Репо|Сеть|Проекты|Настройки",
+        )
+        .split('|')
+        .enumerate()
+    {
+        if w < 100 && (2..9).contains(&i) {
+            continue;
+        }
+        let style = match i {
+            0 => t.role_fg(Role::Iris),
+            1..=4 => t.role_fg(Role::Foam),
+            9 => t.settings_pill(),
+            _ => t.role_fg(Role::Gold),
+        };
+        line.push_span(Span::styled(format!("{} {label}", (i + 1) % 10), style));
+        line.push_span(Span::raw(if [0, 4, 7, 8].contains(&i) {
+            if tier_ascii(t) { " | " } else { " │ " }
+        } else {
+            "  "
+        }));
+    }
+    b.set_line(0, 1, &line, w);
+    render::draw_live(
+        Rect::new(0, 2, w, h - 2),
+        &mut b,
+        app,
+        &mut HitMap::default(),
+        &|_, k| k.into(),
+    );
+    b
+}
+fn tier_ascii(t: &Theme) -> bool {
+    t.tier() == Tier::T0
+}
+fn text(app: &mut PrefsApp, w: u16, h: u16) -> String {
+    frame(app, w, h)
+        .content()
+        .chunks(w as usize)
+        .map(|r| r.iter().map(|c| c.symbol()).collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+#[test]
+fn all_pages_in_both_languages() {
+    for (i, (_, en, ru)) in PAGES.iter().enumerate() {
+        for l in [En, Ru] {
+            let mut app = fixture(i, l, Tier::T3);
+            assert_eq!(
+                app.rows
+                    .iter()
+                    .filter(|r| r.id.starts_with("vibe.prefs.agents."))
+                    .count(),
+                9
+            );
+            for (w, h) in [(120, 36), (64, 24)] {
+                let s = text(&mut app, w, h);
+                assert!(s.contains(l.tr(en, ru)) && s.contains("L1"), "{s}");
+            }
+        }
+    }
+}
+#[test]
+fn reset_is_default_cancel_and_disabled_after_revocation() {
+    let mut a = fixture(3, Ru, Tier::T3);
+    key(&mut a, K::End);
+    for cancel in [K::Enter, K::Esc] {
+        key(&mut a, K::Enter);
+        assert!(a.captures_keys());
+        assert!(text(&mut a, 120, 36).contains("Сбросить разрешения буфера"));
+        key(&mut a, cancel);
+        assert_eq!(a.agents.draft.grants.len(), 2);
+        assert!(!a.captures_keys())
+    }
+    for k in [K::Enter, K::Tab, K::Enter] {
+        key(&mut a, k)
+    }
+    assert!(a.agents.draft.grants.is_empty());
+    assert!(a.has_unsaved_changes());
+    key(&mut a, K::Enter);
+    assert!(!a.captures_keys());
+    assert!(text(&mut a, 120, 36).contains("разрешений нет"));
+}
+#[test]
+fn terminal_scroll_and_edit() {
+    let mut a = fixture(2, Ru, Tier::T3);
+    let s = text(&mut a, 120, 36);
+    assert!(
+        s.contains("▼ ниже ещё 3: история команд, звонок, переносы строк"),
+        "{s}"
+    );
+    key(&mut a, K::PageDown);
+    let s = text(&mut a, 120, 36);
+    assert!(
+        s.lines()
+            .any(|r| r.contains("История команд") && r.contains("да")),
+        "{s}"
+    );
+    key(&mut a, K::End);
+    assert!(text(&mut a, 64, 24).contains("Переносы строк"));
+}
+#[test]
+fn limits_and_power() {
+    let mut a = fixture(5, Ru, Tier::T3);
+    let s = text(&mut a, 120, 36);
+    assert!(s.contains("4096") && s.contains("Мин. 1"));
+    for k in [K::Enter, K::Char('4'), K::Enter] {
+        key(&mut a, k)
+    }
+    assert_eq!(a.agents.draft.limit, 4);
+    let mut a = fixture(6, Ru, Tier::T3);
+    for (w, h) in [(120, 36), (64, 24)] {
+        let s = text(&mut a, w, h);
+        for label in [
+            "не давать уснуть",
+            "только пока работают агенты",
+            "не мешать",
+            "Не выключать экран",
+        ] {
+            assert!(s.contains(label), "{s}");
+        }
+    }
+    for i in [2, 1, 0] {
+        key(&mut a, K::Right);
+        assert_eq!(a.agents.draft.awake, i)
+    }
+    key(&mut a, K::Down);
+    key(&mut a, K::Enter);
+    assert!(a.agents.draft.screen);
+}
+fn ansi(b: &Buffer) -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    for row in b.content().chunks(b.area.width as usize) {
+        let mut prev = None;
+        for cell in row {
+            let style = cell.style();
+            if prev != Some(style) {
+                out.push_str("\x1b[0");
+                for (code, color) in [(38, cell.fg), (48, cell.bg)] {
+                    match color {
+                        Color::Indexed(i) => write!(out, ";{code};5;{i}").unwrap(),
+                        c if c.to_string().starts_with('#') => {
+                            let s = c.to_string();
+                            let rgb = u32::from_str_radix(&s[1..], 16).unwrap();
+                            write!(
+                                out,
+                                ";{code};2;{};{};{}",
+                                rgb / 65536,
+                                rgb / 256 % 256,
+                                rgb % 256
+                            )
+                            .unwrap()
+                        }
+                        _ => {}
+                    }
+                }
+                if cell.modifier.contains(Modifier::BOLD) {
+                    out.push_str(";1")
+                }
+                out.push('m');
+                prev = Some(style)
+            }
+            out.push_str(cell.symbol())
+        }
+        out.push_str("\x1b[0m\n")
+    }
+    out
+}
+#[test]
+fn export_frames() {
+    let Some(dir) = std::env::var_os("VIS1_FRAMES_DIR") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (l, t, w, h) in [
+        (Ru, Tier::T3, 120, 36),
+        (En, Tier::T3, 120, 36),
+        (Ru, Tier::T0, 120, 36),
+        (Ru, Tier::T3, 64, 24),
+    ] {
+        for (name, page) in [
+            ("06-settings-delivery", 3),
+            ("07-settings-reset-confirm", 3),
+            ("12-settings-terminal", 2),
+        ] {
+            let mut a = fixture(page, l, t);
+            if name.starts_with("07") {
+                key(&mut a, K::End);
+                key(&mut a, K::Enter)
+            }
+            let b = frame(&mut a, w, h);
+            std::fs::write(
+                dir.join(format!("{name}-{}-{t:?}-{w}x{h}.ansi", l.tr("en", "ru"))),
+                ansi(&b),
+            )
+            .unwrap();
+        }
+    }
+}

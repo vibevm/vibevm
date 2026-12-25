@@ -63,6 +63,12 @@ pub fn handle(event: &Event, app: &mut PrefsApp) -> Result<Control<super::AppEve
         }
         return Ok(Control::Unchanged);
     }
+    if app.search.is_none()
+        && app.lint.is_none()
+        && let Some(control) = app.agent_input(event)
+    {
+        return Ok(control);
+    }
     if is_press_fkey(event, 5) && app.lint.is_none() && app.search.is_none() {
         app.open_lint();
         return Ok(Control::Changed);

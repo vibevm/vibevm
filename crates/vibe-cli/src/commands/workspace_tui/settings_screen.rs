@@ -33,6 +33,9 @@ pub(super) fn activate(app: &mut WorkspaceApp) -> Result<()> {
     } else if let Some(settings) = &mut app.settings {
         settings.refresh_inventory();
     }
+    if let Some(settings) = &mut app.settings {
+        settings.agents.sync(&app.roster.pult.stage.settings);
+    }
     Ok(())
 }
 
@@ -49,16 +52,6 @@ pub(super) fn open_external_diff_setting(app: &mut WorkspaceApp) -> Result<()> {
 
 pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEvent>> {
     use ratatui_crossterm::crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
-    if !app.is_selector()
-        && matches!(event,Event::Key(k) if k.kind==KeyEventKind::Press && k.code==KeyCode::Char('a') && k.modifiers==KeyModifiers::ALT)
-        && app
-            .settings
-            .as_ref()
-            .is_some_and(|s| !s.captures_keys() && !s.has_unsaved_changes())
-    {
-        app.open_agent_settings();
-        return Ok(Control::Changed);
-    }
     let keyboard = app.local_action(event, "settings.keyboard");
     if app.settings.as_ref().is_some_and(|s| {
         s.form_focused
@@ -82,7 +75,12 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
         return Ok(app.inspection_only());
     }
     let mapped;
-    let event = if !super::shell_dispatch::captures(app) {
+    let native_key = app.settings.as_ref().is_some_and(|s| {
+        s.open_page
+            .as_deref()
+            .is_some_and(|id| id.starts_with("vibe.prefs.agents."))
+    }) && matches!(event,Event::Key(k) if k.modifiers.is_empty() && matches!(k.code,KeyCode::F(1|2|3|5|7|10)|KeyCode::PageUp|KeyCode::PageDown|KeyCode::Home|KeyCode::End));
+    let event = if !native_key && !super::shell_dispatch::captures(app) {
         let Some(local) = app.local_event(event, "settings") else {
             return Ok(Control::Continue);
         };
@@ -125,6 +123,7 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
     let previous_mode = git_mode(settings);
     let dirty = settings.has_unsaved_changes();
     let result = tui::input::handle(event, settings)?;
+    settings.agents.flush(&mut app.roster.pult.stage.settings);
     let saved = dirty && !settings.has_unsaved_changes();
     // Clearing a repository override applies immediately, without a dirty draft.
     if previous_mode.is_some() && (saved || previous_mode != git_mode(settings)) {
@@ -178,6 +177,37 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
     })
 }
 
+#[test]
+fn native_agent_settings_save_and_revoke() -> Result<()> {
+    use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyEvent, KeyModifiers};
+    let root = tempfile::tempdir()?;
+    let mut app = WorkspaceApp::new(Screen::Settings, None, root.path().into(), None, true);
+    app.roster
+        .pult
+        .stage
+        .settings
+        .grants
+        .insert("claude".into());
+    activate(&mut app)?;
+    assert!(
+        app.settings
+            .as_mut()
+            .unwrap()
+            .select_search_target("vibe.prefs.agents.delivery", None)
+    );
+    let press =
+        |app: &mut WorkspaceApp, k| handle(&Event::Key(KeyEvent::new(k, KeyModifiers::NONE)), app);
+    let _ = press(&mut app, K::Right)?;
+    assert!(app.settings.as_ref().unwrap().has_unsaved_changes());
+    assert_eq!(app.roster.pult.stage.settings.threshold, 32768);
+    let _ = press(&mut app, K::F(2))?;
+    assert_eq!(app.roster.pult.stage.settings.threshold, 65536);
+    for k in [K::End, K::Enter, K::Tab, K::Enter] {
+        let _ = press(&mut app, k)?;
+    }
+    assert!(app.roster.pult.stage.settings.grants.is_empty());
+    Ok(())
+}
 #[test]
 fn workspace_root_escape_stays_and_q_quits() -> Result<()> {
     use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};

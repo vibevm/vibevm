@@ -81,7 +81,7 @@ pub(crate) mod system;
 
 #[allow(unused_imports)]
 pub(crate) use self::{
-    danger_modal::{DangerModal, DangerModalState, DangerOutcome},
+    danger_modal::{DangerModal, DangerModalState, DangerOutcome, DangerRow},
     markdown_editor::{
         EditorOutcome, EditorWidthMode, MarkdownEditor, MarkdownEditorConfig, PreviewMode,
     },

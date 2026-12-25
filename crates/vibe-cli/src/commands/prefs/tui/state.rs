@@ -58,6 +58,7 @@ pub struct PrefsApp {
     pub theme: Theme,
     pub lang: crate::commands::tg_i18n::UiLang,
     pub flash: Option<String>,
+    pub(crate) agents: super::agents_pages_state::AgentsPagesState,
     pub form_focused: bool,
     dialog: Option<(bool, usize)>,
 
@@ -112,6 +113,7 @@ impl PrefsApp {
         let mut app = PrefsApp {
             lang: editing::language(&prefs),
             flash: None,
+            agents: Default::default(),
             form_focused: false,
             dialog: None,
             prefs,
@@ -252,7 +254,11 @@ impl PrefsApp {
         if changed {
             self.refresh_inventory();
         }
-        self.form = self.take_or_build_body(id);
+        self.form = if self.agent_page().is_some() {
+            None
+        } else {
+            self.take_or_build_body(id)
+        };
     }
 
     /// Read local inventory only on navigation, never during frame rendering.
