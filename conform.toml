@@ -286,6 +286,10 @@ unit = "vibe-exe-runner"
 reason = "minimal std-only native stub with zero external deps including specmark, reads ambient PATH/args, compiled by vibe-exe-runner-kit/build.rs"
 
 [[rust.exempt]]
+unit = "vibemux"
+reason = "campaign/vibemux-2026-12 compositor and client scaffold; Wave-2 specmark drain before entering gated"
+
+[[rust.exempt]]
 unit = "vibe-mux"
 reason = "campaign/vibemux-2026-12 wave-1 multiplexer core; carries 5 ambient env sites and partial specmark coverage, drains into gated in wave 2 after PROP-M01 anchors stabilize"
 

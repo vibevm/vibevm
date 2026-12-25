@@ -8046,6 +8046,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "vibemux"
+version = "1.0.16"
+dependencies = [
+ "assert_cmd",
+ "clap",
+ "ratatui-core",
+ "ratatui-crossterm",
+ "ratatui-widgets",
+ "serde",
+ "serde_json",
+ "syn 2.0.117",
+ "tempfile",
+ "unicode-width",
+ "vibe-actions",
+ "vibe-app",
+ "vibe-mux",
+ "vibe-settings",
+ "vibe-tui-kit",
+ "walkdir",
+]
+
+[[package]]
 name = "vsimd"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
