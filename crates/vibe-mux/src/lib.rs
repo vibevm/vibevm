@@ -7,6 +7,7 @@ pub mod links;
 pub mod panes;
 pub mod search;
 pub mod term;
+pub mod wm;
 pub use ipc::MuxPaths;
 use std::{
     fs, io,
