@@ -19,8 +19,23 @@ pub trait Assertion: Send {
     fn held(&mut self) -> bool;
 }
 #[derive(Default)]
-pub struct Awake(Option<(bool, Box<dyn Assertion>)>);
+pub struct Awake {
+    assertion: Option<(bool, Box<dyn Assertion>)>,
+    runs: std::collections::BTreeSet<String>,
+}
 impl Awake {
+    pub fn handle_count(&self) -> usize {
+        self.runs.len()
+    }
+    pub fn sync_runs(
+        &mut self,
+        runs: std::collections::BTreeSet<String>,
+        p: &Power,
+        start: impl FnOnce(bool) -> io::Result<Box<dyn Assertion>>,
+    ) -> io::Result<()> {
+        self.runs = runs;
+        self.reconcile(p, !self.runs.is_empty(), start)
+    }
     pub fn reconcile(
         &mut self,
         p: &Power,
@@ -28,21 +43,21 @@ impl Awake {
         start: impl FnOnce(bool) -> io::Result<Box<dyn Assertion>>,
     ) -> io::Result<()> {
         if p.team_block || p.mode == Mode::Off || p.mode == Mode::WhileWorking && !working {
-            self.0 = None;
+            self.assertion = None;
             return Ok(());
         }
         if !self
-            .0
+            .assertion
             .as_mut()
             .is_some_and(|(display, h)| *display == p.prevent_display_sleep && h.held())
         {
-            self.0 = None;
-            self.0 = Some((p.prevent_display_sleep, start(p.prevent_display_sleep)?));
+            self.assertion = None;
+            self.assertion = Some((p.prevent_display_sleep, start(p.prevent_display_sleep)?));
         }
         Ok(())
     }
     pub fn badge(&mut self, en: bool) -> Option<&'static str> {
-        self.0
+        self.assertion
             .as_mut()?
             .1
             .held()

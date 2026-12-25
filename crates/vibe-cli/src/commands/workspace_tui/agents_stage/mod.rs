@@ -86,6 +86,7 @@ pub enum Request {
     OpenImage(Target, u16, i32),
     Refresh,
     SaveSettings,
+    PauseAutomation(String),
     ResumeAutomation,
     Batch(Vec<Target>, bool),
     Quit(Vec<Target>),
@@ -125,6 +126,8 @@ pub struct Stage {
     pub status: String,
     pub rail_height: u16,
     pub paused: Option<String>,
+    pub paused_pending: usize,
+    pub confirm_resume: bool,
     pub notices: Vec<String>,
     pub used: usize,
     pub settings_resume: Vec<String>,
@@ -366,7 +369,41 @@ impl Stage {
         });
         self.dialog = Some(Dialog::recent(ids, index, self))
     }
+    pub fn pause_line(&self) -> String {
+        if self.confirm_resume {
+            let n = self.paused_pending;
+            return if self.ru {
+                format!(
+                    "Возобновить автоматизации? Запустится {n} ожидающих · Enter — да · Esc — отмена"
+                )
+            } else {
+                format!("Resume automations? {n} pending will start · Enter — yes · Esc — cancel")
+            };
+        }
+        let Some(reason) = &self.paused else {
+            return String::new();
+        };
+        let reason = match (reason.as_str(), self.ru) {
+            ("pressure", true) => "нагрузка",
+            ("manual", true) => "вручную",
+            ("manual", false) => "manual",
+            ("low_memory" | "нехватка памяти", true) => "не хватает памяти",
+            ("pressure" | "low_memory" | "low memory", false) => "low memory",
+            ("unclean" | "unclean_shutdown", true) => "аварийное завершение работы",
+            ("unclean" | "unclean_shutdown", false) => "unexpected shutdown",
+            (_, true) => "нужна проверка",
+            (_, false) => "review required",
+        };
+        if self.ru {
+            format!("Автоматика на паузе: {reason} · К — возобновить")
+        } else {
+            format!("Automation paused: {reason} · R — resume")
+        }
+    }
     pub fn status_line(&self) -> String {
+        if self.confirm_resume {
+            return self.pause_line();
+        }
         if !self.agent
             && !self.layout.rail
             && let Some((_, _, full)) = self
@@ -419,22 +456,8 @@ impl Stage {
                 w.replace("терминалы", "terminals")
             })
         }
-        if let Some(reason) = &self.paused {
-            let reason = match (reason.as_str(), self.ru) {
-                ("pressure" | "low_memory" | "нехватка памяти", true) => {
-                    "не хватает памяти"
-                }
-                ("pressure" | "low_memory" | "low memory", false) => "low memory",
-                ("unclean" | "unclean_shutdown", true) => "аварийное завершение работы",
-                ("unclean" | "unclean_shutdown", false) => "unexpected shutdown",
-                (_, true) => "нужна проверка",
-                (_, false) => "review required",
-            };
-            segments.push(if self.ru {
-                format!("Автоматика на паузе: {reason} · Продолжить")
-            } else {
-                format!("Automation paused: {reason} · Resume")
-            })
+        if self.paused.is_some() {
+            segments.push(self.pause_line());
         }
         segments.extend(self.notices.clone());
         segments.retain(|s| !s.is_empty());

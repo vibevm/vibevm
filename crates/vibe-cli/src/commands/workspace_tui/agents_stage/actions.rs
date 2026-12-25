@@ -41,13 +41,21 @@ impl Stage {
                 }
                 d.add(tr("Equalize", "Выровнять"), Item::Action("stage.equalize"));
                 if self.paused.is_some() {
-                    d.add(tr("Resume", "Продолжить"), Item::Action("resume"))
+                    d.add(tr("Resume", "Возобновить"), Item::Action("resume"))
+                } else {
+                    d.add(
+                        tr("Pause automations", "Приостановить автоматизации"),
+                        Item::Action("pause"),
+                    )
                 }
                 self.dialog = Some(d);
                 self.activated = true
             }
             "quit.stop" => self.quit_prompt(),
-            "resume" => self.requests.push_back(Request::ResumeAutomation),
+            "resume" => self.confirm_resume = self.paused.is_some(),
+            "pause" => self
+                .requests
+                .push_back(Request::PauseAutomation("manual".into())),
             "stage.pane.shrink" => self.layout.resize(-0.02),
             "stage.pane.grow" => self.layout.resize(0.02),
             "stage.equalize" => self.layout.equalize(),

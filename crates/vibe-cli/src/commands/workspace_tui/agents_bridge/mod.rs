@@ -145,7 +145,7 @@ impl Roster {
                     area.x,
                     area.bottom() - 3,
                     display_text(
-                        &format!("R · {}", st.status_line()),
+                        &st.pause_line(),
                         theme.tier() == crate::commands::tree::tui::theme::Tier::T0,
                         lang,
                     ),
@@ -522,3 +522,7 @@ pub(super) struct Provider {
 }
 mod labels;
 use labels::*;
+
+#[cfg(test)]
+#[path = "../w10_c1_frames_a.rs"]
+mod w10_c1_frames_a;

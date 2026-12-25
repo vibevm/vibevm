@@ -17,6 +17,22 @@ impl WorkspaceApp {
         &mut self,
         event: &Event,
     ) -> Option<Control<AppEvent>> {
+        if self.active == Screen::Agents && self.roster.pult.stage.confirm_resume {
+            let stage = &mut self.roster.pult.stage;
+            if let Event::Key(k) = event
+                && k.kind == KeyEventKind::Press
+            {
+                match k.code {
+                    K::Enter if k.modifiers.is_empty() && stage.paused.is_some() => {
+                        stage.confirm_resume = false;
+                        stage.requests.push_back(Request::ResumeAutomation);
+                    }
+                    K::Esc | K::Char('n' | 'N' | 'т' | 'Т') => stage.confirm_resume = false,
+                    _ => {}
+                }
+            }
+            return Some(Control::Changed);
+        }
         if self.active == Screen::Agents
             && self.roster.inbox_active
             && self.roster.pult.stage.paused.is_some()
@@ -24,11 +40,7 @@ impl WorkspaceApp {
             && !self.is_selector()
             && matches!(event,Event::Key(k) if matches!(k.code,K::Char('r'|'R'|'к'|'К')) && (k.modifiers-M::SHIFT).is_empty() && k.kind==KeyEventKind::Press)
         {
-            self.roster
-                .pult
-                .stage
-                .requests
-                .push_back(Request::ResumeAutomation);
+            self.roster.pult.stage.action("resume", None);
             return Some(Control::Changed);
         }
         if self.active != Screen::Agents

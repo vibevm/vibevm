@@ -40,6 +40,7 @@ pub struct Bridge {
     consent: super::osc52::Settings,
     rpc: Dispatcher,
     declined: bool,
+    pending: std::collections::VecDeque<Value>,
     awake: Awake,
     power: Power,
     finished: BTreeMap<String, Value>,
@@ -147,6 +148,7 @@ impl Bridge {
             "vibe.limit.set",
             "service.shutdown",
             "service.handover",
+            "automation.pause",
             "automation.resume",
             "pty.open",
             "pty.paste",
@@ -214,6 +216,7 @@ impl Bridge {
             consent: Default::default(),
             rpc,
             declined: false,
+            pending: Default::default(),
             awake: Default::default(),
             power: Default::default(),
             finished: Default::default(),
@@ -231,6 +234,8 @@ impl Bridge {
         let tick = allow_tick && self.ticked.elapsed().as_secs() >= 1;
         if tick {
             self.ticked = Instant::now();
+            self.host.sample(self.ticked, self.live.len() as u64);
+            self.start_pending();
         }
         self.drain_signals(tick);
         self.host.reap();
@@ -282,6 +287,21 @@ impl Bridge {
             self.update_power();
         }
     }
+    fn start_pending(&mut self) {
+        while self.host.admission.paused().is_none()
+            && let Some(p) = self.pending.pop_front()
+        {
+            match self.launch(&p) {
+                Ok(v) if v["deferred"] == true => {
+                    self.pending.push_front(p);
+                    break;
+                }
+                Err(code) => eprintln!("queued automation: {code}"),
+                _ => {}
+            }
+        }
+    }
+    #[cfg(test)]
     fn working(&self) -> bool {
         self.service.as_ref().is_some_and(|s| {
             self.live
@@ -290,9 +310,19 @@ impl Bridge {
         })
     }
     fn update_power(&mut self) {
+        let runs = self
+            .live
+            .iter()
+            .filter(|(id, e)| {
+                e.automated
+                    || e.row["kind"] == "agent"
+                        && self.service.as_ref().is_some_and(|s| s.working(id))
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
         let _ = self
             .awake
-            .reconcile(&self.power, self.working(), super::power::acquire);
+            .sync_runs(runs, &self.power, super::power::acquire);
     }
     pub fn dispatch(&mut self, r: Request) -> Value {
         let result = self.handle(&r);
@@ -346,6 +376,7 @@ impl Bridge {
                     Some(2) => Mode::Always,
                     _ => Mode::Off,
                 };
+                self.power.team_block = p["team_block"] == true;
                 self.power.prevent_display_sleep = p["display"] == true;
                 self.update_power();
                 Ok(json!({"badge":self.awake.badge(p["en"]==true)}))
@@ -364,7 +395,7 @@ impl Bridge {
                 Ok(json!({"ceiling":self.host.admission.limit.count}))
             }
             "service.health" => Ok(
-                json!({"running":true,"declined":self.declined,"pid":std::process::id(),"count":n,"ceiling":limit.count,"source":limit.source,"warning":limit.warning(n),"paused":self.host.admission.paused(),"recovery":"healthy"}),
+                json!({"running":true,"declined":self.declined,"pid":std::process::id(),"count":n,"ceiling":limit.count,"source":limit.source,"warning":limit.warning(n),"paused":self.host.admission.paused(),"pending":self.pending.len(),"badge":self.awake.badge(p["en"]==true),"recovery":"healthy"}),
             ),
             "service.shutdown" => {
                 if n != 0 {
@@ -377,8 +408,14 @@ impl Bridge {
                 self.declined = true;
                 Ok(json!({"accepted":false,"notice":DECLINED,"count":n}))
             }
+            "automation.pause" => {
+                self.host.pause(p["reason"].as_str().unwrap_or("manual"));
+                Ok(json!({"paused":self.host.admission.paused(),"pending":self.pending.len()}))
+            }
             "automation.resume" => {
-                Ok(json!({"previous":self.host.admission.resume(),"paused":false}))
+                let previous = self.host.admission.resume();
+                self.start_pending();
+                Ok(json!({"previous":previous,"paused":false,"pending":self.pending.len()}))
             }
             "pty.roster" => {
                 let mut rows = vec![];
@@ -395,6 +432,13 @@ impl Bridge {
                 }
                 rows.extend(self.sleeping.values().map(|s| s.row(p)));
                 Ok(json!(rows))
+            }
+            "pty.open" if p["automated"] == true && self.host.admission.paused().is_some() => {
+                if self.pending.len() >= 256 {
+                    return Err("queue_full");
+                }
+                self.pending.push_back(p.clone());
+                Ok(json!({"deferred":true,"queued":true,"pending":self.pending.len()}))
             }
             "pty.open" => self.launch(p),
             "pty.terminate" => {

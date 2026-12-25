@@ -92,7 +92,7 @@ impl Host {
         {
             self.limit_synced = true;
         }
-        let Ok(status) = request("service.health", json!({})) else {
+        let Ok(status) = request("service.health", json!({"en":self.en})) else {
             self.limit_synced = false;
             return false;
         };
@@ -127,14 +127,11 @@ impl Host {
         if let Some(msg) = status["notice"].as_str() {
             st.notices.push(msg.into());
         }
-        let settings = &st.settings;
-        if !cfg!(windows)
-            && let Ok(v) = request(
-                "power.reconcile",
-                json!({"mode":settings.awake,"display":settings.screen,"en":self.en}),
-            )
-            && let Some(b) = v["badge"].as_str()
-        {
+        st.paused_pending = status["pending"].as_u64().unwrap_or_default() as usize;
+        if st.paused.is_none() {
+            st.confirm_resume = false;
+        }
+        if let Some(b) = status["badge"].as_str() {
             st.notices.push(b.into());
         }
         let Ok(Value::Array(rows)) = request("pty.roster", json!({"roster":visible,"en":self.en}))

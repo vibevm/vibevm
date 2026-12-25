@@ -131,6 +131,12 @@ impl Host {
             .collect();
         Self::connect(app, en).map(Some)
     }
+    fn sync_power(&self, st: &super::agents_stage::Stage) {
+        let _ = request(
+            "power.reconcile",
+            json!({"mode":st.settings.awake,"display":st.settings.screen,"en":self.en}),
+        );
+    }
     pub(super) fn connect(app: &mut WorkspaceApp, en: bool) -> Result<Self> {
         let prefs = preferences::Preferences::open(app)?;
         app.roster.pult.stage.settings.normalize();
@@ -162,6 +168,7 @@ impl Host {
                 .search(None, None, "")
                 .map(|f| (f.text.clone(), f.provenance.clone()))
                 .collect();
+            host.sync_power(&app.roster.pult.stage);
             let _ = host.sync_karman(&mut app.roster.pult.stage);
             host.sync_presets(&mut app.roster.pult.stage, true);
         }

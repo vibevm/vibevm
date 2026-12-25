@@ -147,12 +147,19 @@ impl Host {
                 }
                 self.quit = true;
             }
+            Request::PauseAutomation(reason) => {
+                let result = request("automation.pause", json!({"reason":reason}))?;
+                st.paused = result["paused"].as_str().map(String::from);
+                st.paused_pending = result["pending"].as_u64().unwrap_or_default() as usize;
+            }
             Request::ResumeAutomation => {
                 request("automation.resume", json!({}))?;
                 st.paused = None;
+                st.paused_pending = 0;
             }
             Request::SaveSettings => {
                 self.prefs.save(&st.settings)?;
+                self.sync_power(st);
                 self.limit_synced =
                     request("vibe.limit.set", json!({"count": st.settings.limit})).is_ok();
                 let _ = self.sync_karman(st);
