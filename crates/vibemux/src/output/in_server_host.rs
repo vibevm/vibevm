@@ -193,7 +193,7 @@ pub(super) fn dispatch(
 ) -> crate::shell::host::ShellFrame {
     use crate::{
         compositor::{CompositorLayer, LayerSurface},
-        input::{InputRoute, KeyCode, KeyTable, ShellAction as A},
+        input::{InputRoute, KeyTable, ShellAction as A},
         shell::desktop::{dock, green_menu, resize_ui, slim_bar},
     };
     use ratatui_core::layout::Rect;
@@ -215,6 +215,9 @@ pub(super) fn dispatch(
         let mut mouse = super::terminal::pointer(bytes);
         let mut key =
             (!bytes.is_empty() && mouse.is_none()).then(|| super::terminal::decode(bytes));
+        if let Some((_, x, y)) = mouse {
+            views.pointer.hover = Some((x, y));
+        }
         views.open(opening);
         let pane = window.active_pane;
         let len = surfaces.get(&pane).map_or(0, |g| g.history.len());
@@ -237,6 +240,31 @@ pub(super) fn dispatch(
             out,
         );
 
+        let mut motion = (None, false);
+        if views.pointer.moving.is_some() {
+            mouse = None;
+            use crate::input::KeyCode as K;
+            motion = match bytes {
+                [27, b'[', b'1', b';', b'2', dir @ b'A'..=b'D'] => (
+                    Some([K::Up, K::Down, K::Right, K::Left][usize::from(*dir - b'A')]),
+                    true,
+                ),
+                _ => (key.map(|k| k.code), false),
+            };
+            key = None;
+        }
+        if !readonly
+            && !views.modal()
+            && state.green_menu.is_none()
+            && router.table() == KeyTable::Root
+            && let Some(k) = key
+        {
+            let script = views.desktop_key(k, m, window, pane);
+            if script.is_some() {
+                key = None;
+                out.script = script;
+            }
+        }
         if key.is_some_and(|k| {
             k.code == views.draft().leader.key().code
                 && k.modifiers == views.draft().leader.key().modifiers
@@ -276,62 +304,8 @@ pub(super) fn dispatch(
         if views.modal() && router.table() == KeyTable::Prefix {
             *router = InputRouter::new(views.draft().leader).with_tips(ribbon::key_tips(d.lang));
         }
-        let mut placement = None;
-        let mut fix = false;
-        if state.green_menu.is_some() {
-            use KeyCode::*;
-            let mut action_key = key.take().map(|k| k.code);
-            if let Some((0, x, y)) = mouse
-                && views.draft().mouse
-                && let Some(i) = green_menu::tile_at(d, x, y)
-            {
-                state.selected = i;
-                action_key = Some(Enter);
-                mouse = None;
-            }
-            match action_key {
-                Some(Esc) => state.green_menu = None,
-                Some(Down | Right) => {
-                    if green_menu::action(state.selected + 1).is_some() {
-                        state.selected += 1
-                    }
-                }
-                Some(Up | Left) => state.selected = state.selected.saturating_sub(1),
-                Some(Enter) => {
-                    use green_menu::Action::*;
-                    if let Some(action) = green_menu::action(state.selected) {
-                        match action {
-                            _ if readonly => views.local.blocked(),
-                            Zoom => views.action(A::ZoomPane, out),
-                            Full if !m.panes[&pane].floating => views.action(A::ZoomPane, out),
-                            Full => placement = Some(Z::Full),
-                            Left => placement = Some(Z::Left),
-                            Right => placement = Some(Z::Right),
-                            Top => placement = Some(Z::Top),
-                            Bottom => placement = Some(Z::Bottom),
-                            TopLeft => placement = Some(Z::TopLeft),
-                            TopRight => placement = Some(Z::TopRight),
-                            BottomLeft => placement = Some(Z::BottomLeft),
-                            BottomRight => placement = Some(Z::BottomRight),
-                            Close => views.action(A::KillPane, out),
-                            GridSlot => views.action(A::GridPicker, out),
-                            Minimize => views.action(A::Minimize(wid), out),
-                            ToggleFloating => views.action(A::ToggleFloating(wid), out),
-                            FixedSize => fix = true,
-                            MoveDesktop if session.links.len() > 1 => {
-                                let index =
-                                    session.links.iter().position(|l| l.window == wid).unwrap();
-                                let next = session.links[(index + 1) % session.links.len()].window;
-                                out.script = Some(format!("join-pane -s {pane} -t {next}"));
-                            }
-                            OwnDesktop | MoveDesktop => out.script = Some("break-pane".into()),
-                        }
-                    }
-                    state.green_menu = None;
-                }
-                _ => (),
-            }
-        }
+        let (placement, fix, start_move) =
+            views.green(state, m, sid, wid, d, &mut key, &mut mouse, out, readonly);
         views.pointer.layers.clear();
         views.pointer.ribbon.clear();
         let floating = m
@@ -391,22 +365,23 @@ pub(super) fn dispatch(
         } else if let Some((_, _, y)) = mouse {
             views.pointer.dock_revealed = y.saturating_add(1) >= d.height;
         }
-        if let Some(v) = dock::dock(
+        let previous_focus = views.pointer.dock_focus.take();
+        if let Some(mut v) = dock::dock_with_badges(
             rect,
             d.tier,
             d.lang,
             intention,
             dock_mode,
             views.pointer.dock_revealed,
-            |p| dock::DockItem {
-                icon: "□",
-                title: &m.panes[&vibe_mux::protocol::PaneId(p.0)].title,
-                activity: m
-                    .panes
-                    .get(&PaneId(p.0))
-                    .is_some_and(|p| p.activity || p.bell),
-            },
+            |p| dock::describe(&m.panes[&PaneId(p.0)]),
         ) {
+            if !readonly
+                && !views.modal()
+                && state.green_menu.is_none()
+                && views.pointer.moving.is_none()
+            {
+                views.pointer.dock_focus = v.focus(mouse, previous_focus, d.tier);
+            }
             views.pointer.layers.extend(v.hits);
             f.zones.bottom = v.surface.exclusive_zone.bottom;
             f.layers.push(v.surface);
@@ -446,6 +421,13 @@ pub(super) fn dispatch(
         );
         if !remote {
             views.pointer.project(&mut projection, area);
+        }
+        if !remote && !readonly {
+            views
+                .pointer
+                .keyboard_move(&mut projection, pane, start_move, motion.0, motion.1);
+        } else {
+            views.pointer.moving = None;
         }
         if let Some(event) = mouse
             && !readonly
@@ -544,11 +526,25 @@ pub(super) fn dispatch(
                     ..Default::default()
                 },
             ));
+            if let Some(selected) = views.pointer.submenu {
+                let names = session
+                    .links
+                    .iter()
+                    .map(|l| m.windows[&l.window].name.as_str())
+                    .collect::<Vec<_>>();
+                let current = session
+                    .links
+                    .iter()
+                    .position(|l| l.window == wid)
+                    .unwrap_or_default();
+                f.layers
+                    .push(green_menu::desktops(d, selected, current, &names));
+            }
         }
         let mut scene = if remote {
             compositor.compose(d.width, d.height, &[], &f.layers)
         } else {
-            super::views::panes(
+            views.live_panes(
                 d,
                 m,
                 window,
@@ -567,6 +563,9 @@ pub(super) fn dispatch(
             compositor,
             views.draft().reduce_motion,
         );
+        if let Some((_, r)) = views.pointer.moving {
+            crate::shell::desktop::chrome::moving(&mut scene, d, r);
+        }
         views.paint(d, m, id, surfaces, &mut scene, key, out, &projection);
         if readonly && out.script.take().is_some() {
             views.local.blocked();
@@ -583,3 +582,7 @@ pub(super) fn dispatch(
         }];
     })
 }
+
+#[cfg(test)]
+#[path = "c4_frames_b.rs"]
+mod c4_frames_b;

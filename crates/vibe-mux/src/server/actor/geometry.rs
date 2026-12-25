@@ -218,8 +218,15 @@ impl Actor {
         }
         for (&pid, child) in &mut self.children {
             let pane = self.state.panes.get_mut(&pid).unwrap();
-            if pane.pid.is_some() && child.pty.exited().unwrap_or(false) {
-                pane.pid = None;
+            if pane.pid.is_some() {
+                #[cfg(unix)]
+                let code = child.pty.exit_code().ok().flatten();
+                #[cfg(windows)]
+                let code = child.pty.try_wait().ok().flatten().map(|n| n as i32);
+                if let Some(code) = code {
+                    pane.exit_code = Some(code);
+                    pane.pid = None;
+                }
             }
             let Some(&target) = targets.get(&pid) else {
                 child.target = child.applied;

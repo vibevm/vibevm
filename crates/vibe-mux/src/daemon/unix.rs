@@ -234,6 +234,13 @@ impl Pty {
             ChildHandle::Adopted { pid, .. } => *pid,
         }
     }
+    pub(crate) fn exit_code(&mut self) -> io::Result<Option<i32>> {
+        use std::os::unix::process::ExitStatusExt;
+        Ok(self.child.direct()?.try_wait()?.map(|s| {
+            s.code()
+                .unwrap_or_else(|| 128 + s.signal().unwrap_or_default())
+        }))
+    }
     pub fn wait(&mut self) -> io::Result<ExitStatus> {
         let status = self.child.direct()?.wait()?;
         drop(self.wake.take());

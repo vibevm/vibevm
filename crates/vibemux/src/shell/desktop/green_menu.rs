@@ -29,6 +29,7 @@ pub enum Action {
     FixedSize,
     Minimize,
     MoveDesktop,
+    MoveKeyboard,
     Close,
 }
 use Action::*;
@@ -53,7 +54,7 @@ const TILES: [(Action, &str, &str, &str); 9] = [
     (BottomRight, "◲", "bottom right", "справа внизу"),
     (Full, "▣", "full desktop", "на весь стол"),
 ];
-const ITEMS: [(Action, &str, &str, &str, &str); 8] = [
+const ITEMS: [(Action, &str, &str, &str, &str); 9] = [
     (Zoom, "▣", "Fill desktop", "На весь стол", "Ctrl+B z"),
     (
         OwnDesktop,
@@ -73,6 +74,13 @@ const ITEMS: [(Action, &str, &str, &str, &str); 8] = [
         "Ctrl+B h",
     ),
     (MoveDesktop, "→", "To desktop", "На стол", "▸"),
+    (
+        MoveKeyboard,
+        "✥",
+        "Move with keyboard",
+        "Двигать с клавиатуры",
+        "",
+    ),
     (Close, "✕", "Close…", "Закрыть…", "Ctrl+B x"),
 ];
 pub fn action(index: usize) -> Option<Action> {
@@ -157,11 +165,11 @@ pub fn render(d: Display, selected: usize) -> LayerSurface {
     menu(d, selected, &Target::default())
 }
 fn bounds(d: Display) -> Rect {
-    let (w, h) = (d.width.min(48), d.height.min(19));
+    let (w, h) = (d.width.min(48), d.height.min(20));
     Rect::new((d.width - w).min(4), (d.height - h).min(2), w, h)
 }
 fn tile_row(h: u16) -> u16 {
-    if h == 19 { 4 } else { 1 }
+    if h == 20 { 4 } else { 1 }
 }
 pub(crate) fn tile_at(d: Display, x: u16, y: u16) -> Option<usize> {
     let r = bounds(d);
@@ -183,10 +191,10 @@ fn menu(d: Display, selected: usize, target: &Target<'_>) -> LayerSurface {
         return c.finish();
     }
     let l = d.lang;
-    let full = h == 19;
+    let full = h == 20;
     let start = if full {
         7
-    } else if h >= 12 {
+    } else if h >= 13 {
         3
     } else {
         2
@@ -222,7 +230,12 @@ fn menu(d: Display, selected: usize, target: &Target<'_>) -> LayerSurface {
         }
     }
     let mut y = start;
-    for (i, &(item, icon, en, ru, key)) in ITEMS.iter().enumerate() {
+    let skip = if h < 12 && selected != TILES.len() {
+        1
+    } else {
+        0
+    };
+    for (i, &(item, icon, en, ru, key)) in ITEMS.iter().enumerate().skip(skip) {
         if full && matches!(item, GridSlot | MoveDesktop) {
             // Separate the desktop actions from the placement group.
             c.text(2, y, &"─".repeat((w - 4) as usize), FAINT, false);
@@ -308,4 +321,38 @@ pub fn layers(d: Display, selected: usize, target: Target<'_>) -> Vec<LayerSurfa
         layers.push(c.finish());
     }
     layers
+}
+
+pub(crate) fn desktops(
+    d: Display,
+    selected: usize,
+    current: usize,
+    names: &[&str],
+) -> LayerSurface {
+    let parent = bounds(d);
+    let w = d.width.min(34);
+    let h = d
+        .height
+        .min(u16::try_from(names.len() + 3).unwrap_or(u16::MAX));
+    let x = (parent.right() + 1).min(d.width - w);
+    let y = (parent.bottom().saturating_sub(5)).min(d.height - h);
+    let mut card = Card::new(d, 17, Rect::new(x, y, w, h), CARD2);
+    let rows = usize::from(h.saturating_sub(2));
+    let first = selected.saturating_add(1).saturating_sub(rows);
+    for i in first..(first + rows).min(names.len() + 1) {
+        let row = (i - first + 1) as u16;
+        let text = if let Some(name) = names.get(i) {
+            format!(" {} {} {name}", if i == current { "✓" } else { " " }, i + 1)
+        } else {
+            d.lang.tr("   + New desktop", "   + Новый стол").to_owned()
+        };
+        let s = if i == selected {
+            card.style(ACC, SEL, true)
+        } else {
+            card.style(TXT, CARD2, false)
+        };
+        card.put(1, row, &" ".repeat(usize::from(w.saturating_sub(2))), s);
+        card.put(1, row, &text, s);
+    }
+    card.finish()
 }

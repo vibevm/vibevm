@@ -91,9 +91,11 @@ impl MouseRouter {
                 self.0 = Some(Capture::Border(a, b, x, y));
                 return vec![Consumed];
             }
-            WindowHit::Title if p.floating => {
-                self.0 = Some(Capture::Title(p.id, x - p.rect.x, y - p.rect.y));
-                return vec![Consumed];
+            WindowHit::Title => {
+                if p.floating {
+                    self.0 = Some(Capture::Title(p.id, x - p.rect.x, y - p.rect.y));
+                }
+                FocusPane(PaneId(p.id.0))
             }
             _ => return vec![Consumed],
         };

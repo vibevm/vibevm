@@ -252,7 +252,9 @@ fn blit(
             for cell in row {
                 if tier == UiTier::T0 {
                     cell.modifier.insert(Modifier::DIM);
-                } else if cell.fg != FAINT {
+                } else if cell.fg != FAINT
+                    && !(y == 0 && cell.symbol() == "●" && matches!(cell.fg, RED | AMBER | GREEN))
+                {
                     cell.fg = mix(cell.fg, cell.bg, 25);
                 }
             }

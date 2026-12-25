@@ -8,6 +8,11 @@ use std::{collections::BTreeMap, time::Instant};
 use vibe_mux::wm::{ProjectedTile, Rect as R, WindowPlacement, floating::SnapZone};
 #[derive(Default)]
 pub(crate) struct Pointer {
+    pub hover: Option<(u16, u16)>,
+    pub dock_focus: Option<WindowId>,
+    pub submenu: Option<usize>,
+    pub moving: Option<(PaneId, R)>,
+    last_title: Option<(WindowId, Instant)>,
     pub dock_revealed: bool,
     router: MouseRouter,
     pub layers: Vec<(R, LayerHit)>,
@@ -45,9 +50,7 @@ fn regions(t: &ProjectedTile, p: &FrameProjection) -> Vec<(R, WindowHit)> {
                 hits.push((R::new(r.x + x, r.y, 1, 1), button));
             }
         }
-        if float {
-            hits.push((R::new(r.x, r.y, r.width, 1), WindowHit::Title));
-        }
+        hits.push((R::new(r.x, r.y, r.width, 1), WindowHit::Title));
     }
     if !float {
         for other in &p.tiles {
@@ -132,16 +135,33 @@ impl Pointer {
                 }
             })
             .collect();
-        self.border = windows
+        let top = windows
             .iter()
             .filter(|w| rect(w.placement.rect).contains((x, y).into()))
             .max_by_key(|w| w.placement.z_order)
+            .filter(|_| {
+                !self
+                    .layers
+                    .iter()
+                    .any(|(r, _)| rect(*r).contains((x, y).into()))
+            })
             .and_then(|w| {
                 w.regions
                     .iter()
                     .find(|(r, _)| rect(*r).contains((x, y).into()))
-            })
-            .and_then(|(r, h)| matches!(h, WindowHit::Border(..)).then(|| rect(*r)));
+                    .map(|(r, h)| (w.placement.id, *r, *h))
+            });
+        self.border = top.and_then(|(_, r, h)| matches!(h, WindowHit::Border(..)).then(|| rect(r)));
+        let last = self.last_title.take();
+        if let Some((id, _, WindowHit::Title)) = top {
+            if last.is_some_and(|(prev, t)| {
+                prev == id && t.elapsed() <= std::time::Duration::from_millis(400)
+            }) {
+                self.router.up();
+                return vec![InputRoute::Shell(A::ZoomPane)];
+            }
+            self.last_title = Some((id, Instant::now()));
+        }
         self.router.down(
             &HitMap {
                 area: self.area,
@@ -312,6 +332,9 @@ impl Views {
         {
             self.action(*a, out);
             return;
+        }
+        if kind == 1 {
+            self.pointer.last_title = None;
         }
         let routes = if kind == 0 {
             self.pointer.pending = None;

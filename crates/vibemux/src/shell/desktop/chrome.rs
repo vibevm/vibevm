@@ -114,3 +114,69 @@ impl Chrome<'_> {
         hits
     }
 }
+
+pub(crate) fn exit_footer(b: &mut Buffer, tier: UiTier, lang: UiLang, code: i32) {
+    use ratatui_core::style::Style;
+    use vibe_tui_kit::theme::palette::*;
+    let r = b.area;
+    let text = format!(
+        " {} {code} · {}",
+        lang.tr("Exit code", "Код выхода"),
+        lang.tr(
+            "Enter — close · R — rerun",
+            "Enter — закрыть · R — повторить"
+        )
+    );
+    let style = if tier == UiTier::T3 {
+        Style::default()
+            .bg(CARD2)
+            .fg(if code == 0 { GREEN } else { RED })
+    } else {
+        Style::default().add_modifier(Modifier::REVERSED)
+    };
+    let row = Rect::new(r.x + 1, r.bottom() - 2, r.width - 2, 1);
+    for x in row.x..row.right() {
+        b[(x, row.y)].reset();
+    }
+    b.set_style(row, style);
+    label(b, tier, row, &text, style);
+}
+
+pub(crate) fn moving(b: &mut Buffer, d: crate::shell::host::Display, r: vibe_mux::wm::Rect) {
+    use vibe_tui_kit::theme::palette::*;
+    let a = Rect::new(r.x, r.y, r.width, r.height).intersection(b.area);
+    if a.is_empty() {
+        return;
+    }
+    let mut s = UiTokens::for_tier(d.tier)
+        .key_tip
+        .add_modifier(Modifier::BOLD);
+    if d.tier == UiTier::T3 {
+        s = s.fg(ACC).bg(SEL);
+    }
+    for y in a.y..a.bottom() {
+        for x in a.x..a.right() {
+            if x == a.x || x + 1 == a.right() || y == a.y || y + 1 == a.bottom() {
+                b[(x, y)].set_style(s);
+            }
+        }
+    }
+    let size = format!(" {}×{} ", a.width, a.height);
+    let w = width(&size).min(a.width);
+    b.set_stringn(a.right() - w, a.y, size, usize::from(w), s);
+    let bar = Rect::new(0, d.height - 1, d.width, 1);
+    for x in 0..d.width {
+        b[(x, bar.y)].reset();
+        b[(x, bar.y)].set_style(s);
+    }
+    label(
+        b,
+        d.tier,
+        bar,
+        d.lang.tr(
+            " Arrows — move · Shift+arrows — resize · Enter — confirm · Esc — cancel",
+            " Стрелки — двигать · Shift+стрелки — размер · Enter — готово · Esc — отмена",
+        ),
+        s,
+    );
+}

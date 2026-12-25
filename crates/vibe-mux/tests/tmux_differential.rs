@@ -314,3 +314,18 @@ fn command_resolution() {
         );
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn dead_status_and_respawn() {
+    let mut f = Fixture::new();
+    f.run("new-session -d -s lab 'exit 37'");
+    let status = "list-panes -a -F '#{pane_dead}:#{pane_dead_status}'";
+    let start = std::time::Instant::now();
+    while f.run(status).trim() != "1:37" {
+        assert!(start.elapsed().as_secs() < 5, "{}", f.run(status));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    f.run("respawn-pane -k -t %0 'sleep 10'");
+    assert_eq!(f.run(status).trim(), "0:");
+}

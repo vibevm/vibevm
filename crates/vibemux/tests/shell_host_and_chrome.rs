@@ -509,7 +509,8 @@ fn render_desktop(lang: UiLang, tier: UiTier) {
             assert!(!text(&b).contains("В новое окно терминала"));
             assert_eq!(b[(6, 11)].symbol(), "─");
             assert_eq!(b[(48, 12)].symbol(), "G");
-            assert_eq!(b[(4, 20)].symbol(), "╰");
+            assert!(text(&b).contains("Двигать с клавиатуры"));
+            assert_eq!(b[(4, 21)].symbol(), "╰");
         }
         assert_eq!(b[(72, 1)].fg, FAINT);
         assert_eq!(b[(74, 1)].fg, FAINT);

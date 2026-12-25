@@ -449,9 +449,17 @@ fn green_move_desktop_breaks_then_joins() {
     a.prefix("%");
     a.send("echo MOVED\r");
     b.see("MOVED");
-    green(&mut a, 15);
+    let choose = |a: &mut Client, direction: &str| {
+        a.prefix(">");
+        a.see("To desktop");
+        a.send(&format!("{}\r", "\x1b[B".repeat(15)));
+        a.see("New desktop");
+        a.send(&format!("{direction}\r"));
+        a.gone("To desktop");
+    };
+    choose(&mut a, "\x1b[B");
     b.see("◉ 2");
-    green(&mut a, 15);
+    choose(&mut a, "\x1b[A");
     b.gone("○ 1");
     b.see("MOVED");
 }

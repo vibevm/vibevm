@@ -139,6 +139,7 @@ pub struct Pane {
     pub title: String,
     pub cwd: PathBuf,
     pub pid: Option<u32>,
+    pub exit_code: Option<i32>,
     pub activity: bool,
     pub bell: bool,
 }
@@ -152,6 +153,7 @@ impl Pane {
             title: String::new(),
             cwd: PathBuf::new(),
             pid: None,
+            exit_code: None,
             activity: false,
             bell: false,
         }

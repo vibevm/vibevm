@@ -11,6 +11,13 @@ impl Actor {
             "window_zoomed_flag",
             u8::from(win.intention.zoomed.is_some()),
         );
+        ctx.set(
+            "pane_dead_status",
+            self.state.panes[&p]
+                .exit_code
+                .map(|c| c.to_string())
+                .unwrap_or_default(),
+        );
         ctx.set("pane_dead", u8::from(self.state.panes[&p].pid.is_none()));
         if let Some(i) = win.intention.ids().iter().position(|&n| n == p.0) {
             ctx.set("pane_index", i)

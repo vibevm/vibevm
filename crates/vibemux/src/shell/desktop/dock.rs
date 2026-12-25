@@ -28,6 +28,12 @@ pub struct DockItem<'a> {
     pub title: &'a str,
     pub activity: bool,
 }
+/// Live indicators supplied separately so static chip descriptions remain usable.
+#[derive(Default)]
+pub struct Badges {
+    pub bell: bool,
+    pub exit_code: Option<i32>,
+}
 pub struct DockView {
     pub surface: LayerSurface,
     pub hits: Vec<(wm::Rect, LayerHit)>,
@@ -41,6 +47,19 @@ pub fn dock<'a>(
     dock_visibility: DockVisibility,
     revealed: bool,
     describe: impl Fn(WindowId) -> DockItem<'a>,
+) -> Option<DockView> {
+    dock_with_badges(area, tier, lang, current, dock_visibility, revealed, |id| {
+        (describe(id), Badges::default())
+    })
+}
+pub fn dock_with_badges<'a>(
+    area: Rect,
+    tier: UiTier,
+    lang: UiLang,
+    current: &ArrangementIntention,
+    dock_visibility: DockVisibility,
+    revealed: bool,
+    describe: impl Fn(WindowId) -> (DockItem<'a>, Badges),
 ) -> Option<DockView> {
     if area.is_empty()
         || current.minimized.is_empty()
@@ -85,7 +104,7 @@ pub fn dock<'a>(
         .minimized
         .iter()
         .map(|entry| {
-            let item = describe(WindowId(entry.id));
+            let (item, badges) = describe(WindowId(entry.id));
             let text = if compact {
                 format!(" {} ", item.icon)
             } else {
@@ -97,7 +116,7 @@ pub fn dock<'a>(
                 base
             };
             let mut spans = vec![Span::styled(text, style)];
-            if item.activity {
+            if item.activity && !badges.bell {
                 let mark = if tier == UiTier::T3 {
                     style.fg(AMBER)
                 } else {
@@ -105,6 +124,24 @@ pub fn dock<'a>(
                 };
                 spans.push(Span::styled(" ●", mark.add_modifier(Modifier::BOLD)));
                 spans.push(Span::styled(" ", style));
+            }
+            let mut mark = |text: String, color| {
+                let s = if tier == UiTier::T3 {
+                    style.fg(color)
+                } else {
+                    style
+                };
+                spans.push(Span::styled(text, s.add_modifier(Modifier::BOLD)));
+            };
+            if badges.bell {
+                mark(" ! ".into(), AMBER);
+            }
+            if let Some(code) = badges.exit_code {
+                if code == 0 {
+                    mark(" ✓0 ".into(), GREEN)
+                } else {
+                    mark(format!(" ×{code} "), RED)
+                }
             }
             (entry.id, Line::from(spans))
         })
@@ -144,27 +181,46 @@ pub fn dock<'a>(
     label.render(Rect::new(x, rect.y, n, 1), &mut cells);
     x += n;
     let mut hits = Vec::new();
-    let count = chips.len();
-    for (i, (id, chip)) in chips.into_iter().enumerate() {
-        let share = usize::from(end.saturating_sub(x)) / (count - i);
-        let w = if content <= usize::from(width) {
-            chip.width()
-        } else {
-            chip.width().min(share.saturating_sub(1))
-        } as u16;
-        if w == 0 {
-            continue;
-        }
-        chip.render(Rect::new(x, rect.y, w, 1), &mut cells);
-        hits.push((wm::Rect::new(x, rect.y, w, 1), LayerHit::Dock(WindowId(id))));
-        x += w + 1;
-    }
     let hint = Line::styled(
         lang.tr("click to restore · Ctrl+B H", "клик — вернуть · Ctrl+B H"),
         muted,
     );
+    let show_hint = !floating && !compact && usize::from(end.saturating_sub(x)) > hint.width() + 10;
+    let limit = if show_hint {
+        end - hint.width() as u16 - 3
+    } else {
+        end
+    };
+    let count = chips.len();
+    for (i, (id, chip)) in chips.into_iter().enumerate() {
+        let rest = count - i - 1;
+        let reserve = if rest == 0 {
+            0
+        } else {
+            format!(" +{rest} ").len() + 1
+        };
+        if chip.width() + reserve > usize::from(limit.saturating_sub(x)) {
+            let style = if tier == UiTier::T3 {
+                base.fg(ACC).bg(CARD2)
+            } else {
+                base
+            };
+            cells.set_stringn(
+                x,
+                rect.y,
+                format!(" +{} ", rest + 1),
+                usize::from(limit.saturating_sub(x)),
+                style.add_modifier(Modifier::BOLD),
+            );
+            break;
+        }
+        let w = chip.width() as u16;
+        chip.render(Rect::new(x, rect.y, w, 1), &mut cells);
+        hits.push((wm::Rect::new(x, rect.y, w, 1), LayerHit::Dock(WindowId(id))));
+        x += w + 1;
+    }
     let w = hint.width() as u16;
-    if !floating && !compact && end.saturating_sub(x) > w + 3 {
+    if show_hint {
         hint.render(Rect::new(end - w - 3, rect.y, w, 1), &mut cells);
     }
     Some(DockView {
@@ -194,7 +250,7 @@ impl DockView {
                 let c = &mut self.surface.cells[(x, r.y)];
                 if tier == UiTier::T3 {
                     c.bg = SEL;
-                    if c.fg != AMBER {
+                    if !matches!(c.fg, AMBER | GREEN | RED) {
                         c.fg = ACC;
                     }
                 }
@@ -202,4 +258,40 @@ impl DockView {
             }
         }
     }
+}
+
+impl DockView {
+    pub fn focus(
+        &mut self,
+        event: Option<(u8, u16, u16)>,
+        previous: Option<WindowId>,
+        tier: UiTier,
+    ) -> Option<WindowId> {
+        let id = self.hits.iter().find_map(|(r, hit)| {
+            let LayerHit::Dock(id) = *hit else {
+                return None;
+            };
+            match event {
+                Some((35 | 1, x, y)) if y == r.y && x >= r.x && x - r.x < r.width => Some(id),
+                None if previous == Some(id) => Some(id),
+                _ => None,
+            }
+        })?;
+        self.hover(id, tier);
+        Some(id)
+    }
+}
+
+pub(crate) fn describe(p: &vibe_mux::model::Pane) -> (DockItem<'_>, Badges) {
+    (
+        DockItem {
+            icon: "□",
+            title: &p.title,
+            activity: p.activity,
+        },
+        Badges {
+            bell: p.bell,
+            exit_code: p.exit_code,
+        },
+    )
 }
