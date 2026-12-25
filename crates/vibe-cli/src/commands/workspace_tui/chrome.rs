@@ -155,7 +155,9 @@ impl WorkspaceApp {
             } else {
                 name
             };
-            let page = if self.roster.inbox_active {
+            let page = if self.roster.pocket_active {
+                l.tr("Pocket", "Карман")
+            } else if self.roster.inbox_active {
                 l.tr("Inbox", "Входящие")
             } else {
                 l.tr("Desk", "Пульт")
@@ -385,10 +387,15 @@ impl WorkspaceApp {
                 x = bar.x.saturating_add(2).min(bar.right());
             }
             for (i, name) in labels.iter().enumerate() {
-                if compact_agents && i != 1 {
+                if compact_agents && i != if self.roster.pocket_active { 3 } else { 1 } {
                     continue;
                 }
-                let active = i == usize::from(self.roster.inbox_active);
+                let active = i
+                    == if self.roster.pocket_active {
+                        3
+                    } else {
+                        usize::from(self.roster.inbox_active)
+                    };
                 let text = format!("{shift}{} {name}", i + 1);
                 let count = match i {
                     1 => n,
@@ -409,7 +416,7 @@ impl WorkspaceApp {
                 if x >= bar.right() {
                     break;
                 }
-                let style = if compact_agents {
+                let style = if compact_agents && !self.roster.pocket_active {
                     theme.danger()
                 } else {
                     theme.agents_tab(active)
@@ -426,10 +433,10 @@ impl WorkspaceApp {
                         )
                         .0;
                 }
-                if i < 2 {
+                if i < 2 || i == 3 {
                     self.mouse.hits.push(
                         Rect::new(x, y, end - x, 1),
-                        HitTarget::Key(KeyCode::Char(if i == 0 { '1' } else { '2' }), M::SHIFT),
+                        HitTarget::Key(KeyCode::Char(char::from(b'1' + i as u8)), M::SHIFT),
                     );
                 }
                 x = end.saturating_add(3).min(bar.right());

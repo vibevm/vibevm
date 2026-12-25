@@ -6,6 +6,7 @@ mod agents_bridge;
 mod agents_host;
 pub(crate) mod agents_inbox;
 pub(crate) mod agents_nav;
+mod agents_pocket;
 pub(crate) mod agents_pult;
 pub(crate) mod agents_search;
 pub(crate) mod agents_stage;

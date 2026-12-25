@@ -23,6 +23,7 @@ impl WorkspaceApp {
             return Control::Changed;
         }
         self.roster.inbox_active = false;
+        self.roster.pocket_active = false;
         if self.roster.scope().is_some_and(|s| !s.contains(&id)) {
             self.roster.pult.view = View::All;
         }
@@ -51,6 +52,7 @@ impl WorkspaceApp {
             return;
         }
         self.roster.inbox_active = false;
+        self.roster.pocket_active = false;
         let mut dialog = NewDialog::default();
         dialog.choices = self.roster.pult.stage.settings.providers();
         dialog.provider = provider;
@@ -95,9 +97,15 @@ impl WorkspaceApp {
         // Resolve ambiguous terminal punctuation before the stage's quote prefix.
         if self.active == Screen::Agents && !captures {
             use crate::commands::tree::tui::settings::physical_input::shifted_digit;
-            if let Some(d @ 1..=3) = shifted_digit(k) {
+            if let Some(d @ 1..=4) = shifted_digit(k)
+                && !(self.roster.pocket_active && self.roster.pocket_view.editing())
+            {
                 if d != 3 {
                     self.roster.inbox_active = d == 2;
+                    self.roster.pocket_active = d == 4;
+                    if d == 4 {
+                        self.roster.pult.stage.agent = false;
+                    }
                 }
                 return Some(Control::Changed);
             }
@@ -117,6 +125,18 @@ impl WorkspaceApp {
             {
                 return self.roster_key(k);
             }
+        }
+        if self.active == Screen::Agents
+            && self.roster.pocket_active
+            && self.roster.pult.stage.page.is_none()
+            && !captures
+        {
+            let r = &mut self.roster;
+            let result = r.pocket_view.key(k, &mut r.pult.stage, self.lang);
+            if result == agents_pocket::Action::Desk {
+                r.pocket_active = false;
+            }
+            return (result != agents_pocket::Action::Ignored).then_some(Control::Changed);
         }
         if let Some(result) = self.stage_event(&ratatui_crossterm::crossterm::event::Event::Key(k))
         {

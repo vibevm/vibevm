@@ -21,6 +21,8 @@ pub(super) struct Roster {
     pub pult: Pult,
     pub inbox: Inbox,
     pub inbox_active: bool,
+    pub pocket_active: bool,
+    pub pocket_view: agents_pocket::PocketView,
     pub snapshot: StatusSnapshot,
     pub marks: ActivityMarksStore,
     pending_launch: Option<(Vec<String>, bool, Tier1Agent)>,
@@ -93,6 +95,11 @@ impl Roster {
         )
     }
     pub fn draw(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
+        if self.pocket_active && self.pult.stage.page.is_none() {
+            self.pult.stage.ru = lang == UiLang::Ru;
+            agents_pocket::draw(area, buf, &self.pocket_view, &self.pult.stage, theme, lang);
+            return;
+        }
         if self.inbox_active {
             self.inbox.refresh(
                 &self.snapshot,
