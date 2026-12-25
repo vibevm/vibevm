@@ -1,12 +1,13 @@
-use ratatui_core::{buffer::Buffer, layout::Rect, text::Line, widgets::Widget};
+use ratatui_core::{
+    buffer::Buffer,
+    layout::Rect,
+    style::{Color, Modifier, Style},
+};
 use vibe_mux::{
     protocol::{BusCommand, ClientId, WindowId},
     wm::{self, split::SplitNode, *},
 };
-use vibe_tui_kit::{
-    UiLang, UiTier, UiTokens,
-    widgets::{RibbonMode, WindowFrame},
-};
+use vibe_tui_kit::{UiLang, UiTier, theme::palette::*, widgets::RibbonMode};
 use vibemux::{
     compositor::*,
     input::*,
@@ -47,7 +48,7 @@ fn desktop(float: bool) -> ArrangementIntention {
         grid_windows: vec![],
         floating_overlay: None,
         zoomed: None,
-        minimized: (2..4)
+        minimized: (2..if float { 5 } else { 4 })
             .map(|id| MinimizedEntry {
                 id,
                 anchor: RestoreAnchor::Tiled { path: vec![] },
@@ -58,14 +59,20 @@ fn desktop(float: bool) -> ArrangementIntention {
 fn item(id: WindowId) -> DockItem<'static> {
     if id == WindowId(2) {
         DockItem {
-            icon: "◆",
-            title: "git",
+            icon: "▸",
+            title: "npm run dev",
             activity: true,
+        }
+    } else if id == WindowId(4) {
+        DockItem {
+            icon: "≡",
+            title: "htop",
+            activity: false,
         }
     } else {
         DockItem {
-            icon: "▣",
-            title: "logs",
+            icon: "◆",
+            title: "psql prod",
             activity: false,
         }
     }
@@ -79,7 +86,7 @@ fn reservations_and_routes() {
     for (mode, rows) in [(AutoHide, 0), (TabsOnly, 1), (Expanded, 3)] {
         let r = ribbon(LARGE, t, l, mode, mode == AutoHide, 'w').unwrap();
         assert_eq!(r.surface.exclusive_zone.top, rows);
-        assert_eq!(r.surface.rect.height, if rows == 0 { 3 } else { rows });
+        assert_eq!(r.surface.rect.height, if rows == 0 { 7 } else { rows });
         assert_eq!(
             r.surface.layer,
             if rows == 0 {
@@ -127,7 +134,7 @@ fn reservations_and_routes() {
         );
     }
     let view = dock(SMALL, t, l, &d, Always, false, item).unwrap();
-    assert!(!text(&view.surface.cells).contains("git"));
+    assert!(!text(&view.surface.cells).contains("npm"));
     let map = HitMap {
         area: geometry(SMALL),
         layers: &view.hits,
@@ -151,69 +158,186 @@ fn reservations_and_routes() {
     ));
 }
 
-fn pane(rect: Rect, tier: UiTier, title: &str, badge: Option<UiLang>) -> Buffer {
-    let mut cells = Buffer::empty(Rect::new(0, 0, rect.width, rect.height));
-    let t = UiTokens::for_tier(tier);
-    cells.set_style(cells.area, t.window_active);
-    if let Some(lang) = badge {
-        floating_frame(&mut cells, tier, lang, title, true);
-    } else {
-        WindowFrame {
-            tier,
-            active: true,
-            title,
-            lock_badge: None,
+#[rustfmt::skip]
+const CODE: &[&[(&str, Color)]] = &[
+    &[("use ", PINK), ("std::net::TcpListener;", TXT)],
+    &[("", TXT)],
+    &[("pub fn ", PINK), ("main", BLUE), ("() -> ", TXT), ("Result", TEAL), ("<()> {", TXT)],
+    &[("    let ", PINK), ("cfg = ", TXT), ("Config", TEAL), ("::load(", TXT), ("\"app.toml\"", GREEN), (")?;", TXT)],
+    &[("    let ", PINK), ("listener = ", TXT), ("TcpListener", TEAL), ("::bind(cfg.addr)?;", TXT)],
+    &[("    ", TXT), ("// accept loop, one task per client", DIM)],
+    &[("    for ", PINK), ("stream ", TXT), ("in ", PINK), ("listener.incoming() {", TXT)],
+    &[("        ", TXT), ("spawn", BLUE), ("(handle(stream?));", TXT)],
+    &[("    }", TXT)],
+    &[("    ", TXT), ("Ok", TEAL), ("(())", TXT)],
+    &[("}", TXT)],
+    &[("", TXT)],
+    &[("fn ", PINK), ("handle", BLUE), ("(s: ", TXT), ("TcpStream", TEAL), (") -> ", TXT), ("Task", TEAL), (" {", TXT)],
+    &[("    ", TXT), ("Task", TEAL), ("::new(", TXT), ("async move ", PINK), ("{", TXT)],
+    &[("        let ", PINK), ("req = ", TXT), ("read_request", BLUE), ("(&s).await?;", TXT)],
+    &[("        ", TXT), ("route", BLUE), ("(req).await", TXT)],
+    &[("    })", TXT)],
+    &[("}", TXT)],
+];
+#[rustfmt::skip]
+const TESTS: &[&[(&str, Color)]] = &[
+    &[("$ ", DIM), ("cargo test", TXT)],
+    &[("   Compiling ", GREEN), ("app v0.4.0", TXT)],
+    &[("    Finished ", GREEN), ("test profile in 6.12s", TXT)],
+    &[("running 124 tests", TXT)],
+    &[("test api::login ... ", TXT), ("ok", GREEN)],
+    &[("test api::logout ... ", TXT), ("ok", GREEN)],
+    &[("test db::pool ... ", TXT), ("ok", GREEN)],
+    &[("test db::retry ... ", TXT), ("FAILED", RED)],
+    &[("test router::match ... ", TXT), ("ok", GREEN)],
+    &[("", TXT)],
+    &[("failures: db::retry", RED)],
+    &[("test result: ", TXT), ("FAILED", RED), (". 123 passed; 1 failed", TXT)],
+];
+#[rustfmt::skip]
+const LOGS: &[&[(&str, Color)]] = &[
+    &[("14:32:01 ", DIM), ("GET  ", BLUE), ("/health      ", TXT), ("200", GREEN)],
+    &[("14:32:02 ", DIM), ("GET  ", BLUE), ("/users       ", TXT), ("200", GREEN)],
+    &[("14:32:04 ", DIM), ("POST ", AMBER), ("/login       ", TXT), ("401", RED)],
+    &[("14:32:04 ", DIM), ("POST ", AMBER), ("/login       ", TXT), ("200", GREEN)],
+    &[("14:32:07 ", DIM), ("GET  ", BLUE), ("/orders?p=2  ", TXT), ("200", GREEN)],
+    &[("14:32:09 ", DIM), ("GET  ", BLUE), ("/orders?p=3  ", TXT), ("200", GREEN)],
+    &[("14:32:11 ", DIM), ("PUT  ", AMBER), ("/orders/77   ", TXT), ("204", GREEN)],
+    &[("14:32:15 ", DIM), ("GET  ", BLUE), ("/health      ", TXT), ("200", GREEN)],
+];
+#[rustfmt::skip]
+const HTOP: &[&[(&str, Color)]] = &[
+    &[("  CPU ", DIM), ("[", TXT), ("|||||||||||        ", GREEN), ("38%]", TXT)],
+    &[("  Mem ", DIM), ("[", TXT), ("||||||||||||||     ", BLUE), ("5.1G]", TXT)],
+    &[("", TXT)],
+    &[("  PID USER   CPU% COMMAND", DIM)],
+    &[(" 4121 dev    31.0 ", TXT), ("cargo test", TEAL)],
+    &[(" 3990 dev     6.2 ", TXT), ("nvim main.rs", TEAL)],
+    &[(" 4007 dev     1.1 ", TXT), ("tail -f api.log", TEAL)],
+];
+
+fn terminal(lines: &[&[(&str, Color)]]) -> Buffer {
+    let mut b = Buffer::empty(Rect::new(0, 0, 80, lines.len() as u16));
+    for (y, row) in lines.iter().enumerate() {
+        let mut x = 0;
+        for (s, fg) in *row {
+            b.set_string(x, y as u16, *s, Style::default().fg(*fg).bg(PANEL));
+            x += s.chars().count() as u16;
         }
-        .render(cells.area, &mut cells);
     }
-    for (i, s) in [
-        "~/src  $ cargo test",
-        "   Compiling app",
-        "   Running tests",
-        "test layout ... ok",
-        "test input ... ok",
-        "test result: ok",
-        "~/src  $ ▏",
-    ]
-    .iter()
-    .enumerate()
-    {
-        Line::styled(*s, t.ribbon)
-            .render(Rect::new(3, 3 + i as u16, rect.width - 6, 1), &mut cells);
-    }
-    cells
+    b
 }
-fn scene(area: Rect, t: UiTier, panes: &[(Rect, Buffer, bool)], layers: &[LayerSurface]) -> Buffer {
-    let windows: Vec<_> = panes
-        .iter()
-        .enumerate()
-        .map(|(i, (r, cells, floating))| WindowSurface {
-            placement: WindowPlacement {
-                id: i as u64,
-                rect: geometry(*r),
-                z_order: i as i32,
-                floating: *floating,
-                minimized: false,
-            },
-            cells,
-            active: i + 1 == panes.len(),
-            size_owner: true,
-            fixed_size: false,
-        })
-        .collect();
-    Compositor::new(t).compose(area.width, area.height, &windows, layers)
+struct Scene {
+    b: Buffer,
+    t: UiTier,
+    l: UiLang,
+}
+impl Scene {
+    fn new(a: Rect, t: UiTier, l: UiLang, dim: f32) -> Self {
+        let b = backdrop(
+            Compositor::new(t).compose(a.width, a.height, &[], &[]),
+            t,
+            dim,
+        )
+        .cells;
+        Self { b, t, l }
+    }
+    fn bar(&mut self, float: bool) {
+        let tabs: Vec<_> = ["editor", "tests", "logs", "notes"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| DesktopTab {
+                name,
+                active: i == usize::from(float),
+                activity: i == 1,
+                bell: i == 3,
+            })
+            .collect();
+        let a = self.b.area;
+        let right = if a == SMALL {
+            format!("app · {}×{}", a.width, a.height)
+        } else {
+            self.l
+                .tr("app · 2 clients · 14:32", "app · 2 клиента · 14:32")
+                .to_owned()
+        };
+        desktop_bar(&mut self.b, self.t, self.l, float, &tabs, &right);
+    }
+    fn pane(&mut self, r: Rect, index: usize, active: bool, raised: bool) {
+        let (title, path, badge, lines) = match index {
+            0 => (
+                "◆ nvim",
+                if r.width < 40 {
+                    "main.rs"
+                } else {
+                    "~/src/app/main.rs"
+                },
+                None,
+                CODE,
+            ),
+            1 => (
+                "▸ cargo test",
+                "~/src/app",
+                (!active).then_some(("✕ 1", RED)),
+                TESTS,
+            ),
+            2 => ("≡ tail -f", "logs/api.log", Some(("●", AMBER)), LOGS),
+            _ => ("▦ htop", "", None, HTOP),
+        };
+        if raised {
+            shadow(&mut self.b, r, self.t);
+        }
+        Pane {
+            title,
+            path,
+            badge,
+            floating: index == 3,
+            active,
+            content: &terminal(lines),
+        }
+        .paint(&mut self.b, r, self.t, self.l);
+    }
+    fn tiles(&mut self, r: Rect, active: bool) {
+        let left = r.width * 3 / 5;
+        let h = r.height.div_ceil(2);
+        self.pane(Rect { width: left, ..r }, 0, active, false);
+        self.pane(
+            Rect::new(r.x + left, r.y, r.width - left, h),
+            1,
+            false,
+            false,
+        );
+        self.pane(
+            Rect::new(r.x + left, r.y + h, r.width - left, r.height - h),
+            2,
+            false,
+            false,
+        );
+    }
+    fn save(self, name: &str) {
+        capture(
+            name,
+            self.l,
+            self.t,
+            Compositor::new(self.t).compose(
+                self.b.area.width,
+                self.b.area.height,
+                &[],
+                &[backdrop(self.b, self.t, 0.0)],
+            ),
+        );
+    }
 }
 fn large_frames(l: UiLang, t: UiTier) {
-    let entry = |r, title, float, badge| (r, pane(r, t, title, badge), float);
-    let panes = [
-        entry(Rect::new(4, 4, 70, 23), "◆ build", true, None),
-        entry(Rect::new(48, 10, 57, 20), "▣ tests", true, None),
-    ];
-    let ribbon = ribbon(LARGE, t, l, RibbonMode::AutoHide, true, 'w').unwrap();
-    let b = scene(LARGE, t, &panes, &[ribbon.surface]);
-    assert!(text(&b).contains(l.tr("[w]Windows", "[w]Окна")));
-    capture("02-ribbon", l, t, b);
-    let dock_view = |float| {
+    let mut s = Scene::new(LARGE, t, l, 0.0);
+    s.tiles(Rect::new(0, 1, 120, 35), true);
+    let ribbon = ribbon(LARGE, t, l, RibbonMode::AutoHide, true, 't').unwrap();
+    assert!(ribbon.surface.opacity_dim);
+    ribbon.paint(&mut s.b, t);
+    assert!(text(&s.b).contains(l.tr("Desktops", "Столы")));
+    assert!(!text(&s.b).contains("[w]"));
+    s.save("02-ribbon");
+    let view = |float| {
         dock(
             LARGE,
             t,
@@ -224,124 +348,124 @@ fn large_frames(l: UiLang, t: UiTier) {
             item,
         )
         .unwrap()
-        .surface
     };
-    let pill = dock_view(true);
+    let pill = view(true).surface;
     assert_eq!(pill.exclusive_zone.bottom, 0);
     let chips = text(&pill.cells);
-    assert!(chips.starts_with('▐') && chips.ends_with('▌') && chips.contains("git •"));
+    assert!(chips.starts_with('▐') && chips.ends_with('▌') && chips.contains("npm run dev  ●"));
     assert!(chips.contains(l.tr("Minimized", "Свёрнутые")) && !chips.contains(['+', '(', ')']));
-    let under = scene(LARGE, t, &panes, &[]);
+    let mut s = Scene::new(LARGE, t, l, 0.0);
+    s.bar(true);
+    let windows = [Rect::new(3, 3, 58, 20), Rect::new(24, 17, 50, 12)];
+    s.pane(windows[0], 0, false, true);
+    s.pane(windows[1], 2, false, true);
     let preview = snap_preview(
-        &under,
-        wm::Rect::new(0, 1, 120, 33),
-        &[panes[0].0, panes[1].0],
+        &s.b,
+        wm::Rect::new(3, 2, 116, 32),
+        &windows,
         Direction::Right,
         t,
         l,
     );
-    assert_eq!(preview.cells[(60, 13)].symbol(), under[(60, 13)].symbol());
+    assert_eq!(preview.cells[(61, 17)].symbol(), s.b[(61, 17)].symbol());
     assert!(text(&preview.cells).contains(l.tr("Right half", "Правая половина")));
-    capture(
-        "14-floating-snap-dock",
-        l,
-        t,
-        scene(LARGE, t, &panes, &[preview, pill]),
+    s.b.merge(&preview.cells);
+    s.pane(Rect::new(78, 8, 46, 15), 1, true, true);
+    s.b[(113, 8)]
+        .set_symbol("↖")
+        .set_fg(TXT)
+        .modifier
+        .insert(Modifier::BOLD);
+    s.b.merge(&pill.cells);
+    s.save("14-floating-snap-dock");
+    let mut row = view(false);
+    row.hover(WindowId(2), t);
+    assert_eq!(
+        (row.surface.rect.width, row.surface.exclusive_zone.bottom),
+        (120, 1)
     );
-    let row = dock_view(false);
-    assert_eq!((row.rect.width, row.exclusive_zone.bottom), (120, 1));
-    let tiles = [
-        entry(Rect::new(0, 1, 60, 34), "◆ build", false, None),
-        entry(Rect::new(60, 1, 60, 34), "▣ logs", false, None),
-        entry(Rect::new(68, 7, 48, 18), "◆ tests", true, Some(l)),
-    ];
-    let b = scene(
-        LARGE,
-        t,
-        &tiles,
-        &[row, drag_handle(Rect::new(59, 1, 1, 34), t)],
-    );
-    assert!(text(&b).contains(l.tr("floating", "плавает")));
-    capture("16-tiled-float-dock", l, t, b);
-    let owner = owner_banner(
-        LARGE,
+    let mut s = Scene::new(LARGE, t, l, 0.0);
+    s.bar(false);
+    s.tiles(Rect::new(0, 1, 120, 34), false);
+    let drag = drag_handle(&s.b, Rect::new(72, 2, 1, 15), t);
+    s.b.merge(&drag.cells);
+    s.pane(Rect::new(30, 8, 52, 11), 3, true, true);
+    s.b.merge(&row.surface.cells);
+    assert!(text(&s.b).contains(l.tr("◱ floating", "◱ плавает")) && text(&s.b).contains("↔ 72|48"));
+    s.save("16-tiled-float-dock");
+    let mut s = Scene::new(LARGE, t, l, 0.35);
+    let a = Rect::new(0, 0, 100, 31);
+    let mut laptop = Scene::new(a, t, l, 0.0);
+    laptop.tiles(a, true);
+    second_client(
+        &mut s.b,
         t,
         l,
         l.tr("laptop", "ноутбук"),
+        l.tr("laptop", "ноутбука"),
         Size {
             cols: 100,
             rows: 30,
         },
+        &laptop.b,
     );
-    assert!(text(&owner.cells).contains("100×30 · Ctrl+B r"));
-    capture(
-        "21-resize-second-client",
-        l,
-        t,
-        scene(
-            LARGE,
-            t,
-            &[entry(Rect::new(10, 3, 100, 30), "◆ build", false, None)],
-            &[owner],
-        ),
-    );
+    assert!(text(&s.b).contains("100×30 · Ctrl+B r"));
+    s.save("21-resize-second-client");
 }
 fn small_frames(l: UiLang, t: UiTier) {
     let r = ribbon(SMALL, t, l, RibbonMode::Expanded, false, 'w').unwrap();
     assert_eq!(r.surface.exclusive_zone.top, 1);
-    assert!(text(&r.surface.cells).contains("[n]"));
+    assert!(text(&r.surface.cells).contains(" n "));
+    let mut s = Scene::new(SMALL, t, l, 0.0);
+    s.bar(false);
+    s.pane(Rect::new(0, 1, 38, 19), 0, true, false);
+    let r = Rect::new(38, 1, 28, 19);
     let stack = ProjectedTile::Stack {
-        rect: geometry(SMALL),
-        tabs: vec![1, 2, 3],
-        active: 1,
+        rect: geometry(r),
+        tabs: vec![2, 3, 4],
+        active: 2,
     };
-    let bar = stack_strip(&stack, t, l, |id| {
-        ["build", "git", "logs"][id.0 as usize - 1]
-    })
-    .unwrap();
-    assert!(text(&bar.cells).contains(l.tr("Stack", "Стопка")));
-    let summary = ProjectionSummary {
+    paint_stack(
+        &mut s.b,
+        &stack,
+        t,
+        l,
+        |id| ["▸ test", "≡ log", "▦ htop"][id.0 as usize - 2],
+        &terminal(&TESTS[3..]),
+    );
+    assert!(text(&s.b).contains(l.tr("Stack", "Стопка")));
+    assert_eq!(s.b[(38, 1)].symbol(), "╭");
+    assert_eq!(s.b[(39, 19)].symbol(), " ");
+    let mut summary = ProjectionSummary {
         size_class: SizeClass::Compact,
         stacked_count: 2,
-        clamped_floating: true,
+        clamped_floating: false,
         tiny_hidden_count: 0,
     };
-    let hud = resize_hud(
-        SMALL,
-        t,
-        l,
-        Size {
-            cols: 212,
-            rows: 58,
-        },
-        &summary,
-    );
+    let old = Size {
+        cols: 120,
+        rows: 36,
+    };
+    let hud = resize_hud(SMALL, t, l, old, &summary);
     assert_eq!(hud.layer, CompositorLayer::Overlay);
     assert!(text(&hud.cells).contains(l.tr("2 windows stacked", "2 окна в стопке")));
-    assert!(text(&hud.cells).contains("212×58 → 66×20"));
-    let b = scene(
-        SMALL,
-        t,
-        &[(SMALL, pane(SMALL, t, "◆ build", None), false)],
-        &[bar, hud],
-    );
-    capture("20-resize-compact-stack", l, t, b);
-    let tiny = tiny_strip(TINY, t, l, 2);
-    assert!(
-        text(&tiny.cells).contains(l.tr("40×11 · 2 more · Ctrl+B ↓", "40×11 · ещё 2 · Ctrl+B ↓"))
-    );
-    let rect = Rect { height: 10, ..TINY };
-    capture(
-        "22-resize-tiny",
-        l,
-        t,
-        scene(
-            TINY,
-            t,
-            &[(rect, pane(rect, t, "◆ build", None), false)],
-            &[tiny],
-        ),
-    );
+    assert!(text(&hud.cells).contains("120×36 → 66×20"));
+    summary.stacked_count = 0;
+    assert_eq!(resize_hud(SMALL, t, l, old, &summary).rect.height, 3);
+    shadow(&mut s.b, hud.rect, t);
+    s.b.merge(&hud.cells);
+    s.save("20-resize-compact-stack");
+    let mut content = terminal(&CODE[2..]);
+    for c in &mut content.content {
+        if c.fg == Color::Reset {
+            c.set_fg(TXT).set_bg(PANEL);
+        }
+    }
+    let b = tiny_desktop(TINY, t, l, "◆ nvim", 2, &content);
+    assert_eq!(b.area, TINY);
+    assert!(text(&b).contains(l.tr("40×11 · 2 more ·  Ctrl+B ↓", "40×11 · ещё 2 ·  Ctrl+B ↓")));
+    assert_eq!(b[(0, 0)].symbol(), "p");
+    Scene { b, t, l }.save("22-resize-tiny");
 }
 #[test]
 fn localized_frames() {

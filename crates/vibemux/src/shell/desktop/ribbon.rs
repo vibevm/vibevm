@@ -3,11 +3,18 @@ use crate::{
     compositor::{CompositorLayer, LayerSurface},
     input::{KeyTip, ShellAction},
 };
-use ratatui_core::{buffer::Buffer, layout::Rect, text::Line, widgets::Widget};
+use ratatui_core::{
+    buffer::Buffer,
+    layout::Rect,
+    style::{Modifier, Style},
+    text::{Line, Span},
+    widgets::Widget,
+};
 use vibe_mux::wm::{ExclusiveZones, Size, SizeClass};
 use vibe_tui_kit::{
     UiLang, UiTier, UiTokens,
-    widgets::{Ribbon, RibbonItem, RibbonMode, RibbonTarget},
+    theme::{mix_color, palette::*},
+    widgets::RibbonMode,
 };
 
 pub struct RibbonView {
@@ -23,59 +30,113 @@ struct Entry(
     &'static str,
 );
 impl Entry {
-    fn item(&self, l: UiLang) -> RibbonItem<'static> {
-        RibbonItem {
-            title: l.tr(self.0, self.1),
-            icon: self.2,
-            key_tip: self.3,
-        }
-    }
     fn key(&self) -> char {
-        self.3.as_bytes()[0] as char
+        self.3.chars().next().unwrap()
+    }
+    fn title(&self, l: UiLang) -> &'static str {
+        l.tr(self.0, self.1)
     }
 }
 const TABS: &[(Entry, &[Entry])] = &[
     (
-        Entry("Windows", "Окна", "▣", "w", ""),
+        Entry("Desktops", "Столы", "С", "t", ""),
+        &[
+            Entry("New desktop", "Новый стол", "▣", "C", "new-desktop"),
+            Entry(
+                "Window to desktop",
+                "Окно — отдельным столом",
+                "◨",
+                "!",
+                "break-pane",
+            ),
+            Entry("Desktop left", "Стол влево", "←", "←", "previous-desktop"),
+            Entry("Desktop right", "Стол вправо", "→", "→", "next-desktop"),
+            Entry("By number", "Стол по номеру", "#", "1–9", "select-desktop"),
+            Entry("All desktops", "Все столы", "▦", "↑", "mission-control"),
+            Entry("All windows", "Все окна", "▤", "↓", "expose"),
+            Entry("Switcher", "Переключатель", "⇥", "Tab", "switcher"),
+            Entry("Rename", "Переименовать", "✎", ",", "rename-desktop"),
+            Entry("Move window", "Переместить окно", "⇄", "g", "move-window"),
+            Entry("Close desktop…", "Закрыть стол…", "✕", "&", "close-desktop"),
+        ],
+    ),
+    (
+        Entry("Windows", "Окна", "О", "w", ""),
         &[
             Entry("New window", "Новое окно", "□", "n", "new-window"),
             Entry("All windows", "Все окна", "▦", "a", "expose"),
-            Entry("Minimize", "Свернуть", "_", "m", "minimize"),
-            Entry("Floating", "Плавающее", "◇", "f", "toggle-floating"),
-            Entry("Close", "Закрыть", "×", "x", "close-window"),
+            Entry("Minimize", "Свернуть", "−", "m", "minimize"),
+            Entry("Floating", "Плавающее", "◱", "f", "toggle-floating"),
+            Entry("Close", "Закрыть", "✕", "x", "close-window"),
         ],
     ),
     (
-        Entry("Desktops", "Столы", "▦", "t", ""),
-        &[
-            Entry("All desktops", "Все столы", "▦", "a", "mission-control"),
-            Entry("Grids", "Сетки", "▥", "g", "grid-picker"),
-            Entry("Sessions", "Сессии", "≡", "s", "sessions"),
-        ],
+        Entry("Layout", "Раскладка", "Р", "l", ""),
+        &[Entry("Grids", "Сетки", "▥", "g", "grid-picker")],
     ),
     (
-        Entry("Settings", "Настройки", "⚙", "p", ""),
+        Entry("Copy", "Копирование", "К", "k", ""),
+        &[Entry("Copy mode", "Копирование", "▤", "c", "copy-mode")],
+    ),
+    (
+        Entry("Sessions", "Сессии", "Е", "e", ""),
+        &[Entry("Sessions", "Сессии", "≡", "s", "sessions")],
+    ),
+    (
+        Entry("View", "Вид", "В", "v", ""),
+        &[Entry("All windows", "Все окна", "▤", "a", "expose")],
+    ),
+    (
+        Entry("Settings", "Настройки", "Н", "p", ""),
         &[
             Entry("All settings…", "Все настройки…", "⚙", "a", "settings"),
             Entry("Help", "Справка", "?", "h", "help"),
         ],
     ),
 ];
-
 pub fn key_tips() -> Vec<KeyTip> {
-    TABS.iter()
-        .flat_map(|(tab, items)| {
-            items.iter().map(move |item| KeyTip {
-                tab: tab.key(),
-                key: item.key(),
-                action: item.4,
-            })
-        })
-        .collect()
+    let mut tips = Vec::new();
+    for (tab, items) in TABS {
+        for letter in [
+            tab.key(),
+            tab.2.chars().next().unwrap(),
+            tab.2.to_lowercase().chars().next().unwrap(),
+        ] {
+            for item in *items {
+                tips.push(KeyTip {
+                    tab: letter,
+                    key: item.key(),
+                    action: item.4,
+                });
+            }
+        }
+    }
+    tips
 }
 
-/// `prefix` follows the input router's Prefix table. A transient reveal
-/// changes the painted height but never the user's pinned reservation.
+impl RibbonView {
+    /// The ribbon uses a lighter scrim than modal dialogs. Retain the compact
+    /// surface and its hit coordinates; dim the uncovered desktop in place.
+    pub fn paint(&self, scene: &mut Buffer, tier: UiTier) {
+        let s = &self.surface;
+        for y in scene.area.y..scene.area.bottom() {
+            for x in scene.area.x..scene.area.right() {
+                let c = &mut scene[(x, y)];
+                if s.rect.contains((x, y).into()) {
+                    c.clone_from(&s.cells[(x, y)]);
+                } else if s.opacity_dim && tier == UiTier::T3 {
+                    c.fg = mix_color(c.fg, c.bg, 0.6);
+                    c.bg = mix_color(c.bg, BG, 0.35);
+                    if y == s.rect.bottom() {
+                        c.set_symbol("▀").set_fg(CARD);
+                        c.bg = mix_color(c.bg, BG, 0.2);
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub fn ribbon(
     area: Rect,
     tier: UiTier,
@@ -94,61 +155,6 @@ pub fn ribbon(
     });
     let compact =
         matches!(class, SizeClass::Tiny | SizeClass::Compact) || mode == RibbonMode::Compact;
-    let display = if compact {
-        RibbonMode::Compact
-    } else if prefix {
-        RibbonMode::Expanded
-    } else {
-        mode
-    };
-    let rect = Rect {
-        height: display.reserved_rows().min(area.height),
-        ..area
-    };
-    let mut cells = Buffer::empty(rect);
-    let active_tab = TABS.iter().position(|(t, _)| t.key() == tab).unwrap_or(0);
-    let items = TABS[active_tab].1;
-    let tabs: Vec<_> = TABS.iter().map(|(t, _)| t.item(lang)).collect();
-    let commands: Vec<_> = items.iter().map(|t| t.item(lang)).collect();
-    let widget = Ribbon {
-        tier,
-        mode: display,
-        revealed: prefix,
-        show_tips: prefix || compact,
-        tabs: &tabs,
-        active_tab,
-        commands: &commands,
-    };
-    let field = if compact {
-        " [Space] "
-    } else {
-        lang.tr(
-            "  Search everywhere…   Space  ",
-            "  Искать везде…   Пробел  ",
-        )
-    };
-    let search = Line::styled(field, UiTokens::for_tier(tier).search);
-    let width = rect.width.min(search.width() as u16);
-    let mut hits: Vec<_> = widget
-        .render_with_hits(
-            Rect {
-                width: rect.width - width,
-                ..rect
-            },
-            &mut cells,
-        )
-        .into_iter()
-        .map(|(target, r)| {
-            let action = match target {
-                RibbonTarget::Tab(i) => ShellAction::RibbonTab(TABS[i].0.key()),
-                RibbonTarget::Command(i) => ShellAction::RibbonAction(items[i].4),
-            };
-            (r, action)
-        })
-        .collect();
-    let trigger = Rect::new(rect.right() - width, rect.y, width, 1);
-    search.render(trigger, &mut cells);
-    hits.push((trigger, ShellAction::SearchEverywhere));
     let top = if auto {
         0
     } else if compact {
@@ -156,6 +162,164 @@ pub fn ribbon(
     } else {
         mode.reserved_rows()
     };
+    let height = if compact {
+        1
+    } else if prefix {
+        7
+    } else {
+        top
+    };
+    let rect = Rect {
+        height: height.min(area.height),
+        ..area
+    };
+    let mut cells = Buffer::empty(rect);
+    let t = UiTokens::for_tier(tier);
+    let style = |fg| {
+        if tier == UiTier::T3 {
+            Style::default().fg(fg).bg(CARD)
+        } else {
+            t.ribbon
+        }
+    };
+    let badge = t.key_tip.add_modifier(Modifier::BOLD);
+    cells.set_style(rect, style(TXT));
+    let active = TABS
+        .iter()
+        .position(|(e, _)| e.key() == tab || e.2 == tab.to_uppercase().to_string())
+        .unwrap_or(0);
+    let items = TABS[active].1;
+    let mut hits = vec![];
+    let mut put = |x: u16, y: u16, line: Line, limit: u16, action: Option<ShellAction>| {
+        if y >= rect.height || x >= limit {
+            return;
+        }
+        let w = (limit - x).min(line.width() as u16);
+        let r = Rect::new(rect.x + x, rect.y + y, w, 1);
+        line.render(r, &mut cells);
+        if let Some(a) = action {
+            hits.push((r, a));
+        }
+    };
+    let search = Line::from(vec![
+        Span::styled(
+            if compact {
+                ""
+            } else {
+                lang.tr("⌕ Search everywhere ", "⌕ Поиск везде ")
+            },
+            style(DIM),
+        ),
+        Span::styled(" Space ", badge),
+    ]);
+    let end = rect.width.saturating_sub(search.width() as u16 + 3);
+    put(
+        end,
+        0,
+        search,
+        rect.width,
+        Some(ShellAction::SearchEverywhere),
+    );
+    let mut x = 1;
+    if !compact {
+        for (i, (e, _)) in TABS.iter().enumerate() {
+            let name = if i == active {
+                format!(" {} ", e.title(lang))
+            } else {
+                e.title(lang).to_owned()
+            };
+            let line = Line::from(vec![
+                Span::styled(name, if i == active { badge } else { style(DIM) }),
+                Span::raw(" "),
+                Span::styled(format!(" {} ", lang.tr(e.3, e.2)), badge),
+            ]);
+            let w = line.width() as u16;
+            put(x, 0, line, end, Some(ShellAction::RibbonTab(e.key())));
+            x += w + 2;
+        }
+    }
+    let command = |e: &Entry| {
+        Line::from(vec![
+            Span::styled(e.2, style(ACC).add_modifier(Modifier::BOLD)),
+            Span::styled(format!(" {} ", e.title(lang)), style(TXT)),
+            Span::styled(format!(" {} ", e.3), badge),
+        ])
+    };
+    if rect.height >= 7 {
+        let captions = [
+            lang.tr("Create", "Создание"),
+            lang.tr("Navigate", "Переход"),
+            lang.tr("Overview", "Обзор"),
+            lang.tr("Arrange", "Порядок"),
+        ];
+        let mut start = 0;
+        x = 2;
+        for (i, caption) in captions.iter().enumerate() {
+            if start >= items.len() {
+                break;
+            }
+            let stop = (start + if i == 0 { 2 } else { 3 }).min(items.len());
+            let group = &items[start..stop];
+            for (j, e) in group.iter().enumerate() {
+                put(
+                    x,
+                    2 + j as u16,
+                    command(e),
+                    rect.width,
+                    Some(ShellAction::RibbonAction(e.4)),
+                );
+            }
+            put(x, 5, Line::styled(*caption, style(DIM)), rect.width, None);
+            x += group
+                .iter()
+                .map(|e| e.title(lang).chars().count() as u16)
+                .max()
+                .unwrap()
+                + 10;
+            if x + 2 < rect.width {
+                for y in 2..6 {
+                    put(x - 3, y, Line::styled("│", style(FAINT)), rect.width, None);
+                }
+            }
+            start = stop;
+        }
+        let pin = Line::styled(lang.tr("Pin ribbon  ◇", "Закрепить ленту  ◇"), style(DIM));
+        let at = rect.width.saturating_sub(pin.width() as u16 + 4);
+        put(
+            2,
+            6,
+            Line::styled(
+                lang.tr(
+                    "Letter — command · Tab — next tab · Esc — hide ribbon",
+                    "Буква — команда · Tab — следующая вкладка · Esc — скрыть ленту",
+                ),
+                style(DIM),
+            ),
+            at,
+            None,
+        );
+        put(
+            at,
+            6,
+            pin,
+            rect.width,
+            Some(ShellAction::RibbonAction("pin-ribbon")),
+        );
+    } else if compact || rect.height > 1 {
+        x = 1;
+        let mut y = u16::from(!compact);
+        let limit = if compact { end } else { rect.width };
+        for e in items {
+            let line = command(e);
+            let w = line.width() as u16;
+            if x + w > limit && y + 1 < rect.height {
+                x = 1;
+                y += 1;
+            }
+            put(x, y, line, limit, Some(ShellAction::RibbonAction(e.4)));
+            x += w + 2;
+        }
+    }
     Some(RibbonView {
         surface: LayerSurface {
             id: 0x902,
@@ -170,7 +334,7 @@ pub fn ribbon(
                 ..Default::default()
             },
             cells,
-            opacity_dim: false,
+            opacity_dim: auto,
         },
         hits,
     })

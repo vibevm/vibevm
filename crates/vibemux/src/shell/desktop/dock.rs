@@ -3,12 +3,18 @@ use crate::{
     compositor::{CompositorLayer, LayerSurface},
     input::LayerHit,
 };
-use ratatui_core::{buffer::Buffer, layout::Rect, text::Line, widgets::Widget};
+use ratatui_core::{
+    buffer::Buffer,
+    layout::Rect,
+    style::Modifier,
+    text::{Line, Span},
+    widgets::Widget,
+};
 use vibe_mux::{
     protocol::WindowId,
     wm::{self, ArrangementIntention, DesktopIntention, ExclusiveZones, Size, SizeClass},
 };
-use vibe_tui_kit::{UiLang, UiTier, UiTokens};
+use vibe_tui_kit::{UiLang, UiTier, UiTokens, theme::palette::*};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DockVisibility {
@@ -56,36 +62,51 @@ pub fn dock<'a>(
     }
     let compact = class == SizeClass::Compact;
     let t = UiTokens::for_tier(tier);
+    let bg = if floating { CARD } else { BAR };
+    let base = if tier == UiTier::T3 {
+        t.dock.fg(TXT).bg(bg)
+    } else {
+        t.dock
+    };
+    let muted = if tier == UiTier::T3 {
+        base.fg(FAINT)
+    } else {
+        base
+    };
     let label = Line::styled(
         if compact {
             ""
         } else {
-            lang.tr(" Minimized  ", " Свёрнутые  ")
+            lang.tr(" Minimized ", " Свёрнутые ")
         },
-        t.slim_bar,
+        muted,
     );
     let chips: Vec<_> = current
         .minimized
         .iter()
         .map(|entry| {
             let item = describe(WindowId(entry.id));
-            let mark = if item.activity { " •" } else { "" };
             let text = if compact {
                 format!(" {} ", item.icon)
             } else {
-                format!(" {} {}{mark} ", item.icon, item.title)
+                format!(" {} {} ", item.icon, item.title)
             };
-            (
-                entry.id,
-                Line::styled(
-                    text,
-                    if item.activity {
-                        t.dock_active
-                    } else {
-                        t.selection
-                    },
-                ),
-            )
+            let style = if tier == UiTier::T3 {
+                base.bg(CARD2)
+            } else {
+                base
+            };
+            let mut spans = vec![Span::styled(text, style)];
+            if item.activity {
+                let mark = if tier == UiTier::T3 {
+                    style.fg(AMBER)
+                } else {
+                    style
+                };
+                spans.push(Span::styled(" ●", mark.add_modifier(Modifier::BOLD)));
+                spans.push(Span::styled(" ", style));
+            }
+            (entry.id, Line::from(spans))
         })
         .collect();
     let cap = u16::from(floating);
@@ -107,13 +128,17 @@ pub fn dock<'a>(
         1,
     );
     let mut cells = Buffer::empty(rect);
-    cells.set_style(rect, t.dock);
+    cells.set_style(rect, base);
+    let caps = if tier == UiTier::T3 {
+        base.fg(bg).bg(BG)
+    } else {
+        base
+    };
     if floating {
-        Line::styled("▐", t.dock_active).render(rect, &mut cells);
-        Line::styled("▌", t.dock_active)
-            .render(Rect::new(rect.right() - 1, rect.y, 1, 1), &mut cells);
+        Line::styled("▐", caps).render(rect, &mut cells);
+        Line::styled("▌", caps).render(Rect::new(rect.right() - 1, rect.y, 1, 1), &mut cells);
     }
-    let mut x = rect.x + cap;
+    let mut x = rect.x + 1;
     let end = rect.right() - cap;
     let n = label.width() as u16;
     label.render(Rect::new(x, rect.y, n, 1), &mut cells);
@@ -134,6 +159,14 @@ pub fn dock<'a>(
         hits.push((wm::Rect::new(x, rect.y, w, 1), LayerHit::Dock(WindowId(id))));
         x += w + 1;
     }
+    let hint = Line::styled(
+        lang.tr("click to restore · Ctrl+B H", "клик — вернуть · Ctrl+B H"),
+        muted,
+    );
+    let w = hint.width() as u16;
+    if !floating && !compact && end.saturating_sub(x) > w + 3 {
+        hint.render(Rect::new(end - w - 3, rect.y, w, 1), &mut cells);
+    }
     Some(DockView {
         surface: LayerSurface {
             id: 0x914,
@@ -148,4 +181,25 @@ pub fn dock<'a>(
         },
         hits,
     })
+}
+
+impl DockView {
+    pub fn hover(&mut self, id: WindowId, tier: UiTier) {
+        if let Some((r, _)) = self
+            .hits
+            .iter()
+            .find(|(_, hit)| matches!(hit,LayerHit::Dock(i) if *i==id))
+        {
+            for x in r.x..r.x + r.width {
+                let c = &mut self.surface.cells[(x, r.y)];
+                if tier == UiTier::T3 {
+                    c.bg = SEL;
+                    if c.fg != AMBER {
+                        c.fg = ACC;
+                    }
+                }
+                c.modifier.insert(Modifier::BOLD);
+            }
+        }
+    }
 }
