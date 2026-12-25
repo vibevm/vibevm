@@ -1,5 +1,6 @@
 use super::*;
 impl Views {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn navigation(
         &mut self,
         m: &ModelSnapshot,
@@ -8,6 +9,7 @@ impl Views {
         b: &mut Buffer,
         key: Option<KeyEvent>,
         out: &mut Pending,
+        surfaces: &vibe_mux::server::Surfaces,
     ) {
         use windows::NavIntent::*;
         let empty = Buffer::empty(b.area);
@@ -32,12 +34,87 @@ impl Views {
                 self.windows.render(v, &cards),
             ),
             "desktops" => {
+                let d = Display {
+                    width: v.width,
+                    height: v.height,
+                    lang: v.lang,
+                    tier: v.tier,
+                };
+                let compositor = crate::compositor::Compositor::new(v.tier);
+                let snapshots: Vec<_> = cards
+                    .iter()
+                    .map(|c| {
+                        if Some(c.id) == s.active_window {
+                            return desktops::work_snapshot(b);
+                        }
+                        let w = &m.windows[&c.id];
+                        let projection = wm::project(
+                            &w.intention,
+                            Size {
+                                cols: v.width,
+                                rows: v.height,
+                            },
+                            wm::ExclusiveZones {
+                                top: 1,
+                                ..Default::default()
+                            },
+                            w.active_pane.0,
+                            wm::DEFAULT_MIN_TILE,
+                        );
+                        desktops::work_snapshot(&panes(
+                            d,
+                            m,
+                            w,
+                            surfaces,
+                            &projection,
+                            &compositor,
+                            &[],
+                        ))
+                    })
+                    .collect();
+                let buffers: Vec<_> = m
+                    .panes
+                    .iter()
+                    .filter(|(id, p)| {
+                        !p.minimized
+                            && !self.minimized.contains(&id.0)
+                            && s.links.iter().any(|l| l.window == p.window)
+                    })
+                    .map(|(&id, p)| {
+                        let mut buf =
+                            Buffer::empty(Rect::new(0, 0, v.width, v.height.saturating_sub(1)));
+                        if let Some(grid) = surfaces.get(&id) {
+                            crate::compositor::blit_grid(grid, 0, false, &mut buf);
+                        }
+                        (id, p, buf)
+                    })
+                    .collect();
+                let groups: Vec<Vec<_>> = cards
+                    .iter()
+                    .map(|c| {
+                        buffers
+                            .iter()
+                            .filter(|(_, p, _)| p.window == c.id)
+                            .map(|(id, p, buf)| windows::WindowCard {
+                                id: WindowId(id.0),
+                                title: if p.title.is_empty() {
+                                    c.title
+                                } else {
+                                    &p.title
+                                },
+                                minimized: false,
+                                snapshot: buf,
+                            })
+                            .collect()
+                    })
+                    .collect();
                 let desks: Vec<_> = cards
                     .iter()
-                    .map(|c| desktops::Desktop {
+                    .enumerate()
+                    .map(|(i, c)| desktops::Desktop {
                         title: c.title,
-                        snapshot: c.snapshot,
-                        windows: std::slice::from_ref(c),
+                        snapshot: &snapshots[i],
+                        windows: &groups[i],
                     })
                     .collect();
                 let rows = [desktops::Session {
@@ -63,8 +140,15 @@ impl Views {
             }
         };
         if let Some(i) = intent {
+            let desktop = self.page == "desktops";
             self.close();
             out.script = match i {
+                Activate { window, .. } if desktop => m.panes.get(&PaneId(window.0)).map(|p| {
+                    format!(
+                        "select-window -t {} ; select-pane -t %{}",
+                        p.window, window.0
+                    )
+                }),
                 Activate { window, .. } => Some(format!("select-window -t {window}")),
                 Desktop(id, index) => m.sessions[&id]
                     .links

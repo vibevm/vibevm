@@ -449,3 +449,16 @@ impl AllDesktops {
         layer
     }
 }
+
+/// Rebase the work area to (0,0) before scaling either preview.
+pub fn work_snapshot(frame: &Buffer) -> Buffer {
+    let mut area = frame.area;
+    area.height = area.height.saturating_sub(1);
+    let mut result = Buffer::empty(area);
+    if area.height > 0 {
+        result
+            .content
+            .clone_from_slice(&frame.content[area.width as usize..]);
+    }
+    result
+}

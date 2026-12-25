@@ -102,10 +102,20 @@ pub struct SessionPicker {
     selected: usize,
     pub host_status: String,
     pub folder: String,
+    non_git: bool,
     pub name: String,
     pub grid: String,
 }
 impl SessionPicker {
+    pub fn prefill(&mut self, folder: &str, repo: Option<&str>, l: UiLang) {
+        self.folder = folder.into();
+        self.non_git = repo.is_none();
+        self.name = repo
+            .or_else(|| std::path::Path::new(folder).file_name()?.to_str())
+            .unwrap_or_default()
+            .into();
+        self.grid = l.tr("Tiled ▾", "Плитка ▾").into();
+    }
     pub fn key(&mut self, key: KeyCode, rows: &[Running<'_>]) -> Option<SessionIntent> {
         use KeyCode::*;
         self.selected = self.selected.min(rows.len());
@@ -195,7 +205,7 @@ impl SessionPicker {
             ] {
                 c.text(x + 2, y + dy, label, DIM, PANEL, false);
                 let end = c.text(x + 11, y + dy, value, TXT, CARD2, false);
-                if dy == 5 && !value.is_empty() && end + 10 < w {
+                if dy == 5 && !self.non_git && !value.is_empty() && end + 10 < w {
                     c.text(
                         end + 2,
                         y + dy,
@@ -253,6 +263,7 @@ fn counts(l: UiLang, desks: usize, windows: usize, sep: &str) -> String {
     );
     format!("{desks} {d}{sep}{windows} {w}")
 }
+pub const SELF_CLIENT: &str = "\0";
 impl Running<'_> {
     fn card(&self, c: &mut Canvas, l: UiLang, r: Rect, sel: bool) {
         let bg = if sel { SEL } else { CARD };
@@ -285,7 +296,25 @@ impl Running<'_> {
         for (i, d) in self.desktops.iter().take(n).enumerate() {
             d.miniature(c, Rect::new(x + i as u16 * step, 7, step - 2, 7), i + 1);
         }
-        let (icon, col, status) = if self.clients.is_empty() {
+        let (icon, col, status) = if self.clients.contains(&SELF_CLIENT) {
+            let n = self.clients.len();
+            let status = if n == 1 {
+                l.tr("you are attached", "подключены вы").to_owned()
+            } else {
+                let noun = match (n % 100, n % 10) {
+                    (11..=14, _) => "терминалов",
+                    (_, 1) => "терминал",
+                    (_, 2..=4) => "терминала",
+                    _ => "терминалов",
+                };
+                if l == UiLang::En {
+                    format!("{n} terminals attached")
+                } else {
+                    format!("подключено {n} {noun}")
+                }
+            };
+            ("●", GREEN, status)
+        } else if self.clients.is_empty() {
             (
                 "●",
                 GREEN,
@@ -387,10 +416,22 @@ impl Widget for ReturnCard<'_> {
         let a = area.intersection(b.area);
         let l = self.lang;
         let w = a.width.saturating_sub(2).min(52);
+        let events: Vec<_> = self
+            .events
+            .iter()
+            .filter(|(name, event)| {
+                !name.is_empty()
+                    && match event {
+                        Event::Exit(n) => *n < self.history.recent_exits.len(),
+                        Event::Output(s) | Event::Bell(s) | Event::Finished(s) => !s.is_empty(),
+                    }
+            })
+            .take(4)
+            .collect();
         let h = a
             .height
             .saturating_sub(2)
-            .min(12 + u16::from(self.history.resize_adapted));
+            .min(8 + events.len() as u16 + u16::from(self.history.resize_adapted));
         if w < 8 || h < 6 {
             return;
         }
@@ -419,10 +460,9 @@ impl Widget for ReturnCard<'_> {
             true,
         );
         c.text(2, 2, self.away, DIM, CARD, false);
-        for (i, (name, event)) in self
-            .events
-            .iter()
-            .take(4.min(h.saturating_sub(7) as usize))
+        for (i, (name, event)) in events
+            .into_iter()
+            .take(h.saturating_sub(7 + u16::from(self.history.resize_adapted)) as usize)
             .enumerate()
         {
             let (mark, color, what) = match event {

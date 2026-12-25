@@ -3,7 +3,9 @@ use ratatui_core::{buffer::Buffer, layout::Rect, widgets::Widget};
 use std::{env, fs, path::PathBuf};
 use vibe_mux::{
     model::{MuxState, Pane, Window, WindowLink},
-    protocol::{ClientId, ModelSnapshot, PaneId, SessionId, WindowId},
+    protocol::{
+        ClientCapabilities, ClientId, ModelSnapshot, PaneId, SessionId, TermSize, WindowId,
+    },
     term::Terminal,
     wm::{
         self, ArrangementIntention, DesktopIntention, FloatingEntry, ProjectedTile, Size,
@@ -19,7 +21,7 @@ use vibemux::{
     },
     services::{
         launcher::{Entry, Target},
-        sessions::Sessions,
+        sessions::{Exit, Sessions},
         settings::VibemuxSettings,
     },
     shell::{
@@ -76,6 +78,12 @@ fn capture(d: Display, name: &str, b: &Buffer) {
 fn fixture(d: Display, scene: u8) -> MuxState {
     let mut m = MuxState::default();
     m.create_session(SID, "app".into(), true);
+    for n in 1..=if scene==21 {2}else{1} {
+        assert!(m.attach(ClientId(n),SID,ClientCapabilities{
+            size:TermSize{cols:d.width,rows:d.height,xpixel:0,ypixel:0},tier_t3:d.tier==UiTier::T3,
+            read_only:false,ignore_size:false,is_ui_client:true,label:format!("tty{n}"),
+        }));
+    }
     let s = m.sessions.get_mut(&SID).unwrap();
     s.active_window = Some(WindowId(1));
     let float = |id, x, y, width, height| FloatingEntry {
@@ -114,6 +122,7 @@ fn fixture(d: Display, scene: u8) -> MuxState {
         let id = WindowId(if n < 6 { 1 } else { n });
         let mut pane = Pane::new(id);
         pane.title = title.into();
+        pane.cwd="~/src/app".into();
         pane.minimized = n == 4 && scene != 20;
         pane.activity = n == 4;
         if n != 5 || scene == 16 {
@@ -200,7 +209,7 @@ fn desktop(
         if floating {
             floating_frame(&mut cells, tier, lang, title, active);
         } else {
-            Chrome { active, icon: "□", title, path: "", floating, fixed: false }
+            Chrome { active, icon: "□", title, path: "~/src/app", floating, fixed: false }
                 .render(tier, lang, a, &mut cells);
         }
         fill(id, &mut cells, 1);
@@ -268,14 +277,16 @@ fn navigation(d: Display, b: &Buffer, m: &ModelSnapshot) {
         .iter()
         .map(|(&id, w)| WindowCard { id, title: &w.name, minimized: false, snapshot: b })
         .collect();
-    let desks: Vec<_> = cards
-        .iter()
-        .map(|c| desktops::Desktop {
+    let work=desktops::work_snapshot(b);
+    let panes:Vec<_>=m.panes.iter().filter(|(_,p)|!p.minimized)
+        .map(|(id,p)|(id,p,terminal(id.0,work.area,0))).collect();
+    let groups:Vec<Vec<_>>=cards.iter().map(|c|panes.iter().filter(|(_,p,_)|p.window==c.id)
+        .map(|(id,p,snapshot)|WindowCard{id:WindowId(id.0),title:&p.title,minimized:false,snapshot}).collect()).collect();
+    let desks: Vec<_> = cards.iter().zip(&groups).map(|(c,windows)| desktops::Desktop {
             title: c.title,
-            snapshot: c.snapshot,
-            windows: std::slice::from_ref(c),
-        })
-        .collect();
+            snapshot: if c.id==WindowId(1){&work}else{windows[0].snapshot},
+            windows,
+        }).collect();
     let sessions = [desktops::Session { id: SID, name: &m.sessions[&SID].name, desktops: &desks }];
     capture(d, "03-all-desktops", &desktops::AllDesktops::default().render(v, &sessions).cells);
     capture(d, "04-all-windows", &AllWindows::default().render(v, &cards).cells);
@@ -287,24 +298,34 @@ fn navigation(d: Display, b: &Buffer, m: &ModelSnapshot) {
 #[rustfmt::skip]
 fn search(d: Display, b: &Buffer, m: &ModelSnapshot) {
     let mut s = Search::default();
-    let entries = ["GitUI", "git", "gitk"].map(|name| Entry {
-        key: name.into(),
-        name: name.into(),
-        terminal: name != "gitk",
-        favorite: name == "GitUI",
-        last_started: (name == "git").then(|| "2026-12-01".into()),
-        target: Target::Installed,
-    });
+    let mut entries:Vec<_> = [("gitui","GitUI",true),("git","git",false),("gitk","gitk",false)].into_iter().map(|(key,name,tui)| Entry {
+        key: key.into(),name:name.into(),terminal:key!="gitk",favorite:tui,
+        last_started:(key=="git").then(||"2026-12-01T12:40:00Z".into()),
+        target:if tui {Target::InstalledTui}else{Target::Installed},
+    }).collect();
+    let dir=tempfile::tempdir().unwrap();
+    for tool in ["tig","vim","less","htop","sort","grep","find"] {
+        fs::write(dir.path().join(format!("{tool}.exe")),[]).unwrap();
+    }
+    let cache=vibe_app::SystemCatalogCache::default();
+    cache.refresh_in_background(vibe_app::SystemScanEnv{
+        path_dirs:vec![dir.path().to_owned()],pathext:vec!["exe".into()],..Default::default()
+    }).join().unwrap();
+    let catalog=cache.snapshot_immediate();
+    assert_eq!(catalog.entries.iter().filter(|e|e.terminal).count(),4);
+    entries.extend(catalog.entries.iter().map(|e|Entry{
+        key:e.key.clone(),name:e.name.clone(),terminal:e.terminal,favorite:false,last_started:None,target:Target::System(e.clone()),
+    }));
     s.launcher = Launcher::from_snapshot(entries.into());
-    let items: Vec<_> = m
-        .windows
-        .iter()
-        .map(|(&id, w)| Item {
-            name: w.name.clone(),
-            preview: id.to_string(),
-            intent: Intent::Window(id),
-        })
-        .collect();
+    s.launcher.path_commands=Some(catalog.entries.iter().filter(|e|!e.terminal).count().to_string());
+    s.launcher.recent_labels.insert("git".into(),d.lang.tr("desktop 1 · 5 min ago","стол 1 · 5 мин назад").into());
+    let items:Vec<_>=m.windows.iter().map(|(&id,w)|{
+        let pane=&m.panes[&w.active_pane];
+        let mut term=Terminal::new(72,12,0);
+        term.feed(format!("$ {}\r\n",pane.title).as_bytes());
+        if id==WindowId(6){term.feed(b"diff --git a/host.rs b/host.rs\r\n--- a/host.rs\r\n+++ b/host.rs\r\n@@ -1 +1 @@\r\n-use super::*;\r\n+use super::desktop;\r\n");}
+        Item::window(id,&pane.title,&pane.cwd.to_string_lossy(),Some(term.grid()))
+    }).collect();
     for (name, scope, q) in [
         ("06-search", Scope::All, "git"),
         ("17-launcher-home", Scope::Launch, ""),
@@ -379,23 +400,26 @@ fn workflows(d: Display, b: &Buffer, m: &ModelSnapshot, slots: &[Rect]) {
     let rows = [Running {
         id: SID,
         name,
-        path: "",
+        path: "~/src/app",
         desktops: &desks,
-        clients: &[],
+        clients: &[SELF_CLIENT],
         detached_since: "",
         activity: "",
     }];
-    SessionPicker::default().render(&rows, lang, tier, a, &mut page);
+    let mut picker=SessionPicker::default();
+    picker.prefill(rows[0].path,Some(name),lang);
+    picker.render(&rows, lang, tier, a, &mut page);
     capture(d, "11-sessions", &page);
     let mut h = Sessions::default();
     h.detach(SID, FULL);
+    h.exited(SID,Exit{pane:PaneId(8),code:Some(101)});
     page = b.clone();
     ReturnCard {
         history: &h.attach(SID, FULL).unwrap(),
         size: FULL,
         session: name,
         away: "",
-        events: &[("12:45", Event::Output(&m.panes[&PaneId(1)].title))],
+        events: &[(&m.panes[&PaneId(1)].title,Event::Output(lang.tr("output: 12 lines","вывод: 12 строк"))),("cargo test",Event::Exit(0))],
         lang,
         tier,
     }
@@ -439,7 +463,7 @@ fn frame_captures() {
             ] {
                 capture(size, name, &render(size, scene).0);
             }
-            let laptop = render(display(100, 30), 1).0;
+            let laptop = render(display(100, 30), 21).0;
             let mut second = Buffer::empty(b.area);
             second_client(
                 &mut second,

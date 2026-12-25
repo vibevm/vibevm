@@ -69,6 +69,7 @@ pub struct Launcher {
     pub path_commands: Option<String>,
     pub providers: HashMap<String, String>,
     pub usage: HashMap<String, String>,
+    pub desktop: usize,
     pub recent_labels: HashMap<String, String>,
     pub updates: HashMap<String, String>,
     pub recent_commands: HashMap<String, String>,
@@ -129,7 +130,7 @@ impl Launcher {
             {
                 continue;
             }
-            let local = matches!(entry.target, Target::Installed)
+            let local = matches!(entry.target, Target::Installed | Target::InstalledTui)
                 && !self.providers.contains_key(&entry.key);
             let source = if local {
                 "vibe"
@@ -140,7 +141,7 @@ impl Launcher {
             };
             let kind = if !entry.terminal {
                 "GUI"
-            } else if info.is_some_and(|d| d.tui) {
+            } else if entry.is_tui() || info.is_some_and(|d| d.tui) {
                 "tui"
             } else {
                 l.tr("command", "команда")
@@ -185,7 +186,17 @@ impl Launcher {
                             .get(&entry.key)
                             .unwrap_or(&entry.name)
                             .clone(),
-                        badge: self.recent_labels.get(&entry.key).unwrap_or(time).clone(),
+                        badge: self
+                            .recent_labels
+                            .get(&entry.key)
+                            .cloned()
+                            .unwrap_or_else(|| {
+                                crate::services::launcher::recent_label(
+                                    time,
+                                    self.desktop.max(1),
+                                    l,
+                                )
+                            }),
                         ..hit.clone()
                     },
                 ));
@@ -230,6 +241,9 @@ impl Launcher {
                 .enumerate()
                 .filter(|(_, r)| r.group == group)
                 .collect();
+            if rows.is_empty() {
+                continue;
+            }
             let x = p.text(3, y, &group.to_uppercase(), FAINT, CARD, true);
             if y >= 18 {
                 let mut summary = format!("· {}", rows.len());
@@ -394,6 +408,8 @@ impl Launcher {
                         sub,
                         if y == 7 && r.local {
                             ACC
+                        } else if sub == "tui" {
+                            TEAL
                         } else if sub.ends_with('↑') {
                             AMBER
                         } else {
@@ -445,7 +461,14 @@ impl Launcher {
         p.text(x, 7, &format!(" {glyph} "), BG, ORANGE, true);
         let end = p.clip(x + 4, 7, &r.label, 16, TXT, CARD, true);
         let chip = if r.kind == "tui" { "TUI" } else { r.kind };
-        let end = p.text(end + 1, 7, &format!(" {chip} "), BG, TEAL, true);
+        let end = p.text(
+            end + 1,
+            7,
+            &format!(" {chip} "),
+            BG,
+            if r.kind == "tui" { TEAL } else { DIM },
+            true,
+        );
         p.text(
             end + 1,
             7,

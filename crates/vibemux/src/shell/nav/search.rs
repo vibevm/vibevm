@@ -103,6 +103,16 @@ pub struct Search {
     action: Option<usize>,
     hits: Vec<Hit>,
 }
+impl Item {
+    #[rustfmt::skip]
+    pub fn window(id: WindowId, title: &str, path: &str, grid: Option<&vibe_mux::term::Grid>) -> Self {
+        let mut lines: Vec<_> = grid.into_iter().flat_map(|g| g.rows.iter().rev())
+            .map(|r| r.cells.iter().map(|c| c.text.as_str()).collect::<String>().trim_end().to_owned())
+            .skip_while(String::is_empty).take(10).collect();
+        lines.reverse();
+        Self { name: format!("{title}\t\t{path}"), preview: lines.join("\n"), intent: Intent::Window(id) }
+    }
+}
 impl Search {
     pub fn set(&mut self, scope: Scope, query: &str, items: &[Item], l: UiLang) {
         self.scope = scope;

@@ -134,7 +134,8 @@ impl Views {
         &mut self,
         d: Display,
         m: &ModelSnapshot,
-        sid: SessionId,
+        client: ClientId,
+        surfaces: &vibe_mux::server::Surfaces,
         b: &mut Buffer,
         key: Option<KeyEvent>,
         out: &mut Pending,
@@ -148,7 +149,16 @@ impl Views {
             self.close();
             return;
         }
+        let sid = m.clients[&client].session;
         let s = &m.sessions[&sid];
+        let cwd = |id: WindowId| {
+            let pane = &m.panes[&m.windows[&id].active_pane];
+            if pane.cwd.as_os_str().is_empty() {
+                std::env::current_dir().unwrap_or_default()
+            } else {
+                pane.cwd.clone()
+            }
+        };
         let w = &m.windows[&s.active_window.unwrap()];
         let v = desktops::View {
             width: d.width,
@@ -163,6 +173,29 @@ impl Views {
                     self.close();
                     return;
                 }
+                let mut events = Vec::new();
+                for (_, p) in m
+                    .panes
+                    .iter()
+                    .filter(|(_, p)| s.links.iter().any(|l| l.window == p.window))
+                {
+                    let name = if p.title.is_empty() {
+                        &m.windows[&p.window].name
+                    } else {
+                        &p.title
+                    };
+                    if p.bell {
+                        events.push((
+                            name.as_str(),
+                            sessions::Event::Bell(d.lang.tr("bell", "звонок")),
+                        ))
+                    } else if p.activity {
+                        events.push((
+                            name.as_str(),
+                            sessions::Event::Output(d.lang.tr("new output", "новый вывод")),
+                        ))
+                    }
+                }
                 sessions::ReturnCard {
                     history: &WelcomeBack {
                         total_exits: 0,
@@ -172,13 +205,47 @@ impl Views {
                     size: w.sizing().size(),
                     session: &s.name,
                     away: "",
-                    events: &[],
+                    events: &events,
                     lang: d.lang,
                     tier: d.tier,
                 }
                 .render(area, b);
             }
             "sessions" => {
+                let folder = cwd(s.active_window.unwrap());
+                let repo = folder
+                    .ancestors()
+                    .find(|p| p.join(".git").exists())
+                    .and_then(|p| p.file_name()?.to_str());
+                self.picker.prefill(&folder.to_string_lossy(), repo, d.lang);
+                let paths: Vec<_> = m
+                    .sessions
+                    .values()
+                    .map(|x| {
+                        x.active_window
+                            .map(cwd)
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .into_owned()
+                    })
+                    .collect();
+                let clients: Vec<Vec<_>> = m
+                    .sessions
+                    .keys()
+                    .map(|sid| {
+                        m.clients
+                            .iter()
+                            .filter(|(_, c)| c.session == *sid)
+                            .map(|(&id, c)| {
+                                if id == client {
+                                    sessions::SELF_CLIENT
+                                } else {
+                                    c.capabilities.label.as_str()
+                                }
+                            })
+                            .collect()
+                    })
+                    .collect();
                 let details: Vec<Vec<_>> = m
                     .sessions
                     .values()
@@ -201,12 +268,13 @@ impl Views {
                     .sessions
                     .iter()
                     .zip(&details)
-                    .map(|((&id, x), desktops)| sessions::Running {
+                    .enumerate()
+                    .map(|(i, ((&id, x), desktops))| sessions::Running {
                         id,
                         name: &x.name,
-                        path: "",
+                        path: &paths[i],
                         desktops,
-                        clients: &[],
+                        clients: &clients[i],
                         detached_since: "",
                         activity: "",
                     })
@@ -225,13 +293,24 @@ impl Views {
                 self.picker.render(&rows, d.lang, d.tier, area, b);
             }
             "search" => {
+                self.search.launcher.desktop = s
+                    .links
+                    .iter()
+                    .position(|l| Some(l.window) == s.active_window)
+                    .unwrap_or_default()
+                    + 1;
                 let mut items: Vec<_> = s
                     .links
                     .iter()
-                    .map(|l| search::Item {
-                        name: m.windows[&l.window].name.clone(),
-                        preview: l.window.to_string(),
-                        intent: search::Intent::Window(l.window),
+                    .map(|l| {
+                        search::Item::window(
+                            l.window,
+                            crate::shell::host::pane_title(m, l.window),
+                            &cwd(l.window).to_string_lossy(),
+                            surfaces
+                                .get(&m.windows[&l.window].active_pane)
+                                .map(|g| &**g),
+                        )
                     })
                     .collect();
                 for (title, a) in [
@@ -280,7 +359,9 @@ impl Views {
                 }
                 *b = self.search.compose(b.clone(), d.tier, d.lang);
             }
-            "windows" | "desktops" | "switcher" => self.navigation(m, sid, v, b, key, out),
+            "windows" | "desktops" | "switcher" => {
+                self.navigation(m, sid, v, b, key, out, surfaces)
+            }
             "slots" => {
                 let slots: Vec<_> = projection
                     .tiles

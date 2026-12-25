@@ -44,6 +44,17 @@ impl Default for ShellHost {
         }
     }
 }
+pub(crate) fn pane_title(model: &ModelSnapshot, id: WindowId) -> &str {
+    let Some(w) = model.windows.get(&id) else {
+        return "";
+    };
+    model
+        .panes
+        .get(&w.active_pane)
+        .map(|p| p.title.as_str())
+        .filter(|t| !t.is_empty())
+        .unwrap_or(&w.name)
+}
 impl ShellHost {
     pub fn restart_count(&self) -> u64 {
         self.restart_count
@@ -130,7 +141,7 @@ impl ShellHost {
                         .unwrap_or(0)
                         + 1;
                     green_menu::Target {
-                        title: name(id),
+                        title: pane_title(model, id),
                         desktop: name(active),
                         number,
                         ..Default::default()

@@ -218,7 +218,14 @@ fn dispatch(
             slim_bar::Context {
                 session: sid,
                 client: id,
-                time: "",
+                time: &{
+                    let minutes = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs()
+                        / 60;
+                    format!("{:02}:{:02}", minutes / 60 % 24, minutes % 60)
+                },
             },
         );
         f.zones = bar.exclusive_zone;
@@ -282,15 +289,21 @@ fn dispatch(
                 d,
                 state.selected,
                 green_menu::Target {
-                    title: &window.name,
-                    desktop: &session.name,
+                    title: crate::shell::host::pane_title(m, wid),
+                    desktop: &window.name,
+                    number: session
+                        .links
+                        .iter()
+                        .position(|l| l.window == wid)
+                        .unwrap_or_default()
+                        + 1,
                     ..Default::default()
                 },
             ));
         }
         let mut scene =
             super::views::panes(d, m, window, surfaces, &projection, compositor, &f.layers);
-        views.paint(d, m, sid, &mut scene, key, out, &projection);
+        views.paint(d, m, id, surfaces, &mut scene, key, out, &projection);
         out.refresh = out.script.is_some();
         f.layers = vec![LayerSurface {
             id: 0,

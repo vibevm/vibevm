@@ -170,11 +170,14 @@ pub fn render_with_mode(
         .clients
         .values()
         .filter(|c| c.session == ctx.session)
-        .count();
+        .count()
+        .max(1);
     let mut right = ctx.time.to_string();
     if !tiny {
-        right = format!("{} · {right}", clients(d.lang, count));
-        if model.sessions.len() > 1 && mode != BarWidth::Compact {
+        if count > 1 {
+            right = format!("{} · {right}", clients(d.lang, count));
+        }
+        {
             let badge = format!("{} · {right}", session.name);
             if width(&badge) <= d.width / 2 {
                 right = badge;

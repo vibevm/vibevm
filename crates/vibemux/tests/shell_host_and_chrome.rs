@@ -213,8 +213,12 @@ fn single_session_and_locked_desktop() {
         .manual_size_lock = true;
     let bar = slim_bar::render(WIDE, &model.snapshot(), context());
     let line = text(&bar.cells);
-    assert!(!line.contains("dev ·"));
+    assert!(line.contains("dev ·"));
     assert!(line.contains('🔒'));
+    model.clients.remove(&ClientId(2));
+    let single = text(&slim_bar::render(WIDE, &model.snapshot(), context()).cells);
+    assert!(single.contains("dev · 12:45"), "{single:?}");
+    assert!(!single.contains("клиент") && !single.contains("client"));
 }
 
 use ratatui_core::style::Color;

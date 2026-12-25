@@ -11,6 +11,7 @@ use vibe_app::{
 #[derive(Clone, Debug)]
 pub enum Target {
     Installed,
+    InstalledTui,
     System(SystemLauncher),
 }
 #[derive(Clone, Debug)]
@@ -21,6 +22,15 @@ pub struct Entry {
     pub favorite: bool,
     pub last_started: Option<String>,
     pub target: Target,
+}
+impl Entry {
+    pub fn is_tui(&self) -> bool {
+        match &self.target {
+            Target::InstalledTui => true,
+            Target::Installed => false,
+            Target::System(s) => s.terminal,
+        }
+    }
 }
 /// Use as the installed provider, never on the UI thread.
 pub fn installed(
@@ -45,7 +55,15 @@ pub fn installed(
                     .unwrap_or(false)
             }),
             last_started: row.usage.last_started,
-            target: Target::Installed,
+            target: if serde_json::to_value(row.kind)
+                .ok()
+                .and_then(|v| v.as_str().map(|s| s.eq_ignore_ascii_case("tui")))
+                .unwrap_or(false)
+            {
+                Target::InstalledTui
+            } else {
+                Target::Installed
+            },
         })
         .collect()
 }
@@ -137,4 +155,43 @@ impl LauncherService {
             self.current.terminal.clone()
         }
     }
+}
+
+// Usage records are UTC, at second precision (or date-only for older entries).
+fn started_seconds(stamp: &str) -> Option<u64> {
+    let mut fields = stamp
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.parse::<u64>().ok());
+    let year = fields.next()??;
+    let month = fields.next()??;
+    let day = fields.next()??;
+    if !(1970..=9999).contains(&year) || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    let leap = |y: u64| y / 4 - y / 100 + y / 400;
+    let days = (year - 1970) * 365 + leap(year - 1) - leap(1969)
+        + [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334][month as usize - 1]
+        + day
+        - 1
+        + u64::from(month > 2 && leap(year) > leap(year - 1));
+    let mut seconds = days * 86400;
+    for factor in [3600, 60, 1] {
+        seconds += fields.next().flatten().unwrap_or(0).min(59) * factor;
+    }
+    Some(seconds)
+}
+pub fn recent_label(stamp: &str, desktop: usize, l: vibe_tui_kit::UiLang) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let age = now.saturating_sub(started_seconds(stamp).unwrap_or(now));
+    let relative = match age {
+        0..60 => l.tr("just now", "только что").to_owned(),
+        60..3600 => format!("{} {}", age / 60, l.tr("min ago", "мин назад")),
+        3600..86400 => format!("{} {}", age / 3600, l.tr("h ago", "ч назад")),
+        _ => format!("{} {}", age / 86400, l.tr("d ago", "дн. назад")),
+    };
+    format!("{} {desktop} · {relative}", l.tr("desktop", "стол"))
 }
