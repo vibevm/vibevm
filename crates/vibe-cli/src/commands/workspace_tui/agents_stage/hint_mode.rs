@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 use super::*;
+use crate::commands::tree::tui::theme::{Role, Theme, Tier};
 use ratatui_core::{buffer::Buffer, style::Style};
 use unicode_width::UnicodeWidthStr;
 #[derive(Clone)]
@@ -261,6 +262,52 @@ impl Stage {
         true
     }
     pub fn paint_hints(&self, buf: &mut Buffer, area: Rect, style: Style) {
+        self.paint_badges(buf, area, style, None);
+    }
+    pub fn draw_hint_overlay(&self, buf: &mut Buffer, area: Rect, t: &Theme) {
+        self.paint_badges(buf, area, t.section_badge(Role::Iris), Some(t));
+    }
+    pub fn draw_hint_status(&self, buf: &mut Buffer, area: Rect, t: &Theme) {
+        let Some(h) = &self.hints else { return };
+        if area.is_empty() {
+            return;
+        }
+        let title = if self.ru { " Метки " } else { " Hints " };
+        let body = match (self.ru, area.width >= 96, h.multi) {
+            (true, true, false) => {
+                " Буква — в Карман · Shift+буква — в сообщение · Tab — отметить · Enter — готово · Esc"
+            }
+            (false, true, false) => {
+                " Letter to Pocket · Shift+letter to Message · Tab mark · Enter done · Esc"
+            }
+            (true, _, true) => " Tab отметить · Enter применить · Esc",
+            (false, _, true) => " Tab mark · Enter apply · Esc",
+            (true, _, _) => " Карман · Shift цитата · Tab выбор · Enter · Esc",
+            _ => " Pocket · Shift quote · Tab mark · Enter · Esc",
+        };
+        buf.set_string(
+            area.x,
+            area.y,
+            " ".repeat(area.width.into()),
+            Style::reset().patch(t.section_tint(Role::Iris)),
+        );
+        let x = buf
+            .set_stringn(
+                area.x,
+                area.y,
+                title,
+                area.width.into(),
+                t.section_badge(Role::Iris),
+            )
+            .0;
+        let body = crate::commands::tree::tui::ui::system::wrap::truncate_tail(
+            body,
+            (area.right() - x).into(),
+            t.tier(),
+        );
+        buf.set_string(x, area.y, body, t.role_fg(Role::Text));
+    }
+    fn paint_badges(&self, buf: &mut Buffer, area: Rect, style: Style, theme: Option<&Theme>) {
         let Some(hints) = &self.hints else { return };
         let clip = area.intersection(buf.area);
         if clip.is_empty() {
@@ -296,9 +343,20 @@ impl Stage {
                 if cur_x < pane_left || cur_x >= pane_right {
                     continue;
                 }
-                let badge = hit.badge();
+                let style = if let Some(t) = theme
+                    && hit.picked
+                {
+                    t.section_badge(Role::Success)
+                } else {
+                    style
+                };
+                let badge = if theme.is_some_and(|t| t.tier() != Tier::T0) {
+                    hit.label.clone()
+                } else {
+                    hit.badge()
+                };
                 let bw = badge.width() as u16;
-                if bw == 0 {
+                if bw == 0 || pane_right - cur_x < bw {
                     continue;
                 }
                 if cur_x >= pane_left.saturating_add(bw)

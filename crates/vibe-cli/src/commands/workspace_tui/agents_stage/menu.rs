@@ -49,6 +49,7 @@ pub enum Item {
     Rename(Target),
 }
 pub struct Dialog {
+    pub focus: DangerModalState,
     pub guard: Option<Target>,
     pub title: String,
     pub rows: Vec<(String, Item)>,
@@ -56,10 +57,18 @@ pub struct Dialog {
     pub rename: Option<String>,
 }
 impl Dialog {
+    pub fn destructive(&self) -> Option<&Item> {
+        self.rows
+            .get(1)
+            .map(|r| &r.1)
+            .filter(|i| matches!(i, Item::Stop(..) | Item::Quit(..) | Item::Batch(..)))
+    }
+
     pub fn new(title: &str) -> Self {
         Self {
             title: title.into(),
             guard: None,
+            focus: DangerModalState::new(),
             rows: vec![],
             index: 0,
             rename: None,
@@ -142,38 +151,40 @@ impl Dialog {
         }
     }
     pub fn pane(s: &Session, ru: bool) -> Self {
-        let name = if ru { "Панель" } else { "Pane" };
+        let name = if ru { "Окно" } else { "Pane" };
         let mut d = Self::new(&format!("{name} · {}", s.title));
         for (id, en, label) in [
-            ("pane.copy.clean", "Copy", "Копировать"),
+            ("pane.copy.clean", "Copy selection", "Копировать выделенное"),
+            ("paste", "Paste", "Вставить"),
+            ("selection.pocket", "Save to Pocket", "Взять в Карман"),
+            ("pane.find", "Find in pane", "Найти в окне"),
+            ("stage.pane.zoom", "Zoom pane", "Развернуть окно"),
+            ("stage.pane.side", "Open beside", "Открыть рядом"),
+            ("stage.pane.place", "Move to grid", "Переместить в сетку"),
+            ("rename", "Rename…", "Переименовать…"),
+            ("pane.clear", "Clear screen", "Очистить экран"),
+            ("reset", "Reset terminal", "Сбросить терминал"),
+            ("restart", "Restart terminal…", "Перезапустить терминал…"),
+            ("agents.interrupt", "Interrupt", "Прервать"),
+            ("agents.stop", "Stop agent…", "Остановить агента…"),
             (
                 "pane.copy.screen",
                 "Copy as displayed",
                 "Копировать как на экране",
             ),
             ("message", "Message", "Сообщение"),
-            ("pocket", "Pocket", "Карман"),
             (
                 "send-exit",
                 "Send Ctrl+] to pane",
                 "Передать Ctrl+] в панель",
             ),
-            ("paste", "Paste", "Вставить"),
             ("quick", "Presets", "Заготовки"),
             ("context", "Copy context", "Копировать контекст"),
             ("fork", "Fork to new worktree…", "Ответвить в новое дерево…"),
-            ("stage.pane.place", "Place in pane…", "Поставить в панель…"),
-            ("stage.pane.zoom", "Zoom", "Развернуть"),
             ("stage.pane.remove", "Remove from stage", "Убрать с панели"),
-            ("rename", "Rename", "Переименовать"),
             ("session", "Copy session ID", "Копировать ID сессии"),
             ("agent", "Copy agent ID", "Копировать ID агента"),
             ("slot", "Copy pane ID", "Копировать ID панели"),
-            ("pane.clear", "Clear screen", "Очистить экран"),
-            ("reset", "Reset terminal", "Сбросить терминал"),
-            ("restart", "Restart terminal…", "Перезапустить терминал…"),
-            ("agents.interrupt", "Interrupt", "Прервать"),
-            ("agents.stop", "Stop…", "Остановить…"),
         ] {
             if id == "restart" && !(s.local && s.hosted)
                 || id == "fork" && s.provider.is_none()
@@ -188,6 +199,23 @@ impl Dialog {
     }
 }
 impl Stage {
+    pub fn batch_labels(restart: bool, ru: bool, n: usize) -> (String, String) {
+        match (restart, ru) {
+            (true, true) => (
+                format!("Перезапустить демон — остановит {n} агентов?"),
+                format!("Перезапустить и остановить {n}"),
+            ),
+            (true, false) => (
+                format!("Restart daemon — stops {n} agents?"),
+                format!("Restart and stop {n}"),
+            ),
+            (false, true) => (
+                "Остановить всех локальных агентов?".into(),
+                format!("Остановить {n}"),
+            ),
+            (false, false) => ("Stop all local agents?".into(), format!("Stop {n}")),
+        }
+    }
     pub fn batch_prompt(&mut self, restart: bool) {
         let targets: Vec<_> = self
             .order
@@ -201,18 +229,24 @@ impl Stage {
             .map(|id| self.target(id))
             .collect();
         let n = targets.len();
+        // Keep the command menu count and daemon defer semantics independent of modal chrome.
         use vibe_agents::daemon::service::{restart_choices, restart_choices_en};
-        let (title, [action, cancel]) = match (restart, self.ru) {
-            (true, true) => (format!("Перезапустить демон · {n}"), restart_choices(n)),
-            (true, false) => (format!("Restart daemon · {n}"), restart_choices_en(n)),
-            (false, true) => (
-                format!("Остановить всех локальных агентов ({n})"),
-                ["Остановить все".into(), "Отмена".into()],
-            ),
-            (false, false) => (
-                format!("Stop all local agents ({n})"),
-                ["Stop all".into(), "Cancel".into()],
-            ),
+        let (mut title, mut action) = Self::batch_labels(restart, self.ru, n);
+        let cancel = if restart {
+            let [restart_action, defer] = if self.ru {
+                restart_choices(n)
+            } else {
+                restart_choices_en(n)
+            };
+            action = restart_action;
+            defer
+        } else {
+            title = format!("{title} ({n})");
+            if self.ru {
+                "Отмена".into()
+            } else {
+                "Cancel".into()
+            }
         };
         let mut d = Dialog::new(&title);
         d.add(cancel, Item::Cancel);
@@ -231,8 +265,11 @@ impl Stage {
             })
             .map(|id| self.target(id))
             .collect();
-        let prompt = vibe_agents::runtime::lifecycle::Confirmation::quit(targets.len(), !self.ru);
-        let mut d = Dialog::new(&prompt.text);
+        let mut d = Dialog::new(if self.ru {
+            "Выйти и остановить агентов?"
+        } else {
+            "Quit and stop agents?"
+        });
         d.add(if self.ru { "Отмена" } else { "Cancel" }, Item::Cancel);
         d.add(
             if self.ru {
@@ -261,6 +298,15 @@ impl Stage {
         {
             let mut d = Dialog::new(&vibe_agents::daemon::shell::close_prompt(process, self.ru));
             d.guard = Some(self.target(id));
+            d.add(if self.ru { "Отмена" } else { "Cancel" }, Item::Cancel);
+            d.add(
+                if self.ru {
+                    "Остановить"
+                } else {
+                    "Stop"
+                },
+                Item::Stop(vec![self.target(id)], false),
+            );
             self.dialog = Some(d);
             return;
         }
@@ -290,17 +336,7 @@ impl Stage {
         };
         let mut d = Dialog::new(label);
         d.add(if self.ru { "Отмена" } else { "Cancel" }, Item::Cancel);
-        d.add(label, Item::Stop(targets.clone(), sleep));
-        for t in targets {
-            let s = &self.sessions[&t.0];
-            let title = self.title(&t.0);
-            d.add(
-                s.running
-                    .as_ref()
-                    .map_or_else(|| title.to_owned(), |cmd| format!("{title} · {cmd}")),
-                Item::Cancel,
-            );
-        }
+        d.add(label, Item::Stop(targets, sleep));
         self.dialog = Some(d)
     }
     pub fn perform(&mut self, item: Item) {
@@ -382,6 +418,18 @@ impl Stage {
                     self.layout.rail = false
                 }
             }
+            Item::Action("pane.find") => {
+                self.find_key(KeyEvent::new(K::F(7), M::NONE));
+            }
+            Item::Action("selection.pocket") => {
+                self.selection_key(KeyEvent::new(K::Char('d'), M::NONE));
+            }
+            Item::Action("stage.pane.side") => {
+                if self.layout.view.preset == Preset::Focus {
+                    self.layout.preset(Preset::Pair(Some(layout::Axis::Across)));
+                }
+                self.action("stage.pane.place", None);
+            }
             Item::Action(name) => self.action(name, None),
             _ => (),
         }
@@ -393,13 +441,37 @@ impl Stage {
         if k.code == K::Esc {
             return;
         }
-        if let Some(t) = &d.guard {
-            match k.code {
-                K::Char('1') if k.modifiers.is_empty() => {
-                    self.perform(Item::Stop(vec![t.clone()], false))
+        if let Some(action) = d.destructive().cloned() {
+            let result = match k.code {
+                K::Char('1')
+                    if d.guard.is_some()
+                        && k.modifiers.is_empty()
+                        && k.kind == KeyEventKind::Press =>
+                {
+                    DangerOutcome::Confirmed
                 }
-                K::Enter | K::Char('3') => (),
-                _ => self.dialog = Some(d),
+                K::Char('3') if d.guard.is_some() => DangerOutcome::Cancelled,
+                K::Char('в' | 'В')
+                    if self.ru
+                        && matches!(action, Item::Quit(_))
+                        && k.kind == KeyEventKind::Press
+                        && (k.modifiers - M::SHIFT) == M::ALT =>
+                {
+                    DangerOutcome::Confirmed
+                }
+                K::Down | K::Up => {
+                    d.focus
+                        .handle_key(KeyEvent::new_with_kind(K::Tab, M::NONE, k.kind))
+                }
+                _ => d.focus.handle_key(k),
+            };
+            match result {
+                DangerOutcome::Confirmed => self.perform(action),
+                DangerOutcome::Cancelled => (),
+                DangerOutcome::Pending => {
+                    d.index = usize::from(d.focus.confirmed_selected);
+                    self.dialog = Some(d)
+                }
             }
             return;
         }
@@ -424,14 +496,33 @@ impl Stage {
         } else if !d.rows.is_empty() {
             let n = d.rows.len();
             match k.code {
+                K::Left if matches!(d.rows[d.index].1, Item::Layout(_)) => {
+                    d.index = d.index.saturating_sub(1)
+                }
+                K::Right if matches!(d.rows[d.index].1, Item::Layout(_)) => {
+                    d.index = (d.index + 1).min(n - 1)
+                }
                 K::Up => d.index = (d.index + n - 1) % n,
                 K::Down => d.index = (d.index + 1) % n,
+                K::Char(c) if matches!(d.rows[d.index].1, Item::Slot(_)) => {
+                    if let Some(key) = vibe_agents::transfer::presets::slot_key(c)
+                        && let Some(i) = d
+                            .rows
+                            .iter()
+                            .position(|(_, it)| matches!(it,Item::Slot(k) if *k==key))
+                    {
+                        d.index = i;
+                    }
+                }
                 _ if recent => d.index = (d.index + 1) % n,
                 K::Enter => {
                     self.perform(d.rows[d.index].1.clone());
                     return;
                 }
                 K::Char(c @ '1'..='9') => {
+                    if let Some((_, Item::Layout(_))) = d.rows.get(c as usize - '1' as usize) {
+                        d.index = c as usize - '1' as usize;
+                    }
                     if let Some((_, item @ Item::Place(..))) = d.rows.get(c as usize - '1' as usize)
                     {
                         self.perform(item.clone());

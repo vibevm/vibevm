@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-GFS-ACC-SEC title="Workspace filesystem authorization">
+    <p><W5-GFS-ACC-SEC-RULE fact="true" status="impl/work">Multi-root allow-list snapshots, leaf-preserving symlink authorization, Unicode normalization containment, and Windows WSL/UNC fail-closed gates. Today, single-root no-follow containment exists for project and Git client operations, and the TUI file manager protects .git directories and registered worktrees from deletion and preserves leaf symlinks on delete without allow-list root containment, while per-request multi-root allow-list snapshots, Unicode-normalized containment checks, and Windows WSL offline-bridge or UNC host approval gates are not built yet.</W5-GFS-ACC-SEC-RULE></p>
+    <W5-GFS-ACC-001 title="Multi-root authorization with exact roots, dangling-link refusal, and leaf-preserving symlink mode" kind="req" key="W5-GFS-ACC-001">
+      <p><W5-GFS-ACC-001-RULE fact="true" status="impl/work">Filesystem authorization evaluates each requested path against a per-request allow-list snapshot combining canonicalizable store/registered-worktree roots, caller-owned extra roots, and non-canonicalizable exact roots (which drop out if the root itself is replaced by a symlink), using Unicode-normalized containment checks. For existing paths, canonicalization verifies the resolved target remains inside an allowed root; for missing paths being created, it walks up to the nearest existing ancestor and rejects any dangling symlink encountered along the chain with an access-denied error. When leaf-preserving symlink mode is enabled (for delete or rename), authorization canonicalizes the parent directory while preserving the leaf entry so operations act on the symlink itself without dereferencing an out-of-root target. Today, single-root no-follow containment exists for project and Git client operations, and the TUI file manager protects .git directories and registered worktrees from deletion and preserves leaf symlinks on delete without allow-list root containment, while per-request multi-root allow-list snapshots with non-canonicalizable exact roots and Unicode-normalized containment checks are not built yet.</W5-GFS-ACC-001-RULE></p>
+      <W5-GFS-ACC-001-S1 title="Reject dangling-link write while allowing leaf-preserving symlink deletion" kind="scenario" key="W5-GFS-ACC-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Inside authorized root `/ws`, create a dangling symlink `/ws/out -&gt; /outside/secret.txt`; request write authorization (dereferencing symlinks) and delete authorization (preserving leaf symlinks) for `/ws/out`.</item>
+          <item>**THEN** Write authorization fails with access denied because the dangling link cannot be safely resolved inside `/ws`; delete authorization succeeds and returns `/ws/out` so deletion removes only the symlink entry.</item>
+        </list>
+      </W5-GFS-ACC-001-S1>
+    </W5-GFS-ACC-001>
+    <W5-GFS-ACC-002 title="Windows WSL offline-bridge fail-closed gate and UNC share host approval" kind="req" key="W5-GFS-ACC-002">
+      <p><W5-GFS-ACC-002-RULE fact="true" status="spec/plan">On Windows, before performing any allowed-roots lookup or disk `realpath` that would wake a stopped WSL distribution over the 9P bridge, filesystem authorization rejects paths targeting offline WSL bridge projects fail-closed unless an explicit user wake action is permitted by the operation. Non-WSL Windows UNC share paths (`\\host\share\...`) require the normalized UNC host key to appear in either the session-approved UNC host set or persisted approved host list before disk access proceeds.</W5-GFS-ACC-002-RULE></p>
+      <W5-GFS-ACC-002-S1 title="Refuse offline WSL bridge path before touching allowed roots or 9P disk" kind="scenario" key="W5-GFS-ACC-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Mark WSL bridge project `\\wsl.localhost\Ubuntu\home\dev\app` offline and invoke path authorization for a file inside it.</item>
+          <item>**THEN** Authorization returns a typed offline-bridge refusal immediately with zero calls to allowed-root enumeration or filesystem stat.</item>
+        </list>
+      </W5-GFS-ACC-002-S1>
+    </W5-GFS-ACC-002>
+  </W5-GFS-ACC-SEC>
+</spec>

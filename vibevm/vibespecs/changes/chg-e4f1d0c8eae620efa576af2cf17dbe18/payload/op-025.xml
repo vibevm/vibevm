@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-BKD-OPC-SEC title="OpenCode and OpenCode 2 Structured/PTY Backend, Private Standalone Server, and Status Plugins">
+    <p><W5-BKD-OPC-SEC-RULE fact="true" status="impl/work">OpenCode and OpenCode 2 ACP structured and PTY launches through `spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam.xml#W1-LAUNCH-SEAM` with inline config, model-effort mappings, SQLite history reading, multi-account fixed-port standalone server injection, and atomic status plugin installation. Today, an OpenCode managed status plugin exists, while the OpenCode and OpenCode 2 ACP structured backend, SQLite history reader, fixed-port standalone collision guard, and foreign-file-free plugin attachment are not yet built.</W5-BKD-OPC-SEC-RULE></p>
+    <W5-BKD-OPC-01 title="OpenCode and OpenCode 2 ACP/PTY launches with inline config, model-effort mapping, and SQLite transcripts" kind="req" key="W5-BKD-OPC-01">
+      <p><W5-BKD-OPC-01-RULE fact="true" status="spec/plan">The OpenCode and OpenCode 2 backend MUST launch both ACP structured sessions and terminal PTY sessions through `spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam.xml#W1-LAUNCH-SEAM`, injecting inline configuration, standing instruction directories, model-effort mappings, and startup prompts while binding live clients to sessions and reading OpenCode's SQLite database directly for session history adoption and live transcript watching.</W5-BKD-OPC-01-RULE></p>
+      <W5-BKD-OPC-01-S1 title="OpenCode ACP launch injects inline config and resolves configured model effort" kind="scenario" key="W5-BKD-OPC-01-S1">
+        <list ordered="false">
+          <item>**WHEN** Launch an OpenCode structured chat with inline config overrides and a selected model-effort variant.</item>
+          <item>**THEN** Process spawns through `spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam.xml#W1-LAUNCH-SEAM` with serialized inline config and mapped effort setting, and ACP session setup binds to the active conversation.</item>
+        </list>
+      </W5-BKD-OPC-01-S1>
+    </W5-BKD-OPC-01>
+    <W5-BKD-OPC-02 title="OpenCode 2 multi-account fixed-port collision avoidance via 30-second claim and --standalone injection" kind="req" key="W5-BKD-OPC-02">
+      <p><W5-BKD-OPC-02-RULE fact="true" status="spec/plan">Because OpenCode 2's background service binds a single fixed port per state home, before launching an OpenCode 2 session across managed data-account state homes the host MUST atomically check `&lt;state-home&gt;/opencode/service.json` live service PIDs (`kill(pid, 0)` treating `EPERM` as alive) across other accounts and the default `XDG_STATE_HOME` while holding a 30,000 ms concurrency claim for the first launching state home. When another account's service is live or holds an unexpired 30,000 ms claim, the host MUST inject `--standalone` into the launch command (anchored after `opencode` or its `run` subcommand, skipped when `--standalone` or `--server` is already present or when another subcommand positional follows).</W5-BKD-OPC-02-RULE></p>
+      <W5-BKD-OPC-02-S1 title="Second managed OpenCode 2 account injects --standalone when first account holds live PID or 30 s claim" kind="scenario" key="W5-BKD-OPC-02-S1">
+        <list ordered="false">
+          <item>**WHEN** Account A's `service.json` reports a live PID (or Account A launched 5 seconds earlier holding the 30,000 ms claim); Account B prepares launch command `opencode --model fast` and `opencode session list`.</item>
+          <item>**THEN** Account B's `opencode --model fast` becomes `opencode --standalone --model fast`, while `opencode session list` is left unchanged because a non-`run` subcommand positional follows.</item>
+        </list>
+      </W5-BKD-OPC-02-S1>
+    </W5-BKD-OPC-02>
+    <W5-BKD-OPC-03 title="Per-launch and vibevm-home-only OpenCode status plugin attachment with Windows ACL retry" kind="req" key="W5-BKD-OPC-03">
+      <p><W5-BKD-OPC-03-RULE fact="true" status="impl/work">Managed OpenCode and OpenCode 2 status plugins streaming lifecycle hook events MUST follow the shared per-launch hook and fallback contract (`spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A27-provider-backends.xml#W5-BKD-HKY-01`), attaching via inline configuration or overlay environment variables pointing to vibevm's own state directory or written atomically inside a vibevm-owned isolated account home or vibevm-owned XDG directories. On Windows, any permission-error retry granting a directory ACL MUST ONLY touch directories strictly inside vibevm-owned roots (vibevm's own state or account-home root); if no existing parent directory lies strictly inside a vibevm-owned root, the write MUST fail cleanly with the failing path in the error without modifying ACLs on any external directory. Today, a managed OpenCode status plugin streams lifecycle hook events and fallback status channels exist, but defectively the plugin is still written directly into the person's own OpenCode plugins directory via the consent flow with no per-launch overlay, no isolated XDG home, and no Windows ACL retry.</W5-BKD-OPC-03-RULE></p>
+      <W5-BKD-OPC-03-S1 title="OpenCode status plugin attaches per launch or inside a vibevm-owned XDG home without touching person&apos;s config" kind="scenario" key="W5-BKD-OPC-03-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Prepare and launch OpenCode with a managed status plugin via inline config/environment overlay or inside a vibevm-owned managed XDG config directory while the person's own OpenCode config directory exists on disk; (b) on Windows, trigger a permission error when writing the status plugin when the nearest existing parent lies strictly inside vibevm's state or account-home root versus when it lies outside vibevm-owned roots.</item>
+          <item>**THEN** (a) The plugin attaches per launch or writes atomically into the vibevm-owned XDG directory without clobbering unrelated plugins, streams lifecycle status events without showing a consent screen, lists the vibevm-owned home separately on "Files of other programs" / «Файлы других программ», and leaves the person's own OpenCode config directory byte-identical; (b) the Windows ACL retry touches only a parent directory strictly inside the vibevm-owned root and retries once, whereas when no existing parent lies strictly inside a vibevm-owned root it modifies zero external ACLs and fails cleanly with the failing path in the error.</item>
+        </list>
+      </W5-BKD-OPC-03-S1>
+    </W5-BKD-OPC-03>
+  </W5-BKD-OPC-SEC>
+</spec>

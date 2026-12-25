@@ -2,16 +2,19 @@
 //! Keyboard-safe destructive confirmation, independent of screen controllers.
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#dialogs");
 
-use super::super::theme::Theme;
+use super::super::theme::{Role, Theme, Tier};
+pub use super::danger_modal_rich::{ConfirmTone, DangerRow};
 use super::hit_map::{HitMap, HitTarget};
 use super::modal_frame::{
     MODAL_BUTTON_GAP, ModalAir, ModalButton, popup_size, render_centered_buttons,
 };
 use super::window::Window;
+
 use ratatui_core::{buffer::Buffer, layout::Rect, text::Line, widgets::Widget};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 use ratatui_widgets::paragraph::{Paragraph, Wrap};
 use std::sync::atomic::{AtomicU64, Ordering};
+
 static NEXT_PROMPT: AtomicU64 = AtomicU64::new(1);
 use crate::commands::tg_i18n::UiLang;
 
@@ -26,7 +29,7 @@ pub enum DangerOutcome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DangerModalState {
     pub confirmed_selected: bool,
-    id: u64,
+    pub(super) id: u64,
 }
 
 impl Default for DangerModalState {
@@ -44,6 +47,12 @@ impl DangerModalState {
         Self::default()
     }
 
+    pub fn normal() -> Self {
+        Self {
+            confirmed_selected: true,
+            ..Self::new()
+        }
+    }
     pub(crate) fn prompt_id(&self) -> u64 {
         self.id
     }
@@ -89,14 +98,32 @@ impl DangerModalState {
     }
 }
 
+#[derive(Debug, Clone, Default)]
+pub(super) struct Rich {
+    pub(super) tone: ConfirmTone,
+    icon: Option<String>,
+    pub(super) highlight: Option<(String, Role)>,
+    pub(super) sub: Option<String>,
+    pub(super) title: Option<String>,
+    pub(super) affected: Option<(String, Vec<DangerRow>, Option<String>)>,
+    pub(super) notes: Vec<(String, Role, String)>,
+    pub(super) offset: (i16, i16),
+    pub(super) width: Option<u16>,
+    pub(super) fields: Vec<(String, String)>,
+    pub(super) footnote: Option<String>,
+    pub(super) anchor: Option<(u16, u16)>,
+    pub(super) secondary: bool,
+    pub(super) reason: Option<(String, String)>,
+}
 #[derive(Debug, Clone)]
 pub struct DangerModal {
-    headline: String,
-    summary: Vec<String>,
-    footer: String,
-    lang: UiLang,
-    cancel_label: Option<String>,
-    confirm_label: Option<String>,
+    pub(super) rich: Rich,
+    pub(super) headline: String,
+    pub(super) summary: Vec<String>,
+    pub(super) footer: String,
+    pub(super) lang: UiLang,
+    pub(super) cancel_label: Option<String>,
+    pub(super) confirm_label: Option<String>,
 }
 
 impl DangerModal {
@@ -108,6 +135,7 @@ impl DangerModal {
         lang: UiLang,
     ) -> Self {
         Self {
+            rich: Rich::default(),
             headline: headline.into(),
             summary,
             footer: footer.into(),
@@ -124,6 +152,134 @@ impl DangerModal {
         self
     }
 
+    pub fn with_tone(mut self, tone: ConfirmTone) -> Self {
+        self.rich.tone = tone;
+        self
+    }
+    pub fn with_icon(mut self, icon: impl Into<String>) -> Self {
+        self.rich.icon = Some(icon.into());
+        self
+    }
+    pub fn with_subheadline(mut self, text: impl Into<String>) -> Self {
+        self.rich.sub = Some(text.into());
+        self
+    }
+    pub fn with_highlighted_headline(
+        mut self,
+        prefix: impl Into<String>,
+        highlight: impl Into<String>,
+        role: Role,
+    ) -> Self {
+        self.headline = prefix.into();
+        self.rich.highlight = Some((highlight.into(), role));
+        self
+    }
+    fn ink(&self) -> Role {
+        match self.rich.tone {
+            ConfirmTone::Danger => Role::Danger,
+            ConfirmTone::Normal => Role::Iris,
+        }
+    }
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.rich.title = Some(title.into());
+        self
+    }
+    pub fn with_affected(
+        mut self,
+        header: impl Into<String>,
+        rows: Vec<DangerRow>,
+        summary_line: Option<String>,
+    ) -> Self {
+        self.rich.affected = Some((header.into(), rows, summary_line));
+        self
+    }
+    pub fn with_unaffected(mut self, notes: Vec<(String, Role, String)>) -> Self {
+        self.rich.notes = notes;
+        self
+    }
+    pub fn with_offset(mut self, dx: i16, dy: i16) -> Self {
+        self.rich.offset = (dx, dy);
+        self
+    }
+    pub fn with_max_width(mut self, w: u16) -> Self {
+        self.rich.width = Some(w);
+        self
+    }
+
+    fn render_rich(
+        &self,
+        a: Rect,
+        buf: &mut Buffer,
+        t: &Theme,
+        state: &DangerModalState,
+        hits: Option<&mut HitMap>,
+        title: Line<'static>,
+    ) {
+        if a.width < 8 || a.height < 6 {
+            return;
+        }
+        let r = &self.rich;
+        let w = r.width.unwrap_or(70).clamp(8, a.width);
+        let cols = usize::from(w - 6);
+        let tier = t.tier();
+        let lines = self.lines(t, cols);
+        let h = (lines.len() + 7 + 2 * usize::from(r.footnote.is_some())
+            - usize::from(r.secondary && lines.len() > 11))
+        .min(a.height as usize) as u16;
+        let shift = |space: u16, d: i16| (space / 2).saturating_add_signed(d).min(space);
+        let mut p = Rect::new(
+            a.x + shift(a.width - w, r.offset.0),
+            a.y + shift(a.height - h, r.offset.1),
+            w,
+            h,
+        );
+        if let Some((x, y)) = r.anchor {
+            p.x = x.clamp(a.x, a.right() - w);
+            p.y = y.saturating_add(2).clamp(a.y, a.bottom() - h);
+            if p.y <= y && y >= a.y + h {
+                p.y = y - h;
+            }
+        }
+        let inner = Window::paint_popup(a, buf, title, p, t.role_fg(self.ink()), t, true);
+        if tier != Tier::T0 {
+            buf.set_style(inner, t.panel());
+            if let Some(bg) = t.panel().bg {
+                for pos in p.positions().filter(|pos| !inner.contains(*pos)) {
+                    buf[pos].bg = bg;
+                }
+            }
+        }
+        if tier == Tier::T0 {
+            for y in [p.y, p.bottom() - 1] {
+                for x in inner.x..inner.right() {
+                    if buf[(x, y)].symbol() == "=" {
+                        buf[(x, y)].set_symbol("-");
+                    }
+                }
+            }
+        }
+        if tier == Tier::T3 {
+            let shadow = Rect::new(p.x + 1, p.y + 1, w, h).intersection(a);
+            for pos in shadow.positions().filter(|pos| !p.contains(*pos)) {
+                buf[pos].reset();
+                buf[pos].set_style(t.popup_shadow());
+            }
+        }
+        if let Some((x, y)) = r.anchor
+            && let Some((_, path)) = r.fields.first()
+            && a.contains((x, y).into())
+            && (y < p.y || y >= p.bottom())
+        {
+            use unicode_width::UnicodeWidthStr;
+            let width = path.width().min(usize::from(a.right() - x)) as u16;
+            buf.set_style(
+                Rect::new(x, y, width, 1),
+                t.section_badge(Role::Iris)
+                    .remove_modifier(ratatui_core::style::Modifier::REVERSED),
+            );
+        }
+        self.paint_content(inner, buf, t, state, hits, lines);
+    }
     /// Draws a centered dialog. Content is clipped safely in small areas.
     pub fn render(&self, area: Rect, buf: &mut Buffer, theme: &Theme, state: &DangerModalState) {
         self.render_impl(area, buf, theme, state, None);
@@ -161,12 +317,48 @@ impl DangerModal {
             UiLang::En => "DANGER ZONE",
             UiLang::Ru => "ЗОНА ПОВЫШЕННОЙ ОПАСНОСТИ",
         };
+        if self.rich.tone == ConfirmTone::Normal
+            || self.rich.icon.is_some()
+            || self.rich.highlight.is_some()
+            || self.rich.sub.is_some()
+            || self.rich.title.is_some()
+            || self.rich.affected.is_some()
+            || !self.rich.notes.is_empty()
+            || self.rich.width.is_some()
+            || self.rich.offset != (0, 0)
+        {
+            let normal = self.rich.tone == ConfirmTone::Normal;
+            let banner = self.rich.title.as_deref().unwrap_or(if normal {
+                self.lang.tr("Confirmation", "Подтверждение")
+            } else {
+                banner
+            });
+            let warn = self
+                .rich
+                .icon
+                .as_deref()
+                .unwrap_or(if normal { "‖" } else { warn });
+            let warn = if theme.tier() == Tier::T0 {
+                match warn {
+                    "‖" => "||",
+                    "⚠" => "!",
+                    "⇄" => "<->",
+                    _ => warn,
+                }
+            } else {
+                warn
+            };
+            let banner = super::system::wrap::display(banner, theme.tier());
+            let title = Line::styled(format!(" {warn} {banner} "), theme.role_fg_bold(self.ink()));
+            return self.render_rich(area.intersection(buf.area), buf, theme, state, hits, title);
+        }
         let (no, yes) = match self.lang {
             UiLang::En => ("[ No ]", "[ Yes, delete ]"),
             UiLang::Ru => ("[ Нет ]", "[ Да, удалить ]"),
         };
         let no = self.cancel_label.as_deref().unwrap_or(no);
         let yes = self.confirm_label.as_deref().unwrap_or(yes);
+        let banner = super::system::wrap::display(banner, theme.tier());
         let title = Line::styled(format!(" {warn} {banner} "), theme.danger_badge());
         let mut lines = vec![Line::styled(self.headline.as_str(), theme.title())];
         lines.extend(
@@ -268,35 +460,37 @@ mod tests {
 
     #[test]
     fn safe_default_and_navigation() {
+        use DangerOutcome::*;
+        use KeyCode::*;
         let mut state = DangerModalState::new();
         assert!(!state.confirmed_selected);
-        assert_eq!(
-            state.handle_key(key(KeyCode::Enter)),
-            DangerOutcome::Cancelled
-        );
-        assert_eq!(
-            state.handle_key(key(KeyCode::Right)),
-            DangerOutcome::Pending
-        );
-        assert_eq!(
-            state.handle_key(key(KeyCode::Enter)),
-            DangerOutcome::Confirmed
-        );
-        assert_eq!(
-            state.handle_key(key(KeyCode::Esc)),
-            DangerOutcome::Cancelled
-        );
-        assert_eq!(
-            state.handle_key(key(KeyCode::Char('N'))),
-            DangerOutcome::Cancelled
-        );
-        state.handle_key(key(KeyCode::BackTab));
-        assert_eq!(
-            state.handle_key(key(KeyCode::Char(' '))),
-            DangerOutcome::Cancelled
-        );
+        for (code, outcome) in [
+            (Enter, Cancelled),
+            (Tab, Pending),
+            (Enter, Confirmed),
+            (Esc, Cancelled),
+            (Char('N'), Cancelled),
+            (BackTab, Pending),
+            (Char(' '), Cancelled),
+        ] {
+            assert_eq!(state.handle_key(key(code)), outcome);
+        }
     }
 
+    #[test]
+    fn normal_focus() {
+        let mut s = DangerModalState::normal();
+        use DangerOutcome::*;
+        use KeyCode::*;
+        for (k, want) in [
+            (Enter, Confirmed),
+            (Esc, Cancelled),
+            (Tab, Pending),
+            (Enter, Cancelled),
+        ] {
+            assert_eq!(s.handle_key(key(k)), want);
+        }
+    }
     #[test]
     fn rendered_buttons_are_exact_and_prompt_bound() {
         for lang in [UiLang::En, UiLang::Ru] {
@@ -307,19 +501,16 @@ mod tests {
             let modal = DangerModal::new("Delete", vec![], "Irreversible", lang);
             modal.render_with_hits(area, &mut buf, &Theme::default(), &state, &mut hits);
             assert_eq!(hits.hit(0, 0), Some(HitTarget::Block));
-            let mut yes = None;
-            for y in 0..area.height {
-                for x in 0..area.width {
-                    if let Some(HitTarget::Danger {
-                        prompt,
-                        approve: true,
-                    }) = hits.hit(x, y)
-                    {
-                        yes.get_or_insert((x, y, prompt));
-                    }
-                }
-            }
-            let (x, y, prompt) = yes.unwrap();
+            let prompt = state.id;
+            let target = HitTarget::Danger {
+                prompt,
+                approve: true,
+            };
+            let pos = area
+                .positions()
+                .find(|p| hits.hit(p.x, p.y) == Some(target))
+                .unwrap();
+            let (x, y) = (pos.x, pos.y);
             assert_eq!(buf[(x, y)].symbol(), "[");
             assert_eq!(hits.hit(x - 1, y), Some(HitTarget::Block));
             assert_eq!(state.mouse_action(prompt, true), DangerOutcome::Confirmed);
@@ -368,18 +559,20 @@ mod tests {
         ] {
             let area = Rect::new(0, 0, 80, 20);
             let mut buf = Buffer::empty(area);
-            DangerModal::new(
-                "Delete repository",
-                vec!["Data will be lost".into()],
-                "Irreversible",
-                lang,
-            )
-            .render(area, &mut buf, &Theme::default(), &DangerModalState::new());
-            let text: String = (0..area.height)
-                .flat_map(|y| (0..area.width).map(move |x| (x, y)))
-                .map(|p| buf[p].symbol())
-                .collect();
+            let modal = DangerModal::new("Delete repository", vec![], "", lang);
+            let state = DangerModalState::new();
+            let theme = Theme::default();
+            modal.render(area, &mut buf, &theme, &state);
+            let text: String = buf.content.iter().map(|c| c.symbol()).collect();
             assert!(text.contains(banner));
+            modal
+                .with_title("Reset?")
+                .with_offset(100, -100)
+                .with_max_width(64)
+                .with_affected("Grants", vec![], Some("2 grants".into()))
+                .render(area, &mut buf, &theme, &state);
+            let rich: String = buf.content.iter().map(|c| c.symbol()).collect();
+            assert!(rich.contains("Reset?") && rich.contains("2 grants") && rich.contains("Tab"));
         }
     }
 }

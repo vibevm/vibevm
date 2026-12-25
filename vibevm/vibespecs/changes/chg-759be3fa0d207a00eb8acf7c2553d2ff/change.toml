@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-759be3fa0d207a00eb8acf7c2553d2ff"
+selected_node = "."
+slug = "fold-17-w67"
+title = "Fold 17 W6-W7 agents specs"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

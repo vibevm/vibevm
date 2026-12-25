@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-bb804349ace2960b8574d1f0784fa7e7"
+selected_node = "."
+slug = "fold-19-cr"
+title = "Fold 19 clean-room spec updates"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

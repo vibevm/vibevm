@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W2-PWT title="Off-Main-Thread Profile Writer and Generation-Fenced Snapshot Writer">
+    <p><W2-PWT-RULE fact="true" status="spec/plan">Atomic private profile and snapshot persistence extending vibevm's atomic file replacement with a serialized off-main-thread profile writer connection, 30 s slow-save delay notifications, indeterminate-fault recovery and reopen backoff, drain-and-compact shutdown barriers with in-process fallback, and generation-fenced coalesced snapshot writes with synchronous quit supersession.</W2-PWT-RULE></p>
+    <W2-PWT-01 title="Serialized background profile writer with slow-commit warnings, indeterminate fault fencing, and reopen backoff" kind="req" key="W2-PWT-01">
+      <p><W2-PWT-01-RULE fact="true" status="spec/plan">The profile persistence API MUST coalesce dirty domain mutations and dispatch one materialized write command at a time to an isolated background writer, rejecting overlapping dispatches with a typed writer-busy refusal and post-drain dispatches with a typed writer-closed refusal. Any active initialization or write command exceeding `30000` ms MUST emit a non-settling delayed-saving status event (marked delayed) without aborting the commit, clearing the delayed flag upon completion. If the writer exits unexpectedly or reports an indeterminate write outcome, the authority MUST NOT blindly replay the write: on the next write it MUST attempt a lazy reopen that succeeds only if the on-disk revision proves the interrupted transaction rolled back, and MUST fail closed with a typed revision-conflict refusal and emit a terminal write-fault event once if the transaction had already committed. Retryable start failures (storage capacity or busy lock) MUST back off (0 ms on first failure, then `min(1000 * 2^(failures - 2), 60000)` ms) while keeping delayed-saving active; permanent start failures (unexpected writer exit or WAL-SHM unsupported) MUST halt write admission and report the terminal fault once.</W2-PWT-01-RULE></p>
+      <W2-PWT-01-S1 title="Indeterminate crash reopens only when transaction rolled back; committed crash fences overwrites" kind="scenario" key="W2-PWT-01-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Background writer exits with code 17 immediately before `COMMIT` on `{"settings":{"interrupted":true}}`, then caller writes `{"settings":{"recovered":true}}`; (b) background writer exits with code 17 immediately after `COMMIT` on `{"settings":{"interrupted":true}}`, then caller writes `{"settings":{"overwrite":true}}`.</item>
+          <item>**THEN** (a) First write returns a typed indeterminate write outcome, next write lazily reopens at prior revision and commits `{"settings":{"recovered":true}}`; (b) first write returns a typed indeterminate write outcome, next write returns a typed revision-conflict refusal, emits exactly 1 terminal failure event reporting the indeterminate outcome, and preserves `{"settings":{"interrupted":true}}` on disk.</item>
+        </list>
+      </W2-PWT-01-S1>
+      <W2-PWT-01-S2 title="Contended busy open retries cleanly while permanent start failures halt admission" kind="scenario" key="W2-PWT-01-S2">
+        <list ordered="false">
+          <item>**WHEN** (a) First lazy open returns unreadable with SQLite busy error code 5, then the lock clears on next write; (b) first lazy open fails as WAL-SHM unsupported (SQLite error code `5386`).</item>
+          <item>**THEN** (a) First write rejects and emits delayed saving (`true`), subsequent write succeeds, clears delayed saving (`false`), and persists payload; (b) first write returns a typed WAL-SHM-unsupported refusal, writability checks return the same terminal error, subsequent writes return that same error, and the failure callback fires exactly once.</item>
+        </list>
+      </W2-PWT-01-S2>
+    </W2-PWT-01>
+    <W2-PWT-02 title="Drain-and-compact shutdown barrier, adaptive idle writer stop, and in-process fallback" kind="req" key="W2-PWT-02">
+      <p><W2-PWT-02-RULE fact="true" status="spec/plan">Shutdown and maintenance pause operations MUST stop new write admission, bypass reopen backoff once for final/maintenance flushes, drain all in-flight writes and background backups, dispatch an explicit close command (with optional compaction on normal close and without compaction on maintenance pause), and wait for observed writer termination before releasing ownership. Between bursts, an idle writer MUST stop after its configured idle window and reopen transparently on the next write while keeping writability checks valid during stop/reopen, adaptively extending the idle delay on repeated short reopens (for example `45000` ms -&gt; `75000` ms up to `120000` ms max) and decaying back to the base delay after sustained idle (`150000` ms). If reopening a stopped writer fails because the background writer cannot be started or is unavailable, the store MUST retire the background writer authority and fall back transparently to in-process SQLite writes while enforcing the identical optimistic revision fence.</W2-PWT-02-RULE></p>
+      <W2-PWT-02-S1 title="Unavailable background writer triggers in-process fallback while keeping revision fencing" kind="scenario" key="W2-PWT-02-S1">
+        <list ordered="false">
+          <item>**WHEN** Idle persistence writer stops cleanly, then the background writer becomes unavailable and cannot be restarted. (a) Store updates settings (theme `"light"`, terminal font size 16) and flushes; (b) in a second fixture, an external authority writes `{"external":true}` before the background writer becomes unavailable and store flushes theme `"light"`.</item>
+          <item>**THEN** (a) Store falls back to in-process SQLite writes with zero failure events and persists both settings; (b) fallback flush returns a typed revision-conflict refusal and disk retains `{"external":true}`.</item>
+        </list>
+      </W2-PWT-02-S1>
+      <W2-PWT-02-S2 title="Adaptive idle stop extends on repeated short reopens and decays after sustained idle" kind="scenario" key="W2-PWT-02-S2">
+        <list ordered="false">
+          <item>**WHEN** Idle-stop controller with base delay `45000` ms and maximum delay `120000` ms undergoes two stop+reopen cycles spaced 15,000 ms after stop (`t = 45000 -&gt; 60000`, `t = 105000 -&gt; 120000`), followed by a stop+reopen after 150,000 ms since last activity (`t = 195000 -&gt; 270000`).</item>
+          <item>**THEN** Effective delay stays `45000` ms after first short reopen, increases to `75000` ms after the second short reopen, and decays back to `45000` ms after 150,000 ms elapsed idle.</item>
+        </list>
+      </W2-PWT-02-S2>
+    </W2-PWT-02>
+    <W2-PWT-03 title="Generation-fenced coalesced atomic snapshot writer with synchronous quit supersession" kind="req" key="W2-PWT-03">
+      <p><W2-PWT-03-RULE fact="true" status="spec/plan">Standalone JSON snapshot files MUST use a generation-fenced atomic writer that cleans up stale sibling temporary files older than 24 hours (`86400000` ms), coalesces queued asynchronous serializers to the latest generation, optionally skips unchanged payloads when skip-unchanged mode is enabled, applies configured POSIX file/directory modes, and retries transient Windows `EPERM` renames while rechecking fence/close state before every retry. The synchronous write at quit MUST advance the generation counter, unlink any in-flight asynchronous temp file before writing, and prevent any older queued or in-flight asynchronous write from overwriting the newer synchronous content (even if the synchronous quit write detects unchanged bytes). Closing the writer MUST drop queued work and block future asynchronous publication while continuing to allow final synchronous quit writes.</W2-PWT-03-RULE></p>
+      <W2-PWT-03-S1 title="Synchronous quit write supersedes in-flight async write and close blocks only async writes" kind="scenario" key="W2-PWT-03-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Start an asynchronous queued write of `"stale"`, wait until serialization starts, perform a synchronous write of `"newest"`, then await the asynchronous write; (b) start an asynchronous write of `"in flight"`, close the writer and await completion, submit another asynchronous write `"after close"`, then perform a synchronous write of `"sync after close"`.</item>
+          <item>**THEN** (a) Target file contains `"newest"` with zero `.tmp` leftovers; (b) file does not exist after the asynchronous writes, zero `.tmp` leftovers remain, and final file contains `"sync after close"`.</item>
+        </list>
+      </W2-PWT-03-S1>
+    </W2-PWT-03>
+  </W2-PWT>
+</spec>

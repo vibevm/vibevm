@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W9-RLY-ING-SEC title="Self-hosted relay served routes, untrusted forwarded headers, opaque byte piping, graceful drain, and pre-auth rejection">
+    <p><W9-RLY-ING-SEC-RULE fact="true" status="spec/plan">Single-process self-hosted relay network boundary serving ONLY its three relay routes and a bare health answer (`/health`) with no admin, debug, or stats surface on the network, binding loopback by default unless explicitly widened via `[agents.relay] listen` or `--listen`, always enforcing TLS and never trusting forwarded headers, piping WebSocket ciphertext transparently with zero plaintext inspection and aggregate-count-only logs, draining gracefully without ending host terminals or agents, and rejecting pre-auth abuse keyed on the real socket peer before allocating per-host state; cloud-provider CDN/load-balancer token-mode egress CIDR lists for hosted cloud relay services are out of MVP scope (deferred until after the MVP).</W9-RLY-ING-SEC-RULE></p>
+    <W9-RLY-ING-001 title="Served routes, loopback default listener, always-on TLS, and untrusted forwarded headers" kind="req" key="W9-RLY-ING-001">
+      <p><W9-RLY-ING-001-RULE fact="true" status="spec/plan">The self-hosted relay MUST serve ONLY its three relay routes (the host control route, the client connect route keyed by host identifier, and the host data route keyed by connection identifier) and a bare health answer (`/health`), and MUST refuse every other path locally (including admin, debug, or stats paths) with no admin, debug, or stats surface exposed on the network. By default (`[agents.relay] listen = ""`), the relay MUST bind loopback (`127.0.0.1` / loopback only); a wider address MUST require `[agents.relay] listen` or `--listen` set explicitly, and there MUST be no separate health or stats listener (`relay status` and `relay hosts` read local state). TLS MUST always be enabled using the relay's own key and certificate created in its state on first start, while operator-supplied certificates for custom-certificate relay deployments arrive later (deferred until after the MVP); a TCP pass-through in front of the relay works, whereas a proxy terminating TLS in front of the relay is not supported in the MVP. The relay MUST NEVER trust forwarded headers (`forwarded`, `x-forwarded-*`, `x-real-ip`, `true-client-ip`) and MUST read the peer directly from the accepted socket. The relay MUST NEVER alter system proxy, routes, or firewall configuration.</W9-RLY-ING-001-RULE></p>
+      <W9-RLY-ING-001-S1 title="Ignore forged forwarding headers and refuse non-relay admin or debug paths locally" kind="scenario" key="W9-RLY-ING-001-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) A client sends requests carrying forged `forwarded`, `x-forwarded-for`, `x-real-ip`, and `true-client-ip` headers; (b) a client sends an HTTP POST to an admin path and a WebSocket upgrade to an internal debug or stats path.</item>
+          <item>**THEN** (a) All forged forwarding headers are ignored and the relay uses only the accepted socket's real peer; (b) both non-routed paths are refused directly with zero per-host state allocation and no admin, debug, or stats surface exposed.</item>
+        </list>
+      </W9-RLY-ING-001-S1>
+      <W9-RLY-ING-001-S2 title="Bind loopback by default, require explicit `listen`/`--listen` for wider addresses, and always enforce TLS" kind="scenario" key="W9-RLY-ING-001-S2">
+        <list ordered="false">
+          <item>**WHEN** (a) `vibe agents relay serve` starts with `[agents.relay] listen = ""` and no `--listen` flag, then restarts with explicit `--listen 192.0.2.10:8443`; (b) clients connect to the served routes while a bare `/health` check runs on the same listener.</item>
+          <item>**THEN** (a) Default startup binds loopback only with no separate health/stats listener and widens only when `listen` or `--listen` is explicitly set; (b) TLS is always enforced with the relay's generated certificate and no system proxy, routes, or firewall settings are modified.</item>
+        </list>
+      </W9-RLY-ING-001-S2>
+    </W9-RLY-ING-001>
+    <W9-RLY-ING-002 title="Zero-inspection bidirectional ciphertext piping, graceful drain with pacing wait, and counts-only logging" kind="req" key="W9-RLY-ING-002">
+      <p><W9-RLY-ING-002-RULE fact="true" status="spec/plan">Once a client and host data leg are spliced, the self-hosted relay MUST operate as a transparent bidirectional ciphertext pipe with ZERO plaintext or application-frame inspection, preserving opaque E2EE frames unchanged in both directions. On shutdown or drain, the relay MUST immediately fail its bare health endpoint, MUST refuse new connections with the "relay shutting down" outcome, MUST wait for both open tunnels and in-flight HTTP requests up to its drain pacing window before closing remaining tunnels and connections, and MUST NEVER cause running host terminals or agents to terminate. Relay logs and stats MUST record aggregate counts ONLY and MUST NEVER log client IP addresses, request paths, relay host identifiers, codes, proofs, tickets, or keys.</W9-RLY-ING-002-RULE></p>
+      <W9-RLY-ING-002-S1 title="Pipe opaque ciphertext frames byte-for-byte unchanged in both directions without inspection" kind="scenario" key="W9-RLY-ING-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Across a live spliced relay connection, the client and host exchange large opaque binary and text ciphertext frames in both directions, and later an unauthenticated upgrade hits the relay's host control route.</item>
+          <item>**THEN** Every ciphertext frame arrives byte-for-byte unchanged in both directions with zero plaintext inspection, and the unauthenticated upgrade is refused cleanly.</item>
+        </list>
+      </W9-RLY-ING-002-S1>
+      <W9-RLY-ING-002-S2 title="Fail health on drain, wait up to drain pacing window before closing remaining tunnels, preserve host agents, and emit counts-only logs" kind="scenario" key="W9-RLY-ING-002-S2">
+        <list ordered="false">
+          <item>**WHEN** While an active spliced tunnel for a pinned host is open alongside an in-flight HTTP request (and separately with only an in-flight HTTP request and zero open tunnels), the relay enters drain, receives a health check and a new connection attempt, waits up to its drain pacing window, and emits drain/stats logs.</item>
+          <item>**THEN** Health immediately reports unavailable, new connections are refused as shutting down, in-flight requests are given up to the drain pacing window to complete before remaining connections and open tunnels close, running host terminals and agents keep running, and serialized logs and stats contain aggregate counts only with zero occurrences of client IP addresses, relay route paths, relay host identifiers, or secrets.</item>
+        </list>
+      </W9-RLY-ING-002-S2>
+    </W9-RLY-ING-002>
+    <W9-RLY-ING-003 title="Pre-authentication rejection before per-host state and rate limits keyed on the real socket peer" kind="req" key="W9-RLY-ING-003">
+      <p><W9-RLY-ING-003-RULE fact="true" status="spec/plan">Relay admission MUST reject invalid or abusive requests fail-closed BEFORE allocating any per-host or splice state: unexpected query strings on relay paths, non-WebSocket requests to upgrade routes (the host control route, the client connect route keyed by host identifier, and the host data route keyed by connection identifier), malformed host-identifier or connection-identifier paths, and peers exceeding pre-authentication rate limits MUST be refused immediately before any per-host lookup or state allocation. Pre-authentication rate limits MUST key strictly on the accepted socket's real peer address and MUST NEVER trust client-forged forwarding headers. Bearer-token verification with remote token keys and cloud-provider load-balancer token-mode egress CIDR allowlists for hosted cloud relay services are out of MVP scope (deferred until after the MVP).</W9-RLY-ING-003-RULE></p>
+      <W9-RLY-ING-003-S1 title="Key pre-auth limits strictly on the real socket peer and ignore forged forwarding headers" kind="scenario" key="W9-RLY-ING-003-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Requests arrive from a real socket peer carrying forged forwarding headers claiming different client addresses; (b) requests from that real peer exceed the pre-authentication rate limit.</item>
+          <item>**THEN** (a) All forged forwarding headers are ignored and pre-auth rate limiting keys strictly on the real socket peer; (b) once the peer exceeds the limit, subsequent requests are refused before allocating any per-host or splice state.</item>
+        </list>
+      </W9-RLY-ING-003-S1>
+      <W9-RLY-ING-003-S2 title="Reject query strings, non-upgrade requests, and malformed or rate-limited paths before allocating per-host state" kind="scenario" key="W9-RLY-ING-003-S2">
+        <list ordered="false">
+          <item>**WHEN** Requests hit relay admission with: (a) an unexpected query string `?token=dummy` on the relay's host control route; (b) a plain HTTP GET without WebSocket upgrade on the client connect route for host `host-1`; (c) a malformed host identifier (`bad!id`) or a rate-limited peer on the client connect route.</item>
+          <item>**THEN** Admission refuses every request immediately before creating any per-host or splice state.</item>
+        </list>
+      </W9-RLY-ING-003-S2>
+    </W9-RLY-ING-003>
+  </W9-RLY-ING-SEC>
+</spec>

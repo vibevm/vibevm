@@ -92,7 +92,7 @@ impl Host {
         {
             self.limit_synced = true;
         }
-        let Ok(status) = request("service.health", json!({})) else {
+        let Ok(status) = request("service.health", json!({"en":self.en})) else {
             self.limit_synced = false;
             return false;
         };
@@ -127,14 +127,11 @@ impl Host {
         if let Some(msg) = status["notice"].as_str() {
             st.notices.push(msg.into());
         }
-        let settings = &st.settings;
-        if !cfg!(windows)
-            && let Ok(v) = request(
-                "power.reconcile",
-                json!({"mode":settings.awake,"display":settings.screen,"en":self.en}),
-            )
-            && let Some(b) = v["badge"].as_str()
-        {
+        st.paused_pending = status["pending"].as_u64().unwrap_or_default() as usize;
+        if st.paused.is_none() {
+            st.confirm_resume = false;
+        }
+        if let Some(b) = status["badge"].as_str() {
             st.notices.push(b.into());
         }
         let Ok(Value::Array(rows)) = request("pty.roster", json!({"roster":visible,"en":self.en}))
@@ -203,7 +200,7 @@ impl Host {
                     } else {
                         "pty.osc52.poll"
                     };
-                    let bind_offload = v["pocket"] == true || v["pocketRoute"] == "file";
+                    let bind_offload = v["entry_id"].as_str();
                     if let Ok(reply) = request(
                         method,
                         json!({"policy":policy,"id":key,"cols":cols,"en":self.en,"serial":selected.map(|c|c.1),"choice":selected.map(|c|c.2),"focused":selected.is_some()}),
@@ -343,7 +340,7 @@ impl Host {
         s_title: &str,
         provider: &str,
         method: &str,
-        bind_offload: bool,
+        bind_offload: Option<&str>,
         reply: &Value,
         write_primary: impl FnOnce(&str) -> Result<(), ()>,
     ) {
@@ -371,15 +368,14 @@ impl Host {
                 .get(key)
                 .is_some_and(|t| t.elapsed() <= std::time::Duration::from_secs(1));
         let label_title = clipboard::osc52_provenance_title(lang, personal, s_title);
-        if reply["pocket"] == true || reply["pocketRoute"] == "file" || bind_offload {
-            let added = self.sync_karman(st);
-            self.enrich_latest_offload(st, key, &label_title);
-            if let Some(top) = added.first().map(|f| f.text.clone()).or_else(|| {
-                st.pocket
-                    .search(None, None, "")
-                    .next()
-                    .map(|f| f.text.clone())
-            }) {
+        if let Some(entry_id) = reply["entry_id"].as_str().or(bind_offload) {
+            let _ = request(
+                "karman.update_provenance",
+                json!({"id":entry_id,"agent_id":key,"terminal_title":label_title}),
+            );
+            self.sync_karman(st);
+            if let Some(entry) = st.pocket.entries().iter().find(|e| e.id == entry_id) {
+                let top = entry.fragment.text.clone();
                 let clips = &mut app.omni.search.content.clips;
                 clips.insert(0, super::super::search_clip::clip(None, None, top));
                 clips.truncate(100);
@@ -409,103 +405,36 @@ impl Host {
         }
     }
 
-    fn enrich_latest_offload(
-        &mut self,
-        st: &mut super::super::agents_stage::Stage,
-        key: &str,
-        label_title: &str,
-    ) {
-        let Some(top) = st.pocket.search(None, None, "").next().cloned() else {
-            return;
-        };
-        if top.provenance.agent_id.as_deref().is_some_and(|a| a != key)
-            || (top.provenance.agent_id.as_deref() == Some(key)
-                && top.provenance.terminal_title.as_deref() == Some(label_title))
-        {
-            return;
-        }
-        let mut updated = top;
-        updated.provenance.agent_id = Some(key.to_owned());
-        updated.provenance.terminal_title = Some(label_title.to_owned());
-        if Self::karman_delete(0).is_ok() && Self::karman_push(&updated).is_ok() {
-            let _ = self.sync_karman(st);
-            return;
-        }
-        let _ = st.pocket.remove(0);
-        let _ = st.pocket.capture(updated);
-        self.pocket_synced = st
-            .pocket
-            .search(None, None, "")
-            .map(|f| (f.text.clone(), f.provenance.clone()))
-            .collect();
-    }
-
-    fn enrich_agent_titles(
+    pub(super) fn enrich_agent_titles(
         &mut self,
         st: &mut super::super::agents_stage::Stage,
         agent_key: &str,
         title: &str,
     ) {
-        let items: Vec<_> = st.pocket.search(None, None, "").cloned().collect();
-        if !items.iter().any(|f| {
-            f.provenance.agent_id.as_deref() == Some(agent_key)
-                && f.provenance
-                    .terminal_title
-                    .as_deref()
-                    .is_none_or(str::is_empty)
-        }) {
-            return;
-        }
         let mut changed = false;
-        let updated: Vec<_> = items
-            .into_iter()
-            .map(|mut f| {
-                if f.provenance.agent_id.as_deref() == Some(agent_key)
-                    && f.provenance
-                        .terminal_title
-                        .as_deref()
-                        .is_none_or(str::is_empty)
-                {
-                    f.provenance.terminal_title = Some(title.to_owned());
-                    changed = true;
-                }
-                f
-            })
-            .collect();
-        if !changed {
-            return;
-        }
-        if Self::karman_list().is_ok() {
-            while Self::karman_delete(0).unwrap_or(false) {}
-            for f in updated.iter().rev() {
-                let _ = Self::karman_push(f);
+        for entry in st.pocket.entries() {
+            let p = &entry.fragment.provenance;
+            if p.agent_id.as_deref() == Some(agent_key)
+                && p.terminal_title.as_deref() != Some(title)
+            {
+                changed |= request(
+                    "karman.update_provenance",
+                    json!({"id":entry.id,"terminal_title":title}),
+                )
+                .is_ok_and(|v| v["updated"] == true);
             }
-            let _ = self.sync_karman(st);
-            return;
         }
-        while st.pocket.remove(0).is_some() {}
-        for f in updated.iter().rev() {
-            let _ = st.pocket.capture(f.clone());
+        if changed {
+            self.sync_karman(st);
         }
-        self.pocket_synced = st
-            .pocket
-            .search(None, None, "")
-            .map(|f| (f.text.clone(), f.provenance.clone()))
-            .collect();
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vibe_agents::transfer::KarmanStore;
 
-    fn test_host(app: &mut WorkspaceApp, dir: &std::path::Path) -> Host {
-        app.roster.pult.stage.pocket =
-            KarmanStore::open_persisted(dir.join("karman.json")).unwrap();
+    fn test_host(app: &mut WorkspaceApp) -> Host {
         let prefs = preferences::Preferences::open(app).unwrap();
-        app.roster.pult.stage.pocket =
-            KarmanStore::open_persisted(dir.join("karman.json")).unwrap();
         Host {
             quit: false,
             saved: Default::default(),
@@ -522,55 +451,57 @@ mod tests {
     }
 
     #[test]
-    fn exit_rescue_populates_karman_and_sets_localized_notice() {
-        for (lang, expected_notice) in [
-            (UiLang::Ru, "Агент завершился. Очередь перенесена в Карман"),
-            (UiLang::En, "Agent exited. Queue moved to Pocket"),
-        ] {
-            let tmp = tempfile::tempdir().unwrap();
-            let mut app = WorkspaceApp::new(Screen::Agents, None, tmp.path().into(), None, true);
-            app.lang = lang;
-            let mut host = test_host(&mut app, tmp.path());
-            let id = Host::register(
-                &mut app,
-                &json!({"id":"a-exit","cwd":"main","name":"auth-retry"}),
-            )
-            .unwrap();
-            app.roster
-                .pult
-                .stage
-                .sessions
-                .get_mut(&id)
-                .unwrap()
-                .queue
-                .push("queued follow-up".into());
-            let mut daemon_pocket =
-                KarmanStore::open_persisted(tmp.path().join("karman.json")).unwrap();
-            daemon_pocket
-                .capture(Fragment::output(
-                    "rescued by daemon",
-                    None,
-                    Provenance {
-                        agent_id: Some("a-exit".into()),
-                        ..Default::default()
-                    },
-                ))
-                .unwrap();
-            let daemon_added = host.sync_karman(&mut app.roster.pult.stage);
-            host.reconcile_exited(&mut app, &BTreeSet::new(), &daemon_added);
-            assert_eq!(app.roster.pult.stage.status, expected_notice);
-            let items: Vec<_> = app
-                .roster
-                .pult
-                .stage
-                .pocket
-                .search(None, Some("a-exit"), "")
-                .collect();
-            assert_eq!(items.len(), 2);
-            assert!(items.iter().any(|f| f.text == "queued follow-up"
-                && f.provenance.terminal_title.as_deref() == Some("auth-retry")));
-            assert!(items.iter().any(|f| f.text == "rescued by daemon"
-                && f.provenance.terminal_title.as_deref() == Some("auth-retry")));
-        }
+    fn exit_rescue_populates_karman_and_sets_localized_notice() -> Result<()> {
+        super::super::apply::tests::isolated(
+            "exit_rescue_populates_karman_and_sets_localized_notice",
+            |_| {
+                for (lang, expected_notice) in [
+                    (UiLang::Ru, "Агент завершился. Очередь перенесена в Карман"),
+                    (UiLang::En, "Agent exited. Queue moved to Pocket"),
+                ] {
+                    let tmp = tempfile::tempdir().unwrap();
+                    let mut app =
+                        WorkspaceApp::new(Screen::Agents, None, tmp.path().into(), None, true);
+                    app.lang = lang;
+                    let mut host = test_host(&mut app);
+                    let id = Host::register(
+                        &mut app,
+                        &json!({"id":"a-exit","cwd":"main","name":"auth-retry"}),
+                    )
+                    .unwrap();
+                    app.roster
+                        .pult
+                        .stage
+                        .sessions
+                        .get_mut(&id)
+                        .unwrap()
+                        .queue
+                        .push("queued follow-up".into());
+                    request(
+                        "karman.push",
+                        json!({"text":"rescued by daemon","provenance":Provenance{agent_id:Some("a-exit".into()),..Default::default()}}),
+                    )?;
+                    let daemon_added = host.sync_karman(&mut app.roster.pult.stage);
+                    host.reconcile_exited(&mut app, &BTreeSet::new(), &daemon_added);
+                    assert_eq!(app.roster.pult.stage.status, expected_notice);
+                    let items: Vec<_> = app
+                        .roster
+                        .pult
+                        .stage
+                        .pocket
+                        .search(None, Some("a-exit"), "")
+                        .collect();
+                    assert_eq!(items.len(), 2);
+                    assert!(items.iter().any(|f| f.text == "queued follow-up"
+                        && f.provenance.terminal_title.as_deref() == Some("auth-retry")));
+                    assert!(items.iter().any(|f| f.text == "rescued by daemon"
+                        && f.provenance.terminal_title.as_deref() == Some("auth-retry")));
+                    for e in Host::karman_list()? {
+                        Host::karman_delete(&e.id)?;
+                    }
+                }
+                Ok(())
+            },
+        )
     }
 }

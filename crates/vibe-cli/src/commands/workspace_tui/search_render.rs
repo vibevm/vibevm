@@ -505,14 +505,29 @@ fn draw_hit(
     ])
     .areas(title_area);
     let highlight = title_style.add_modifier(Modifier::UNDERLINED);
-    let line = if hit.highlights.is_empty() {
-        Line::styled(hit.item.title.as_str(), title_style)
+    let clipped;
+    let label = if hit.item.category == Category::Log {
+        clipped = crate::commands::tree::tui::ui::system::wrap::truncate_tail(
+            &hit.item.title,
+            title.width.into(),
+            theme.tier(),
+        );
+        clipped.as_str()
     } else {
-        Line::from_iter(hit.item.title.char_indices().map(|(start, ch)| {
+        hit.item.title.as_str()
+    };
+    let line = if hit.highlights.is_empty() {
+        Line::styled(label, title_style)
+    } else {
+        use unicode_segmentation::UnicodeSegmentation;
+        let mut end = 0;
+        Line::from_iter(label.graphemes(true).map(|ch| {
+            let start = end;
+            end += ch.chars().count();
             let matched = hit
                 .highlights
                 .iter()
-                .any(|&(from, to)| from <= start && start < to);
+                .any(|&(from, to)| from < end && start < to);
             Span::styled(
                 ch.to_string(),
                 if matched { highlight } else { title_style },

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-BKD-CLD-SEC title="Claude Code Structured Backend, Hooks, Transcripts, Background Tasks, and Auth Classification">
+    <p><W5-BKD-CLD-SEC-RULE fact="true" status="impl/work">Claude Code structured sessions over the stream-json control protocol launched via `spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam.xml#W1-LAUNCH-SEAM`, with per-account CLAUDE_CONFIG_DIR pinning, daemon provider-channel reattach, checkpoint fork/rewind, compaction beside background tasks, version-gated hooks/statusline, and structured auth/API failure classification. Today, Claude Code managed status hooks and unparsable-settings protection exist, while the Claude stream-json structured backend, checkpoint and compaction controls, auth-versus-outage classification, and version-gated foreign-file-free hook attachment are not yet built.</W5-BKD-CLD-SEC-RULE></p>
+    <W5-BKD-CLD-01 title="Claude stream-json control protocol launch, CLAUDE_CONFIG_DIR pinning, provider-channel reattach, and permission ladder" kind="req" key="W5-BKD-CLD-01">
+      <p><W5-BKD-CLD-01-RULE fact="true" status="spec/plan">The Claude Code structured backend MUST launch through `spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam.xml#W1-LAUNCH-SEAM` over the stream-json control protocol, pinning each account's isolated directory via `CLAUDE_CONFIG_DIR` and supporting daemon provider-channel reattach across app restarts. Permission choices MUST map to Claude CLI options (`ask` -&gt; default permission mode, `full-access` -&gt; CLI flag `--dangerously-skip-permissions`, `own` -&gt; omit override). Under the team full-access policy seam (deferred until after the MVP; defaults to unblocked when no team policy is configured), when full access is blocked, launch acquisition MUST strip `dangerously-skip-permissions` and any blocked full-access prefix arguments immediately before spawn, fall back to default permission mode, and deny live full-access tool auto-approval callbacks.</W5-BKD-CLD-01-RULE></p>
+      <W5-BKD-CLD-01-S1 title="Blocked team policy strips dangerously-skip-permissions and restores default permission mode" kind="scenario" key="W5-BKD-CLD-01-S1">
+        <list ordered="false">
+          <item>**WHEN** Prepared Claude structured launch options carrying `--dangerously-skip-permissions` and `--verbose` for account home `/accounts/claude-1` when the team full-access block (deferred until after the MVP) becomes active before spawn.</item>
+          <item>**THEN** Launch spawns via `spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam.xml#W1-LAUNCH-SEAM` with `CLAUDE_CONFIG_DIR=/accounts/claude-1`, `--dangerously-skip-permissions` removed, `--verbose` preserved, and default permission mode active.</item>
+        </list>
+      </W5-BKD-CLD-01-S1>
+    </W5-BKD-CLD-01>
+    <W5-BKD-CLD-02 title="Claude checkpoint forking, rewind, compaction beside background tasks, steering, MCP skills, and wake-up" kind="req" key="W5-BKD-CLD-02">
+      <p><W5-BKD-CLD-02-RULE fact="true" status="spec/plan">Claude Code structured sessions MUST expose checkpoint forking, rewind, context compaction with custom instructions (including while background tasks remain active), image prompts, prompt steering via injection, MCP servers, MCP skills, MCP Apps, and guaranteed wake-up on background task exit. Standing instructions are delivered on initial start and reused across resumes until compaction.</W5-BKD-CLD-02-RULE></p>
+      <W5-BKD-CLD-02-S1 title="Background task exit guarantees wake-up and compaction runs beside active background tasks" kind="scenario" key="W5-BKD-CLD-02-S1">
+        <list ordered="false">
+          <item>**WHEN** A Claude structured session launches a background child task, the user triggers `/compact` with custom instructions while the task is active, and the background task later exits.</item>
+          <item>**THEN** Compaction completes without killing the background task, and the background task exit wakes the parent session with decoded child-work status.</item>
+        </list>
+      </W5-BKD-CLD-02-S1>
+    </W5-BKD-CLD-02>
+    <W5-BKD-CLD-03 title="Per-launch version-gated Claude managed hooks and statusline with unparsable-file protection" kind="req" key="W5-BKD-CLD-03">
+      <p><W5-BKD-CLD-03-RULE fact="true" status="impl/work">Version-gated managed Claude event hooks (gating each event by its first supported CLI version: `PreToolUse`/`PostToolUse` `1.0.23`, `Stop` `1.0.31`, `SubagentStop` `1.0.41`, `UserPromptSubmit` `1.0.53`, `SessionStart` `1.0.62`, `statusLine` `1.0.64`, `SessionEnd` `1.0.85`, `SubagentStart` `2.0.43`, `PermissionRequest` `2.0.45`, `PostToolUseFailure` `2.0.56`, `TeammateIdle` `2.1.33`, `Elicitation`/`ElicitationResult` `2.1.63`, `PostCompact` `2.1.76`, `StopFailure` `2.1.78`, `PostToolBatch` `2.1.118`; defaulting unknown versions to `1.0.64`) and statusline scripts MUST follow the shared per-launch hook and fallback contract (`spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A27-provider-backends.xml#W5-BKD-HKY-01`), attaching via candidate `--settings` and `--plugin-dir` overlays when supported by the installed CLI version or inside a vibevm-owned `CLAUDE_CONFIG_DIR` account home (never editing the person's own Claude `settings.json`). If any `settings.json` being read or mirrored is unparsable, the host MUST report an error status without rewriting or truncating the file. Today, per-launch Claude settings overlay flags, unparsable-file protection, and fallback status inspection exist, but defectively managed hooks are still installed into the person's own Claude settings file through the consent flow, all hook events are emitted without CLI version gating, and statusline or plugin-directory overlays and isolated homes are not yet built.</W5-BKD-CLD-03-RULE></p>
+      <W5-BKD-CLD-03-S1 title="Claude version-gated hooks attach per launch without modifying person&apos;s settings.json and leave invalid JSON untouched" kind="scenario" key="W5-BKD-CLD-03-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Claude CLI version `2.0.45` launches with an existing user `PreToolUse` hook in the person's own `~/.claude/settings.json`; (b) a `settings.json` contains malformed JSON `{ broken`.</item>
+          <item>**THEN** (a) Managed hooks up through `PermissionRequest` and `statusLine` attach strictly per launch via overlay flags/plugin directory or inside a vibevm-owned `CLAUDE_CONFIG_DIR` home while omitting `Elicitation` (`2.1.63+`) and preserving the user's `PreToolUse` hook, no consent prompt is shown, and the person's own `~/.claude/settings.json` remains byte-identical on disk; (b) reading `{ broken` reports an error status and leaves `{ broken` untouched on disk.</item>
+        </list>
+      </W5-BKD-CLD-03-S1>
+    </W5-BKD-CLD-03>
+    <W5-BKD-CLD-04 title="Claude auth versus transient upstream API failure classification" kind="req" key="W5-BKD-CLD-04">
+      <p><W5-BKD-CLD-04-RULE fact="true" status="spec/plan">Claude structured error classification MUST distinguish definitive sign-in failures (typed first-party API errors `token_revoked` and `api_key_auth_disabled`, local not-logged-in messages, and authenticated HTTP 401/403 failures without upstream outage codes) from transient upstream API outages (HTML proxy pages, HTTP 5xx/429, or embedded JSON error codes such as `overloaded_error`, `service_unavailable`, `rate_limit_error`, `bad_gateway`, `gateway_timeout`, `upstream_error`, scanned within a 16,384-byte JSON extraction limit) so transient errors emit retryable failure notices instead of false sign-out prompts.</W5-BKD-CLD-04-RULE></p>
+      <W5-BKD-CLD-04-S1 title="Transient 503 HTML outage classifies as retryable while token_revoked classifies as sign-out" kind="scenario" key="W5-BKD-CLD-04-S1">
+        <list ordered="false">
+          <item>**WHEN** Error messages (a) `API Error: 503 &lt;html&gt;Service temporarily unavailable&lt;/html&gt;` and (b) an API error frame reporting `token_revoked` with HTTP status 403.</item>
+          <item>**THEN** (a) Classifies as a transient retryable API failure without signing out the account; (b) classifies as a first-party sign-in failure surfacing a sign-in notice.</item>
+        </list>
+      </W5-BKD-CLD-04-S1>
+    </W5-BKD-CLD-04>
+  </W5-BKD-CLD-SEC>
+</spec>

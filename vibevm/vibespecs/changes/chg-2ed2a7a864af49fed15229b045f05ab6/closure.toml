@@ -1,3 +1,32 @@
 schema = 1
 change = "chg-2ed2a7a864af49fed15229b045f05ab6"
-delta_identity = "sha256:92f3358a80e6f7a4730583efa191de6cafdfee64dc7059c6958756a094921112"
+delta_identity = "sha256:73b4eb7a36a31644537760a9d8434a1efb3a43a067da053ae72ab17b6e17de24"
+
+[[operation]]
+id = "op-001"
+target = "spec://org.vibevm.core/vibevm/common/PROP-106"
+base = "absent"
+
+[[operation]]
+id = "op-002"
+target = "spec://org.vibevm.core/vibevm/common/PROP-106#component"
+base = "absent"
+result = "sha256:e0e4d3f1b3d9c1316a6e7ca7dfc9a0b4f2633a9d3cfa6ff5f7f547e4ae92d731"
+
+[[operation]]
+id = "op-003"
+target = "spec://org.vibevm.core/vibevm/common/PROP-106#layout"
+base = "absent"
+result = "sha256:04ba6652ba200c7a35a6f94fd0f21d1e93c32e08a6e937132626b67beff15609"
+
+[[operation]]
+id = "op-004"
+target = "spec://org.vibevm.core/vibevm/common/PROP-106#waves"
+base = "absent"
+result = "sha256:984d72afc61af162c5ffe1149bab12aff6645e823f3e30004105b1428838d58d"
+
+[[operation]]
+id = "op-005"
+target = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
+base = "sha256:b640ac5272c4dbe39b6897d9ba1c3448a29d18a482fceae320f185529a1d09ee"
+result = "sha256:d81c42c4ac51ed83c4ade641fe64909983aea483a993833bb8b088a51365682a"

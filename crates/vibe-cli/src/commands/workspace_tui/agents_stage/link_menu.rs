@@ -10,7 +10,7 @@ const WEB_LABELS_RU: [&str; 5] = [
     "Enter Открыть в браузере",
     "В Взять в Карман",
     "Ц Цитировать в сообщение",
-    "К Копировать адрес",
+    "С Копировать адрес",
     "Tab — следующая ссылка · Esc",
 ];
 const WEB_LABELS_EN: [&str; 5] = [
@@ -27,7 +27,7 @@ const FILE_LABELS_RU: [&str; 8] = [
     "Ц Цитировать в сообщение",
     "Ф Показать в Файлах (2)",
     "Ж История строки в Журнале (4)",
-    "К Копировать путь",
+    "С Копировать путь",
     "Tab — следующая ссылка · Esc",
 ];
 const FILE_LABELS_EN: [&str; 8] = [
@@ -44,9 +44,9 @@ const FILE_LABELS_EN: [&str; 8] = [
 impl Stage {
     pub fn unc_question(ru: bool) -> &'static str {
         if ru {
-            "Открыть сетевой путь? · Enter — да · Esc — нет"
+            "Открыть сетевой путь?"
         } else {
-            "Open network path? · Enter yes · Esc no"
+            "Open network path?"
         }
     }
     pub fn link_menu_labels(web: bool, ru: bool) -> &'static [&'static str] {
@@ -93,14 +93,10 @@ impl Stage {
             return None;
         }
         if self.link_popup && self.unc {
-            Some(if self.ru {
-                "Enter — да · Esc — нет"
-            } else {
-                "Enter yes · Esc no"
-            })
+            None
         } else if self.link_popup {
             Some(if self.ru {
-                "Enter — открыть · В — в Карман · Ц — цитировать · К — копировать · Tab · Esc"
+                "Enter — открыть · В — в Карман · Ц — цитировать · С — копировать · Tab · Esc"
             } else {
                 "Enter open · D Pocket · W quote · C copy · Tab next · Esc"
             })
@@ -123,6 +119,7 @@ impl Stage {
             self.link = Some(hit);
             self.link_popup = true;
             self.unc = true;
+            self.normal_focus = Some(DangerModalState::normal());
             return;
         }
         let s = &self.sessions[&hit.target.0];
@@ -202,6 +199,32 @@ impl Stage {
         }
     }
     pub(super) fn link_key(&mut self, k: KeyEvent) -> bool {
+        if self.unc {
+            if let K::Char(c) = k.code
+                && "сСcC".contains(c)
+                && let Some(h) = &self.link
+            {
+                self.copy_text(h.raw.clone());
+                return true;
+            }
+            match self
+                .normal_focus
+                .get_or_insert_with(DangerModalState::normal)
+                .handle_key(k)
+            {
+                DangerOutcome::Confirmed => {
+                    if let Some(h) = self.link.clone() {
+                        self.open_hit(h, true);
+                    }
+                }
+                DangerOutcome::Cancelled => {
+                    self.unc = false;
+                    self.link_popup = false;
+                }
+                DangerOutcome::Pending => (),
+            }
+            return true;
+        }
         if self.layout.rail {
             return false;
         }
@@ -211,15 +234,6 @@ impl Stage {
                 self.unc = false;
             } else {
                 self.link = None;
-            }
-            return true;
-        }
-        if self.unc {
-            if k.code == K::Enter
-                && k.kind == KeyEventKind::Press
-                && let Some(h) = self.link.clone()
-            {
-                self.open_hit(h, true);
             }
             return true;
         }
@@ -255,7 +269,7 @@ impl Stage {
                 match c.to_lowercase().next().unwrap_or(c) {
                     'в' | 'd' => self.take_hit(h, false),
                     'ц' | 'w' => self.take_hit(h, true),
-                    'к' | 'с' | 'r' | 'c' => self.copy_text(h.raw),
+                    'с' | 'c' => self.copy_text(h.raw),
                     'ф' | 'a' | 'ж' | ';' => {
                         if unc::host(&h.raw).is_some() {
                             self.open_hit(h, false);
@@ -294,6 +308,105 @@ impl Stage {
             _ => return self.link_popup,
         }
         true
+    }
+}
+
+use crate::commands::tree::tui::{
+    theme::{Role, Theme, Tier},
+    ui::system::wrap::truncate_tail,
+};
+use ratatui_core::buffer::Buffer;
+use unicode_width::UnicodeWidthStr;
+impl Stage {
+    pub fn draw_link_overlay(&self, b: &mut Buffer, area: Rect, t: &Theme) {
+        let Some(h) = &self.link else { return };
+        let pane = self
+            .sizes
+            .get(&h.target.0)
+            .copied()
+            .unwrap_or(area)
+            .intersection(area)
+            .intersection(b.area);
+        if pane.width < 8 || pane.height < 3 {
+            return;
+        }
+        let iris = t.section_badge(Role::Iris);
+        if pane.contains((h.x, h.y).into()) {
+            b.set_style(
+                Rect::new(
+                    h.x,
+                    h.y,
+                    (h.raw.width().min((pane.right() - h.x) as usize)) as u16,
+                    1,
+                ),
+                iris,
+            );
+        }
+        if !self.link_popup || self.unc {
+            return;
+        }
+        let mut rows = self.link_popup_rows();
+        let w = pane.width.min((h.raw.width() + 4).clamp(42, 80) as u16);
+        let hy = h.y.clamp(pane.y, pane.bottom() - 1);
+        let below = pane.bottom() - hy - 1;
+        let above = hy - pane.y;
+        // Tab/Esc are also available on the status bar. Prefer keeping the source visible.
+        if below.max(above) == rows.len() as u16 + 2 {
+            rows.pop();
+        }
+        let height = (rows.len() as u16 + 3).min(pane.height);
+        let x = h.x.max(pane.x).min(pane.right() - w);
+        let y = if pane.bottom() - hy > height {
+            hy + 1
+        } else {
+            hy.saturating_sub(height).max(pane.y)
+        };
+        let ascii = t.tier() == Tier::T0;
+        let (top, side, bottom) = if ascii {
+            (("+", "-", "+"), "|", ("+", "-", "+"))
+        } else {
+            (("╭", "─", "╮"), "│", ("╰", "─", "╯"))
+        };
+        for dy in 0..height {
+            let edge = if dy == 0 {
+                top
+            } else if dy + 1 == height {
+                bottom
+            } else {
+                (side, " ", side)
+            };
+            let line = format!("{}{}{}", edge.0, edge.1.repeat(w as usize - 2), edge.2);
+            b.set_string(
+                x,
+                y + dy,
+                line,
+                ratatui_core::style::Style::reset()
+                    .patch(t.modal_surface())
+                    .patch(t.role_fg(Role::Iris)),
+            );
+        }
+        if height < 3 {
+            return;
+        }
+        let width = usize::from(w - 4);
+        b.set_string(x + 2, y + 1, truncate_tail(&h.raw, width, t.tier()), iris);
+        for (i, (_, accent, text)) in rows
+            .into_iter()
+            .take(height.saturating_sub(3) as usize)
+            .enumerate()
+        {
+            let yy = y + 2 + i as u16;
+            if accent {
+                b.set_style(Rect::new(x + 1, yy, w - 2, 1), t.section_tint(Role::Iris));
+            }
+            let text = truncate_tail(&text, width, t.tier());
+            b.set_string(x + 2, yy, &text, t.role_fg(Role::Text));
+            if let Some((key, _)) = text.split_once(' ')
+                && (matches!(key, "Enter" | "Alt+Enter" | "Tab") || key.width() == 1)
+            {
+                b.set_string(x + 2, yy, key, t.role_fg_bold(Role::Gold));
+            }
+        }
     }
 }
 
@@ -359,7 +472,7 @@ mod panel_tests {
         let mut p = fixture();
         p.stage.compose(None);
         let text = render(&mut p);
-        assert!(text.contains("| Message - F2"));
+        assert!(text.contains("+ Message - F2"));
         assert!(text.contains("| To: "));
     }
     #[test]
@@ -379,31 +492,26 @@ mod panel_tests {
         let web_hit = hits[1].clone();
 
         p.stage.ru = true;
-        assert_eq!(
-            Stage::unc_question(true),
-            "Открыть сетевой путь? · Enter — да · Esc — нет"
-        );
+        assert_eq!(Stage::unc_question(true), "Открыть сетевой путь?");
         assert_eq!(
             display_text(Stage::unc_question(true), true, UiLang::Ru),
-            "Открыть сетевой путь? - Enter - да - Esc - нет"
+            "Открыть сетевой путь?"
         );
-        assert_eq!(
-            Stage::unc_question(false),
-            "Open network path? · Enter yes · Esc no"
-        );
+        assert_eq!(Stage::unc_question(false), "Open network path?");
         assert_eq!(
             display_text(Stage::unc_question(false), true, UiLang::En),
-            "Open network path? - Enter yes - Esc no"
+            "Open network path?"
         );
 
         let mut unc_hit = file_hit.clone();
         unc_hit.raw = r"\\server\share\main.rs".into();
         p.stage.open_hit(unc_hit, false);
         assert!(p.stage.unc && p.stage.link_popup);
-        assert_eq!(p.stage.status_line(), "Enter — да · Esc — нет");
-        p.stage.ru = false;
-        assert_eq!(p.stage.status_line(), "Enter yes · Esc no");
-
+        let link = p.stage.link.clone().unwrap();
+        assert!(p.stage.link_key(KeyEvent::new(K::Esc, M::NONE)));
+        let after = p.stage.link.as_ref().unwrap();
+        assert_eq!((&after.raw, after.x, after.y), (&link.raw, link.x, link.y));
+        assert!(!p.stage.unc && !p.stage.link_popup);
         p.stage.ru = true;
         p.stage.link = Some(file_hit);
         p.stage.menu_link();
@@ -439,7 +547,7 @@ mod panel_tests {
             .into_iter()
             .map(|(_, _, s)| s)
             .collect();
-        assert!(ru_web_rows.contains(&"К Копировать адрес".to_string()));
+        assert!(ru_web_rows.contains(&"С Копировать адрес".to_string()));
 
         p.stage.ru = false;
         let en_web_rows: Vec<String> = p
@@ -449,5 +557,26 @@ mod panel_tests {
             .map(|(_, _, s)| s)
             .collect();
         assert!(en_web_rows.contains(&"C Copy URL".to_string()));
+    }
+
+    #[test]
+    fn physical_copy_key() {
+        for c in "cCсСкКrR".chars() {
+            let mut p = fixture();
+            let st = &mut p.stage;
+            let h = st.hits(false)[1].clone();
+            st.link = Some(h.clone());
+            st.settings.load_link_preview = false;
+            st.menu_link();
+            assert!(st.link_key(KeyEvent::new(K::Char(c), M::NONE)));
+            assert_eq!(
+                st.clipboard.as_deref(),
+                "cCсС".contains(c).then_some(h.raw.as_str())
+            );
+        }
+    }
+    #[test]
+    fn fold21_frames() {
+        super::super::vis1b_m4_m9_frames::fold21(fixture);
     }
 }

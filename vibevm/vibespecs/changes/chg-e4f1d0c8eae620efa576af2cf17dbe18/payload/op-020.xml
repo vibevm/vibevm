@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-BKD-CDX-SEC title="Codex App-Server Structured Backend and Shared Multi-Chat Server Pooling">
+    <p><W5-BKD-CDX-SEC-RULE fact="true" status="spec/plan">Codex structured sessions communicating with codex app-server over newline-delimited JSON-RPC launched through `spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam.xml#W1-LAUNCH-SEAM`, supporting initialize/initialized handshake, 30,000 ms request timeout, pooled shared servers governed by `SET-EXPERIMENTAL-CODEX-SERVER-POOLING` (the settings specification), item translation, and full-access launch resolution.</W5-BKD-CDX-SEC-RULE></p>
+    <W5-BKD-CDX-01 title="Codex app-server JSON-RPC handshake, 30,000 ms default timeout, stdout drain, and retirement" kind="req" key="W5-BKD-CDX-01">
+      <p><W5-BKD-CDX-01-RULE fact="true" status="spec/plan">The Codex backend MUST launch `codex app-server` through `spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam.xml#W1-LAUNCH-SEAM` (or attach to a daemon provider channel) over newline-delimited JSON-RPC on stdio and complete the `initialize` / `initialized` handshake advertising Codex app-server capabilities with `experimentalApi` enabled, `requestAttestation` and `mcpServerOpenaiFormElicitation` disabled, and the `openai/standard-form-input` extension, together with client metadata carrying the client identifier, product title (`vibevm`), and version. Outbound requests MUST default to a 30,000 ms timeout; on reattach, new client request IDs MUST start strictly above the highest previously issued client request ID. First-cause terminal transport errors MUST preserve the earliest specific cause and drain stdout before settling pending requests (except immediate protocol failures), and unanswered thread-open or `turn/start` requests MUST trigger server retirement.</W5-BKD-CDX-01-RULE></p>
+      <W5-BKD-CDX-01-S1 title="Codex app-server completes handshake and drains buffered reply before failing remaining calls on exit" kind="scenario" key="W5-BKD-CDX-01-S1">
+        <list ordered="false">
+          <item>**WHEN** Spawn `codex app-server` via `spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam.xml#W1-LAUNCH-SEAM`, complete `initialize` + `initialized`, send two requests `id=1` and `id=2`, and have the server write the response for `id=1` immediately before exiting with code 1.</item>
+          <item>**THEN** `id=1` settles with its buffered response from stdout drain while `id=2` returns the preserved first-cause typed exit error.</item>
+        </list>
+      </W5-BKD-CDX-01-S1>
+    </W5-BKD-CDX-01>
+    <W5-BKD-CDX-02 title="Pooled shared Codex app-server leasing governed by SET-EXPERIMENTAL-CODEX-SERVER-POOLING" kind="req" key="W5-BKD-CDX-02">
+      <p><W5-BKD-CDX-02-RULE fact="true" status="spec/plan">Controlled by `SET-EXPERIMENTAL-CODEX-SERVER-POOLING` (registered in the settings specification; global boolean, default `false`, edited on the settings page and config file), when enabled, local Codex chats sharing an account home and launch configuration MUST multiplex onto a pooled shared `codex app-server` process via per-thread leases, backlog byte accounting, single-answer server-request routing (guaranteeing at most one reply per inbound server request ID and refusing unrouted requests), and quiet-leave cleanup; remote and WSL chats MUST stay on dedicated processes. Pooled servers hosted through a daemon provider channel survive app restarts and rebuild per-chat state via `thread/resume` rather than raw output replay. `SET-EXPERIMENTAL-CODEX-SERVER-POOLING` MUST be hidden on Windows (no disabled or no-op control) until shared Codex server pooling is verified on Windows; on macOS and Linux it MUST sit under `0` "Settings" / «Настройки» ▸ "Agents" / «Агенты» ▸ Codex ▸ "Experimental" / «Экспериментальное» with default off (`false`).</W5-BKD-CDX-02-RULE></p>
+      <W5-BKD-CDX-02-S1 title="Local chats pool when enabled, WSL stays dedicated, and the setting is hidden on Windows" kind="scenario" key="W5-BKD-CDX-02-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) On macOS or Linux, inspect `0` "Settings" / «Настройки» ▸ "Agents" / «Агенты» ▸ Codex ▸ "Experimental" / «Экспериментальное», enable `SET-EXPERIMENTAL-CODEX-SERVER-POOLING`, open local Chat A and local Chat B for the same Codex account home and launch config plus WSL Chat C, and send an inbound server approval request for Chat A's thread; (b) open Codex settings on Windows.</item>
+          <item>**THEN** (a) The setting defaults to off under `0` "Settings" / «Настройки» ▸ "Agents" / «Агенты» ▸ Codex ▸ "Experimental" / «Экспериментальное»; once enabled, Chat A and Chat B receive thread leases on one shared app-server PID, the server request routes exclusively to Chat A with single-answer enforcement, and WSL Chat C launches a separate dedicated app-server process; (b) on Windows, `SET-EXPERIMENTAL-CODEX-SERVER-POOLING` is hidden completely with no disabled toggle.</item>
+        </list>
+      </W5-BKD-CDX-02-S1>
+    </W5-BKD-CDX-02>
+    <W5-BKD-CDX-03 title="Codex item translation to journal rows/live turns and full-access launch/resume policy" kind="req" key="W5-BKD-CDX-03">
+      <p><W5-BKD-CDX-03-RULE fact="true" status="spec/plan">The Codex adapter MUST translate app-server stream items—command execution, file-change patches, collab-agent tool calls, MCP form elicitations, auto-review approvals, background terminals, and thread goals—into structured chat journal rows and live turns, and support rewind and turn steering. Under the team full-access policy seam (deferred until after the MVP; defaults to unblocked when no team policy is configured), launch resolution MUST re-evaluate full-access permission policy and strip blocked full-access command words (such as `--yolo`) after async launch preparation completes so a policy arriving mid-resolution downgrades `full-access` to Ask while leaving `own` mode to saved config.</W5-BKD-CDX-03-RULE></p>
+      <W5-BKD-CDX-03-S1 title="Team full-access rule arriving during Codex launch strips --yolo and enforces Ask" kind="scenario" key="W5-BKD-CDX-03-S1">
+        <list ordered="false">
+          <item>**WHEN** Resolve a Codex structured launch in `full-access` permission mode with resolved prefix arguments `['--yolo', '--search']`; during async instructions loading, the team full-access block (deferred until after the MVP) flips to active.</item>
+          <item>**THEN** Resolved launch keeps `['--search']`, omits `--yolo`, and sets permission policy to Ask.</item>
+        </list>
+      </W5-BKD-CDX-03-S1>
+    </W5-BKD-CDX-03>
+  </W5-BKD-CDX-SEC>
+</spec>

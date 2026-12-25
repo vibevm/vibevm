@@ -118,11 +118,7 @@ impl Preferences {
                 vibe_settings::agents::AgentSettings::resolve(&raw).map_err(anyhow::Error::msg)?;
         }
         stage.slots = projection.presets;
-        stage.pocket = if selector {
-            vibe_agents::transfer::KarmanStore::new(projection.ring_capacity)
-        } else {
-            open_karman(state, projection.ring_capacity)
-        };
+        stage.pocket = vibe_agents::transfer::KarmanStore::new(projection.ring_capacity);
         let s = &mut stage.settings;
         s.grants = projection.osc52_allow_providers;
         s.settle = projection.settle_ms;
@@ -265,25 +261,6 @@ fn awake(v: Option<&V>) -> usize {
     }
 }
 
-pub(super) fn open_karman(
-    state: &std::path::Path,
-    capacity: usize,
-) -> vibe_agents::transfer::KarmanStore {
-    let mut builder = std::fs::DirBuilder::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    if builder.recursive(true).create(state).is_ok()
-        && let Ok(store) =
-            vibe_agents::transfer::KarmanStore::open_persisted(state.join("karman.json"))
-    {
-        return store;
-    }
-    vibe_agents::transfer::KarmanStore::new(capacity)
-}
-
 pub(super) fn to_wire_preset(
     p: &vibe_settings::agents::Preset,
 ) -> vibe_agents::transfer::presets::Preset {
@@ -391,19 +368,7 @@ fn power_roundtrip() {
 }
 
 #[test]
-fn persisted_karman_and_preset_wire_roundtrip() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut first = open_karman(dir.path(), 50);
-    assert!(
-        first
-            .capture(Fragment::output("shared item", None, Provenance::default()))
-            .unwrap()
-    );
-    let second = open_karman(dir.path(), 50);
-    let items: Vec<_> = second.search(None, None, "").collect();
-    assert_eq!(items.len(), 1);
-    assert_eq!(items[0].text, "shared item");
-
+fn preset_wire_roundtrip() -> Result<()> {
     let wire = vibe_agents::transfer::presets::Preset {
         slot: 'й',
         id: "check".into(),

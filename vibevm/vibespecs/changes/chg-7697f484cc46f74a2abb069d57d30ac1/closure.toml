@@ -1,0 +1,51 @@
+schema = 1
+change = "chg-7697f484cc46f74a2abb069d57d30ac1"
+delta_identity = "sha256:a5281fdb189e7c50f69e50662d64407d036541546b62fe19d8d3c12c44276f3c"
+
+[[operation]]
+id = "op-001"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A09-inbox-and-search#W1-FEED-004"
+base = "sha256:cab256325ffac51003034a1ae003cf13df9290b9a788bfa6d24b922d7b37fcf4"
+result = "sha256:f5545f83927651cc7951bf8d9481e16ff742463b56f1d4efe94225e6dae35614"
+
+[[operation]]
+id = "op-002"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A09-inbox-and-search#W1-FEED-005"
+base = "sha256:131b4848a816ff1f0d19b5db35c41e01488d98fe78287c6b23de9b798d121d39"
+result = "sha256:77ff658a91c27a1ea7a734a559c9ff646307b90ac4cbb788c795a2f4d5f15fc2"
+
+[[operation]]
+id = "op-003"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A13-daemon-pty#W2-ADM-SEC"
+base = "sha256:4fffee595cb64b770111588ddf44a4aa2f05389f67841de8d3ac141e06b8e29a"
+result = "sha256:64b5c70a5ee6e8f05f27c0827d2b928f15c2b54acb8567cece057869d1d50d54"
+
+[[operation]]
+id = "op-004"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A14-runtime#W2-PWR-SEC"
+base = "sha256:d13be2c723741cc373ce1e1bea4b99fab5118e3cf4892f45d4e36312f61ea3a3"
+result = "sha256:69e45452ad9f78e45d9e78f28eaf57242cc936ecd8225203eb8e16560ad756e5"
+
+[[operation]]
+id = "op-005"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A45-remote-hosts-and-migration#W9-HST-SRV-SEC"
+base = "sha256:68881e0d9be68488fe91db78f95444d7ae854a5293d90057f3937a4a2e399dc9"
+result = "sha256:f4a9dc9abd951dd09af694b71571100f67b45094c5f3eb9a2d4bd69384494b17"
+
+[[operation]]
+id = "op-006"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A51-automations#W10-AUT-RUN-SEC"
+base = "sha256:f63151ba1de5dca1549f189a2f622dcb0a9eda1f9a28a7c9bf442b5ea8beb952"
+result = "sha256:11e9510c77274a9424246c6585955d938c8b51a247ab79161d29bc84acf97182"
+
+[[operation]]
+id = "op-007"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A51-automations#W10-AUT-OWN-SEC"
+base = "sha256:525604e27af6c209400203993f7305d46f7ad15f959fba9d4d9d9c88d3e5bc39"
+result = "sha256:7b1f8427a746dbf155c3eb713d264fae38a00c68c2a77256438ba6b24e1dca27"
+
+[[operation]]
+id = "op-008"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A52-bots-and-bot-work#W10-BCH-HOM-SEC"
+base = "sha256:f21df0d297174ee6ecdee98204b5d99f45a30d5622deae8d1f13bc5e209fe706"
+result = "sha256:218461e9e7dd0a07c414d97bbd266634c92ae250d089b5c126f0f8fcda541d2c"

@@ -28,6 +28,24 @@ use crate::commands::tg_i18n::UiLang;
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 #[test]
+fn physical_input_shifted_rows() {
+    for (layout, row) in [("us", "!@#$%^&*()"), ("ru", r#"!"№;%:?*()"#)] {
+        let map = EffectiveLayoutMap::from_ids(&[layout.into()], None);
+        for (c, d) in row.chars().zip([1, 2, 3, 4, 5, 6, 7, 8, 9, 0]) {
+            assert_eq!(map.resolve_shift_digit(c), Some(d));
+            for mods in [KeyModifiers::NONE, KeyModifiers::SHIFT] {
+                let k = KeyEvent::new(KeyCode::Char(c), mods);
+                assert_eq!(super::physical_input::shifted_digit(k), Some(d));
+                let mut probe = TerminalKeyProbe::new();
+                probe.record(k, None);
+                if d == 6 {
+                    assert!(probe.received("Shift+6"));
+                }
+            }
+        }
+    }
+}
+#[test]
 fn kitty_digits_and_rejected_sequences() {
     for (symbol, digit) in [('!', 1), ('"', 2), ('№', 3), ('§', 3), ('£', 3)] {
         for prefix in ["\x1b[", ""] {
@@ -84,7 +102,7 @@ fn kitty_digits_and_rejected_sequences() {
 }
 
 #[test]
-fn win32_digits_never_bind_shift_zero_to_settings() {
+fn win32_recognizes_the_whole_shifted_row() {
     for d in 0..=9 {
         for shift in [false, true] {
             let hint = from_win32_vk(0x30 + d, shift, false).unwrap();
@@ -92,11 +110,7 @@ fn win32_digits_never_bind_shift_zero_to_settings() {
             assert_eq!(hint.source, PhysicalKeySource::Win32VirtualKey);
             assert_eq!(
                 resolve_shift_digit_layer1(Some(hint)),
-                if shift && (1..=3).contains(&d) {
-                    Some(d as u8)
-                } else {
-                    None
-                }
+                if shift { Some(d as u8) } else { None }
             );
         }
         assert!(from_win32_vk(0x30 + d, true, true).is_none());
@@ -187,7 +201,7 @@ fn multiple_layouts_custom_precedence_and_badges() {
 #[test]
 fn foreign_hint_is_suppressed_by_delivery_dismissal_or_mapping() {
     let map = EffectiveLayoutMap::from_ids(&["us".into()], None);
-    for c in ['"', '№', '§', '£', '=', '&', 'é'] {
+    for c in ['"', '№', '§', '£', '=', 'é'] {
         assert!(map.detect_foreign_shift_punctuation(c, false, false));
         assert!(!map.detect_foreign_shift_punctuation(c, true, false));
         assert!(!map.detect_foreign_shift_punctuation(c, false, true));
@@ -251,7 +265,7 @@ fn terminal_probe_records_all_chords_and_single_language_status() {
         probe.record(KeyEvent::new(code, mods), None);
     }
     assert_eq!(probe.observations.len(), 15);
-    assert_eq!(PROBE_CHORDS.len(), 55);
+    assert_eq!(PROBE_CHORDS.len(), 56);
     for (index, name) in [(53, "Alt+B"), (54, "Alt+Shift+R")] {
         assert_eq!(PROBE_CHORDS[index], name);
         let key = vibe_actions::Key::parse(name).unwrap();

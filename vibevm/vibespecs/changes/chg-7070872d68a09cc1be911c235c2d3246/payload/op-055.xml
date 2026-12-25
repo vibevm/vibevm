@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W3-TXT-RICHMD-SEC title="Rich Markdown Editor Clipboard Image, Chunked Large Paste, Source-Owning Slice, and Windows Path Transfers">
+    <p><W3-TXT-RICHMD-SEC-RULE fact="true" status="impl/work">Text transfer behavior for Rich Markdown editing: clipboard image and blob-image HTML import, &gt; 64 KiB chunked async plain-text paste, verified-readback cut/copy/paste for source-owning HTML citation nodes, and Windows terminal path HTML link sanitization. Today, only chunked plain-text pasting over 64 KiB with 16 MiB rejection, single-undo commit, and focus-loss or overlap cancellation works in the TUI Markdown editor, while clipboard image paste, rich HTML handling, citation-node verified cut, copy, and paste, and Windows terminal-path HTML link stripping are not yet built.</W3-TXT-RICHMD-SEC-RULE></p>
+    <W3-TXT-026 title="Rich Markdown clipboard image and blob-image HTML paste import" kind="req" key="W3-TXT-026">
+      <p><W3-TXT-026-RULE fact="true" status="spec/plan">(Deferred until the GUI client exists.) Pasting a clipboard image (`image/*` file item) or HTML containing blob images into an editable Rich Markdown document MUST capture the cursor insertion range, save the clipboard image to a temp file on the document's owning host (local, SSH connection, or runtime environment—routing runtime-owned files to the runtime host rather than SSH), import it as a local document image asset, and insert the Markdown image node at the captured range. The transfer MUST enforce the 18 MiB (18874368 bytes) clipboard image cap, cancel with an insertion-canceled notice if the captured range becomes invalid before async save finishes, and surface save/import failures via an image-insertion failure notice.</W3-TXT-026-RULE></p>
+      <W3-TXT-026-S1 title="Image paste imports on owning host and cancels cleanly if captured range becomes invalid" kind="scenario" key="W3-TXT-026-S1">
+        <list ordered="false">
+          <item>**WHEN** (Deferred until the GUI client exists.) (a) User pastes a 500 KiB `image/png` into an editable Rich Markdown doc owned by an SSH workspace; (b) user pastes a PNG and closes/invalidates the editor range before async save completes; (c) save returns an error.</item>
+          <item>**THEN** (a) Saves temp image on the SSH connection host, imports asset, and inserts the Markdown image node at the captured range; (b) cancels without mutating the document and shows an insertion-canceled notice; (c) displays an image-insertion failure notice.</item>
+        </list>
+      </W3-TXT-026-S1>
+    </W3-TXT-026>
+    <W3-TXT-027 title="Rich Markdown &gt; 64 KiB chunked plain-text paste with overlap cancellation" kind="req" key="W3-TXT-027">
+      <p><W3-TXT-027-RULE fact="true" status="impl/work">When a paste into an editable Rich Markdown document carries plain text or HTML exceeding 64 KiB (65536 bytes), the paste pipeline MUST bypass synchronous rich HTML parsing and insert plain text in 16 KiB (16384 bytes) UTF-8-safe chunks yielding to the event loop between batches, grouping all chunks under a single undo history boundary while remapping concurrent non-overlapping document edits. Payloads exceeding 16 MiB (16777216 bytes) MUST be refused with a paste-too-large notice. Chunked insertion MUST cancel with a partial/cancelled notice if editor focus is lost, document context version changes, editor becomes destroyed/non-editable, or an external edit overlaps the insertion range; admission MUST skip chunked bypass during IME composition or when clipboard HTML carries citation-preserved source-owning slices. Today, in the TUI Markdown editor, pastes over 64 KiB stage in 16 KiB UTF-8-safe batches yielding between ticks under one undo boundary, reject payloads over 16 MiB, remap non-overlapping edits, and cancel on focus loss, reading mode, or overlapping edits, while rich HTML bypass, IME composition guards, and citation-slice admission do not exist yet.</W3-TXT-027-RULE></p>
+      <W3-TXT-027-S1 title="Large paste chunks in 16 KiB batches, rejects &gt; 16 MiB, and cancels on focus loss or overlapping edit" kind="scenario" key="W3-TXT-027-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Paste 80 KiB plain text into focused Rich Markdown editor; (b) paste 16777217 bytes; (c) during a 100 KiB chunked paste, focus leaves the editor or an external edit modifies bytes inside the insertion range after chunk 2.</item>
+          <item>**THEN** (a) Bypasses HTML parse, writes five 16 KiB UTF-8-safe chunks under one undo stop; (b) rejects immediately with a paste-too-large notice and writes 0 bytes; (c) stops further chunks, reports a typed target-unavailable cancellation with partial/cancelled notice, and leaves concurrent non-overlapping edits intact.</item>
+        </list>
+      </W3-TXT-027-S1>
+    </W3-TXT-027>
+    <W3-TXT-028 title="Rich Markdown source-owning citation node verified cut/copy/paste" kind="req" key="W3-TXT-028">
+      <p><W3-TXT-028-RULE fact="true" status="spec/plan">Copy, Cut, and Paste of Rich Markdown slices containing source-owning HTML citation/superscript nodes MUST enforce a preservation budget of at most 256 KiB (262144 UTF-8 bytes) total source bytes, 256 KiB visible text bytes, and 256 source-owning nodes. Copy/Cut MUST serialize both preserved source-bearing `text/html` and visible `text/plain`; on Cut, the editor MUST verify exact clipboard readback of both `text/html` and `text/plain` before deleting the selected document content, refusing the cut with an error notice and preserving document content if any preservation limit is exceeded or readback mismatches. On Paste, slices within budget MUST restore source-owning nodes intact with paste metadata; slices exceeding budget MUST degrade cleanly to visible plain text (using chunked large-paste insertion if &gt; 64 KiB).</W3-TXT-028-RULE></p>
+      <W3-TXT-028-S1 title="Cut over 256 source-owning nodes or with mismatched readback preserves document; oversized paste degrades to plain text" kind="scenario" key="W3-TXT-028-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Cut selection containing 257 citation superscript nodes; (b) cut selection containing 2 citation nodes when clipboard `text/html` readback returns truncated HTML; (c) paste a slice containing 257 citation nodes.</item>
+          <item>**THEN** (a) and (b) emit the cut-limit error notice and refuse the cut without deleting the selected document content; (c) degrades to inserting only the slice's visible plain text.</item>
+        </list>
+      </W3-TXT-028-S1>
+    </W3-TXT-028>
+    <W3-TXT-029 title="Rich Markdown Windows terminal path synthetic HTML link stripping" kind="req" key="W3-TXT-029">
+      <p><W3-TXT-029-RULE fact="true" status="spec/plan">On paste into a Rich Markdown editor carrying both `text/plain` and `text/html`, when `text/plain` contains a Windows drive (`C:\...`) or UNC (`\\server\...`) file path whose basename matches the hostname of an `http:` or `https:` anchor (`&lt;a href&gt;`) in `text/html`, the paste handler MUST discard the corrupted synthetic HTML anchor markup and insert the verbatim plain-text Windows path. Normal rich HTML hyperlinks and plain text not matching a Windows drive/UNC path paired with a basename hostname MUST remain untouched.</W3-TXT-029-RULE></p>
+      <W3-TXT-029-S1 title="Synthetic terminal basename link is stripped for Windows path while normal HTML link stays rich" kind="scenario" key="W3-TXT-029-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Paste `text/plain: "C:\\src\\README.md"` with `text/html: '&lt;a href="http://README.md"&gt;README.md&lt;/a&gt;'`; (b) paste `text/plain: "Read docs"` with `text/html: '&lt;a href="https://example.org"&gt;Read docs&lt;/a&gt;'`.</item>
+          <item>**THEN** (a) Intercepts paste, discards synthetic HTML, and inserts verbatim plain text `'C:\\src\\README.md'`; (b) does not trigger interception and leaves the rich HTML hyperlink intact.</item>
+        </list>
+      </W3-TXT-029-S1>
+    </W3-TXT-029>
+  </W3-TXT-RICHMD-SEC>
+</spec>

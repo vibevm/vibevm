@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W1-FEED-004 title="Render live thread detail preview, auto-acknowledge once per turn, and handle missing targets gracefully" kind="req" key="W1-FEED-004">
+    <p><W1-FEED-004-RULE fact="true" status="impl/work">The Inbox surface MUST pair its event list with a live detail preview (in TUI: side by side at width `&gt;= 90` or stacked below `90`; in GUI: a resizable `320`–`720` px default `480` px thread list with an embedded terminal portal when a live tab exists, deferred until the GUI client exists), preserving selection by event identity and clearing stale targets cleanly. Selecting an unread item MUST auto-acknowledge its current turn at most once per agent identity and `created_ms` timestamp once its preview is ready (without overriding `manual_unread`) so remote clock skew cannot trigger repeated writes. Selecting a tabless structured chat thread MUST activate its workspace without seeding a spurious terminal tab and lazily open that chat session; selecting a terminal thread whose tab no longer exists MUST activate the workspace without focusing an unrelated tab, cancelling any superseded pending chat open. Today, the TUI Inbox renders side by side (&gt;= 90 cols) or stacked (&lt; 90 cols) with current-turn detail preview, Review-summary suggestion cards, and identity-preserving selection, while automatic preview acknowledgement wiring, tabless structured chat opening, and GUI resizable or portal views are not wired yet.</W1-FEED-004-RULE></p>
+    <W1-FEED-004-S1 title="Selecting a tabless chat opens it without seeding a terminal; selecting a vanished terminal tab opens nothing" kind="scenario" key="W1-FEED-004-S1">
+      <list ordered="false">
+        <item>**WHEN** (a) select thread for structured chat `chat-1` in empty folder workspace `"fw-1"`; (b) select thread for terminal pane `tab-gone:leaf-1` whose tab was removed</item>
+        <item>**THEN** (a) activates folder workspace `"fw-1"`, creates 0 terminal tabs, and opens structured session `chat-1`; (b) activates folder workspace `"fw-1"`, opens no chat or unrelated tab, and cancels any earlier pending chat open intent.</item>
+      </list>
+    </W1-FEED-004-S1>
+  </W1-FEED-004>
+</spec>

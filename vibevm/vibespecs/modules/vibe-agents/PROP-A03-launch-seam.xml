@@ -116,7 +116,7 @@
       <W2-RES-02-S1 title="Cancellation signal stops filesystem probes immediately during async command walk" kind="scenario" key="W2-RES-02-S1">
         <list ordered="false">
           <item>**WHEN** Start async command resolution for missing command `"no-such-cmd"` across 50 missing PATH directories and trigger the cancellation signal while the 1st `stat` call is in flight.</item>
-          <item>**THEN** Resolution rejects with a cancellation error and total filesystem `stat` calls remain 1 (zero additional probes admitted after cancellation).</item>
+          <item>**THEN** Resolution returns a cancellation error and total filesystem `stat` calls remain 1 (zero additional probes admitted after cancellation).</item>
         </list>
       </W2-RES-02-S1>
       <W2-RES-02-S2 title="Batch PATH detection probes execute-only directories directly on EACCES" kind="scenario" key="W2-RES-02-S2">

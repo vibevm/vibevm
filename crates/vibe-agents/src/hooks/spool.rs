@@ -8,12 +8,11 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 const MAX: u64 = 8 * 1024 * 1024;
-const LOCK_BOUND: Duration = Duration::from_millis(3000);
+const LOCK_BOUND: Duration = Duration::from_millis(15_000);
 
 fn lock_bounded(file: &File, path: &Path) -> io::Result<()> {
     let start = Instant::now();
-    let jitter = u64::from(std::process::id() & 3);
-    let mut wait_ms = 2u64;
+    let poll = Duration::from_millis(1 + u64::from(std::process::id() & 3));
     loop {
         match file.try_lock() {
             Ok(()) => return Ok(()),
@@ -27,10 +26,7 @@ fn lock_bounded(file: &File, path: &Path) -> io::Result<()> {
                     );
                     return Err(err);
                 }
-                let step =
-                    Duration::from_millis((wait_ms + jitter).min(10)).min(LOCK_BOUND - elapsed);
-                thread::sleep(step);
-                wait_ms = (wait_ms * 2).min(8);
+                thread::sleep(poll.min(LOCK_BOUND - elapsed));
             }
             Err(TryLockError::Error(err)) => return Err(err),
         }

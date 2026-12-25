@@ -41,16 +41,20 @@ pub(crate) fn draw_live(
         return;
     }
     buf.set_style(area, app.theme.panel());
-    let [status, body, footer] = Layout::vertical([
-        Constraint::Length(1),
-        Constraint::Min(0),
-        Constraint::Length(1),
-    ])
-    .areas(area);
+    if let Some(page) = app.agent_page() {
+        super::agents_render::draw(area, buf, app, page, hits);
+    } else {
+        let [status, body, footer] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Min(0),
+            Constraint::Length(1),
+        ])
+        .areas(area);
 
-    render_status(status, buf, app);
-    render_body(body, buf, app, hits);
-    render_footer(footer, buf, app, hits, label);
+        render_status(status, buf, app);
+        render_body(body, buf, app, hits);
+        render_footer(footer, buf, app, hits, label);
+    }
     if let Some(choice) = app.unsaved_choice() {
         hits.block(area);
         render_unsaved(area, buf, app, choice, hits);
@@ -71,6 +75,113 @@ pub(crate) fn draw_live(
 
 /// The status line: the surface title + the active session context (project /
 /// user-machine only) + the leaf-page count.
+pub(super) fn agent_footer(r: Rect, b: &mut Buffer, app: &PrefsApp, title: &str) {
+    use crate::commands::tree::tui::theme::Role;
+    let (t, l) = (&app.theme, app.lang);
+    let compact = r.width < 90;
+    let (name, hint, style) = if app.agents.host_confirm.is_some() {
+        (
+            l.tr("Confirmation", "Подтверждение"),
+            l.tr(
+                "host key trust — Cancel focused by default",
+                "доверие ключу — фокус по умолчанию на «Отмена»",
+            ),
+            t.role_fg(Role::Love),
+        )
+    } else if app.agents.reset_confirm.is_some() {
+        (
+            l.tr("Confirmation", "Подтверждение"),
+            l.tr(
+                "dangerous action — Cancel focused by default",
+                "опасное действие — фокус по умолчанию на «Отмена»",
+            ),
+            t.role_fg(Role::Love),
+        )
+    } else {
+        let hint = if app.agents.edit.is_some() {
+            l.tr(
+                "Enter — apply · Esc — cancel",
+                "Enter — принять · Esc — отмена",
+            )
+        } else if !app.form_focused {
+            l.tr(
+                "↑↓ — page · Tab — settings",
+                "↑↓ — страница · Tab — настройки",
+            )
+        } else if app.agent_page() == Some(8) && !app.agents.local_shells {
+            if compact {
+                l.tr(
+                    "↑↓ host · Enter details · P test",
+                    "↑↓ хост · Enter подробнее · П связь",
+                )
+            } else {
+                l.tr("↑↓ — host · Enter — details · P — test connection · N — add · Del — remove","↑↓ — хост · Enter — подробнее · П — проверить связь · N — добавить · Del — убрать")
+            }
+        } else if compact {
+            l.tr(
+                "↑↓ field · ←→ value · Tab pages",
+                "↑↓ поле · ←→ значение · Tab страницы",
+            )
+        } else {
+            l.tr(
+                "↑↓ — setting · ←→ — value · Enter — edit · Tab — pages · / — find",
+                "↑↓ — настройка · ←→ — значение · Enter — изменить · Tab — к страницам · / — найти",
+            )
+        };
+        (title, hint, t.settings_accent())
+    };
+    let count = app.agents.dirty;
+    let status = if count == 0 {
+        l.tr("no unsaved changes", "несохранённых изменений нет")
+            .to_owned()
+    } else {
+        format!(
+            "{}: {count} · F2 — {}",
+            l.tr("unsaved changes", "изменено и не сохранено"),
+            l.tr("save", "сохранить")
+        )
+    };
+    let status = if compact && count > 0 {
+        status
+    } else {
+        format!(
+            "0 {} ▸ {} ▸ {title} · {status}",
+            l.tr("Settings", "Настройки"),
+            l.tr("Agents", "Агенты")
+        )
+    };
+    super::agents_render::show(
+        b,
+        r,
+        r.height - 3,
+        Line::from(vec![
+            Span::styled(format!("{name}: "), style),
+            Span::styled(hint, t.role_fg(Role::Subtext)),
+        ]),
+        t,
+    );
+    super::agents_render::show(
+        b,
+        r,
+        r.height - 2,
+        Line::styled(
+            app.flash.clone().unwrap_or(status),
+            t.role_fg(Role::Subtext),
+        ),
+        t,
+    );
+    use crate::commands::tree::tui::ui::editor_chrome::draw_agents_fkeys;
+    let keys = [
+        ("F1", l.tr("Search", "Поиск")),
+        ("F2", l.tr("Save", "Сохранить")),
+        ("F3", l.tr("Reset", "Сброс")),
+        ("F5", l.tr("Layer", "Слой")),
+        ("F7", l.tr("Find", "Найти")),
+        ("F9", l.tr("Ribbon", "Лента")),
+        ("F10", l.tr("Exit", "Выход")),
+    ];
+    draw_agents_fkeys(Rect::new(r.x, r.bottom() - 1, r.width, 1), &keys, t, b);
+}
 fn render_status(area: Rect, buf: &mut Buffer, app: &PrefsApp) {
     if area.width == 0 {
         return;
@@ -370,4 +481,85 @@ fn render_unsaved(area: Rect, buf: &mut Buffer, app: &PrefsApp, choice: usize, h
     for (i, rect) in Modal::paint(area, &spec, &app.theme, buf).items {
         hits.push(rect, HitTarget::UnsavedSettings(options[i].0));
     }
+}
+
+use crate::commands::tree::tui::ui::DangerModalState;
+pub(super) fn confirm(
+    a: &PrefsApp,
+    r: Rect,
+    b: &mut Buffer,
+    state: &DangerModalState,
+    hits: &mut HitMap,
+) {
+    use crate::commands::tree::tui::{
+        theme::Role,
+        ui::{DangerModal, DangerRow},
+    };
+    let l = a.lang;
+    let host = &a.agents.hosts[a.agents.host_index];
+    let Some([first, last]) = host.fingerprint else {
+        return;
+    };
+    let rows = [
+        (l.tr("Address", "Адрес"), host.address, Role::Text),
+        (l.tr("Key", "Ключ"), host.key, Role::Subtext),
+        (l.tr("Fingerprint", "Отпечаток"), first, Role::Gold),
+        ("", last, Role::Gold),
+    ]
+    .into_iter()
+    .map(|(label, value, role)| DangerRow {
+        glyph: String::new(),
+        glyph_role: Role::Muted,
+        name: label.into(),
+        detail: String::new(),
+        status: format!(
+            "{value:width$}",
+            width = usize::from(r.width.min(68).saturating_sub(20))
+        ),
+        status_role: role,
+    })
+    .collect();
+    let title = format!(
+        "{} {} — {}",
+        l.tr("First connection to", "Первое подключение к"),
+        host.name,
+        l.tr("trust host key?", "довериться ключу?")
+    );
+    let intro = l.tr(
+        "vibevm sees this host for the first time. Verify the fingerprint with whoever granted access to avoid sending agents to the wrong machine.",
+        "vibevm видит этот хост впервые. Сверьте отпечаток с тем, кто выдал доступ, — иначе можно отдать агентам чужую машину.",
+    );
+    let hint = if r.width < 68 {
+        l.tr(
+            "Enter cancel · Tab switch · C copy fingerprint · Esc",
+            "Enter отмена · Tab выбор · С копировать отпечаток · Esc",
+        )
+    } else {
+        l.tr(
+            "Enter — cancel · Tab — switch · C — copy fingerprint · Esc",
+            "Enter — отмена · Tab — к кнопке · С — копировать отпечаток · Esc",
+        )
+    };
+    let saved = l.tr(
+        "Trust saves the key to ~/.ssh/known_hosts.",
+        "После доверия ключ запишется в ~/.ssh/known_hosts.",
+    );
+    let changed = l.tr(
+        "If the key changes, vibevm stops the connection.",
+        "Если позже ключ сменится, vibevm остановит подключение.",
+    );
+    DangerModal::new(intro, vec![], hint, l)
+        .with_title(&title)
+        .with_affected("", rows, None)
+        .with_unaffected(vec![
+            (String::new(), Role::Subtext, saved.into()),
+            (String::new(), Role::Muted, changed.into()),
+        ])
+        .with_offset(8, 0)
+        .with_max_width(68)
+        .with_buttons(
+            l.tr("Cancel", "Отмена"),
+            l.tr("Trust and connect", "Довериться и подключить"),
+        )
+        .render_with_hits(r, b, &a.theme, state, hits);
 }

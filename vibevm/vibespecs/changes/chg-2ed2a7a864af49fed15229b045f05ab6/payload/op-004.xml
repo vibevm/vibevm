@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <waves title="3. Delivery sequence">
+    <p><W1 fact="true">D-001, status and hooks for seven initial integrations, attention and unread state, Пульт rail, cards, detail stage and Enter handoff. Add New Agent and vibe agents new through R-SEAM, Inbox, next waiting, F1 AGT, named Sets (Подборки) and auto-rename. Phone: view, answer, approve, launch.</W1></p>
+    <p><W2 fact="true">PTY host and terminal daemon, panes, Пульт and Агент input modes with exit chord, transcript copy, Focus, Pair, Grid and background execution. Phone: view.</W2></p>
+    <p><W3 fact="true">Delivery readiness, Fragment provenance, Pocket ring and pins, state-gated Message composer, log links, hint mode and F1 LOG/CLIP. Phone: view and answer.</W3></p>
+    <p><W4 fact="true">Mail, ask/reply, delegation, decision gates, task DAG, crew and remaining CLI commands; lineage, multi-repository folders, project groups, MCP host catalog and skill discovery and installation. Phone: view, answer, approve, launch.</W4></p>
+    <p><W5 fact="true">Structured Conversation and local review: combined diff, line notes and comparison of two or three variants. Phone: view and answer.</W5></p>
+    <p><W6 fact="true">Settings, keymap, attention priorities, quiet hours, digests and escalation, smart sets and additional integrations. Phone: view.</W6></p>
+    <p><W7 fact="true">Embed a standalone text-graphic browser in a terminal pane, support DevTools and MCP control and element capture to Pocket, OS window control and Android/iOS emulators. Phone: none.</W7></p>
+    <p><W8 fact="true">Forge pull requests, checks, CI, issues and projects for GitHub and GitLab. Phone: view.</W8></p>
+    <p><W9 fact="true">Remote hosts, pairing and mobile contract before the optional self-hosted relay console utility. Phone: view, answer, approve, launch.</W9></p>
+    <p><W10 fact="true">Automations and first-party bots. Phone: view and launch.</W10></p>
+  </waves>
+</spec>

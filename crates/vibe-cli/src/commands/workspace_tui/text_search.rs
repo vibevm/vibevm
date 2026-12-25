@@ -1,5 +1,5 @@
 #![deny(unsafe_code)]
-//! UTF-8 byte ranges always refer to the unmodified source.
+//! Unicode code point ranges always refer to the unmodified source.
 use std::{collections::HashMap, ops::Range};
 use unicode_segmentation::UnicodeSegmentation;
 pub const LIMIT: usize = 2048;
@@ -37,11 +37,13 @@ pub fn find(text: &str, q: &str, o: Options) -> Vec<Range<usize>> {
     }
     let mut hay = String::new();
     let mut map = Vec::new();
-    for (i, g) in text.grapheme_indices(true) {
+    let mut i = 0;
+    for g in text.graphemes(true) {
         map.push((hay.len(), i, word(g)));
+        i += g.chars().count();
         fold(g, o, &mut hay)
     }
-    map.push((hay.len(), text.len(), false));
+    map.push((hay.len(), i, false));
     let index = |offset| map.binary_search_by_key(&offset, |v| v.0).ok();
     hay.match_indices(&needle)
         .filter_map(|(start, _)| {
@@ -97,7 +99,7 @@ pub fn styled<'a>(
                     .into_iter()
                     .map(|r| base + r.start..base + r.end),
             );
-            base += s.len();
+            base += s.chars().count();
             s.clear()
         }
     }
@@ -116,9 +118,20 @@ fn offsets_and_instances() {
         ("i\u{307}", "İ"),
         ("ς", "Σ"),
     ] {
-        assert_eq!(find(t, q, o), vec![0..t.len()])
+        assert_eq!(find(t, q, o), vec![0..t.chars().count()])
     }
-    assert_eq!(find("σς", "ς", Options::default()), vec![0..2, 2..4]);
+    assert_eq!(find("σς", "ς", Options::default()), vec![0..1, 1..2]);
+    assert_eq!(find("Привет мир", "мир", o), vec![7..10]);
+    assert_eq!(find("😀abc", "abc", o), vec![1..4]);
+    assert_eq!(
+        styled(
+            [Some("😀"), None, Some("Ж"), Some("e\u{301}")],
+            "e\u{301}",
+            o
+        )
+        .ranges,
+        vec![2..4]
+    );
     assert!(find("e\u{301}x", "x", Options { word: true, ..o }).is_empty());
     let mut all = Union::new();
     for k in ["a", "b"] {
@@ -134,4 +147,25 @@ fn offsets_and_instances() {
     assert_eq!(all.get_mut("a").unwrap().step(false), Some(&(2..4)));
     all.remove("a");
     assert_eq!(all["b"].active, Some(0));
+}
+
+/// Convert fuzzy matchers' byte boundaries once when producing a title match.
+pub(super) fn title_ranges(title: &str, ranges: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
+    if ranges.is_empty() || title.is_ascii() {
+        return ranges;
+    }
+    let offsets: Vec<_> = title
+        .char_indices()
+        .map(|(i, _)| i)
+        .chain([title.len()])
+        .collect();
+    ranges
+        .into_iter()
+        .filter_map(|(a, b)| {
+            Some((
+                offsets.binary_search(&a).ok()?,
+                offsets.binary_search(&b).ok()?,
+            ))
+        })
+        .collect()
 }

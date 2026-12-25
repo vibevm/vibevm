@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W7-AGT-DIC-SEC title="Browser Dictation Input API Boundary (deferred until the GUI client exists)">
+    <p><W7-AGT-DIC-SEC-RULE fact="true" status="spec/plan">Retains the host-to-panel RPC bridge / DevTools boundary for speech-dictated text insertion into focused editable browser fields (deferred until the GUI client exists), referencing the W3 cross-view text transfers specification for text insertion rules and spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A29-media-markdown-and-voice.xml for voice capture.</W7-AGT-DIC-SEC-RULE></p>
+    <W7-AGT-DIC-001 title="Host-to-browser dictation text injection API seam (deferred until the GUI client exists)" kind="req" key="W7-AGT-DIC-001">
+      <p><W7-AGT-DIC-001-RULE fact="true" status="spec/plan">When a future client capable of speech dictation (deferred until the GUI client exists) (per spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A29-media-markdown-and-voice.xml) delivers a finalized transcript while a browser pane is focused, the host invokes the browser dictation-insertion operation over the host-to-panel RPC bridge / DevTools channel targeting the focused frame (falling back to the top-level frame). Editable-control discovery across open shadow roots, 200-character pre/post-caret neighbor word spacing, 50 ms cancelable `beforeinput` mutation verification for `contentEditable` editors, and declining without mutating page state on read-only/disabled/non-text controls (falling back to vibevm's clipboard route per the W3 clipboard and prompt delivery specification) follow the W3 cross-view text transfers specification. The MVP TUI shows no dictation controls and ships no dictation CLI commands (deferred until the GUI client exists).</W7-AGT-DIC-001-RULE></p>
+      <W7-AGT-DIC-001-S1 title="Route dictation transcript to focused frame over DevTools seam in GUI client (deferred until the GUI client exists) and fall back to vibevm&apos;s clipboard route" kind="scenario" key="W7-AGT-DIC-001-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) In a future GUI client (deferred until the GUI client exists) with dictation enabled, deliver transcript `"world"` while focus is inside an iframe `&lt;textarea&gt;` containing `"hello"`; (b) deliver the same transcript while focus is on a read-only `&lt;input&gt;` in the top-level frame.</item>
+          <item>**THEN** (a) Host targets the focused iframe over the DevTools boundary and inserts spaced `" world"` per the W3 cross-view text transfers specification; (b) declines and leaves the page untouched so vibevm's clipboard route (per the W3 clipboard and prompt delivery specification) runs.</item>
+        </list>
+      </W7-AGT-DIC-001-S1>
+      <W7-AGT-DIC-001-S2 title="MVP TUI browser pane exposes no dictation controls or CLI commands and uses vibevm&apos;s clipboard route" kind="scenario" key="W7-AGT-DIC-001-S2">
+        <list ordered="false">
+          <item>**WHEN** Open a browser pane in the MVP TUI and inspect the "Browser" / «Браузер» ribbon, command palette (`F1`), and CLI command list.</item>
+          <item>**THEN** The MVP TUI exposes no voice dictation controls and ships no dictation CLI commands, while non-voice text/clipboard routing uses vibevm's clipboard route (per the W3 clipboard and prompt delivery specification).</item>
+        </list>
+      </W7-AGT-DIC-001-S2>
+    </W7-AGT-DIC-001>
+  </W7-AGT-DIC-SEC>
+</spec>

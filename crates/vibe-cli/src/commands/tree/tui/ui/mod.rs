@@ -67,6 +67,7 @@ pub fn inner_pad(rect: Rect) -> Rect {
 // Shared components are introduced independently of their first screen consumers.
 #[allow(dead_code)]
 mod danger_modal;
+pub(crate) mod danger_modal_rich;
 pub(crate) mod image_view;
 #[allow(dead_code)]
 pub(crate) mod markdown_editor;
@@ -80,7 +81,7 @@ pub(crate) mod system;
 
 #[allow(unused_imports)]
 pub(crate) use self::{
-    danger_modal::{DangerModal, DangerModalState, DangerOutcome},
+    danger_modal::{DangerModal, DangerModalState, DangerOutcome, DangerRow},
     markdown_editor::{
         EditorOutcome, EditorWidthMode, MarkdownEditor, MarkdownEditorConfig, PreviewMode,
     },

@@ -152,9 +152,10 @@ fn preferences() {
     let mut stage = Stage::default();
     stage.used = 231;
     stage.paused = Some("pressure".into());
-    assert!(stage.status_line().contains("low memory"));
+    assert_eq!(stage.pause_reason(), "high load");
+    assert!(!stage.status_line().contains("high load"));
     stage.ru = true;
-    assert!(stage.status_line().contains("не хватает памяти"));
+    assert_eq!(stage.pause_reason(), "высокая нагрузка");
 }
 #[test]
 fn recent_release_and_rail_stop() {
@@ -175,7 +176,6 @@ fn recent_release_and_rail_stop() {
     s.perform(dialog.rows[1].1.clone());
     assert!(matches!(s.dialog.unwrap().rows[0].1, Item::Cancel))
 }
-
 #[test]
 fn shell_guard_requires_explicit_stop() {
     let (mut s, id, _) = stage();
@@ -201,7 +201,6 @@ fn shell_guard_requires_explicit_stop() {
     s.modal(KeyEvent::new(K::Char('1'), M::NONE), false);
     assert!(matches!(s.requests.pop_front(), Some(Request::Stop(_))));
 }
-
 #[test]
 fn control_click_returns_to_pane() {
     use super::super::{Screen, WorkspaceApp, agents_host};
@@ -244,7 +243,6 @@ fn control_click_returns_to_pane() {
     assert!(app.return_stack.peek().is_none());
     assert_eq!(app.roster.pult.stage.layout.current(), Some(&id));
 }
-
 #[test]
 fn batch_and_restore() {
     let (mut st, a, b) = stage();
@@ -267,7 +265,6 @@ fn batch_and_restore() {
     layout.restore(serde_json::from_slice(&bytes).unwrap(), &Default::default());
     assert!(layout.current().is_none());
 }
-
 #[cfg(unix)]
 #[test]
 fn legacy_exit_tracks_binding() {
@@ -299,7 +296,6 @@ fn legacy_exit_tracks_binding() {
         assert_eq!(s.agent, ch != 'e');
     }
 }
-
 #[test]
 fn divider_drag_and_toggle() {
     use ratatui_crossterm::crossterm::event::{MouseButton::Left, MouseEvent, MouseEventKind::*};
@@ -388,6 +384,8 @@ fn paused_cyrillic() {
             app.stage_event(&Event::Key(KeyEvent::new(K::Char(c), M::NONE)))
                 .is_some()
         );
+        assert!(app.roster.pult.stage.requests.is_empty());
+        app.stage_event(&Event::Key(KeyEvent::new(K::Enter, M::NONE)));
         assert!(matches!(
             app.roster.pult.stage.requests.pop_front(),
             Some(Request::ResumeAutomation)

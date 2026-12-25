@@ -15,6 +15,13 @@ fn headless_cutoffs_and_clear() {
     assert_eq!(s.visible(104).count(), 0);
     assert!(!s.insert(item("1")));
     assert_eq!(s.visible(105).count(), 0);
+    let revision = s.get(&id).unwrap().revision;
+    assert!(s.undo_clear(&id));
+    assert_eq!(s.visible(106).count(), 1);
+    let restored = s.get(&id).unwrap();
+    assert_eq!(restored.cleared_at_ms, None);
+    assert_eq!(restored.revision, revision + 1);
+    assert!(!s.undo_clear(&id));
 }
 #[test]
 fn snooze_visible_batch() {

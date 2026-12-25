@@ -1,0 +1,55 @@
+schema = 1
+[[operation]]
+id = "op-001"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A16-pane-interaction#W2-TSET-01"
+base = "sha256:4e4033d5dfb491a91165db7e359c3733fd043995554ebbf21863225676faec92"
+payload = "payload/op-001.xml"
+[[operation]]
+id = "op-002"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A24-projects-and-repos#W4-HOOK-03"
+base = "sha256:107f68a9a81e163a7b895c548a84064d54df64eaa102e88cc378c00f37fce000"
+payload = "payload/op-002.xml"
+[[operation]]
+id = "op-003"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A24-projects-and-repos#W4-YCFG-04-S1"
+base = "sha256:b20117e4e8bf7b6dd9a43709f7d6a6d61d4a059ba9d82d5ccdfbb3ad5b5b4487"
+payload = "payload/op-003.xml"
+[[operation]]
+id = "op-004"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A25-mcp-secrets-and-skills#W4-MCPT-01"
+base = "sha256:632999c830e1cffffe45be0f1c08af1c1325abda9483c2bd3cd35f58e2cfa56c"
+payload = "payload/op-004.xml"
+[[operation]]
+id = "op-005"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A29-media-markdown-and-voice#W5-MD-003"
+base = "sha256:d45c150090f22a0bd898312886a4b5b18c250b8af7e0981ea25a28585af0ee27"
+payload = "payload/op-005.xml"
+[[operation]]
+id = "op-006"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A29-media-markdown-and-voice#W5-MD-004"
+base = "sha256:7e1e91f1957af54d3db5ef6f3f53def0e97d2424948b76a682f69f98fc02b38e"
+payload = "payload/op-006.xml"
+[[operation]]
+id = "op-007"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A30-session-history#W5-HST-SQL-003-S1"
+base = "sha256:9e5dfcb6f27510fa6a7a01c0e3aafd008c4cd49b711ca39d60183255d22fb8fc"
+payload = "payload/op-007.xml"
+[[operation]]
+id = "op-008"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A38-browser-agent-control#W7-AGT-CDP-003"
+base = "sha256:5bc017d0c2999b70a09ffc9289134f8f82ba087218e9a5395e142916784b82c6"
+payload = "payload/op-008.xml"
+[[operation]]
+id = "op-009"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A38-browser-agent-control#W7-AGT-GRB-003"
+base = "sha256:de1e320f4b776b92959212e40e0bf88eee97104cfa24569e084f8b4e6f0e55d6"
+payload = "payload/op-009.xml"

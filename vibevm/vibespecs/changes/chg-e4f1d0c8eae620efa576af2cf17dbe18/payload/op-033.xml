@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-CUI-CRD-SEC title="Inline Tool Cards, Command-Row Disclosure, Patch Parsing, and Companion Turn Diffs">
+    <p><W5-CUI-CRD-SEC-RULE fact="true" status="spec/plan">Structured rendering of shell command cards, per-row command disclosure and hidden-command Find preservation, safe begin-patch and unified-diff parsing, companion diff deduplication, per-turn changed-file summaries, and inline PR/CI activity lines.</W5-CUI-CRD-SEC-RULE></p>
+    <W5-CUI-CRD-01 title="Safe patch-envelope and unified-diff extraction with deterministic truncation bounds" kind="req" key="W5-CUI-CRD-01">
+      <p><W5-CUI-CRD-01-RULE fact="true" status="spec/plan">Inline edit-diff parsing MUST extract `*** Begin Patch` / `*** End Patch` envelopes and unified `diff --git` / `@@` hunks ONLY from eligible tool argument fields (`input`, `command`, `cmd`, `patch`, `arguments`, `script`), requiring a matching column-zero `*** End Patch` line. Generic shell command invocations MUST additionally require an explicit `apply_patch` or `applypatch` token outside the patch envelope so quoted patches inside file contents or printed heredocs are NEVER misrendered as file edits. Unified patches MUST display real file line numbers ONLY when every hunk carries valid `@@` ranges (suppressing line gutters for headerless/snippet edits so snippet offsets never masquerade as file line numbers). Diff parsing MUST bound inputs deterministically at 96,000 characters, 2,000 diff lines per file, and 200,000 LCS cells (falling back to linear prefix/suffix diff above 200,000 cells), marking clipped cards as truncated and stripping trailing gap lines. For structured file-change tool inputs whose entry kind is whole-file `add` or `delete`, diff preview extraction MUST keep body lines starting with plus, minus, `@@`, `diff `, or `index ` as literal context lines (never stripping leading plus or minus markers or re-parsing them as unified-diff hunks) within the character budget while still counting marker-led lines toward preview availability, and MUST escape filenames containing CR or LF so each generated `---`/`+++` header stays on a single line.</W5-CUI-CRD-01-RULE></p>
+      <W5-CUI-CRD-01-S1 title="Quoted patch in echo command is ignored while apply_patch and oversized diffs parse safely" kind="scenario" key="W5-CUI-CRD-01-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Shell tool runs a `cat` heredoc wrapping `*** Begin Patch` / `*** Update File: a.ts` / `*** End Patch` without `apply_patch`; (b) shell tool runs an `apply_patch` heredoc wrapping `*** Begin Patch` / `*** Add File: b.ts` / `+hello` / `*** End Patch`; (c) unified patch exceeds 2,000 lines or 96,000 chars.</item>
+          <item>**THEN** (a) Unwrapper returns no patch so no false edit card appears; (b) extracts added file `b.ts` with line `+hello`; (c) caps output at 2,000 lines / 96,000 chars marked truncated with no trailing gap marker.</item>
+        </list>
+      </W5-CUI-CRD-01-S1>
+      <W5-CUI-CRD-01-S2 title="Keep marker-led lines literal in added/deleted file previews and keep multiline filenames on one header line" kind="scenario" key="W5-CUI-CRD-01-S2">
+        <list ordered="false">
+          <item>**WHEN** Structured file-change tool input contains (a) an `add` change for `'notes.md'` whose whole-file body contains `'- bullet\n+plus\n@@ literal'` (and separately a `delete` change with marker-led lines); (b) a change whose filename contains an embedded newline (`dir/line1` followed by LF and `line2.txt`).</item>
+          <item>**THEN** (a) The generated preview keeps `'- bullet'`, `'+plus'`, and `'@@ literal'` verbatim as `context` lines without stripping leading plus or minus markers or turning `@@ literal` into a hunk header while remaining previewable within the character limit; (b) the filename is quoted so both `---` and `+++` headers each occupy a single metadata line.</item>
+        </list>
+      </W5-CUI-CRD-01-S2>
+    </W5-CUI-CRD-01>
+    <W5-CUI-CRD-02 title="Shell command normalization, syntax preview, and bounded tool-detail truncation" kind="req" key="W5-CUI-CRD-02">
+      <p><W5-CUI-CRD-02-RULE fact="true" status="spec/plan">Shell tool cards MUST unwrap single-quoted login-shell wrappers (`sh`/`bash`/`zsh`/`fish -lc '...'`) and PowerShell `-Command` wrappers while leaving multi-command pipelines and unpaired quotes literal, and MUST skip benign leading `cd`, `#` comment, and `set` option setup lines (never stripping lines containing command substitution, redirects, or subshells) to display the first real command line (or the agent's explicit description when provided). Row previews MUST bound collapsed single-line labels at 80 characters (row text up to 400 characters) and expanded tool input/output detail at 4,000 characters without splitting a Unicode scalar value, suppressing redundant detail expanders when the entire short command or empty input already fits in the collapsed row. For generic non-subagent tool rows not already named by a dedicated tool branch (which would otherwise fall back to raw serialized JSON arguments), label extraction MUST unwrap a single-key `Arguments` object envelope (including JSON-encoded string inputs) and display the first non-empty summarized text from self-describing fields in priority order (`toolSummary`, else `thought`, else `current_step`) before falling back to serialized arguments; rows already named by a specialized branch (such as command, search query, or file path) MUST remain untouched, while subagent/management rows and empty inputs still omit serialized JSON.</W5-CUI-CRD-02-RULE></p>
+      <W5-CUI-CRD-02-S1 title="Shell wrapper unwraps cleanly and short commands omit redundant expander" kind="scenario" key="W5-CUI-CRD-02-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Shell tool receives `bash -lc 'cd /repo &amp;&amp; set -e &amp;&amp; pytest tests/unit.py'`; (b) shell tool receives `ls -la`; (c) tool output detail is 5,500 characters with a multi-byte emoji straddling offset 4,000.</item>
+          <item>**THEN** (a) Row displays `pytest tests/unit.py`; (b) row displays `ls -la` with no detail expander; (c) detail truncates cleanly at &lt;=4,000 characters with `…` without splitting a Unicode scalar value.</item>
+        </list>
+      </W5-CUI-CRD-02-S1>
+      <W5-CUI-CRD-02-S2 title="Name generic tool rows from Arguments envelope and toolSummary/thought/current_step fields without altering specialized rows" kind="scenario" key="W5-CUI-CRD-02-S2">
+        <list ordered="false">
+          <item>**WHEN** Format tool rows for (a) generic `execute` with an `Arguments` envelope carrying `current_step` `"STEP_1"`, `thought` `"Plan step"`, and `toolSummary` `"Generate screen"` (both object and JSON-string input), (b) `execute` with an `Arguments` envelope whose `toolSummary` normalizes empty (`"bash -c ''"`) and `thought` is `"Fallback thought"`, (c) MCP call with `current_step` `"RETRY"` and `toolSummary` `"Retry download"`, and (d) `execute` with `command` `"echo hi"` alongside a `toolSummary`, and `read_file` with `file_path` `"/repo/lib/foo.ts"` alongside a `toolSummary`.</item>
+          <item>**THEN** (a) Displays `"Generate screen"` instead of raw JSON; (b) falls back to `"Fallback thought"` when `toolSummary` unwraps empty; (c) displays `"Retry download"`; (d) specialized branches remain untouched (`"echo hi"` and `"foo.ts"`).</item>
+        </list>
+      </W5-CUI-CRD-02-S2>
+    </W5-CUI-CRD-02>
+    <W5-CUI-CRD-03 title="Per-command-row disclosure persistence and hidden-command Find matching" kind="req" key="W5-CUI-CRD-03">
+      <p><W5-CUI-CRD-03-RULE fact="true" status="spec/plan">Expanding a tool run while it contains a single command MUST remember disclosure state for that specific command's row key rather than setting a run-wide auto-open flag, so subsequent tool calls appended to the same run stay collapsed by default. In-chat Find MUST continue matching the underlying shell command on the run header whenever (a) an opened read, search, or list command row omits the raw command text from its expanded line, or (b) a collapsed, currently running tool group displays the agent's human-readable description instead of the latest call's command string.</W5-CUI-CRD-03-RULE></p>
+      <W5-CUI-CRD-03-S1 title="Appended tool calls stay collapsed and Find matches hidden commands in described or opened rows" kind="scenario" key="W5-CUI-CRD-03-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) User opens a live tool run containing one shell call `c1`, then the agent appends shell calls `c2` and `c3` to the same run; (b) user opens a read/search command row whose expanded line shows only the target path and runs Find for `rg --files`; (c) a collapsed live tool group displays description `"Checking status"` for running command `git status --porcelain` and user runs Find for `porcelain`.</item>
+          <item>**THEN** (a) Only `c1` stays expanded while `c2` and `c3` remain collapsed; (b) Find matches `rg --files` via the header's undrawn command text; (c) Find matches `porcelain` on the collapsed live header.</item>
+        </list>
+      </W5-CUI-CRD-03-S1>
+    </W5-CUI-CRD-03>
+    <W5-CUI-CRD-04 title="Companion diff deduplication and per-turn changed-file summaries" kind="req" key="W5-CUI-CRD-04">
+      <p><W5-CUI-CRD-04-RULE fact="true" status="spec/plan">When an ACP tool call emits a companion `Diff` row repeating a file edit from the same turn (correlated by its owning tool call ID), both the tool-run call counter and the per-turn changed-files summary MUST count each edited file's line changes only once (allowing a companion `Diff` row to supply lines only when the owning call row carried zero lines, such as a bare deletion). Per-turn summaries MUST coalesce multiple edits and renames of the same file in execution order, mark a file deleted when the turn's final edit deleted it (disabling open-in-editor for deleted files), mark partially loaded turns truncated, and reveal the corresponding inline diff card (expanding enclosing subagent sections as needed) or workspace file review when selected.</W5-CUI-CRD-04-RULE></p>
+      <W5-CUI-CRD-04-S1 title="Companion diff is not double-counted and renamed-then-deleted file reports deleted state" kind="scenario" key="W5-CUI-CRD-04-S1">
+        <list ordered="false">
+          <item>**WHEN** In one turn, an edit call `call-1` modifies `lib/old.ts` (+5/-2) and emits an ACP companion `Diff` row for `call-1`/`lib/old.ts` (+5/-2), followed by a rename `lib/old.ts -&gt; lib/new.ts` and a deletion of `lib/new.ts`.</item>
+          <item>**THEN** Turn diff totals count `call-1` once rather than doubling (+5/-2), merge history under `lib/new.ts`, and mark the file deleted so the summary card does not offer a broken open-file link.</item>
+        </list>
+      </W5-CUI-CRD-04-S1>
+    </W5-CUI-CRD-04>
+    <W5-CUI-CRD-05 title="Inline opened pull request summary cards and CI result lines per turn" kind="req" key="W5-CUI-CRD-05">
+      <p><W5-CUI-CRD-05-RULE fact="true" status="spec/plan">Under turns where an agent opened or pushed to a pull request, the transcript MUST render an inline opened pull request summary card (showing PR title and diff line counts) when the opened pull requests setting (`SET-CHAT-OPENED-PULL-REQUESTS`, registered in the settings specification, default `true`) is enabled, and inline CI check result lines when the CI result lines setting (`SET-CHAT-CI-RESULT-LINES`, registered in the settings specification, default `true`) is enabled. Disabling CI result lines hides the display lines while the host continues recording CI events.</W5-CUI-CRD-05-RULE></p>
+      <W5-CUI-CRD-05-S1 title="Opened PR card and CI lines honor their visibility toggles" kind="scenario" key="W5-CUI-CRD-05-S1">
+        <list ordered="false">
+          <item>**WHEN** Turn `t1` opens PR #42 (`"Fix parser"`, +30/-5) and receives a failing CI check event; (a) both the opened pull requests setting (`SET-CHAT-OPENED-PULL-REQUESTS`, registered in the settings specification) and the CI result lines setting (`SET-CHAT-CI-RESULT-LINES`, registered in the settings specification) are `true`; (b) the CI result lines setting is set to `false`.</item>
+          <item>**THEN** (a) Transcript renders the PR #42 summary card and inline CI result line below `t1`; (b) CI result line is hidden while the host retains the recorded CI status if re-enabled.</item>
+        </list>
+      </W5-CUI-CRD-05-S1>
+    </W5-CUI-CRD-05>
+  </W5-CUI-CRD-SEC>
+</spec>

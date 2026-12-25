@@ -4,6 +4,10 @@ use crate::commands::tree::tui::keymap_bridge::event_to_key;
 use ratatui_crossterm::crossterm::event::{MouseButton as B, MouseEvent, MouseEventKind as Mouse};
 impl Stage {
     pub fn key(&mut self, k: KeyEvent, km: &vibe_actions::Keymap, selected: Option<Id>) -> bool {
+        if self.unc {
+            self.link_key(k);
+            return true;
+        }
         if self.message.is_some() {
             self.compose_key(k);
             return true;

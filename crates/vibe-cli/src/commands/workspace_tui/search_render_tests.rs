@@ -73,7 +73,7 @@ fn highlights_unicode_without_byte_column_assumptions() {
         Screen::Settings,
         false,
         vec![Item {
-            title: "😀Язык".into(),
+            title: "😀e\u{301}Язык".into(),
             subtitle: "Language".into(),
             aliases: vec![],
             category: Category::Setting,
@@ -87,6 +87,7 @@ fn highlights_unicode_without_byte_column_assumptions() {
     let area = Rect::new(0, 0, 100, 26);
     let mut buf = Buffer::empty(area);
     draw(area, &mut buf, &state, &Theme::default(), UiLang::Ru);
+    assert_eq!(state.matches[0].highlights, vec![(3, 4)]);
     let matched = buf
         .content
         .iter()
@@ -136,7 +137,7 @@ fn selected_worktree_row_fills_border_to_border_and_keeps_selection_ink() {
     draw(area, &mut buf, &state, &theme, UiLang::En);
     // 96x22 centered modal, one border cell and three rows above the results.
     for x in [3, 96] {
-        assert_eq!(buf[(x, 5)].style().bg, Some(theme.color(Role::Accent)));
+        assert_eq!(buf[(x, 5)].style().bg, theme.cursor_active().bg);
     }
     for (x, ch) in (14..).zip("Branch".chars()) {
         assert_eq!(buf[(x, 5)].symbol(), ch.to_string());
@@ -406,6 +407,41 @@ fn agent_chips_are_never_cut_in_half() {
             assert!(Span::raw(&detail).width() <= cap);
             assert_eq!(detail.matches('[').count(), detail.matches(']').count());
             assert!(detail == full || detail.ends_with(dots));
+        }
+    }
+}
+
+#[test]
+fn log_hits_keep_distinct_titles_and_truncation_marks_before_provenance() {
+    use crate::commands::tree::tui::theme::{PaletteName, Tier};
+    for (tier, dots) in [(Tier::T0, "..."), (Tier::T3, "…")] {
+        let t = Theme::new(PaletteName::RosePine, tier);
+        for width in [64, 120] {
+            let s = state();
+            let r = Rect::new(0, 0, width, 1);
+            let mut seen = std::collections::BTreeSet::new();
+            for (i, prefix) in ["retry timeout", "retry passed", "retry queued"]
+                .iter()
+                .enumerate()
+            {
+                let mut b = Buffer::empty(r);
+                let mut hit = s.matches[0].clone();
+                hit.item.title = format!("{prefix}: {}", "延迟 ".repeat(55));
+                hit.item.category = Category::Log;
+                hit.item.subtitle = "auth-retry · turn 7".into();
+                hit.highlights = vec![(0, 5)];
+                draw_hit(r, &mut b, &hit, i == 0, &s.checkouts, &t, UiLang::En);
+                let row = text(&b);
+                let (title, provenance) = row.split_once("auth-retry").unwrap();
+                assert!(
+                    title.contains("LOG")
+                        && title.contains(prefix)
+                        && title.trim_end().ends_with(dots),
+                    "{row}"
+                );
+                assert!(provenance.trim_end().ends_with("turn 7"));
+                assert!(seen.insert(title.trim().to_owned()));
+            }
         }
     }
 }

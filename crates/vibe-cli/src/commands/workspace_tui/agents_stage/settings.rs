@@ -18,6 +18,8 @@ pub struct Settings {
     pub windows: String,
     pub powershell: String,
     pub history: bool,
+    pub bell: bool,
+    pub wrap: bool,
     pub scrollback: usize,
     pub speed: usize,
     pub appearance: Appearance,
@@ -52,6 +54,8 @@ impl Default for Settings {
             windows: String::new(),
             powershell: String::new(),
             history: true,
+            bell: true,
+            wrap: true,
             scrollback: 10000,
             speed: 3,
             appearance: Default::default(),
@@ -124,6 +128,7 @@ impl Settings {
 pub struct Page {
     pub tab: usize,
     pub row: usize,
+    pub(super) confirm_reset: bool,
     pub(super) edit: Option<String>,
     pub resume: Vec<String>,
 }
@@ -224,10 +229,17 @@ impl Page {
                     ["меню действий", "открыть", "ничего"][s.click.min(2)]
                 ),
                 format!("Загружать описание ссылки: {}", on(s.load_link_preview)),
-                format!(
-                    "Разрешения на запись в буфер: {} · Enter — сбросить",
-                    s.grants.len()
-                ),
+                if self.confirm_reset {
+                    format!(
+                        "Сбросить разрешения буфера обмена для всех провайдеров ({})? · Enter — сбросить · Esc — отмена",
+                        s.grants.len()
+                    )
+                } else {
+                    format!(
+                        "Разрешения на запись в буфер: {} · Enter — сбросить",
+                        s.grants.len()
+                    )
+                },
             ],
             _ => s
                 .launch
@@ -279,10 +291,17 @@ impl Page {
                         "Load link preview: {}",
                         if s.load_link_preview { "on" } else { "off" }
                     ),
-                    format!(
-                        "Clipboard write permissions: {} · Enter reset",
-                        s.grants.len()
-                    ),
+                    if self.confirm_reset {
+                        format!(
+                            "Reset clipboard permissions for all providers ({})? · Enter — reset · Esc — cancel",
+                            s.grants.len()
+                        )
+                    } else {
+                        format!(
+                            "Clipboard write permissions: {} · Enter reset",
+                            s.grants.len()
+                        )
+                    },
                 ],
             );
         }
@@ -369,6 +388,17 @@ impl Page {
         (title, lines)
     }
     pub fn key(&mut self, k: K, s: &mut Settings) -> bool {
+        if self.confirm_reset {
+            match k {
+                K::Enter => {
+                    s.grants.clear();
+                    self.confirm_reset = false;
+                }
+                K::Esc => self.confirm_reset = false,
+                _ => (),
+            }
+            return true;
+        }
         if let Some(text) = &mut self.edit {
             match k {
                 K::Esc => self.edit = None,
@@ -447,7 +477,7 @@ impl Page {
                 (5, 2) => s.policy = next(&[0, 1, 2], s.policy),
                 (5, 3) => s.click = next(&[0, 1, 2], s.click),
                 (5, 4) => s.load_link_preview = !s.load_link_preview,
-                (5, 5) => s.grants.clear(),
+                (5, 5) if k == K::Enter => self.confirm_reset = !s.grants.is_empty(),
                 (4, i) => {
                     if k == K::Enter {
                         if s.launch[i].0 != "shell" {
@@ -510,7 +540,25 @@ mod tests {
 
         page.row = 5;
         assert!(page.key(K::Enter, &mut s));
+        assert_eq!(s.grants.len(), 2);
+        assert_eq!(
+            page.localized(&s, true).1[5],
+            "Сбросить разрешения буфера обмена для всех провайдеров (2)? · Enter — сбросить · Esc — отмена"
+        );
+        assert_eq!(
+            page.localized(&s, false).1[5],
+            "Reset clipboard permissions for all providers (2)? · Enter — reset · Esc — cancel"
+        );
+        for k in [K::Left, K::Right, K::Esc, K::Left, K::Right] {
+            assert!(page.key(k, &mut s));
+        }
+        assert!(!page.confirm_reset);
+        assert_eq!(s.grants.len(), 2);
+        assert!(page.key(K::Enter, &mut s));
+        assert!(page.key(K::Enter, &mut s));
         assert!(s.grants.is_empty());
+        assert!(page.key(K::Enter, &mut s));
+        assert!(!page.confirm_reset);
         assert_eq!(
             page.localized(&s, true).1[5],
             "Разрешения на запись в буфер: 0 · Enter — сбросить"

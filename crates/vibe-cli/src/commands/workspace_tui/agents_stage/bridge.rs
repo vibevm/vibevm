@@ -17,18 +17,44 @@ impl WorkspaceApp {
         &mut self,
         event: &Event,
     ) -> Option<Control<AppEvent>> {
+        if self.active == Screen::Agents && self.roster.pult.stage.confirm_resume {
+            let stage = &mut self.roster.pult.stage;
+            if let Event::Key(k) = event
+                && k.kind == KeyEventKind::Press
+            {
+                let result = match k.code {
+                    K::Char('т' | 'Т') => DangerOutcome::Cancelled,
+                    K::Enter if !k.modifiers.is_empty() => DangerOutcome::Pending,
+                    _ => stage
+                        .normal_focus
+                        .get_or_insert_with(DangerModalState::normal)
+                        .handle_key(*k),
+                };
+                if result != DangerOutcome::Pending {
+                    stage.confirm_resume = false;
+                    if result == DangerOutcome::Confirmed && stage.paused.is_some() {
+                        stage.requests.push_back(Request::ResumeAutomation);
+                    }
+                }
+            }
+            return Some(Control::Changed);
+        }
         if self.active == Screen::Agents
-            && self.roster.inbox_active
+            && (self.roster.inbox_active
+                || (!self.roster.pult.captures()
+                    && !self.roster.pult.stage.link_popup
+                    && self.roster.pult.stage.hints.is_none()
+                    && self.roster.pult.stage.link.is_none()))
             && self.roster.pult.stage.paused.is_some()
             && !self.navigation_open()
+            && !self.jobs_open()
+            && !self.cache_open()
+            && !self.composer_open()
+            && self.project_picker.is_none()
             && !self.is_selector()
             && matches!(event,Event::Key(k) if matches!(k.code,K::Char('r'|'R'|'к'|'К')) && (k.modifiers-M::SHIFT).is_empty() && k.kind==KeyEventKind::Press)
         {
-            self.roster
-                .pult
-                .stage
-                .requests
-                .push_back(Request::ResumeAutomation);
+            self.roster.pult.stage.action("resume", None);
             return Some(Control::Changed);
         }
         if self.active != Screen::Agents
@@ -60,6 +86,9 @@ impl WorkspaceApp {
             for session in stage.sessions.values_mut() {
                 session.display.global = None;
             }
+            return Some(Control::Changed);
+        }
+        if stage.unc && !matches!(event, Event::Key(_)) {
             return Some(Control::Changed);
         }
         let opening = stage.dialog.is_none();

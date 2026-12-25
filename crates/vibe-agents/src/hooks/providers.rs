@@ -74,11 +74,9 @@ fn lifecycle(
         (OpenCode, "SessionStart") | (Agy, "SessionStart") | (Hermes, "on_session_start") => {
             SessionStart
         }
+        (OpenCode, "SessionBusy") => TurnStart,
         (OpenCode, "MessagePart") if v["role"] == "user" => TurnStart,
-        (
-            OpenCode,
-            "SessionIdle" | "SessionBusy" | "MessagePart" | "AskUserQuestion" | "PermissionRequest",
-        ) => {
+        (OpenCode, "SessionIdle" | "MessagePart" | "AskUserQuestion" | "PermissionRequest") => {
             if v["root_state"] == "done" || n == "SessionIdle" && v["root_state"].is_null() {
                 match text(v, &["root_turn_error_name"]) {
                     Some("MessageAbortedError") => Interrupt,

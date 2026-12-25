@@ -75,10 +75,21 @@ pub(crate) fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 use vibe_mux::clipboard::{TextAdmission, TextError, WriteQueue};
+#[derive(Clone)]
+pub struct KarmanEntry {
+    pub id: String,
+    pub fragment: Fragment,
+}
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum Row {
+    Current(String, String, Provenance),
+    Legacy(String, Provenance),
+}
 pub struct KarmanStore {
     path: Option<PathBuf>,
     capacity: usize,
-    ring: VecDeque<Fragment>,
+    ring: VecDeque<KarmanEntry>,
 }
 impl Default for KarmanStore {
     fn default() -> Self {
@@ -104,23 +115,38 @@ impl KarmanStore {
     /// Refresh the borrowed search snapshot. Mutations refresh under lock automatically.
     pub fn reload(&mut self) -> io::Result<()> {
         if let Some(path) = &self.path {
-            let rows = read_rows::<(String, Provenance)>(path, LIMIT, self.capacity)?;
+            let rows = read_rows::<Row>(path, LIMIT, self.capacity)?;
             let mut ring = VecDeque::new();
-            for (text, provenance) in rows {
+            let mut ids = std::collections::BTreeSet::new();
+            for (i, row) in rows.into_iter().enumerate() {
+                let (id, text, provenance) = match row {
+                    Row::Current(id, t, p) => (id, t, p),
+                    Row::Legacy(t, p) => (format!("legacy-{i}"), t, p),
+                };
+                if id.is_empty() || !ids.insert(id.clone()) {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
                 TextAdmission::default()
                     .write(&text)
                     .map_err(|_| io::ErrorKind::InvalidData)?;
-                ring.push_back(Fragment {
-                    text,
-                    provenance,
-                    secret: false,
+                ring.push_back(KarmanEntry {
+                    id,
+                    fragment: Fragment {
+                        text,
+                        provenance,
+                        secret: false,
+                    },
                 });
             }
             self.ring = ring;
         }
         Ok(())
     }
-    fn mutate<R>(&mut self, change: impl FnOnce(&mut VecDeque<Fragment>) -> R) -> io::Result<R> {
+    fn mutate<R>(
+        &mut self,
+        evict: bool,
+        change: impl FnOnce(&mut VecDeque<KarmanEntry>) -> R,
+    ) -> io::Result<R> {
         let Some(path) = self.path.clone() else {
             return Ok(change(&mut self.ring));
         };
@@ -132,9 +158,9 @@ impl KarmanStore {
         let mut bytes = vec![b'['];
         let mut keep = 0;
         for f in &next {
-            let row = serde_json::to_vec(&(&f.text, &f.provenance))?;
+            let row = serde_json::to_vec(&(&f.id, &f.fragment.text, &f.fragment.provenance))?;
             if bytes.len() + row.len() + 2 > LIMIT {
-                if keep == 0 {
+                if !evict || keep == 0 {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
                 break;
@@ -152,23 +178,73 @@ impl KarmanStore {
         Ok(result)
     }
     pub fn try_remove(&mut self, index: usize) -> io::Result<Option<Fragment>> {
-        self.mutate(|ring| ring.remove(index))
+        self.mutate(false, |ring| ring.remove(index).map(|e| e.fragment))
     }
     pub fn remove(&mut self, index: usize) -> Option<Fragment> {
         self.try_remove(index).ok().flatten()
     }
     pub fn capture(&mut self, f: Fragment) -> Result<bool, TextError> {
+        self.capture_with_id(f).map(|id| id.is_some())
+    }
+    pub fn entries(&self) -> &VecDeque<KarmanEntry> {
+        &self.ring
+    }
+    pub fn projection(rows: Vec<KarmanEntry>) -> Self {
+        Self {
+            ring: rows.into(),
+            ..Self::default()
+        }
+    }
+    pub fn remove_by_id(&mut self, id: &str) -> io::Result<Option<Fragment>> {
+        self.mutate(false, |ring| {
+            let i = ring.iter().position(|e| e.id == id)?;
+            ring.remove(i).map(|e| e.fragment)
+        })
+    }
+    pub fn update_provenance(
+        &mut self,
+        id: &str,
+        update: impl FnOnce(&mut Provenance),
+    ) -> io::Result<bool> {
+        self.mutate(false, |ring| {
+            let Some(e) = ring.iter_mut().find(|e| e.id == id) else {
+                return false;
+            };
+            update(&mut e.fragment.provenance);
+            true
+        })
+    }
+    pub fn capture_with_id(&mut self, f: Fragment) -> Result<Option<String>, TextError> {
         if f.secret || self.capacity == 0 {
-            return Ok(false);
+            return Ok(None);
         }
         TextAdmission::default().write(&f.text)?;
         let capacity = self.capacity;
-        self.mutate(|ring| {
-            ring.push_front(f);
-            ring.truncate(capacity)
+        self.mutate(true, |ring| {
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static SERIAL: AtomicU64 = AtomicU64::new(0);
+            let time = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos();
+            let id = loop {
+                let id = format!(
+                    "{time:x}-{:x}-{:x}",
+                    std::process::id(),
+                    SERIAL.fetch_add(1, Ordering::Relaxed)
+                );
+                if !ring.iter().any(|e| e.id == id) {
+                    break id;
+                }
+            };
+            ring.push_front(KarmanEntry {
+                id: id.clone(),
+                fragment: f,
+            });
+            ring.truncate(capacity);
+            Some(id)
         })
-        .map_err(|_| TextError::Unavailable)?;
-        Ok(true)
+        .map_err(|_| TextError::Unavailable)
     }
     pub fn copy(&mut self, f: Fragment, q: &mut WriteQueue) -> Result<(), TextError> {
         if f.secret {
@@ -185,7 +261,7 @@ impl KarmanStore {
         query: &str,
     ) -> impl Iterator<Item = &Fragment> {
         let needle = query.to_lowercase();
-        self.ring.iter().filter(move |f| {
+        self.ring.iter().map(|e| &e.fragment).filter(move |f| {
             let p = &f.provenance;
             kind.is_none_or(|k| k == p.source_kind)
                 && agent.is_none_or(|a| Some(a) == p.agent_id.as_deref())
@@ -237,7 +313,7 @@ fn shared_snapshots_and_bounds() {
     assert_eq!(a.ring.len(), 2);
     assert_eq!(a.remove(0).unwrap().text, "second");
     b.reload().unwrap();
-    assert_eq!(b.ring[0].text, "first");
+    assert_eq!(b.ring[0].fragment.text, "first");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -254,4 +330,40 @@ fn shared_snapshots_and_bounds() {
         .set_len(LIMIT as u64 + 1)
         .unwrap();
     assert!(b.reload().is_err());
+}
+
+#[test]
+fn legacy_ids_survive_interleaved_capture_and_update() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("ring.json");
+    std::fs::write(
+        &path,
+        serde_json::to_vec(&vec![("same", Provenance::default()); 2]).unwrap(),
+    )
+    .unwrap();
+    let mut store = KarmanStore::open_persisted(&path).unwrap();
+    let first = store.entries()[0].id.clone();
+    let second = store.entries()[1].id.clone();
+    assert_ne!(first, second);
+    let mut other = KarmanStore::open_persisted(&path).unwrap();
+    assert_eq!(other.entries()[1].id, second);
+    let new = other
+        .capture_with_id(Fragment::output("same", None, Default::default()))
+        .unwrap()
+        .unwrap();
+    assert!(
+        store
+            .update_provenance(&second, |p| p.agent_id = Some("worker".into()))
+            .unwrap()
+    );
+    assert!(other.remove_by_id(&first).unwrap().is_some());
+    store.reload().unwrap();
+    assert_eq!(store.entries().len(), 2);
+    assert_eq!(store.entries()[0].id, new);
+    assert!(store.entries()[0].fragment.provenance.agent_id.is_none());
+    assert_eq!(store.entries()[1].id, second);
+    assert_eq!(
+        store.entries()[1].fragment.provenance.agent_id.as_deref(),
+        Some("worker")
+    );
 }

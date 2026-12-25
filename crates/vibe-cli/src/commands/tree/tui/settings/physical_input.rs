@@ -120,11 +120,39 @@ pub fn from_win32_vk(
 
 pub fn resolve_shift_digit_layer1(hint: Option<PhysicalKeyHint>) -> Option<u8> {
     let hint = hint?;
-    hint.base_digit
-        .filter(|d| hint.shifted && (1..=3).contains(d))
+    hint.base_digit.filter(|d| hint.shifted && *d <= 9)
 }
 
-pub const PROBE_CHORDS: [&str; 55] = [
+fn digit(c: char, shifted: bool) -> Option<u8> {
+    if shifted && c.is_ascii_digit() {
+        return Some(c as u8 - b'0');
+    }
+    ["us", "ru"]
+        .into_iter()
+        .find_map(|layout| super::keyboard_layout::shifted_symbol(layout, c))
+}
+
+pub(crate) fn shifted_digit(event: KeyEvent) -> Option<u8> {
+    use ratatui_crossterm::crossterm::event::Event;
+    if !(event.modifiers - KeyModifiers::SHIFT).is_empty() {
+        return None;
+    }
+    let key = crate::commands::tree::tui::keymap_bridge::event_to_key(&Event::Key(event))?;
+    let vibe_actions::KeyCode::Char(c) = key.code else {
+        return None;
+    };
+    digit(c, event.modifiers == KeyModifiers::SHIFT)
+}
+
+fn digit_index(d: u8) -> Option<usize> {
+    PROBE_CHORDS.iter().position(|name| {
+        name.strip_prefix("Shift+")
+            .and_then(|v| v.parse::<u8>().ok())
+            == Some(d)
+    })
+}
+
+pub const PROBE_CHORDS: [&str; 56] = [
     "Shift+1",
     "Shift+2",
     "Shift+3",
@@ -180,6 +208,7 @@ pub const PROBE_CHORDS: [&str; 55] = [
     "Alt+I",
     "Alt+B",
     "Alt+Shift+R",
+    "Shift+6",
 ];
 
 // The settings checklist and the shortcut warning must recognize the same strokes.
@@ -189,10 +218,12 @@ pub(crate) fn probe_index(mut key: vibe_actions::Key) -> Option<usize> {
         PROBE_CHORDS.map(|name| Key::parse(name).expect("valid terminal probe chord"))
     });
     if let K::Char(c) = key.code {
+        if key.mods == M::SHIFT
+            && let Some(d) = digit(c, true)
+        {
+            return digit_index(d);
+        }
         match (c, key.mods) {
-            ('!', M::SHIFT) => return Some(0),
-            ('@', M::SHIFT) => return Some(1),
-            ('#', M::SHIFT) => return Some(2),
             ('<' | '>', mods) if mods == M::ALT.with_shift() => key.mods = M::ALT,
             _ if key.mods.contains(M::SHIFT) => key.code = K::Char(c.to_ascii_uppercase()),
             _ if key.mods != M::NONE => key.code = K::Char(c.to_ascii_lowercase()),
@@ -236,11 +267,11 @@ impl TerminalKeyProbe {
             .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
             && let Some(d) = resolve_shift_digit_layer1(hint)
         {
-            Some(usize::from(d - 1))
-        } else if let KeyCode::Char(c @ ('!' | '@' | '#')) = event.code
-            && event.modifiers.is_empty()
+            digit_index(d)
+        } else if event.modifiers.is_empty()
+            && let KeyCode::Char(c) = event.code
         {
-            ['!', '@', '#'].iter().position(|v| *v == c)
+            digit(c, false).and_then(digit_index)
         } else {
             use ratatui_crossterm::crossterm::event::Event;
             crate::commands::tree::tui::keymap_bridge::event_to_key(&Event::Key(KeyEvent::new(

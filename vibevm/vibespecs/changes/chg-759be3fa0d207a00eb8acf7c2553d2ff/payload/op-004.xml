@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W6-SET-PRF-SEC title="Profile switching relaunch handoff, trusted-sender enforcement, single-flight dialogs, and bounded PATH scanning">
+    <p><W6-SET-PRF-SEC-RULE fact="true" status="impl/work">Profile management actions, full-trust caller validation, sender-scoped cancellation, single-flight native file pickers, and bounded executable directory scanning. Today, terminal exit detaches without stopping running daemon agents, explicit stop actions prompt with Cancel as the default, and local agent executable discovery validates absolute executable paths without a bounded 128-entry directory cache, while deferred GUI performance toggles and telemetry guards are not built.</W6-SET-PRF-SEC-RULE></p>
+    <W6-SET-PRF-001 title="Profile creation, active-profile switch persistence flush, relaunch handoff, and cross-profile project lookup" kind="req" key="W6-SET-PRF-001">
+      <p><W6-SET-PRF-001-RULE fact="true" status="spec/plan">Profile management MUST support creating local profiles (refusing when a managed sign-in policy disables local profiles) (deferred until after the MVP), switching active profiles (deferred until the GUI client exists), and locating projects across profiles by non-empty path with optional normalized execution-host, connection, and excluded-profile filters (rejecting empty paths or malformed host IDs). Switching to the already-active profile MUST report already-active without flushing or relaunching. Switching to another profile MUST flush pending profile persistence within a `60000` ms deadline before updating the active profile index, run pre-relaunch cleanup hooks (continuing the switch even if a cleanup hook fails), notify the issuing client that restart is committed, and schedule relaunch. If relaunch fails, the switch MUST report relaunch failure, notify any visible window to reopen `vibevm` to finish before exiting, and exit directly if no visible window exists. Cloud-linked profile creation and sign-out remain unavailable (deferred until after the MVP). The TUI has NO interactive profile switcher—vibevm separates work by projects, sets, and per-launch account homes, while vibevm's state-root environment override (`VIBE_SETTINGS`) and `vibe agents recover` remain available (`W6-SET-UPR-001`, `W6-SET-UPR-002`); an interactive profile switcher requires a GUI client (deferred until the GUI client exists). The TUI rule that restarting the UI never stops running agents and any action that would stop running agents asks first with default "Cancel" / «Отмена» is specified in `W6-SET-PRF-005`.</W6-SET-PRF-001-RULE></p>
+      <W6-SET-PRF-001-S1 title="Profile switch flushes state, commits index, and reports relaunch failure before exiting" kind="scenario" key="W6-SET-PRF-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Active profile is `current`; caller invokes interactive profile switch (deferred until the GUI client exists) to `next` while process relaunch fails with an error and a visible window is open.</item>
+          <item>**THEN** Active persistence flushes before index update, restart-committed notice is sent once to the issuing client, switch resolves as relaunch failed, the visible window displays a reopen notice, and process exit waits until the notice is dismissed.</item>
+        </list>
+      </W6-SET-PRF-001-S1>
+      <W6-SET-PRF-001-S2 title="Profile switch short-circuits when target matches active profile and rejects invalid lookup path" kind="scenario" key="W6-SET-PRF-001-S2">
+        <list ordered="false">
+          <item>**WHEN** (a) Interactive profile switch (deferred until the GUI client exists) is invoked targeting `current` while `current` is active; (b) cross-profile project lookup is invoked with whitespace-only path `"   "`.</item>
+          <item>**THEN** (a) Reports already-active with no relaunch; (b) returns a typed invalid-project-path error.</item>
+        </list>
+      </W6-SET-PRF-001-S2>
+    </W6-SET-PRF-001>
+    <W6-SET-PRF-002 title="Full-trust window sender enforcement, restart forwarding, and sender-scoped request cancellation" kind="req" key="W6-SET-PRF-002">
+      <p><W6-SET-PRF-002-RULE fact="true" status="spec/plan">Privileged GUI-client actions (quit, restart, profile switching, and host forwarding) (deferred until the GUI client exists) MUST admit ONLY callers whose sender is not destroyed, is a top-level window, originates from the top-level document (never a nested subframe or embedded content pane), and is registered with full trust. Packaged builds MUST reject arbitrary local `file://` documents and unregistered senders. Restart requests from secondary or companion full-trust windows MUST forward the restart request to the main window that owns close guards (deferred until the GUI client exists), while unauthorized embedded content panes MUST fail with an authorization error (deferred until the GUI client exists). Cancellable host requests MUST be scoped per issuing sender ID and request token: starting a request with a reused token cancels the prior request for that same sender only, one window MUST NOT cancel another window's work (deferred until the GUI client exists), and closing or destroying a sender MUST cancel all of its in-flight requests and release its registrations.</W6-SET-PRF-002-RULE></p>
+      <W6-SET-PRF-002-S1 title="Reject embedded content pane, subframe, and unregistered senders while forwarding trusted secondary restart" kind="scenario" key="W6-SET-PRF-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Window 1 is registered as main full-trust window and window 2 as secondary full-trust window; quit/restart requests arrive from (a) unregistered ID 8, (b) embedded content pane, (c) nested subframe of window 1, (d) window 2 top-level document, and (e) window 1 top-level document (deferred until the GUI client exists).</item>
+          <item>**THEN** (a), (b), and (c) are rejected with no quit/restart; (d) forwards the restart request to window 1 and reports handoff to the main window; (e) executes the quit handler once.</item>
+        </list>
+      </W6-SET-PRF-002-S1>
+    </W6-SET-PRF-002>
+    <W6-SET-PRF-003 title="Single-flight native file-picker dialog admission and session UNC path approval" kind="req" key="W6-SET-PRF-003">
+      <p><W6-SET-PRF-003-RULE fact="true" status="spec/plan">Native OS file-picker invocation (deferred until the GUI client exists) MUST enforce single-flight admission across the application: while one file-picker dialog is already in flight, any overlapping request MUST resolve immediately as canceled with an empty path list without queuing a second OS picker. When the active dialog completes uncanceled with one or more selected paths, all user-chosen UNC paths MUST be approved automatically for the current session before returning, and the in-flight lock MUST always release unconditionally even if the OS dialog fails with an error. In the TUI, path inputs use vibevm's terminal path entry/picker while native OS file pickers require a GUI client (deferred until the GUI client exists).</W6-SET-PRF-003-RULE></p>
+      <W6-SET-PRF-003-S1 title="Overlapping open-file dialog click returns canceled and approved UNC path unlocks session access" kind="scenario" key="W6-SET-PRF-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Two file-picker dialog requests fire concurrently while the first OS picker is still open (deferred until the GUI client exists); the user then selects `\\\\server\\share\\repo` in the first picker.</item>
+          <item>**THEN** The second call resolves immediately as canceled with an empty path list; when the first resolves, `\\\\server\\share\\repo` is approved for the current session and subsequent picker calls are admitted again.</item>
+        </list>
+      </W6-SET-PRF-003-S1>
+    </W6-SET-PRF-003>
+    <W6-SET-PRF-004 title="Bounded 128-entry ASCII command-path directory scanning for agent executable detection" kind="req" key="W6-SET-PRF-004">
+      <p><W6-SET-PRF-004-RULE fact="true" status="impl/work">Local PATH directory enumeration used for coding-agent executable detection MUST bound each directory scan to at most `128` entries (opening with buffer size `129`) and index entries by NFD-normalized lowercase keys. Missing or non-directory paths (`ENOENT` or `ENOTDIR`) MUST return an empty map. If a directory contains more than `128` entries, contains any non-ASCII entry name, is searchable-but-unreadable (permission error on open), or loses an entry mid-iteration, directory caching MUST return no cached map so resolution falls back safely to candidate-by-candidate `stat` checks. POSIX PATH resolution MUST require absolute PATH entries (rejecting relative `.` entries), follow symlinks to executable regular files, and reject directories or non-executable files. Today, local agent executable discovery rejects relative paths, directories, and non-executable files, while probing candidate paths directly without a bounded 128-entry ASCII directory cache.</W6-SET-PRF-004-RULE></p>
+      <W6-SET-PRF-004-S1 title="Reject relative or non-executable PATH hits and fall back above 128 entries or non-ASCII names" kind="scenario" key="W6-SET-PRF-004-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) POSIX PATH lookup against directory containing executable `runme` (0755), plain file `plain` (0644), subdirectory `adir`, and relative PATH `.`; (b) a directory with 129 entries or an entry containing non-ASCII characters.</item>
+          <item>**THEN** (a) `plain`, `adir`, and relative-PATH `runme` all resolve to `false`; (b) directory listing returns no cached map so the resolver probes candidate paths directly.</item>
+        </list>
+      </W6-SET-PRF-004-S1>
+    </W6-SET-PRF-004>
+    <W6-SET-PRF-005 title="TUI restart never stops running agents; stopping agents asks first with default &quot;Cancel&quot; / «Отмена»" kind="req" key="W6-SET-PRF-005">
+      <p><W6-SET-PRF-005-RULE fact="true" status="impl/done">Restarting or closing the vibevm UI MUST NEVER stop running daemon-managed agents (in the TUI as well as any future GUI client). Any action that would stop running agents MUST ask the person first with an explicit confirmation whose default choice is "Cancel" / «Отмена» (or "Postpone" / «Отложить» when confirming a daemon restart) and that names the affected running agents or count.</W6-SET-PRF-005-RULE></p>
+      <W6-SET-PRF-005-S1 title="TUI restart leaves running agents alive, and an agent-stopping action confirms with default &quot;Cancel&quot; / «Отмена»" kind="scenario" key="W6-SET-PRF-005-S1">
+        <list ordered="false">
+          <item>**WHEN** Two daemon-managed agents are running while the person (a) restarts or closes and reopens the vibevm TUI client, and (b) triggers an action that would stop running agents and presses Enter without changing the default selection.</item>
+          <item>**THEN** (a) Restarting the TUI client leaves both running agents alive and uninterrupted in the daemon; (b) the stop action displays a confirmation prompt naming the running agents/count with "Cancel" / «Отмена» as the default choice, so pressing Enter cancels and keeps both agents running.</item>
+        </list>
+      </W6-SET-PRF-005-S1>
+    </W6-SET-PRF-005>
+  </W6-SET-PRF-SEC>
+</spec>

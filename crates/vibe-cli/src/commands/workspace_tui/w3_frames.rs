@@ -17,13 +17,11 @@ use vibe_settings::agents::{Kind::*, Origin::*, Preset as SlotPreset, PresetScop
 #[cfg(unix)]
 #[path = "w3_frames/live.rs"]
 mod live;
-
 fn fixture_terminal() -> Arc<Mutex<Terminal>> {
     let mut t = Terminal::new(44, 24, 100);
     t.feed(b"src/main.rs:88:5\r\nhttps://example.org/guide\r\nsearch: 21 passed\r\nsrc/lib.rs:10:2\r\n");
     Arc::new(Mutex::new(t))
 }
-
 fn plain_caption(tier: Tier, text: &str) -> String {
     let mut s = text.to_owned();
     if tier == Tier::T0 {
@@ -78,7 +76,6 @@ impl dlv::Port for ReplayPort {
         Ok(())
     }
 }
-
 fn capture_asking(a: &mut WorkspaceApp, id: &SetMember, l: UiLang, t: Tier) -> Result<String> {
     let draft = l.tr("Check the retry path", "Проверь повторную попытку");
     let ask_en = "Asks permission: Read src/main.rs";
@@ -138,12 +135,12 @@ fn w3_replay() -> Result<()> {
     }
     Ok(())
 }
-
 fn replay_variant(dir: &Path, loc: &str, lang: UiLang, tier: Tier) -> Result<()> {
     use State::*;
     let mut a = roster(Path::new("project"), 4);
     a.lang = lang;
     a.theme = Theme::new(PaletteName::RosePine, tier);
+    let widths = std::env::var_os("VIBE_W3_WIDTHS").map(PathBuf::from);
     let save = |n: &str, a: &mut WorkspaceApp| {
         let p = dir.join(format!("{n}-{loc}-{tier:?}.ansi"));
         std::fs::write(p, ansi(&frame(a, 120, 36)))
@@ -159,6 +156,12 @@ fn replay_variant(dir: &Path, loc: &str, lang: UiLang, tier: Tier) -> Result<()>
     }
     st.place(ids[0].clone(), 1, false);
     st.layout.rail = false;
+    if let Some(root) = widths.filter(|_| loc == "ru" && tier == Tier::T3) {
+        for w in [80, 100, 120] {
+            let path = root.join(format!("width-{w}-ru-T3.ansi"));
+            std::fs::write(path, ansi(&frame(&mut a, w, 36)))?;
+        }
+    }
     let draft_txt = lang.tr("Check the retry path", "Проверь повторную попытку");
     for (s_st, name) in [
         (Idle, "idle"),
@@ -224,7 +227,7 @@ fn replay_variant(dir: &Path, loc: &str, lang: UiLang, tier: Tier) -> Result<()>
     st.sessions.get_mut(&ids[0]).unwrap().consent = None;
     a.roster.snapshot.rows[0].attention_state = Idle;
     frame(&mut a, 120, 36);
-    direct_open(&mut a, lang);
+    direct_open(&mut a, lang, tier == Tier::T0);
     save("direct-open", &mut a)?;
     let st = &mut a.roster.pult.stage;
     (st.agent, st.status) = (false, String::new());
@@ -436,8 +439,7 @@ fn replay_variant(dir: &Path, loc: &str, lang: UiLang, tier: Tier) -> Result<()>
     save("reading-quote", &mut md)?;
     Ok(())
 }
-
-fn direct_open(a: &mut WorkspaceApp, lang: UiLang) {
+fn direct_open(a: &mut WorkspaceApp, lang: UiLang, ascii: bool) {
     let st = &mut a.roster.pult.stage;
     st.agent = true;
     let hit = st.hits(false).into_iter().find(|h| h.web()).unwrap();
@@ -460,11 +462,19 @@ fn direct_open(a: &mut WorkspaceApp, lang: UiLang) {
         panic!()
     };
     assert!(url == hit.raw && !st.link_popup);
-    let en = "Mouse capture: click -> app | Ctrl+click -> open in browser:";
-    let ru = "Захват мыши: клик -> приложение | Ctrl+клик -> открыть в браузере:";
-    st.status = format!("{} {url}", lang.tr(en, ru));
+    let caption = if ascii {
+        (
+            "Mouse capture: click -> app | Ctrl+click -> open in browser:",
+            "Захват мыши: клик -> приложение | Ctrl+клик -> открыть в браузере:",
+        )
+    } else {
+        (
+            "Mouse capture: click → app · Ctrl+click → open in browser:",
+            "Захват мыши: клик → приложение · Ctrl+клик → открыть в браузере:",
+        )
+    };
+    st.status = lang.tr(caption.0, caption.1).into();
 }
-
 fn preset_dispatch(a: &mut WorkspaceApp, lang: UiLang) {
     let st = &mut a.roster.pult.stage;
     st.ru = matches!(lang, UiLang::Ru);
@@ -503,7 +513,6 @@ fn preset_dispatch(a: &mut WorkspaceApp, lang: UiLang) {
     let res = [("auth-retry", Inserted), ("search", SkippedShell)];
     st.status = preset_dispatch_status(st.ru, &text, &res);
 }
-
 fn provenance(st: &mut Stage, lang: UiLang) {
     let mut gate = Osc52Gate::new("auth-retry", "main", "shell", false);
     let mut settings = Default::default();
@@ -549,7 +558,6 @@ fn editor_clipboard_fixture() -> Result<()> {
     a.invoke_editor_command(addr);
     Ok(())
 }
-
 fn context_copy(a: &mut WorkspaceApp, lang: UiLang) -> Result<()> {
     let body = clipboard::fenced("fn main() {\n    run_checks();\n}", "rust");
     let snippet = format!("File: main.rs\nLines: 1-3\n\n{body}");

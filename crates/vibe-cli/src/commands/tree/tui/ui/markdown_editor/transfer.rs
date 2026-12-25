@@ -20,13 +20,6 @@ struct Paste {
     range: Range<usize>,
     version: u64,
 }
-fn windows_code(text: &str) -> String {
-    if text.chars().take(262145).count() <= 262144 {
-        text.replace("\r\n", "\n").replace('\n', "\r\n")
-    } else {
-        text.to_owned()
-    }
-}
 impl MarkdownEditor {
     pub(super) fn preview_button(
         &mut self,
@@ -85,18 +78,17 @@ impl MarkdownEditor {
             .rope()
             .slice(self.doc.line_to_char(block.start + 1)..self.doc.line_to_char(block.end - 1))
             .to_string();
-        self.copy_code(raw.strip_suffix('\n').unwrap_or(&raw).to_string());
+        let body = raw
+            .strip_suffix("\r\n")
+            .or_else(|| raw.strip_suffix(['\n', '\r']))
+            .unwrap_or(&raw);
+        self.copy_code(body.to_string());
         self.transfer.copied_block = Some(block.start);
         true
     }
     pub(super) fn copy_code(&mut self, text: String) {
-        self.clipboard = text;
-        let payload = if cfg!(windows) {
-            windows_code(&self.clipboard)
-        } else {
-            self.clipboard.clone()
-        };
-        if clipboard::write(&payload).is_ok() {
+        self.clipboard = clipboard::lf(&text);
+        if clipboard::write(&self.clipboard).is_ok() {
             self.transfer.copied = Some(Instant::now() + Duration::from_millis(1500))
         }
     }
@@ -323,7 +315,17 @@ fn chunked_single_undo() {
     assert!(e.value().starts_with(&text));
     e.undo();
     assert_eq!(e.value(), "abc");
-    assert_eq!(windows_code("a\r\nb\nc"), "a\r\nb\r\nc");
+}
+#[test]
+fn copy_block_normalizes_line_endings() {
+    use ratatui_core::layout::{Position, Rect};
+    for sep in ["\n", "\r\n", "\r"] {
+        let block = ["```rust", "one", "two", "```", ""].join(sep);
+        let mut e = MarkdownEditor::new(&block, "test.md", UiLang::En);
+        e.transfer.buttons.push((Rect::new(0, 0, 1, 1), 0..4));
+        assert!(e.copy_at(Position::new(0, 0)), "{sep:?}");
+        assert_eq!(e.clipboard, "one\ntwo");
+    }
 }
 #[test]
 fn reading_quote() {

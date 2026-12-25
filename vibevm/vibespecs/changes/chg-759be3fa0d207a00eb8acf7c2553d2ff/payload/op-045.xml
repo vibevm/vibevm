@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W6-OPS-OBS-SEC title="Local rotated redacted trace logs and bounded diagnostic bundle export">
+    <p><W6-OPS-OBS-SEC-RULE fact="true" status="spec/plan">Building on vibevm's tracing initialization, host observability provides a bounded non-blocking rotated local trace sink, slow-RPC and git span sampling, idempotent recursive secret and path redaction, and bounded local readable-before-sharing diagnostic bundle export with no remote telemetry or bundle upload.</W6-OPS-OBS-SEC-RULE></p>
+    <W6-OPS-OBS-001 title="Non-blocking rotated local trace sink, slow-RPC detection, and sampled git execution spans" kind="req" key="W6-OPS-OBS-001">
+      <p><W6-OPS-OBS-001-RULE fact="true" status="spec/plan">Extending `init_tracing`, local runtime tracing MUST write NDJSON records off the main event path in `200` ms batches into owner-only (`0o700` directory, `0o600` files) rotated log files (default `10 MiB` per file, `10` files). In-memory queues MUST cap at `1048576` characters, evicting oldest entries and inserting a dropped-record marker (distinguishing queue-full vs oversize with truncated span name and trace ID) so stalled disks never freeze the app, while crash/exit handlers flush synchronously. Tracked RPC calls MUST emit a slow-RPC diagnostic span when elapsed time exceeds `2000` ms beyond any caller-requested wait or timeout (skipping open-ended wait calls), rate-limited per `(scope, method)` to once per `15000` ms across at most `64` entries with a suppressed-repeat count. Fast git commands (`&lt; 250` ms) MUST sample within a `60`-per-`60000` ms budget across at most `512` buckets while recording argv shapes without option values. The host environment opt-out `SET-PRIVACY-DISABLE-LOCAL-TRACES` (host-scoped, default unset; values `1` or `true`; view-only on a paired phone (deferred until the phone client exists)) MUST disable local diagnostic trace files, daemon log file output, and diagnostic bundle capture when set.</W6-OPS-OBS-001-RULE></p>
+      <W6-OPS-OBS-001-S1 title="Emit slow-RPC span past requested wait, rate-limit repeats, and skip open-ended waits" kind="scenario" key="W6-OPS-OBS-001-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) A tracked listing RPC runs `2300` ms twice within `5000` ms, then runs `2300` ms again `16000` ms later; (b) an open-ended terminal-wait RPC runs `5000` ms with no timeout; (c) a call with a caller-requested `5000` ms wait finishes in `6500` ms.</item>
+          <item>**THEN** (a) first emits a slow-RPC span, second is suppressed, third emits with suppressed count `1`; (b) and (c) emit no slow-RPC span.</item>
+        </list>
+      </W6-OPS-OBS-001-S1>
+      <W6-OPS-OBS-001-S2 title="Evict oldest queued trace lines with dropped-record marker under backpressure" kind="scenario" key="W6-OPS-OBS-001-S2">
+        <list ordered="false">
+          <item>**WHEN** Disk appends stall while writers push records exceeding `1048576` characters, plus one single record larger than the per-record byte cap.</item>
+          <item>**THEN** Oldest queued records evict with a queue-full dropped-record marker so the newest records survive, and the oversize record emits an oversize dropped-record marker without crashing.</item>
+        </list>
+      </W6-OPS-OBS-001-S2>
+    </W6-OPS-OBS-001>
+    <W6-OPS-OBS-002 title="Idempotent recursive secret, credential, JWT, environment-line, and filesystem-path redaction" kind="req" key="W6-OPS-OBS-002">
+      <p><W6-OPS-OBS-002-RULE fact="true" status="spec/plan">Local trace writes and exported diagnostic bundles MUST pass every string and nested object through an idempotent recursive redactor. It MUST drop blocklisted secret and authentication attribute keys (case-insensitive environment maps, API keys, authorization and bearer headers, cookies including `set-cookie` and `proxy-authorization`, passwords, secrets, tokens, and private keys, plus machine and install identifiers in export mode), replace provider secrets with typed redaction markers (covering Anthropic, OpenAI, GitHub, AWS access and secret keys, JWTs, Slack tokens, and PEM keys), scrub `Bearer` values, URL userinfo (`https://[redacted]@...`), credential assignments, and uppercase `.env` value lines (redacting the value), and in export mode redact embedded local POSIX, macOS, Windows, UNC, WSL (`//wsl...`), `file://`, `~/`, and `%USERPROFILE%`/`%APPDATA%` paths and path-suffixed keys to a redacted-path marker.</W6-OPS-OBS-002-RULE></p>
+      <W6-OPS-OBS-002-S1 title="Redact nested credentials, provider tokens, JWTs, and .env lines idempotently" kind="scenario" key="W6-OPS-OBS-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Nested trace record with an Anthropic key (`sk-ant-testkey0123456789abcdef`), a 3-segment JWT (`eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.sig000000`), `https://alice:secret@host/repo`, `SECRET_KEY=topsecret`, and a nested `authorization` header attribute.</item>
+          <item>**THEN** First pass drops the `authorization` header attribute and replaces all secrets with typed `[redacted:*]` markers; running the redactor a second time yields byte-identical output.</item>
+        </list>
+      </W6-OPS-OBS-002-S1>
+      <W6-OPS-OBS-002-S2 title="Strip local filesystem paths and install identity keys in export mode" kind="scenario" key="W6-OPS-OBS-002-S2">
+        <list ordered="false">
+          <item>**WHEN** Export-mode redaction runs on an object containing an install identifier (`"abc"`), a repository root path (`"/home/alice/code"`), and message text mentioning `\\wsl$\Ubuntu\home\alice` and `C:\Users\alice\proj`.</item>
+          <item>**THEN** The install identifier is removed, the repository root path is redacted, and all local, WSL, and Windows paths are replaced with the redacted-path marker.</item>
+        </list>
+      </W6-OPS-OBS-002-S2>
+    </W6-OPS-OBS-002>
+    <W6-OPS-OBS-003 title="Bounded local diagnostic bundle assembly, readable-before-sharing review, and daemon-log reservation" kind="req" key="W6-OPS-OBS-003">
+      <p><W6-OPS-OBS-003-RULE fact="true" status="spec/plan">Assembling a diagnostic bundle (default `30`-minute lookback) MUST read rotated trace and daemon log files newest-first, ignore any file exceeding `50 MiB` (`52428800` bytes) and skip malformed trailing crash lines, filter records to the lookback window by end timestamp (keeping unclassifiable timestamps), re-redact every record in export mode (spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A36-host-operations-and-diagnostics.xml#W6-OPS-OBS-002), skip individual records exceeding the per-record cap without discarding smaller older records, and enforce a strict `4 MiB` (`4194304` bytes) total bundle cap while reserving a `1 MiB` (`1048576` bytes) floor for daemon logs (returning unused daemon budget to traces, and reserving up to `256 KiB` for traces when a freeze record is attached). Each bundle header MUST carry a fresh unpersisted 128-bit URL-safe random bundle submission id decoupled from machine/install identity. vibevm exports assembled diagnostic bundles locally (via `vibe agents doctor`, spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A24-projects-and-repos.xml#W4-DOC-01, or `0 Settings ▸ Agents ▸ Diagnostics` / `0 Настройки ▸ Агенты ▸ Проверка`) in a plain readable form so the person can inspect and read the ENTIRE bundle before deciding to share it, and NEVER uploads bundles to a remote telemetry service. When persistent host relay history (from the W9 relay specification) is present, bundle assembly MUST re-redact it in export mode (spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A36-host-operations-and-diagnostics.xml#W6-OPS-OBS-002) and include it as a fixed record alongside any freeze record inside the `4 MiB` total bundle cap (applying the `256 KiB` trace reservation ONLY when a freeze record is attached).</W6-OPS-OBS-003-RULE></p>
+      <W6-OPS-OBS-003-S1 title="Enforce 4 MiB total cap, 1 MiB daemon floor, 50 MiB file guard, and malformed tail tolerance" kind="scenario" key="W6-OPS-OBS-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Trace logs total `6 MiB`, daemon logs total `2 MiB`, one tampered file is `55 MiB`, and the newest trace file ends in a truncated JSON crash line.</item>
+          <item>**THEN** Tampered `55 MiB` file and malformed tail line are skipped; assembled bundle is `&lt;= 4194304` bytes and includes at least `1 MiB` of newest daemon log lines alongside newest trace lines.</item>
+        </list>
+      </W6-OPS-OBS-003-S1>
+      <W6-OPS-OBS-003-S2 title="Mint fresh random bundle submission id on each export without leaking install identity" kind="scenario" key="W6-OPS-OBS-003-S2">
+        <list ordered="false">
+          <item>**WHEN** User exports two diagnostic bundles sequentially on the same host.</item>
+          <item>**THEN** Each bundle carries a distinct 128-bit random bundle submission id and contains zero install identity fields or unredacted local paths.</item>
+        </list>
+      </W6-OPS-OBS-003-S2>
+      <W6-OPS-OBS-003-S3 title="Include redacted host relay-history record as a fixed record under the 4 MiB diagnostic bundle cap" kind="scenario" key="W6-OPS-OBS-003-S3">
+        <list ordered="false">
+          <item>**WHEN** Assemble a local diagnostic bundle on a serving host that has persisted host relay history (from the W9 relay specification) and no freeze record.</item>
+          <item>**THEN** The bundle contains the export-redacted host relay-history record right after the header within the `4 MiB` (`4194304` bytes) total cap, without triggering the `256 KiB` freeze-only trace reservation and without leaking unredacted credentials or local paths.</item>
+        </list>
+      </W6-OPS-OBS-003-S3>
+    </W6-OPS-OBS-003>
+  </W6-OPS-OBS-SEC>
+</spec>

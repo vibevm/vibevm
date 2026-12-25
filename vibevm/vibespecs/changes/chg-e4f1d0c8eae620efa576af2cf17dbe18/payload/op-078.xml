@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-GFS-BLM-SEC title="Child-repo-aware cached HEAD Git blame">
+    <p><W5-GFS-BLM-SEC-RULE fact="true" status="impl/work">File-directory child-repo resolution, shallow-aware baseline caching, 180 s in-flight deduplication, and global `blame.ignoreRevsFile` retry. Today, blame already discovers the owning repository from the target file's directory, caches by common git dir and blob OID, and deduplicates in-flight requests, while shallow-repo invalidation, known-HEAD short-circuiting, missing ignore-revs-file retry, and typed too-large or unavailable results are not built yet.</W5-GFS-BLM-SEC-RULE></p>
+    <W5-GFS-BLM-001 title="Child-repo-aware cached HEAD blame with shallow baseline, 180 s dedupe, and ignore-revs-file fallback" kind="req" key="W5-GFS-BLM-001">
+      <p><W5-GFS-BLM-001-RULE fact="true" status="impl/work">HEAD blame resolves `HEAD^{commit}`, `--git-common-dir`, `--show-prefix`, and `--is-shallow-repository` from the target file's own directory so files inside child Git repositories of a folder workspace blame against their owning repository. Baseline identity encodes shallow status (`&lt;oid&gt;+shallow` when shallow) so unshallowing invalidates cached attribution; matching the caller's known HEAD baseline OID short-circuits with an unchanged result. Blame executes `git blame --encoding=UTF-8 --root --incremental --no-textconv` in parallel with reading the raw blob at `&lt;oid&gt;:&lt;repo-relative-path&gt;`, keys both result cache and 180 s in-flight request deduplication by the common git directory, baseline, and repository-relative path, retries once with `GIT_CONFIG_GLOBAL=/dev/null` (forwarded via `WSLENV` on Windows/WSL) if global `blame.ignoreRevsFile` fails with `could not open object name list`, and returns a typed too-large result on output buffer overflow or an unavailable result for untracked files or repositories without commits. Today, blame already discovers the owning repository from the target file's directory, caches by common git dir and blob OID, and deduplicates in-flight requests, while shallow-repo invalidation, known-HEAD short-circuiting, missing ignore-revs-file retry, and typed too-large or unavailable results are not built yet.</W5-GFS-BLM-001-RULE></p>
+      <W5-GFS-BLM-001-S1 title="Return unchanged on matching baseline and retry without global config when blame.ignoreRevsFile is missing" kind="scenario" key="W5-GFS-BLM-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Run HEAD blame on a committed UTF-8 file in a repository whose global Git config sets a non-existent `blame.ignoreRevsFile`, then run HEAD blame again supplying the returned HEAD OID as the known baseline.</item>
+          <item>**THEN** The first call retries once with `GIT_CONFIG_GLOBAL=/dev/null` and returns a ready blame result with its HEAD OID; the second call short-circuits with an unchanged result without spawning `git blame`.</item>
+        </list>
+      </W5-GFS-BLM-001-S1>
+    </W5-GFS-BLM-001>
+  </W5-GFS-BLM-SEC>
+</spec>

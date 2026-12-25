@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W6-OPS-MEM-SEC title="Host process-tree CPU, memory, and pressure monitoring">
+    <p><W6-OPS-MEM-SEC-RULE fact="true" status="spec/plan">Coalesced process-tree CPU and memory snapshotting without double-counting, PID-reuse guards, cross-platform physical footprint and memory-pressure probes, and host-process memory spike diagnostics.</W6-OPS-MEM-SEC-RULE></p>
+    <W6-OPS-MEM-001 title="Coalesced process-tree CPU and memory snapshot with non-overlapping attribution and PID-reuse protection" kind="req" key="W6-OPS-MEM-001">
+      <p><W6-OPS-MEM-001-RULE fact="true" status="spec/plan">On demand or on periodic ticks, the memory monitor MUST enumerate the host process table and attribute CPU, RSS, and private memory across app buckets, browser processes, registered owner PTYs, registered agent process trees, teammate terminals/chats, and an unattributed-terminals orphan bucket using a single shared claimed-PID set so shared descendant processes are never double-counted. Concurrent snapshot requests MUST coalesce into one in-flight sweep. An empty host process table MUST reject as unavailable rather than returning synthetic zeros. Agent process subtrees MUST validate descendant start order against the parent process so recycled OS PIDs are never misattributed. The collector MUST maintain `60`-sample ring buffers for app and workspace memory history (retaining separate terminal-only vs chat-inclusive series when chats exist) and evict series untouched for more than `10` minutes (`600000` ms).</W6-OPS-MEM-001-RULE></p>
+      <W6-OPS-MEM-001-S1 title="Coalesce concurrent snapshot requests and reject empty host process table" kind="scenario" key="W6-OPS-MEM-001-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Two callers request a memory snapshot simultaneously; (b) the OS process enumeration returns 0 processes.</item>
+          <item>**THEN** (a) Both callers receive the same resolved snapshot from one sweep; (b) the request rejects as unavailable instead of returning zeroed totals.</item>
+        </list>
+      </W6-OPS-MEM-001-S1>
+      <W6-OPS-MEM-001-S2 title="Prevent double-counting shared descendants and exclude recycled PIDs failing start-order check" kind="scenario" key="W6-OPS-MEM-001-S2">
+        <list ordered="false">
+          <item>**WHEN** Owner PTY (PID 100) spawns child PID 101; a teammate registration also points to PID 101; an agent root PID 200 started at `t = 500` has a table row with `ppid = 200` whose start time is `t = 100` (recycled PID).</item>
+          <item>**THEN** PID 101 is counted once under the owner PTY and omitted from teammate totals; the recycled child with earlier start time is excluded from PID 200's agent subtree.</item>
+        </list>
+      </W6-OPS-MEM-001-S2>
+    </W6-OPS-MEM-001>
+    <W6-OPS-MEM-002 title="Cross-platform physical footprint, available-memory probes, and system memory pressure levels" kind="req" key="W6-OPS-MEM-002">
+      <p><W6-OPS-MEM-002-RULE fact="true" status="spec/plan">Host available memory MUST be read from `/proc/meminfo` (`MemAvailable`) on Linux, `/usr/bin/memory_pressure -Q` (`1000` ms timeout, `64 KiB` output cap, exponential backoff from `30000` ms to `300000` ms on timeout/signal) on macOS, and OS free memory otherwise, clamping `available = min(total, max(free, preferred))`. On macOS, per-PID physical footprint MUST prefer in-process macOS physical-footprint inspection, falling back to `/usr/bin/top -l 1 -stats pid,mem` (cached `10000` ms, `5000` ms timeout, `60000` ms retry window after failure) and finally to RSS when unavailable. System memory pressure MUST classify into no, moderate, or critical pressure using platform thresholds: Linux and Windows `1000 MiB` (moderate) / `400 MiB` (critical), with Windows taking `min(physical free memory, pagefile commit headroom)` so virtual commit exhaustion triggers pressure even with free RAM; macOS `1200 MiB` / `800 MiB` over free plus file-backed memory; unknown platforms or unreadable metrics MUST fail open to no pressure.</W6-OPS-MEM-002-RULE></p>
+      <W6-OPS-MEM-002-S1 title="Parse Linux MemAvailable and macOS memory_pressure and back off after probe timeout" kind="scenario" key="W6-OPS-MEM-002-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Linux `/proc/meminfo` contains `MemAvailable: 4194304 kB`; (b) macOS `/usr/bin/memory_pressure -Q` prints `System-wide memory free percentage: 25%` on a `16 GiB` host, then times out on the next poll.</item>
+          <item>**THEN** (a) reports `4 GiB` sourced from `/proc/meminfo`; (b) reports `4 GiB` sourced from macOS `memory_pressure`, then backs off for `30000` ms after timeout without marking the probe permanently unsupported.</item>
+        </list>
+      </W6-OPS-MEM-002-S1>
+      <W6-OPS-MEM-002-S2 title="Classify Windows virtual commit exhaustion as critical memory pressure" kind="scenario" key="W6-OPS-MEM-002-S2">
+        <list ordered="false">
+          <item>**WHEN** Windows host reports `8 GiB` free physical RAM (`8388608 KiB`) and `300 MiB` remaining commit headroom (`307200 KiB` free of `16777216 KiB` total commit).</item>
+          <item>**THEN** Effective available memory resolves to `300 MiB`, classifying system pressure as critical (`&lt;= 400 MiB`).</item>
+        </list>
+      </W6-OPS-MEM-002-S2>
+    </W6-OPS-MEM-002>
+    <W6-OPS-MEM-003 title="Host-process memory spike capture and periodic heap heartbeat" kind="req" key="W6-OPS-MEM-003">
+      <p><W6-OPS-MEM-003-RULE fact="true" status="spec/plan">Riding the `10`-second host memory tick (arming only after a `2`-minute startup ramp of `120000` ms), the monitor MUST emit a low-rate heap-statistics heartbeat every `10` minutes (`600000` ms) to the active local trace sink and record a diagnostic memory-spike breakdown whenever the host process OS footprint increases by `&gt;= 300 MiB` within a `2`-minute short window or shows `&gt;= 300 MiB` retained growth above the post-launch session minimum and prior retained capture. Spike captures MUST be rate-limited to at most once every `60` minutes (`3600000` ms), skip sampling when tracing is inactive or a previous read has been pending for `&lt; 60000` ms, and emit strictly numeric counts and heap metrics with zero user names or file paths.</W6-OPS-MEM-003-RULE></p>
+      <W6-OPS-MEM-003-S1 title="Capture short-window 300 MiB spike and rate-limit subsequent captures for 60 minutes" kind="scenario" key="W6-OPS-MEM-003-S1">
+        <list ordered="false">
+          <item>**WHEN** After the 2-minute startup ramp, baseline OS footprint is `200 MiB`; 60 seconds later it jumps to `520 MiB`; 10 minutes later it jumps to `850 MiB`.</item>
+          <item>**THEN** The first jump emits one short-window spike breakdown record to the local trace sink; the second jump within `3600000` ms is suppressed by the capture rate limit.</item>
+        </list>
+      </W6-OPS-MEM-003-S1>
+      <W6-OPS-MEM-003-S2 title="Emit retained-growth capture on slow leak above session minimum" kind="scenario" key="W6-OPS-MEM-003-S2">
+        <list ordered="false">
+          <item>**WHEN** Post-ramp session minimum is `180 MiB`; over 30 minutes footprint climbs gradually by `20 MiB` per 2-minute window until reaching `490 MiB`.</item>
+          <item>**THEN** No short-window spike trigger fires, and at `490 MiB` (`+310 MiB` above session minimum) one retained-growth breakdown is recorded.</item>
+        </list>
+      </W6-OPS-MEM-003-S2>
+    </W6-OPS-MEM-003>
+  </W6-OPS-MEM-SEC>
+</spec>

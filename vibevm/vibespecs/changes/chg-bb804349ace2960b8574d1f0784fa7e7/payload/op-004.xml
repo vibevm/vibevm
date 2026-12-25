@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W4-MCPT-01 title="Secret-free ephemeral per-run MCP server injection for terminal agents without mutating global configs" kind="req" key="W4-MCPT-01">
+    <p><W4-MCPT-01-RULE fact="true" status="spec/plan">When launching supported vibevm terminal agents (`claude` — including Claude Agent Teams lead and teammate panes — `codex`, `opencode`, `qwen`, `hermes`, `pi`, `agy`, on native hosts and WSL), the host MUST deliver active workspace MCP servers ephemerally for that run only — using mode-0600 per-launch JSON config files (`--mcp-config`), `-c` config overrides (Codex), inline config env vars (OpenCode), or generated extensions (Pi) — without modifying any global agent config file. Saved secret environment values and listener bearer tokens MUST NEVER appear on process command lines or inside launch files: command servers carrying saved secrets MUST be shimmed via `vibe agents mcp exec &lt;id&gt; --agent &lt;agent&gt; --workspace &lt;workspace&gt;`, shared-process command servers MUST route through the host listener URL, and proxied HTTP servers MUST pass the listener bearer token via the MCP listener bearer-token spawn environment variable referenced symbolically where the CLI supports variable expansion.</W4-MCPT-01-RULE></p>
+    <W4-MCPT-01-S1 title="Claude and Codex launches shim secret command servers and keep tokens off command lines and launch files" kind="scenario" key="W4-MCPT-01-S1">
+      <list ordered="false">
+        <item>**WHEN** Host catalog has (1) proxied keyed HTTP server (listener token 'dummy-token-1'), (2) command server 'pg' with env `DB_URL='dummy-db-url'`, and (3) plain HTTP server. Launch (a) `claude --foo` and (b) `codex` in worktree ID `'wt-1'`.</item>
+        <item>**THEN** (a) Claude receives `--mcp-config=/tmp/mcp-launch-1.json` (mode 0600) whose JSON points keyed to the host listener with Bearer token referencing the MCP listener bearer-token environment variable, points pg to `vibe agents mcp exec pg --agent claude --workspace wt-1`, puts 'dummy-token-1' only in that spawn environment variable, and neither command line nor launch file contains 'dummy-token-1' or 'dummy-db-url'; (b) Codex receives `-c mcp_servers.pg.command=vibe` and `-c mcp_servers.pg.args=['agents','mcp','exec','pg','--agent','codex','--workspace','wt-1']` with zero occurrence of 'dummy-db-url' in command line or env.</item>
+      </list>
+    </W4-MCPT-01-S1>
+  </W4-MCPT-01>
+</spec>

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W9-PAR-IMP-SEC title="Streamed remote file import with containment, identity verification, caller-kind wake policy, and cleanup">
+    <p><W9-PAR-IMP-SEC-RULE fact="true" status="spec/plan">Person-initiated streaming of local files and directories from "2 Files" / «2 Файлы» copy or pasted local path, plus GUI-client drag-and-drop (deferred until the GUI client exists) to paired hosts and WSL hosts reached through a paired Windows host's daemon (spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A47-wsl-and-local-vms.xml#W9-WSL-RLY-002) over chunked remote file-write streaming with `vibe-safefs` containment, worktree/no-`.git`/no-overwrite/owner-bits destination safety, symlink/traversal refusal, staged-to-post-read identity verification, rounded-up Russian byte-ceiling formatting, transport caller-kind wake policy, and passive non-waking abandoned temp cleanup.</W9-PAR-IMP-SEC-RULE></p>
+    <W9-PAR-IMP-001 title="Person-initiated import (&quot;2 Files&quot; / «2 Файлы» / pasted path), vibe-safefs containment, destination safety, identity checks, and ceiling rounding" kind="req" key="W9-PAR-IMP-001">
+      <p><W9-PAR-IMP-001-RULE fact="true" status="spec/plan">Remote file import from local paths MUST be a person's act from an interactive client—in the TUI by copying in "2 Files" / «2 Файлы» to a panel on the remote host or pasting a local path or GUI-client drag-and-drop (deferred until the GUI client exists)—while an `agent` caller MAY stream ONLY from its own worktree to its own worktree. When importing into a paired host or a WSL host reached through a paired Windows host's daemon, vibevm MUST enforce `vibe-safefs` containment: before and during streaming it MUST refuse symbolic links (`O_NOFOLLOW`), non-regular files, and any directory entry whose canonical path escapes the source root (permitting filenames beginning with `..` inside the root while rejecting parent traversal or absolute escapes). On the destination host, imported files MUST stay strictly inside the target worktree, MUST NEVER write under `.git`, MUST NEVER overwrite an existing file, and MUST apply owner permission bits only. Across pre-open inspection, the opened file handle, and post-read completion before atomic commit, vibevm MUST verify source file identity (byte length, modification time, and non-zero inode and device identifier) and reject mid-upload swaps, edits, or truncation before committing; empty files MUST emit one empty slice so atomic commit rename succeeds. Transfers MUST enforce per-file and total import byte ceilings and format ceiling refusals by rounding up across unit boundaries using Russian units ("1 GB" / «1 ГБ», "2.1 GB" / «2,1 ГБ») so an oversized file never renders as equal to the ceiling itself.</W9-PAR-IMP-001-RULE></p>
+      <W9-PAR-IMP-001-S1 title="Byte-ceiling formatting rounds up in Russian units (&quot;1 GB&quot; / «1 ГБ», &quot;2.1 GB&quot; / «2,1 ГБ») so oversized files never display as the limit" kind="scenario" key="W9-PAR-IMP-001-S1">
+        <list ordered="false">
+          <item>**WHEN** File sizes `1023.97 MiB`, `1023.8 MiB`, and `2 GiB + 1 byte` are evaluated against the 2 GiB per-file remote import ceiling.</item>
+          <item>**THEN** Sizes format as "1 GB" / «1 ГБ», "1023.8 MB" / «1023,8 МБ», and "2.1 GB" / «2,1 ГБ» respectively, and the `2 GiB + 1 byte` file is refused before streaming any bytes.</item>
+        </list>
+      </W9-PAR-IMP-001-S1>
+      <W9-PAR-IMP-001-S2 title="Symlink, root escape, or mid-upload file modification or truncation aborts before commit" kind="scenario" key="W9-PAR-IMP-001-S2">
+        <list ordered="false">
+          <item>**WHEN** A dropped directory contains a symlink entry, an entry escaping the canonical root, or a regular file whose modification time, inode, or length changes while slices are being read.</item>
+          <item>**THEN** Streaming returns a typed symlink, path-escape, file-changed, or file-truncated error before atomic commit so no corrupted or escaped file is finalized on the remote host.</item>
+        </list>
+      </W9-PAR-IMP-001-S2>
+    </W9-PAR-IMP-001>
+    <W9-PAR-IMP-002 title="Target-host routing, identity fencing, manual-disconnect halt, and transport caller-kind wake policy" kind="req" key="W9-PAR-IMP-002">
+      <p><W9-PAR-IMP-002-RULE fact="true" status="spec/plan">Each streamed file slice MUST dispatch over chunked remote file-write streaming carrying the worktree-relative path and target-host fencing fields (expected pairing revision, runtime identifier, SSH target identifier, SSH connection generation, and execution-host identifier). Uploads targeting a direct paired host MUST travel on that host's own transport; uploads targeting a WSL host reached through a paired Windows host's daemon MUST follow spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A47-wsl-and-local-vms.xml#W9-WSL-RLY-002 naming the target execution host and MUST NEVER fall through to the Windows host's own socket. Before sending any slice to a WSL host reached through a paired Windows host's daemon, vibevm MUST refuse if the hosting Windows computer is unverified or manually disconnected (spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A47-wsl-and-local-vms.xml#W9-WSL-RLY-002), and an explicit manual disconnect MUST halt chunk dispatch immediately. Whether a request MAY wake a stopped or idle host MUST be determined strictly from the transport's proven caller kind, NEVER from a payload flag: an interactive person caller MAY wake an idle-stopped WSL host on an explicit import, whereas `agent` callers and background callers MUST ALWAYS be passive and MUST NEVER wake a stopped host or WSL distro.</W9-PAR-IMP-002-RULE></p>
+      <W9-PAR-IMP-002-S1 title="WSL upload through paired Windows daemon wakes only for transport-proven person caller and never touches Windows socket" kind="scenario" key="W9-PAR-IMP-002-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) An interactive person copies `photo.png` in "2 Files" / «2 Файлы» into a worktree on WSL host `Ubuntu` reached through paired Windows computer `windows` (both active and idle-stopped); (b) an `agent` caller attempts an import targeting an idle-stopped WSL host or a file outside its own worktree.</item>
+          <item>**THEN** (a) Chunked file-write streaming routes through `windows`'s daemon per spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A47-wsl-and-local-vms.xml#W9-WSL-RLY-002 targeting WSL host `Ubuntu`, waking `Ubuntu` based on the transport's proven person caller kind and returning the written byte length (`9`) with zero calls on `windows`'s own socket; (b) the `agent` caller is always passive regardless of any payload flag, never wakes `Ubuntu`, and cannot stream outside its own worktree.</item>
+        </list>
+      </W9-PAR-IMP-002-S1>
+      <W9-PAR-IMP-002-S2 title="WSL upload through paired Windows daemon refuses before sending when hosting Windows computer is unverified or disconnected" kind="scenario" key="W9-PAR-IMP-002-S2">
+        <list ordered="false">
+          <item>**WHEN** The person attempts to import `photo.png` to a WSL host reached through paired Windows computer `windows` while `windows` is still verifying or manually disconnected (spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A47-wsl-and-local-vms.xml#W9-WSL-RLY-002).</item>
+          <item>**THEN** Both cases reject before sending any slice, with zero calls dispatched to the WSL daemon route or `windows`'s own socket.</item>
+        </list>
+      </W9-PAR-IMP-002-S2>
+    </W9-PAR-IMP-002>
+    <W9-PAR-IMP-003 title="Abort/disconnect halt and passive non-waking abandoned temporary file cleanup" kind="req" key="W9-PAR-IMP-003">
+      <p><W9-PAR-IMP-003-RULE fact="true" status="spec/plan">If the initiating client aborts, disconnects, or disappears while a file is streaming, vibevm MUST halt slice dispatch immediately without committing the destination path and MUST sweep the abandoned remote temporary file via non-recursive remote file deletion, repeating cleanup to remove any file recreated by an in-flight append. Abandoned-temp cleanup MUST always run as a passive background request (determined by caller class, never a payload flag) across both direct paired hosts and WSL hosts reached through a paired Windows host's daemon (spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A47-wsl-and-local-vms.xml#W9-WSL-RLY-002), so cleanup NEVER wakes an idle or stopped remote or WSL host.</W9-PAR-IMP-003-RULE></p>
+      <W9-PAR-IMP-003-S1 title="Abandoned temp cleanup on a WSL host reached through a paired Windows daemon runs passively without waking the host" kind="scenario" key="W9-PAR-IMP-003-S1">
+        <list ordered="false">
+          <item>**WHEN** An import to WSL host `Ubuntu` reached through paired Windows computer `windows` is aborted mid-stream, triggering abandoned temporary path cleanup for `.photo.png.upload`.</item>
+          <item>**THEN** Non-recursive remote file deletion dispatches as a passive background call through `windows`'s daemon (spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A47-wsl-and-local-vms.xml#W9-WSL-RLY-002) targeting WSL host `Ubuntu` (repeating to catch any late append), with zero calls on `windows`'s own socket and without waking an idle WSL host.</item>
+        </list>
+      </W9-PAR-IMP-003-S1>
+      <W9-PAR-IMP-003-S2 title="Abandoned temp cleanup on a direct paired host runs strictly in background mode without wake" kind="scenario" key="W9-PAR-IMP-003-S2">
+        <list ordered="false">
+          <item>**WHEN** An upload to direct paired host `windows` is aborted mid-stream, triggering abandoned temporary path cleanup.</item>
+          <item>**THEN** Non-recursive remote file deletion is dispatched on `windows`'s transport as a passive background request without wake, never waking an idle host.</item>
+        </list>
+      </W9-PAR-IMP-003-S2>
+    </W9-PAR-IMP-003>
+  </W9-PAR-IMP-SEC>
+</spec>

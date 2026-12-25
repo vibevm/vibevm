@@ -173,7 +173,7 @@ fn http_contract() {
         assert!(http(ep, "POST", path, k, body, body.len()).contains("204"))
     }
     let (tx, rx) = std::sync::mpsc::channel();
-    s.attach(move |e| tx.send(e).is_ok()).unwrap();
+    s.attach(move |e| Ok(tx.send(e).is_ok())).unwrap();
     assert_eq!(rx.try_iter().count(), 3);
     s.set_enabled(false);
     assert!(http(ep, "POST", "/v1/hook", k, "", 0).contains("404"));
@@ -205,7 +205,7 @@ fn end_to_end() {
     let attach = |srv: &HookServer| {
         let e = engine.clone();
         let mut n = normalize::Normalizer::default();
-        srv.attach(move |event| n.ingest(&mut e.lock().unwrap(), event, 5))
+        srv.attach(move |event| Ok(n.ingest(&mut e.lock().unwrap(), event, 5)))
             .unwrap()
     };
     attach(&srv);
@@ -240,7 +240,16 @@ fn drain_order_tail_retry() {
     add(2);
     let p = fs::read_dir(d).unwrap().next().unwrap().unwrap().path();
     let data = fs::read(&p).unwrap();
-    assert!(spool::drain(d, |_| Err(invalid())).is_err());
+    assert!(
+        spool::drain(d, |e| {
+            if e.payload["n"] == 2 {
+                Err(invalid())
+            } else {
+                Ok(true)
+            }
+        })
+        .is_err()
+    );
     assert_eq!(fs::read(&p).unwrap(), data);
     let mut events = vec![];
     assert_eq!(
@@ -311,7 +320,7 @@ fn packed_and_form_delivery() {
     let (_tmp, root) = temp_root();
     let mut srv = HookServer::held(root.join("state"));
     let (tx, rx) = std::sync::mpsc::channel();
-    srv.attach(move |e| tx.send(e).is_ok()).unwrap();
+    srv.attach(move |e| Ok(tx.send(e).is_ok())).unwrap();
     srv.open().unwrap();
     let ep = srv.endpoint().unwrap();
     let event = event(Claude, json!({"a":"hello world + *"}));
@@ -454,7 +463,7 @@ fn spool_contention_across_threads_and_subprocesses() {
                 srv.attach(move |e| {
                     let seq = e.payload["seq"].as_u64().unwrap();
                     assert!(bag.lock().unwrap().insert(seq), "duplicate {seq}");
-                    true
+                    Ok(true)
                 })
                 .unwrap();
                 srv.open().unwrap();
@@ -479,4 +488,75 @@ fn spool_contention_across_threads_and_subprocesses() {
     let final_set = seen.lock().unwrap();
     let expected: std::collections::BTreeSet<u64> = (0..(3 + 4) * 16).collect();
     assert_eq!(*final_set, expected);
+}
+
+#[test]
+fn opencode_turn_keeps_final_text() {
+    let mut s = engine(OpenCode);
+    let mut n = normalize::Normalizer::default();
+    for (i, name) in [
+        "SessionStart",
+        "SessionBusy",
+        "MessagePart",
+        "PermissionRequest",
+        "SessionIdle",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut v = json!({"hook_event_name":name,"sessionID":"ses_test"});
+        if matches!(name, "MessagePart" | "SessionIdle") {
+            v["last_assistant_message"] = json!("Build checks passed.");
+        }
+        assert!(
+            n.ingest(&mut s, event(OpenCode, v), 100 + i as u64),
+            "{name}"
+        );
+        let r = &s.snapshot().rows[0];
+        if matches!(name, "MessagePart" | "SessionIdle") {
+            assert_eq!(
+                r.lead.details.last_assistant_message.as_deref(),
+                Some("Build checks passed.")
+            );
+        }
+        if name == "SessionIdle" {
+            assert_eq!(r.base_state, BaseState::Done);
+            assert!(r.unseen);
+        }
+    }
+}
+
+#[test]
+fn failed_live_drains_preserve_spool_for_retry() {
+    for attach_first in [true, false] {
+        let (_tmp, root) = temp_root();
+        let state = root.join("state");
+        let dir = state.join("spool");
+        let mut server = HookServer::held(state);
+        if !attach_first {
+            server.open().unwrap();
+        }
+        spool::append(&dir, event(Claude, json!({"n":1}))).unwrap();
+        let path = fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
+        let bytes = fs::read(&path).unwrap();
+        assert!(!bytes.is_empty());
+        let fail = |_| {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::WouldBlock,
+                "flush failed",
+            ))
+        };
+        if attach_first {
+            server.attach(fail).unwrap();
+            assert!(server.open().is_err());
+        } else {
+            assert!(server.attach(fail).is_err());
+        }
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        let (tx, rx) = std::sync::mpsc::channel();
+        server.attach(move |e| Ok(tx.send(e).is_ok())).unwrap();
+        server.open().unwrap();
+        assert!(rx.try_recv().unwrap().is_replay);
+        assert!(fs::read(path).unwrap().is_empty());
+    }
 }

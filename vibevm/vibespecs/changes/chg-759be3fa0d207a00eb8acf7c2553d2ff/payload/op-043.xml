@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W6-OPS-RT-SEC title="Managed JavaScript runtime materialization, verification, reclaim, and mirror configuration">
+    <p><W6-OPS-RT-SEC-RULE fact="true" status="spec/plan">Building on vibevm's verified installer, managed JavaScript runtime support provides a serialized per-runtime installation lifecycle, SHA-256/512 archive and member verification, atomic publication, liveness-fenced release reclaim, bounded automatic update attempts, Linux C-library probing, and local distribution mirror configuration.</W6-OPS-RT-SEC-RULE></p>
+    <W6-OPS-RT-001 title="Pinned managed runtime verified download, atomic publication, and serialized operation lifecycle" kind="req" key="W6-OPS-RT-001">
+      <p><W6-OPS-RT-001-RULE fact="true" status="spec/plan">Extending vibevm's verified installer (`install` / `fetch_verified`), materializing a pinned managed JavaScript runtime MUST serialize install and removal mutations per runtime under a `45`-minute (`2700000` ms) install deadline and `10`-minute (`600000` ms) archive extraction timeout. Before downloading, the installer MUST verify free disk space (archive size for single-file releases, `4` times archive size for whole archives, or archive size plus the sum of pinned zip member sizes, plus a `256 MiB` safety margin), verify archive SHA-256 or SHA-512 checksums and exact max byte cap, extract and verify member hashes, run runtime startup validation inside a sibling staging directory, write a release receipt, and atomically rename into place before cleanup. Concurrent install requests MUST join the active operation; install during removal or removal during install MUST return a typed busy refusal; cancelling a removal MUST be rejected; cancelling an install that already committed its atomic rename MUST still settle as succeeded. Progress updates publish revisioned snapshots (downloading, extracting, verifying, removing, succeeded, cancelled, or failed) throttled to `250` ms, and hosts without a matching platform/architecture build MUST fail with an explicit unavailability error.</W6-OPS-RT-001-RULE></p>
+      <W6-OPS-RT-001-S1 title="Verify checksums before atomic publish and preserve already-committed install on late cancel" kind="scenario" key="W6-OPS-RT-001-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Downloaded archive matches expected byte size but fails SHA-256 verification; (b) valid release completes atomic rename publication and receives a cancel call during staging cleanup.</item>
+          <item>**THEN** (a) Staging is deleted and install fails with a terminal checksum mismatch; (b) install settles as succeeded and retains the published release.</item>
+        </list>
+      </W6-OPS-RT-001-S1>
+      <W6-OPS-RT-001-S2 title="Join concurrent install calls and serialize against removal" kind="scenario" key="W6-OPS-RT-001-S2">
+        <list ordered="false">
+          <item>**WHEN** Client A starts installing the pinned managed runtime; Client B calls install while A is downloading; Client C calls remove while A is downloading.</item>
+          <item>**THEN** Client B receives Client A's active operation ID; Client C is rejected with a busy error until installation settles.</item>
+        </list>
+      </W6-OPS-RT-001-S2>
+    </W6-OPS-RT-001>
+    <W6-OPS-RT-002 title="Liveness-fenced obsolete release reclaim and bounded automatic runtime update attempts" kind="req" key="W6-OPS-RT-002">
+      <p><W6-OPS-RT-002-RULE fact="true" status="spec/plan">On startup and inside an exclusive host ownership fence, the host MUST reclaim obsolete managed runtime releases only when the release root is host-local, the release is not kept by current launch resolution or pre-recording grace markers, and neither settled user-record liveness checks nor live process scans report any running process from that release. Deletion MUST use a two-phase rename—first to `.retired-&lt;uuid&gt;` followed by a second liveness check, restoring the version directory if a process is still active or on crash recovery, and only then renaming to `.deleting-&lt;uuid&gt;` for recursive removal. Automatic updates of an already-installed managed runtime to a newer pinned release (never first-install and never downgrade) MUST persist a bounded record (max `4096` bytes) beside the release root capping attempts at `3` with exponential retry delays (`1` hour after attempt 1, `2` hours after attempt 2), ending retries immediately on permanent checksum/probe failures, clamping future clock skew, and marking the pin declined if the user cancels until a newer pin ships.</W6-OPS-RT-002-RULE></p>
+      <W6-OPS-RT-002-S1 title="Restore retired release when live process is detected during two-phase reclaim" kind="scenario" key="W6-OPS-RT-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Release `24.20.0` is obsolete, renamed to `.retired-9f8e7d6c-5b4a-4321-8765-fedcba987654`, and the post-rename process scan detects a live child binary running from it.</item>
+          <item>**THEN** Reclaim aborts deletion and renames `.retired-9f8e7d6c-5b4a-4321-8765-fedcba987654` back to `24.20.0`.</item>
+        </list>
+      </W6-OPS-RT-002-S1>
+      <W6-OPS-RT-002-S2 title="Enforce 3-attempt automatic update cap, 1 h / 2 h backoff, and user-cancel decline" kind="scenario" key="W6-OPS-RT-002-S2">
+        <list ordered="false">
+          <item>**WHEN** Installed runtime is `24.20.0` and pin advances to `24.22.3`; attempt 1 fails transiently, attempt 2 retries at +30 min then +60 min, attempt 3 retries at +120 min; separately, user cancels an automatic install of `24.23.0`.</item>
+          <item>**THEN** Attempt 2 is refused at +30 min and allowed at +60 min; attempt 3 is allowed at +120 min; attempt 4 is refused automatically; cancelling `24.23.0` marks the pin declined and prevents further automatic retries for `24.23.0`.</item>
+        </list>
+      </W6-OPS-RT-002-S2>
+    </W6-OPS-RT-002>
+    <W6-OPS-RT-003 title="Local distribution mirror URL setting validation, precedence, and digest enforcement" kind="req" key="W6-OPS-RT-003">
+      <p><W6-OPS-RT-003-RULE fact="true" status="spec/plan">`SET-ADVANCED-NODE-DIST-MIRROR-URL` (local/global, default `""`), stored in vibevm's TOML settings under `0 Settings ▸ Agents` / `0 Настройки ▸ Агенты`, overrides the download base URL for managed local JavaScript runtime archives; it is a mirror address the person configures, never an update service of vibevm's own. Non-empty mirror URLs MUST validate as `http:` or `https:` with length `&lt;= 2048`, reject embedded username/password credentials, query strings, and fragments with typed refusal reasons (too long, invalid URL, unsupported protocol, embedded credentials, or query/fragment), and strip trailing slashes. Local mirror resolution MUST check the configured setting first, then conventional environment variables (`NODEJS_ORG_MIRROR`, `NVM_NODEJS_ORG_MIRROR`), falling back to the official distribution mirror when empty. Mirror selection changes only the download source; pinned archive and executable SHA-256 checksums MUST still decide acceptance.</W6-OPS-RT-003-RULE></p>
+      <W6-OPS-RT-003-S1 title="Normalize valid HTTPS mirror URL and prioritize explicit setting over environment variable" kind="scenario" key="W6-OPS-RT-003-S1">
+        <list ordered="false">
+          <item>**WHEN** `SET-ADVANCED-NODE-DIST-MIRROR-URL` is `"https://mirror.example.test/dist///"` while `NODEJS_ORG_MIRROR` is `"https://other.example.test"`.</item>
+          <item>**THEN** Mirror resolves to `"https://mirror.example.test/dist"`, constructing the pinned archive download URL under `"https://mirror.example.test/dist/v24.22.3/"` and verifying against the pinned SHA-256 digest.</item>
+        </list>
+      </W6-OPS-RT-003-S1>
+      <W6-OPS-RT-003-S2 title="Reject mirror URLs containing credentials, query strings, unsupported schemes, or excessive length" kind="scenario" key="W6-OPS-RT-003-S2">
+        <list ordered="false">
+          <item>**WHEN** Values `"https://user:pass@mirror.example.test"`, `"https://mirror.example.test?token=1"`, `"ftp://mirror.example.test"`, and a 2049-character HTTPS URL.</item>
+          <item>**THEN** Validation rejects them with typed refusal reasons for embedded credentials, query string, unsupported protocol, and excessive length respectively.</item>
+        </list>
+      </W6-OPS-RT-003-S2>
+    </W6-OPS-RT-003>
+    <W6-OPS-RT-004 title="Linux C-library target probing and host target mapping" kind="req" key="W6-OPS-RT-004">
+      <p><W6-OPS-RT-004-RULE fact="true" status="spec/plan">On Linux hosts, managed runtime selection MUST distinguish `glibc` (extracting major/minor version from `ldd`, `getconf GNU_LIBC_VERSION`, or loader/library banners) from `musl` (`ldd` or `/lib/ld-musl-*.so.1` output) and return a typed unidentified-libc error when no probe yields recognizable evidence, mapping supported host targets across macOS (arm64, x64), Linux glibc (arm64, x64, and opt-in glibc 2.17 on x64), Linux musl (arm64, x64), and Windows (arm64, x64). Any unsupported OS or architecture combination MUST be refused with a clear error message naming the unsupported platform. vibevm does NOT ship or extract bundled runtimes from a packaged application bundle.</W6-OPS-RT-004-RULE></p>
+      <W6-OPS-RT-004-S1 title="Identify glibc version and musl hosts across ordered fallback probes" kind="scenario" key="W6-OPS-RT-004-S1">
+        <list ordered="false">
+          <item>**WHEN** Probe output is (a) `ldd (Debian GLIBC 2.36-9) 2.36`, (b) `musl libc (x86_64)`, and (c) empty output from all five probes.</item>
+          <item>**THEN** (a) Identifies glibc major 2, minor 36, (b) identifies musl with no glibc version, and (c) returns a typed unidentified host C-library error.</item>
+        </list>
+      </W6-OPS-RT-004-S1>
+      <W6-OPS-RT-004-S2 title="Map probed Linux C-library and architecture to supported target keys without packaged bundle extraction" kind="scenario" key="W6-OPS-RT-004-S2">
+        <list ordered="false">
+          <item>**WHEN** Target selection runs on (a) Linux x86_64 with `glibc` 2.36, (b) Linux aarch64 with `musl`, (c) Linux x86_64 with `glibc` 2.17 with opt-in enabled, and (d) an unsupported OS/arch combination.</item>
+          <item>**THEN** Selection resolves to the Linux x64 glibc, Linux arm64 musl, and opt-in Linux x64 glibc 2.17 targets respectively, refuses the unsupported platform with a clear error message, and never invokes a packaged-bundle runtime extraction path.</item>
+        </list>
+      </W6-OPS-RT-004-S2>
+    </W6-OPS-RT-004>
+  </W6-OPS-RT-SEC>
+</spec>

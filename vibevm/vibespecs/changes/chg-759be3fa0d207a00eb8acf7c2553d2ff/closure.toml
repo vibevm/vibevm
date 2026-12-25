@@ -1,0 +1,452 @@
+schema = 1
+change = "chg-759be3fa0d207a00eb8acf7c2553d2ff"
+delta_identity = "sha256:2201ef0233b6b83699e05879ea9855010c3ac595c97627aa39dc314cf5c3020a"
+
+[[operation]]
+id = "op-001"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A17-settings"
+base = "absent"
+
+[[operation]]
+id = "op-002"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A05-attention#W6-OPS-NTF-SEC"
+base = "absent"
+result = "sha256:c7b3b14a0b80e2866f376fd4b36103a74d65d7a316024c02414a724aed30eae7"
+
+[[operation]]
+id = "op-003"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A17-settings#W6-SET-CMD-SEC"
+base = "absent"
+result = "sha256:da99651a466a2baab54cd91ba299ea56b53b34b5535ae8f1271869c1de636d1f"
+
+[[operation]]
+id = "op-004"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A17-settings#W6-SET-PRF-SEC"
+base = "absent"
+result = "sha256:354c0ba1c8e82532d3f4577433d2d1765d38d9ced820eb0dbb258ebbfdcb6fef"
+
+[[operation]]
+id = "op-005"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A17-settings#W6-SET-KEY-SEC"
+base = "absent"
+result = "sha256:2c87aaa3163bb7fa527a6d178df2f2c2a313e72587024af2821e19839431d344"
+
+[[operation]]
+id = "op-006"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A17-settings#W6-SET-MGT-SEC"
+base = "absent"
+result = "sha256:668b35386acb5e619ba4848cfaa19ab1de7fa041327e2e0697d4c8999ac8bcec"
+
+[[operation]]
+id = "op-007"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A17-settings#W6-SET-APP-SEC"
+base = "absent"
+result = "sha256:4774750fd02711b8c1af012fcb9c22d01b047936d01ccf0599088433fd0ffab9"
+
+[[operation]]
+id = "op-008"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A17-settings#W6-SET-GEN-SEC"
+base = "absent"
+result = "sha256:41a353605d45d79bf85c5897dabd55ebef25571573c2d0a54786f392ab31a4b7"
+
+[[operation]]
+id = "op-009"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A17-settings#W6-SET-NTF-SEC"
+base = "absent"
+result = "sha256:c5c9123e832d2a9f3c8b9ce3fa717bc88047955459046107dcc32ae87aeff618"
+
+[[operation]]
+id = "op-010"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A17-settings#W6-SET-WSI-SEC"
+base = "absent"
+result = "sha256:74b7f08a75f42c5eaf662a8f9c157bfda655fc227a709ade33a8792746326383"
+
+[[operation]]
+id = "op-011"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A17-settings#W6-SET-UPR-SEC"
+base = "absent"
+result = "sha256:2a26b1b2aec474cbb91458126e8262b473af5eea5b600d672c5d0696953f7d88"
+
+[[operation]]
+id = "op-012"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A17-settings#W6-SET-XFR-SEC"
+base = "absent"
+result = "sha256:ae3ba25e75c66ee295134b2373caf01b74a71131ffa363058ff0dd4586664e94"
+
+[[operation]]
+id = "op-013"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A17-settings#W6-SET-GKB-SEC"
+base = "absent"
+result = "sha256:0fdd473d359ebf35da7c53e6153c4e888592f3a61249adf43962b53dc62134f5"
+
+[[operation]]
+id = "op-014"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A34-ui-chrome-and-localization"
+base = "absent"
+
+[[operation]]
+id = "op-015"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A34-ui-chrome-and-localization#W6-CHR-I18N-SEC"
+base = "absent"
+result = "sha256:ba2c5c11c75fc892dc816ba600361598dc6b29e602299825808c65196ed82169"
+
+[[operation]]
+id = "op-016"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A34-ui-chrome-and-localization#W6-CHR-THM-SEC"
+base = "absent"
+result = "sha256:4fd07efc049c45987eb3e90c158a7cf70431efb1eb9d69c140435535135874bb"
+
+[[operation]]
+id = "op-017"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A34-ui-chrome-and-localization#W6-CHR-RAIL-SEC"
+base = "absent"
+result = "sha256:bc991e3a220fbf10f21819fca372cb3f7999661e251d9c4c3e350290d4b52ac8"
+
+[[operation]]
+id = "op-018"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A34-ui-chrome-and-localization#W6-CHR-RSB-SEC"
+base = "absent"
+result = "sha256:82558d2e8b1f985ffac0d9b7b542b328b6b2619b3c345bb5ad5b0d6cad5d1f5c"
+
+[[operation]]
+id = "op-019"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A34-ui-chrome-and-localization#W6-CHR-ERR-SEC"
+base = "absent"
+result = "sha256:73a746be47a4aa951feef9e3a71146fcaf4f5e80606483d7de718a50a67c3a27"
+
+[[operation]]
+id = "op-020"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A34-ui-chrome-and-localization#W6-CHR-ONB-SEC"
+base = "absent"
+result = "sha256:15f52b4dcd711d671e85d48cbecdf0a5c21a43ef1f0c0ed0a27144ca2f7f2a22"
+
+[[operation]]
+id = "op-021"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A34-ui-chrome-and-localization#W6-CHR-EDU-SEC"
+base = "absent"
+result = "sha256:3c89fca57242abaac11aad6c006c64590d580b2343cf7a432d24ae0617cada47"
+
+[[operation]]
+id = "op-022"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A35-editor-tools-and-previews"
+base = "absent"
+
+[[operation]]
+id = "op-023"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A35-editor-tools-and-previews#W6-EDT-LSP-SEC"
+base = "absent"
+result = "sha256:3159da545c79edabc84dbed7672bd553d7eaa5903d2418ee51549d4b4f7539bd"
+
+[[operation]]
+id = "op-024"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A35-editor-tools-and-previews#W6-EDT-CSV-SEC"
+base = "absent"
+result = "sha256:6705511280267499ea663499afa2e86819550e02118328038fe94436110ecf60"
+
+[[operation]]
+id = "op-025"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A35-editor-tools-and-previews#W6-EDT-PRV-SEC"
+base = "absent"
+result = "sha256:428ee8bfb4a22f7761e84a2a31555767ff1aa7c03bbbe66978181d380f3b4c84"
+
+[[operation]]
+id = "op-026"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A35-editor-tools-and-previews#W6-EDT-APP-SEC"
+base = "absent"
+result = "sha256:e33a9b22aff9caf834acc30a2c76c32d512e7a1c6a55c4f82fdc160a747cac7f"
+
+[[operation]]
+id = "op-027"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A35-editor-tools-and-previews#W6-EDT-EXT-SEC"
+base = "absent"
+result = "sha256:aa4bcfed7b87ba402ad5b77f910f0fb656b052b2fb3a6b70cbcf3873395556c0"
+
+[[operation]]
+id = "op-028"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A35-editor-tools-and-previews#W6-EDT-FMT-SEC"
+base = "absent"
+result = "sha256:dab736ab6a45ae711c76101f6fd509fa393c8426f194c29bf0eadbbdd2dfbd26"
+
+[[operation]]
+id = "op-029"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A35-editor-tools-and-previews#W6-EDT-JSC-SEC"
+base = "absent"
+result = "sha256:3ad6ccb1a5cc114a62c4b3c6224b08a88071128d86db7c20378d63dd418d250f"
+
+[[operation]]
+id = "op-030"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A35-editor-tools-and-previews#W6-EDT-JUP-SEC"
+base = "absent"
+result = "sha256:3aa86b87a521c5e1d669c10da59416fb280a21f8d6735a37edac0399949f546c"
+
+[[operation]]
+id = "op-031"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A35-editor-tools-and-previews#W6-EDT-LXT-SEC"
+base = "absent"
+result = "sha256:7acc6474113849b398826fd9d24b85c8a585c350d736eef986e6af6a02c264c2"
+
+[[operation]]
+id = "op-032"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A35-editor-tools-and-previews#W6-EDT-MDP-SEC"
+base = "absent"
+result = "sha256:edf3e07cc67937ee6e5e9e4ac4d3d3a5f36e61d28446b889165407684ece60d4"
+
+[[operation]]
+id = "op-033"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A35-editor-tools-and-previews#W6-EDT-MDT-SEC"
+base = "absent"
+result = "sha256:1144ee3870e4b50ec7de1669e3466179685fb3b05c1ee3d8c62c1099ba1c4e04"
+
+[[operation]]
+id = "op-034"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A35-editor-tools-and-previews#W6-EDT-MRM-SEC"
+base = "absent"
+result = "sha256:b2bd13f4f5e6291d69cd0951364278b5a6c145a5962e34e2f526cc97f9fd4b40"
+
+[[operation]]
+id = "op-035"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A35-editor-tools-and-previews#W6-EDT-PDF-SEC"
+base = "absent"
+result = "sha256:6b8f6c0f07ff1ed962390eeb9dcdb652deefca3032aa0f84d5189d363520354a"
+
+[[operation]]
+id = "op-036"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A35-editor-tools-and-previews#W6-EDT-RMD-SEC"
+base = "absent"
+result = "sha256:152dfc0c8bb80822c3086ddf5032adeb866d98e8b19b708294d65a8239d7076f"
+
+[[operation]]
+id = "op-037"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A35-editor-tools-and-previews#W6-EDT-H2P-SEC"
+base = "absent"
+result = "sha256:6bc310bec757ea55ee2ddc4802e51ad3d3177db04e1c8653de3b9d0d2cdb6197"
+
+[[operation]]
+id = "op-038"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A36-host-operations-and-diagnostics"
+base = "absent"
+
+[[operation]]
+id = "op-039"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A36-host-operations-and-diagnostics#W6-OPS-CLIU-SEC"
+base = "absent"
+result = "sha256:c50f3cf4e8bd2fb6b1dfad2f3ca3f0aa4f48d92ffe1b0f638257405405d85329"
+
+[[operation]]
+id = "op-040"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A36-host-operations-and-diagnostics#W6-OPS-AOT-SEC"
+base = "absent"
+result = "sha256:04fe5904681384cdc7127cf965fbca1ba93d9fd39945c0329abafcefbfedd231"
+
+[[operation]]
+id = "op-041"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A36-host-operations-and-diagnostics#W6-OPS-PET-SEC"
+base = "absent"
+result = "sha256:982a3ed4517a4f55350955bfd0eb26300a6283022d158474a4c0835632932982"
+
+[[operation]]
+id = "op-042"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A36-host-operations-and-diagnostics#W6-OPS-UNI-SEC"
+base = "absent"
+result = "sha256:3160c939c6d3f60787af258806a023f55285f538fe28939b0fb07b57d5c79d39"
+
+[[operation]]
+id = "op-043"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A36-host-operations-and-diagnostics#W6-OPS-RT-SEC"
+base = "absent"
+result = "sha256:b76c03857777b8b2f2fa4d1c6b6cc65198f0320b80d6118c5ca9c0a94a5ab28a"
+
+[[operation]]
+id = "op-044"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A36-host-operations-and-diagnostics#W6-OPS-MEM-SEC"
+base = "absent"
+result = "sha256:6ca6a61e441dcd33ef996bd235a79ec219cb6ff830bff6bc159a44432f6395f6"
+
+[[operation]]
+id = "op-045"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A36-host-operations-and-diagnostics#W6-OPS-OBS-SEC"
+base = "absent"
+result = "sha256:c47336d5254851794065672fb4d838f92bc2d0c8c711db78b736ec6ac213b6c2"
+
+[[operation]]
+id = "op-046"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A36-host-operations-and-diagnostics#W6-OPS-PRF-SEC"
+base = "absent"
+result = "sha256:1a560641cbed7478d42d6d362b4af5cdb13628ca99d5a2f11d5eaeb2ed15e90b"
+
+[[operation]]
+id = "op-047"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A36-host-operations-and-diagnostics#W6-OPS-SBR-SEC"
+base = "absent"
+result = "sha256:d186ce02400a5155430c7f3bbe4baf1a354759511d6f65a6ac5edaf924984ca5"
+
+[[operation]]
+id = "op-048"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A37-browser-pane-and-previews"
+base = "absent"
+
+[[operation]]
+id = "op-049"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A37-browser-pane-and-previews#W7-BRW-TAB-SEC"
+base = "absent"
+result = "sha256:8b18f8bbdbf6c675e61a2b6893d827adcd15d897f0cc4d39532600d6ad05369e"
+
+[[operation]]
+id = "op-050"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A37-browser-pane-and-previews#W7-BRW-DEV-SEC"
+base = "absent"
+result = "sha256:02ac9447025a56f2f344cc061f6ec344af8d8dd2bb7163ae956954da63308c8a"
+
+[[operation]]
+id = "op-051"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A37-browser-pane-and-previews#W7-BRW-PRM-SEC"
+base = "absent"
+result = "sha256:1b945f33ef8a9f9328b3b678c5da3131ab6394e3cea1f3f0821bc2cb872c2001"
+
+[[operation]]
+id = "op-052"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A37-browser-pane-and-previews#W7-BRW-PRF-SEC"
+base = "absent"
+result = "sha256:e430e56f69cd869f0b76fe4dac574832f7245bf35b4e340450f0d436cd244b01"
+
+[[operation]]
+id = "op-053"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A37-browser-pane-and-previews#W7-BRW-DNL-SEC"
+base = "absent"
+result = "sha256:11be9d13c8a8eef5a5cfefb09eb04f2d47b748588fbd3460193c7a4d9b0f6586"
+
+[[operation]]
+id = "op-054"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A37-browser-pane-and-previews#W7-BRW-DOC-SEC"
+base = "absent"
+result = "sha256:43ae135a2cc224fc779d69c8811a6b4de8b0f4d140a09760d760f9e1e05bea78"
+
+[[operation]]
+id = "op-055"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A37-browser-pane-and-previews#W7-BRW-SEC-SEC"
+base = "absent"
+result = "sha256:601c44c3be40bb4485bf05ffbb8bdbc37e4cb061ef814977c297fbad29f44e88"
+
+[[operation]]
+id = "op-056"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A37-browser-pane-and-previews#W7-BRW-LHP-SEC"
+base = "absent"
+result = "sha256:9c2be30ae7b715b19b01e716695205cbc96c24b1cd624ccb9b8ab60202786029"
+
+[[operation]]
+id = "op-057"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A37-browser-pane-and-previews#W7-BRW-PRT-SEC"
+base = "absent"
+result = "sha256:f781536fa9890a56991a266bae87cebfd0f80ad35a149694a58515d7d2f4c740"
+
+[[operation]]
+id = "op-058"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A38-browser-agent-control"
+base = "absent"
+
+[[operation]]
+id = "op-059"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A38-browser-agent-control#W7-AGT-POL-SEC"
+base = "absent"
+result = "sha256:ff7b6134e2635bb7854800cf9f352d96105ed4f9ae221826046b3b8b637d4687"
+
+[[operation]]
+id = "op-060"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A38-browser-agent-control#W7-AGT-CDP-SEC"
+base = "absent"
+result = "sha256:45e0e6a9d47289ec74191ee3c051708e0e2833b7970a1774ddd6481235137718"
+
+[[operation]]
+id = "op-061"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A38-browser-agent-control#W7-AGT-OBS-SEC"
+base = "absent"
+result = "sha256:6751728ca4a5fee6d0daeae497dca56ec6c81b6bfb716e384ef27c968c49c288"
+
+[[operation]]
+id = "op-062"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A38-browser-agent-control#W7-AGT-INT-SEC"
+base = "absent"
+result = "sha256:c3c515d1785d99402a98a583b8e12619fce01f5c9e1d8a1830a24e890c55a502"
+
+[[operation]]
+id = "op-063"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A38-browser-agent-control#W7-AGT-ENV-SEC"
+base = "absent"
+result = "sha256:a6c94537e5bb379ab902847d89d81f75a0806830f9fa15526b091547feec6ab0"
+
+[[operation]]
+id = "op-064"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A38-browser-agent-control#W7-AGT-CKY-SEC"
+base = "absent"
+result = "sha256:bfd46ec62849f5455c7497813d1f7692f5780da72f975a10115a67e1fa20836a"
+
+[[operation]]
+id = "op-065"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A38-browser-agent-control#W7-AGT-GRB-SEC"
+base = "absent"
+result = "sha256:a33141df9f0fbd6352ee9fa5fdcbc37599832ba15059b7bd1e936025e85ba76a"
+
+[[operation]]
+id = "op-066"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A38-browser-agent-control#W7-AGT-DIC-SEC"
+base = "absent"
+result = "sha256:51eae33ac744e056894041f7f6bef82e324c3ebf37adbe056096f88cd2c8072e"
+
+[[operation]]
+id = "op-067"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A41-desktop-automation-and-emulators"
+base = "absent"
+
+[[operation]]
+id = "op-068"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A41-desktop-automation-and-emulators#W7-DEV-ACT-SEC"
+base = "absent"
+result = "sha256:9e1b02b8ed968c9f88a29f02682a51082b738ae9d33bb24aa2d755e36fa4057d"
+
+[[operation]]
+id = "op-069"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A41-desktop-automation-and-emulators#W7-DEV-DSC-SEC"
+base = "absent"
+result = "sha256:a186ed9629ba959a41fe1f89a9aa4ac7323f63d2d648f02caefa1decad6deb37"
+
+[[operation]]
+id = "op-070"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A41-desktop-automation-and-emulators#W7-DEV-LNX-SEC"
+base = "absent"
+result = "sha256:5ff65f5dd15b73c6824836c6ce90ebec5450e8792d4b788a8955be22299388c6"
+
+[[operation]]
+id = "op-071"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A41-desktop-automation-and-emulators#W7-DEV-MAC-SEC"
+base = "absent"
+result = "sha256:b22f13700f457d4fe8fa33784f54efef47cc03aafcee3ec6fc72258e245ae322"
+
+[[operation]]
+id = "op-072"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A41-desktop-automation-and-emulators#W7-DEV-WIN-SEC"
+base = "absent"
+result = "sha256:fab12fa43adaaf56c01ae24a54c95454fd44b2b9853b043be5ab5b103a522bc0"
+
+[[operation]]
+id = "op-073"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A41-desktop-automation-and-emulators#W7-DEV-LFC-SEC"
+base = "absent"
+result = "sha256:82ffed0bab2fdcb38e49a11c49971c7eab25e7b1f6240333ab2cc30069e1c668"
+
+[[operation]]
+id = "op-074"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A41-desktop-automation-and-emulators#W7-DEV-AND-SEC"
+base = "absent"
+result = "sha256:1638d4052fd867cb5ef567d19a66cecad2b6e6f16572b59620d09869522ac151"
+
+[[operation]]
+id = "op-075"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A41-desktop-automation-and-emulators#W7-DEV-IOS-SEC"
+base = "absent"
+result = "sha256:2fd223f60ce6253b8dbd5d5fa832d15d015304cafab8901809ad4228ebbd053d"
+
+[[operation]]
+id = "op-076"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A41-desktop-automation-and-emulators#W7-DEV-INP-SEC"
+base = "absent"
+result = "sha256:24d30b2bd3adc70537dc9c5af2df5d82111d74e5f9c155d08770d757d8947b48"

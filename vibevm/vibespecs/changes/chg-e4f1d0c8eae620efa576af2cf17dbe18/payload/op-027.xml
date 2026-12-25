@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-BKD-PRL-SEC title="Host-Side Provider-Channel Detach, Startup Reattach, and Rollback Guard">
+    <p><W5-BKD-PRL-SEC-RULE fact="true" status="spec/plan">Host-side management of daemon-hosted structured provider channels so active turns outlive client restarts, with bounded quit detach hand-back, startup inventory reattach from last acknowledged output line, duplicate-spawn refusal on unknown liveness, and newer-build daemon rollback guards.</W5-BKD-PRL-SEC-RULE></p>
+    <W5-BKD-PRL-01 title="Bounded quit detach hand-back and explicit stop/removal for dropped or deleted chats" kind="req" key="W5-BKD-PRL-01">
+      <p><W5-BKD-PRL-01-RULE fact="true" status="spec/plan">On app quit or chat hand-back, attached structured provider channels (both dedicated per-chat channels and pooled shared-server channels) MUST detach cleanly to the persistent host daemon within a bounded 2,000 ms per-paused-reader hand-back window while transferring current work-marker idle-stop policies back to the daemon. Even if a detach RPC fails during hand-back, the chat MUST remain registered as a kept provider channel so a subsequent open reattaches rather than spawning a second writer. When a chat is explicitly dropped or deleted, the host MUST stop and remove its dedicated provider channel. When closing an attached provider channel, if the daemon's channel-exit event never arrives within the bounded close wait (15,000 ms), the host MUST still accept the owning daemon's close confirmation (confirmed closed, or a not-found answer on retry strictly from the same daemon instance that owned the channel—never from a different daemon instance) as proof of agent exit (root and process tree exited with unknown exit code/signal and close confirmed) so subsequent retries of the conversation are not refused as having a live writer.</W5-BKD-PRL-01-RULE></p>
+      <W5-BKD-PRL-01-S1 title="Quit hands back active provider channel within 2,000 ms while deleting a chat stops its dedicated channel" kind="scenario" key="W5-BKD-PRL-01-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Active chat `c1` with a paused reader triggers hand-back on quit; (b) user deletes chat `c2` which owns a dedicated provider channel.</item>
+          <item>**THEN** (a) Hand-back waits at most 2,000 ms for the paused reader, detaches to the daemon with current open-work markers, and keeps `c1` in kept inventory; (b) `c2`'s dedicated provider channel receives explicit stop/close and is removed from inventory.</item>
+        </list>
+      </W5-BKD-PRL-01-S1>
+      <W5-BKD-PRL-01-S2 title="Owning daemon close confirmation ends provider-channel agent without channel-exit event; foreign daemon not-found answer does not" kind="scenario" key="W5-BKD-PRL-01-S2">
+        <list ordered="false">
+          <item>**WHEN** Attached structured provider channel on daemon instance `d1` is closed, and no channel-exit event arrives within the 15,000 ms wait: (a) `d1` confirms closed on channel close; (b) a retry of channel close receives a not-found answer from `d1`; (c) a retry receives a not-found answer from a restarted different daemon instance `d2`.</item>
+          <item>**THEN** (a) and (b) confirm exit after the wait (root and process tree exited, close confirmed, unknown code/signal) so a chat retry proceeds; (c) the not-found answer from `d2` does NOT prove exit of the provider channel owned by `d1`.</item>
+        </list>
+      </W5-BKD-PRL-01-S2>
+    </W5-BKD-PRL-01>
+    <W5-BKD-PRL-02 title="Startup daemon inventory reattach from last acked sequence and duplicate-spawn refusal" kind="req" key="W5-BKD-PRL-02">
+      <p><W5-BKD-PRL-02-RULE fact="true" status="spec/plan">On startup, the host MUST query the daemon launch inventory (waiting up to 10,000 ms before treating liveness as unknown, retrying failed daemons no sooner than 30,000 ms later) and reattach each kept chat strictly from its last acknowledged output sequence on the matching daemon instance recorded in its run placement. Whenever a kept run's liveness is unknown or its daemon is unreachable, the host MUST refuse to spawn a new provider process for that chat so two concurrent writers never run against the same conversation.</W5-BKD-PRL-02-RULE></p>
+      <W5-BKD-PRL-02-S1 title="Unreachable daemon with kept run refuses duplicate spawn while reachable daemon reattaches at last acknowledged sequence" kind="scenario" key="W5-BKD-PRL-02-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Chat `c1` has a kept provider channel listed at last acknowledged sequence `42` on a reachable daemon; (b) Chat `c2` has a persisted run placement whose daemon times out past 10,000 ms (liveness unknown).</item>
+          <item>**THEN** (a) `c1` reattaches from sequence 42 without spawning a new process; (b) `c2` refuses to spawn a duplicate provider and fails with a typed kept-channel-unreachable refusal.</item>
+        </list>
+      </W5-BKD-PRL-02-S1>
+    </W5-BKD-PRL-02>
+    <W5-BKD-PRL-03 title="Rollback guard preventing a rolled-back client from hijacking a newer-build daemon provider channel" kind="req" key="W5-BKD-PRL-03">
+      <p><W5-BKD-PRL-03-RULE fact="true" status="spec/plan">After a build rollback (the remote-hosts rollback guard), when a host encounters a held daemon still running the newer build, client requests against that newer-build daemon MUST be restricted strictly to the frozen provider-channel operation set (list, attach, write, single/batch ack, detach, and close), MUST reject provider-channel spawn and any non-channel or terminal requests, MUST reject provider-channel attach if the newer-build daemon is stopping, and MUST refuse to let the rolled-back client replace or hijack a provider channel the newer-build daemon declines to attach.</W5-BKD-PRL-03-RULE></p>
+      <W5-BKD-PRL-03-S1 title="Rolled-back client rejects provider-channel spawn against a newer-build daemon while permitting list" kind="scenario" key="W5-BKD-PRL-03-S1">
+        <list ordered="false">
+          <item>**WHEN** After a build rollback, a client bound to a still-running newer-build daemon issues (a) provider-channel list, (b) provider-channel spawn, and (c) provider-channel attach while the newer-build daemon is marked stopping.</item>
+          <item>**THEN** (a) provider-channel list is permitted; (b) provider-channel spawn returns a typed build-mismatch refusal; (c) provider-channel attach returns a typed stopping-daemon refusal.</item>
+        </list>
+      </W5-BKD-PRL-03-S1>
+    </W5-BKD-PRL-03>
+  </W5-BKD-PRL-SEC>
+</spec>

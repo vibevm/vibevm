@@ -56,8 +56,16 @@ impl From<Event> for AppEvent {
     }
 }
 
+mod agents_pages_state;
+mod agents_render;
+mod agents_render_more;
+mod settings_agents_pages;
 mod spot_pages;
 mod spot_render;
+#[cfg(test)]
+mod vis1a_ext_settings_frames;
+#[cfg(test)]
+mod vis1a_settings_frames;
 
 #[cfg(test)]
 mod w2_settings_syntax_tests;

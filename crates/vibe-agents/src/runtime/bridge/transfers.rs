@@ -77,40 +77,93 @@ impl Transfers {
                 let source = serde_json::from_value(p["provenance"].clone()).unwrap_or_default();
                 let saved = self
                     .pocket
-                    .capture(Fragment::output(text()?, None, source))
+                    .capture_with_id(Fragment::output(text()?, None, source))
                     .map_err(|e| match e {
                         vibe_mux::clipboard::TextError::Unavailable => "storage",
                         _ => "invalid_argument",
                     })?;
-                Ok(json!({"saved":saved}))
+                Ok(match saved {
+                    Some(id) => json!({"saved":true,"id":id}),
+                    None => json!({"saved":false}),
+                })
             }
             "karman.list" => {
+                let offset = p
+                    .get("offset")
+                    .map(|v| serde_json::from_value::<usize>(v.clone()))
+                    .transpose()
+                    .map_err(|_| "invalid_argument")?
+                    .unwrap_or(0);
+                let entries = self.pocket.entries();
+                let total = entries.len();
                 let mut rows = Vec::new();
                 let mut budget = 512_000usize;
-                for (i, f) in self.pocket.search(None, None, "").enumerate() {
-                    let row = json!({"index":i,"text":f.text,"provenance":f.provenance});
-                    let Some(left) = budget.checked_sub(row.to_string().len() + 1) else {
-                        return Ok(json!({"items":rows,"overflow":true}));
-                    };
+                for (i, e) in entries.iter().enumerate().skip(offset) {
+                    let row = json!({"id":e.id,"index":i,"text":e.fragment.text,"provenance":e.fragment.provenance});
+                    let size = row.to_string().len() + 1;
+                    if size > budget && !rows.is_empty() {
+                        break;
+                    }
                     rows.push(row);
-                    budget = left;
+                    budget = budget.saturating_sub(size);
                 }
-                Ok(json!({"items":rows,"overflow":false}))
+                let next = offset + rows.len();
+                Ok(json!({"items":rows,"overflow":next<total,"next_offset":next,"total":total}))
             }
-            "karman.delete" => Ok(
-                json!({"removed":self.pocket.try_remove(index()?).map_err(|_|"storage")?.is_some()}),
-            ),
+            "karman.update_provenance" => {
+                let id = p["id"].as_str().ok_or("invalid_argument")?;
+                let patch = p
+                    .get("provenance")
+                    .unwrap_or(p)
+                    .as_object()
+                    .ok_or("invalid_argument")?;
+                let mut valid = true;
+                let updated = self
+                    .pocket
+                    .update_provenance(id, |source| {
+                        let mut merged = json!(source);
+                        for (k, v) in patch {
+                            if k != "id" {
+                                merged[k] = v.clone();
+                            }
+                        }
+                        match serde_json::from_value(merged) {
+                            Ok(new) => *source = new,
+                            Err(_) => valid = false,
+                        }
+                    })
+                    .map_err(|_| "storage")?;
+                if !valid {
+                    return Err("invalid_argument");
+                }
+                Ok(json!({"updated":updated}))
+            }
+            "karman.delete" => {
+                let removed = match p.get("id") {
+                    Some(v) => self
+                        .pocket
+                        .remove_by_id(v.as_str().ok_or("invalid_argument")?),
+                    None => self.pocket.try_remove(index()?),
+                }
+                .map_err(|_| "storage")?;
+                Ok(json!({"removed":removed.is_some()}))
+            }
             "presets.upsert" | "karman.pin" => {
                 let mut item: Preset =
                     serde_json::from_value(p["preset"].clone()).map_err(|_| "invalid_argument")?;
                 if method == "karman.pin" {
-                    item.text = self
-                        .pocket
-                        .search(None, None, "")
-                        .nth(index()?)
-                        .ok_or("invalid_argument")?
-                        .text
-                        .clone();
+                    let entries = self.pocket.entries();
+                    item.text = match p.get("id") {
+                        Some(v) => {
+                            let id = v.as_str().ok_or("invalid_argument")?;
+                            entries.iter().find(|e| e.id == id)
+                        }
+                        None => entries.get(index()?),
+                    }
+                    .ok_or("invalid_argument")?
+                    .fragment
+                    .text
+                    .clone();
                 }
                 Ok(json!(
                     self.presets.upsert(item).map_err(|_| "invalid_argument")?
@@ -208,4 +261,31 @@ fn preset_layers_survive_reconnect() {
     let rows = open().call("presets.list", &Value::Null, &live).unwrap();
     assert_eq!(rows.as_array().unwrap().len(), 1);
     assert_eq!(rows[0]["id"], "user");
+}
+
+#[test]
+fn oversized_first_item_advances_and_updates_only_by_id() {
+    let mut t = Transfers::default();
+    let live = Default::default();
+    let mut call = |method, params| t.call(method, &params, &live).unwrap();
+    let old = call("karman.push", json!({"text":"older"}));
+    let large = call("karman.push", json!({"text":"x".repeat(520_000)}));
+    let first = call("karman.list", json!({}));
+    assert_eq!(first["items"][0]["id"], large["id"]);
+    assert_eq!(first["next_offset"], 1);
+    assert_eq!(first["overflow"], true);
+    call(
+        "karman.update_provenance",
+        json!({"id":old["id"],"terminal_title":"older title"}),
+    );
+    let second = call("karman.list", json!({"offset":1}));
+    assert_eq!(second["items"][0]["id"], old["id"]);
+    assert_eq!(
+        t.pocket.entries()[1]
+            .fragment
+            .provenance
+            .terminal_title
+            .as_deref(),
+        Some("older title")
+    );
 }

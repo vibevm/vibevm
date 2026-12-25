@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-HST-CDX-SEC title="Codex rollout history management, backfill, healing, cleanup, and disk usage">
+    <p><W5-HST-CDX-SEC-RULE fact="true" status="spec/plan">Management of Codex JSONL and zstd-compressed rollout transcripts across host and managed account homes, including twin precedence, trusted resume-home resolution, chunked state-database index healing, WSL backfill recovery gating, deletion reconciliation, and off-thread disk-usage measurement.</W5-HST-CDX-SEC-RULE></p>
+    <W5-HST-CDX-001 title="Codex rollout twin precedence and managed account-copy cleanup bounds" kind="req" key="W5-HST-CDX-001">
+      <p><W5-HST-CDX-001-RULE fact="true" status="spec/plan">Each Codex rollout exists as either a plain `.jsonl` file or a zstd-compressed `.jsonl.zst` twin. When both forms exist for the same rollout, the plain `.jsonl` form wins unless a non-empty `.jsonl.zst` twin has a strictly newer modification timestamp (nanosecond or millisecond precision). Shared-store ingestion orders `.jsonl.zst` names ahead of `.jsonl` names and keeps only one form in the store, admitting a plain `.jsonl` only when it is strictly newer than the store's non-empty `.jsonl.zst` twin. Background cleanup of redundant managed account rollout copies stops promptly on cancellation or abort without executing pacing waits, and deletes kept-copy tracking files unread when their combined size exceeds `256 MiB`.</W5-HST-CDX-001-RULE></p>
+      <W5-HST-CDX-001-S1 title="Prefer newer rollout twin, cancel account-copy cleanup promptly, and drop oversized tracking logs unread" kind="scenario" key="W5-HST-CDX-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Provide a rollout pair with a non-empty `.jsonl.zst` strictly newer than `.jsonl`, a second pair with `.jsonl` newer than `.jsonl.zst`, a managed account-copy cleanup run aborted while a trash operation is in flight, and combined kept-copy tracking files totaling `292 MB` (`&gt; 256 MiB`).</item>
+          <item>**THEN** Twin resolution selects `.jsonl.zst` for the first pair and `.jsonl` for the second; aborting cleanup returns immediately without running pacing waits and leaves the in-flight copy intact; reading kept-copy state returns empty records without reading either oversized tracking file.</item>
+        </list>
+      </W5-HST-CDX-001-S1>
+    </W5-HST-CDX-001>
+    <W5-HST-CDX-002 title="Trusted Codex resume-home boundary validation and selected-account fallback ranking" kind="req" key="W5-HST-CDX-002">
+      <p><W5-HST-CDX-002-RULE fact="true" status="spec/plan">Resolving a Codex rollout path for resume or fork validates strictly against host-trusted Codex homes and the dated rollout layout (`sessions/YYYY/MM/DD/rollout-*.jsonl[.zst]`). Canonical rollouts reached through symlinked or junction-backed homes are accepted and mapped back under the trusted home; when multiple trusted homes share the same canonical sessions tree, canonical fallback prefers the selected-account home over raw list order. Paths outside trusted homes, symlink or junction escapes from dated subdirectories, and unsafe Windows namespace paths (unrelated drive roots, `GLOBALROOT`, volume GUIDs, `\\.\` device paths, alternate data streams, or `..` traversals) are rejected before probing files, and canonicalization does not touch unrelated WSL home roots.</W5-HST-CDX-002-RULE></p>
+      <W5-HST-CDX-002-S1 title="Accept junction-backed selected-account rollout and reject dated-directory escapes and Windows device paths" kind="scenario" key="W5-HST-CDX-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Resolve a canonical rollout under a junction-backed `sessions/` shared by a system home and a selected-account home, a symlinked dated subfolder pointing outside `sessions/`, and a `\\?\GLOBALROOT\Device\HarddiskVolume1\codex\rollout.jsonl` or alternate-data-stream (`:stream`) path while a WSL home is also in the trusted list.</item>
+          <item>**THEN** The canonical rollout resolves to the selected-account home without probing the unrelated WSL home; the dated-directory escape and all unsafe Windows namespace paths return no result without calling regular-file probes.</item>
+        </list>
+      </W5-HST-CDX-002-S1>
+    </W5-HST-CDX-002>
+    <W5-HST-CDX-003 title="Chunked Codex session-index healing and WSL stopping-distro backfill guard" kind="req" key="W5-HST-CDX-003">
+      <p><W5-HST-CDX-003-RULE fact="true" status="spec/plan">Codex session-index healing checks state-database membership across SQLite parameter batches of `500` thread identifiers, skips already-indexed threads and `internal`-source rollouts, and heals unindexed `cli`, `exec`, and `subagent` rollouts with parity. Background Codex state-database backfill recovery for WSL homes gates child spawns on running-distro state through spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam.xml#W1-LAUNCH-SEAM; if a recovery child is killed while a WSL distro is terminating (`wsl --terminate`), recovery never respawns a child into that distro during or after the stop confirmation window so a user-stopped distro is never booted back up.</W5-HST-CDX-003-RULE></p>
+      <W5-HST-CDX-003-S1 title="Heal &gt;500-thread index batches selectively and avoid respawning WSL backfill into a stopping distro" kind="scenario" key="W5-HST-CDX-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Seed `520` already-indexed threads plus four unindexed rollouts (`internal`, `exec`, `subagent`, `cli`), then run WSL backfill recovery for a running distro whose recovery child exits with code 1 during a `wsl --terminate` stop window that finishes `3 s` later.</item>
+          <item>**THEN** Index healing queries across `500`-ID SQLite chunks, skips the `520` indexed rows and the `internal` rollout, and heals `exec`, `subagent`, and `cli`; WSL backfill recovery finishes stopped after 1 spawn without respawning into the terminated distro.</item>
+        </list>
+      </W5-HST-CDX-003-S1>
+    </W5-HST-CDX-003>
+    <W5-HST-CDX-004 title="Codex state-database deletion reconciliation and off-thread history disk-usage measurement" kind="req" key="W5-HST-CDX-004">
+      <p><W5-HST-CDX-004-RULE fact="true" status="spec/plan">Permanent Codex rollout deletion reconciles against Codex `state_*.sqlite`: it never invokes Codex CLI delete on a reverted rollout file that shares a thread identifier with a live thread row, and it vets spawned child threads leaf-first (handling compressed `.jsonl.zst` twins, failing closed when a child's rollout path is missing or null, and tolerating stale database-only child rows). Per-home Codex history disk usage runs in an off-thread worker bounded by a `4,000,000`-entry lower-bound walk cap, `60 s` walk budget, `90 s` worker timeout, 5 min result reuse window, `30 s` idle teardown, `10 s` preparation and worker-retirement caps, and a `3`-consecutive-crash unavailability breaker.</W5-HST-CDX-004-RULE></p>
+      <W5-HST-CDX-004-S1 title="Unlink reverted rollout without deleting live thread and fail closed on unvetted spawned children" kind="scenario" key="W5-HST-CDX-004-S1">
+        <list ordered="false">
+          <item>**WHEN** Delete a reverted rollout sharing its thread UUID with a live `threads` row, then attempt to delete a parent thread whose spawned child is held back by a safety predicate or has an orphaned missing child row, and finally delete the parent once all spawned children (including a `.jsonl.zst` twin) are eligible.</item>
+          <item>**THEN** The reverted rollout is unlinked directly without calling Codex CLI delete and the live rollout remains intact; the blocked and orphan-child parents are kept (zero items deleted); once eligible, the parent and its `.jsonl.zst` child are deleted cleanly with combined freed bytes counted.</item>
+        </list>
+      </W5-HST-CDX-004-S1>
+    </W5-HST-CDX-004>
+  </W5-HST-CDX-SEC>
+</spec>

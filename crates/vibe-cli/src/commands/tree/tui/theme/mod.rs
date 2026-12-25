@@ -55,6 +55,7 @@ pub mod palettes;
 #[cfg(test)]
 mod role_invariants_tests;
 mod roles;
+mod section_roles;
 mod sheet_roles;
 pub mod syntax;
 mod syntax_contrast;

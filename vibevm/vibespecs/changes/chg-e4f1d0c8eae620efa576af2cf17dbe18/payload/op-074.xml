@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-GFS-QOP-SEC title="Quick Open workspace file-listing filter policy">
+    <p><W5-GFS-QOP-SEC-RULE fact="true" status="spec/plan">Pure shared blocklist pruning, segment-boundary exclude normalization, glob escaping, and two-pass scanner argument construction.</W5-GFS-QOP-SEC-RULE></p>
+    <W5-GFS-QOP-001 title="Blocklist pruning, segment-boundary exclusions, glob escaping, and two-pass Quick Open listing" kind="req" key="W5-GFS-QOP-001">
+      <p><W5-GFS-QOP-001-RULE fact="true" status="spec/plan">Workspace file listing for Quick Open / file search applies a shared pure filter policy that prunes generated cache and tool-state directories (`.git`, `.jj`, `.next`, `.nuxt`, `.cache`, `.stably`, `.vscode`, `.idea`, `.yarn`, `.pnpm-store`, `.terraform`, `.docker`, `.husky`, package-manager cache and global directories, `.gvfs`, `.local/share`, and `node_modules`) via zero-split segment walking while deliberately preserving user-authored dot-directories such as `.config`, `.ssh`, and `.github`. Absolute exclude paths are normalized to root-relative slash prefixes (ignoring malformed, equal-root, or outside-root excludes rather than failing), matched strictly on path-segment boundaries (excluding `packages/app` never hides `packages/app2`), and glob-escaped (`* ? [ ] { } \`) when passed as root-anchored excludes (`!/&lt;prefix&gt;` and `!/&lt;prefix&gt;/**`) to two-pass `rg` (primary + `--no-ignore-vcs` ignored pass) or `git ls-files` (`-z -s --directory --no-empty-directory`) listings.</W5-GFS-QOP-001-RULE></p>
+      <W5-GFS-QOP-001-S1 title="Preserve .github and packages/app2 while pruning .cache, .local/share, and glob-escaped excludes" kind="scenario" key="W5-GFS-QOP-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Against workspace root `/demo/repo`, filter candidate paths `[ ".github/workflows/ci.yml", ".cache/x", ".local/share/db", "packages/app/a.ts", "packages/app2/b.ts", "feature[1]/c.ts", "feature1/d.ts" ]` with exclude paths `[ "/demo/repo/packages/app", "/demo/repo/feature[1]", "/outside/other" ]`.</item>
+          <item>**THEN** `.github/workflows/ci.yml`, `packages/app2/b.ts`, and `feature1/d.ts` are included; `.cache/x`, `.local/share/db`, `packages/app/a.ts`, and `feature[1]/c.ts` are excluded; `/outside/other` is ignored without error.</item>
+        </list>
+      </W5-GFS-QOP-001-S1>
+    </W5-GFS-QOP-001>
+  </W5-GFS-QOP-SEC>
+</spec>

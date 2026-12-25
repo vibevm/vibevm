@@ -4,7 +4,7 @@ use super::*;
 use crate::commands::tree::tui::theme::PaletteName;
 use AttentionState::*;
 use PultAction as A;
-fn rows(n: usize) -> Vec<AgentStatusRecord> {
+pub(super) fn rows(n: usize) -> Vec<AgentStatusRecord> {
     let mut engine = StatusEngine::default();
     engine.register(
         PaneOwner {
@@ -127,6 +127,26 @@ fn group_order_interrupt_and_density() {
     }
 }
 #[test]
+fn russian_overflow_plural() {
+    for (n, verb) in [
+        (1, "ждёт"),
+        (2, "ждут"),
+        (5, "ждут"),
+        (11, "ждут"),
+        (21, "ждёт"),
+    ] {
+        let mut r = rows(100);
+        for (idx, row) in r.iter_mut().enumerate() {
+            row.attention_state = if idx < n { Asking } else { Working };
+        }
+        let mut s = Pult::default();
+        frame(&mut s, &r, 120, Tier::T3, UiLang::Ru);
+        key(&mut s, &r, K::End);
+        let text = frame(&mut s, &r, 120, Tier::T3, UiLang::Ru);
+        assert!(text.contains(&format!("▲ выше: {n} {verb}")), "{text}");
+    }
+}
+#[test]
 fn overflow_warns_and_sticks() {
     let r = rows(200);
     for w in [64, 120] {
@@ -182,9 +202,9 @@ fn selector_and_inner_escape() {
     let id = s.sets.create("Team").unwrap();
     s.sets.add(&id, SetMember::agent(&r[0])).unwrap();
     let f = frame(&mut s, &r, 120, Tier::T3, UiLang::Ru);
-    assert!(f.contains("★ Закреплённые") && f.contains("★ TEAM") && f.contains("ЖДУТ ВАС 0"));
+    assert!(f.contains("★ Закреплённые") && f.contains("★ TEAM") && !f.contains("ЖДУТ ВАС 0"));
     key(&mut s, &r, K::Char(']'));
-    assert!(frame(&mut s, &r, 120, Tier::T3, UiLang::Ru).contains("Вне подборки: 1 ждут"));
+    assert!(frame(&mut s, &r, 120, Tier::T3, UiLang::Ru).contains("Вне подборки: 1 ждёт"));
     key(&mut s, &r, K::Tab);
     assert_eq!(s.view, View::OnlySet(id));
     for k in [K::Char('s'), K::Char('n'), K::Esc] {
@@ -298,7 +318,7 @@ fn mode_and_footer() {
     let text = frame(&mut p, &r, 120, Tier::T0, UiLang::Ru);
     assert!(
         text.contains("[Пульт] | Агент - Notice")
-            && text.contains("* Закрепить s Подборки f Заверш.")
+            && text.contains("* Закрепить s Подборки f Завершённые")
             && !text.contains('?'),
         "{text}"
     );
@@ -311,7 +331,7 @@ fn mode_and_footer() {
     );
     p.stage.batch_prompt(true);
     let text = frame(&mut p, &r, 120, Tier::T0, UiLang::Ru);
-    assert!(text.contains("Вверх/Вниз") && !text.trim_end().ends_with("..."));
+    assert!(text.contains("Перезапустить демон? (остановит") && text.contains(">[Отмена]"));
 }
 
 #[test]
@@ -440,30 +460,35 @@ fn unknown_group_visibility_navigation_and_collapse() {
     r[0].attention_state = Working;
     r[1].attention_state = Unknown;
     r[2].attention_state = Exited;
-    let mut s = Pult::default();
-    for (lang, work, unk, fin) in [
-        (UiLang::Ru, "РАБОТАЮТ 1", "НЕИЗВЕСТНО 1", "ЗАВЕРШЕНЫ 1"),
-        (UiLang::En, "WORKING 1", "UNKNOWN 1", "FINISHED 1"),
+    for (lang, work, unk, fin, toggle) in [
+        (UiLang::Ru, "РАБОТАЮТ 1", "НЕИЗВЕСТНО 1", "ЗАВЕРШЕНЫ 1", 'г'),
+        (UiLang::En, "WORKING 1", "UNKNOWN 1", "FINISHED 1", 'u'),
     ] {
+        let mut s = Pult::default();
+        assert!(!s.unknown_collapsed);
         let f = frame(&mut s, &r, 120, Tier::T3, lang);
         let (_, rest) = f.split_once(work).unwrap();
         let (_, rest) = rest.split_once(unk).unwrap();
-        assert!(rest.contains(fin), "{f}");
+        assert!(rest.split_once("? item1").unwrap().1.contains(fin), "{f}");
+        assert_eq!(s.selected(), Some(&SetMember::agent(&r[0])));
+        key(&mut s, &r, K::Char('j'));
+        assert_eq!(s.selected(), Some(&SetMember::agent(&r[1])));
+        key(&mut s, &r, K::Char(toggle));
+        let f = frame(&mut s, &r, 120, Tier::T3, lang);
+        assert!(
+            f.contains(&format!("▸ {unk}")) && !f.contains("? item1"),
+            "{f}"
+        );
+        assert_eq!(s.selected(), Some(&SetMember::agent(&r[0])));
+        key(&mut s, &r, K::Char(toggle));
+        assert!(frame(&mut s, &r, 120, Tier::T3, lang).contains("? item1"));
+        assert_eq!(s.selected(), Some(&SetMember::agent(&r[0])));
+        key(&mut s, &r, K::Char('j'));
+        assert_eq!(s.selected(), Some(&SetMember::agent(&r[1])));
+        key(&mut s, &r, K::Char('k'));
+        assert_eq!(s.selected(), Some(&SetMember::agent(&r[0])));
     }
-    // j/k navigate from Working into Unknown; u collapses Unknown and hides its rows.
-    assert_eq!(s.selected(), Some(&SetMember::agent(&r[0])));
-    key(&mut s, &r, K::Char('j'));
-    assert_eq!(s.selected(), Some(&SetMember::agent(&r[1])));
-    key(&mut s, &r, K::Char('k'));
-    assert_eq!(s.selected(), Some(&SetMember::agent(&r[0])));
-    key(&mut s, &r, K::Char('u'));
-    let f = frame(&mut s, &r, 120, Tier::T3, UiLang::Ru);
-    assert!(
-        f.contains("▸ НЕИЗВЕСТНО 1") && !f.contains("? item1"),
-        "{f}"
-    );
-    key(&mut s, &r, K::Char('u'));
-    assert!(frame(&mut s, &r, 120, Tier::T3, UiLang::Ru).contains("? item1"));
+    let mut s = Pult::default();
     // When count of Unknown is 0, group header is completely hidden.
     r[1].attention_state = Working;
     for lang in [UiLang::Ru, UiLang::En] {
@@ -486,5 +511,72 @@ fn t0_spinner_cycles_without_double_star() {
         let f = frame(&mut s, &r, 120, Tier::T0, UiLang::En);
         assert!(f.contains(expected), "missing {expected:?} at {step}:\n{f}");
         assert!(!f.contains("**"), "double star at {step}:\n{f}");
+    }
+}
+
+#[test]
+fn width_sweep() {
+    use super::super::{Screen, WorkspaceApp};
+    let r = rows(1);
+    for w in [80, 100, 120] {
+        for (l, desk, inbox, restart) in [
+            (UiLang::Ru, "Пульт", "Входящие", "Перезапустить демон"),
+            (UiLang::En, "Desk", "Inbox", "Restart daemon"),
+        ] {
+            for t in [Tier::T0, Tier::T3] {
+                let ascii = t == Tier::T0;
+                let mut app =
+                    WorkspaceApp::new(Screen::Agents, None, std::env::temp_dir(), None, true);
+                app.theme = Theme::new(PaletteName::RosePine, t);
+                app.lang = l;
+                app.roster.fixture = true;
+                app.roster.snapshot.rows = r.clone();
+                app.roster.pult.stage.sync(&r);
+                app.roster
+                    .pult
+                    .stage
+                    .place(SetMember::agent(&r[0]), 1, false);
+                for agent in [false, true] {
+                    app.roster.pult.stage.agent = agent;
+                    let mut buf = Buffer::empty(Rect::new(0, 0, w, 3));
+                    app.draw_chrome(buf.area, &mut buf);
+                    let strip = buf
+                        .content
+                        .iter()
+                        .skip(2 * w as usize)
+                        .map(|c| c.symbol())
+                        .collect::<String>();
+                    let shift = if ascii { "Shift+" } else { "⇧" };
+                    assert!(
+                        strip.contains(&format!("{shift}1 {desk}"))
+                            && strip.contains(&format!("{shift}2 {inbox}")),
+                        "{strip}"
+                    );
+                    let dots = if ascii { "..." } else { "…" };
+                    assert!(
+                        !strip.contains(&restart[..4])
+                            || strip.trim_end().ends_with(&format!("{restart}{dots}")),
+                        "{strip}"
+                    );
+                    let p = &mut app.roster.pult;
+                    p.stage.status = "Notice · ".repeat(40);
+                    let text = frame(p, &r, w, t, l);
+                    let last = text.lines().last().unwrap();
+                    assert_eq!(
+                        p.stage.rail_height as usize + 1,
+                        text.lines().count(),
+                        "{text}"
+                    );
+                    assert_eq!(last.matches("Ctrl+]").count(), usize::from(agent), "{text}");
+                    assert!(last.trim_end().ends_with("Notice"), "{last}");
+                    let clipped = panels::clip_status(&"界".repeat(150), w.into(), ascii);
+                    assert!(
+                        clipped.ends_with(dots)
+                            && unicode_width::UnicodeWidthStr::width(clipped.as_str())
+                                <= w as usize
+                    );
+                }
+            }
+        }
     }
 }

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W9-HST-WIR-SEC title="Multiplexed binary remote terminal stream wire protocol">
+    <p><W9-HST-WIR-SEC-RULE fact="true" status="spec/plan">Covers the versioned, typed framing invariants, `vibe-wire` JTD-bounded JSON control payloads, input-ACK and stream-end verdict encodings, and bounded per-stream and per-connection flow control for remote terminal streams. The binary header layout, frame kind identifiers, and opcode table are defined in vibevm's `vibe-wire` protocol specification; a version mismatch routes to `W9-HST-SUP-003`, never to a guess.</W9-HST-WIR-SEC-RULE></p>
+    <W9-HST-WIR-001 title="Versioned typed terminal stream framing invariants, bounded `vibe-wire` JSON payloads, and input-ACK / end-verdict rules" kind="req" key="W9-HST-WIR-001">
+      <p><W9-HST-WIR-001-RULE fact="true" status="spec/plan">Every remote terminal stream frame MUST use versioned, typed framing carrying stream kind, protocol version, typed opcode, flags (distinguishing synthetic terminal query replies on input frames), stream ID, monotonic sequence number, and payload slice, using the binary header layout, frame kind identifiers, and opcode table defined by vibevm's `vibe-wire` protocol specification. Decoding MUST strictly reject any truncated header, wrong stream kind, unsupported protocol version, or unknown opcode without guessing, and any protocol version mismatch MUST route to `W9-HST-SUP-003`, NEVER to a guess. Any in-place stream-ID inspection or rewriting MUST validate frame length, stream kind, and version before reading or updating the stream ID. JSON control payloads MUST be UTF-8 encoded, MUST follow vibevm's JTD and codegen pattern in `vibe-wire`, and MUST be strictly bounded on decode (byte size, token count, and nesting depth), rejecting malformed or out-of-bounds payloads. Input-ACK payloads MUST distinguish applied, delivery-unknown (upon which the client MUST NEVER resend the input), and resend (host requests ordered replay after sequence). Stream-end verdicts MUST decode strictly to exited ONLY on exact exited proof, defaulting every other or absent value to unverifiable.</W9-HST-WIR-001-RULE></p>
+      <W9-HST-WIR-001-S1 title="Round-trip a valid versioned typed frame and strictly reject truncated, wrong-kind, bad-version, or unknown-opcode frames" kind="scenario" key="W9-HST-WIR-001-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Encode a versioned typed input frame with stream ID `42`, a monotonic 64-bit sequence number `4201`, query-reply flag set, and UTF-8 payload `'ok'`, rewrite stream ID in place to `99`, and decode; (b) decode a truncated header, a frame with wrong stream kind, a frame with an unsupported protocol version, and a frame with an unknown opcode.</item>
+          <item>**THEN** (a) Decodes cleanly with stream ID `99`, exact sequence number `4201`, query-reply flag, and payload `'ok'`; (b) all four invalid frames are strictly rejected without guessing, and version mismatch routes to `W9-HST-SUP-003`.</item>
+        </list>
+      </W9-HST-WIR-001-S1>
+      <W9-HST-WIR-001-S2 title="Enforce bounded `vibe-wire` JSON decode limits and safe input-ACK and stream-end verdict decoding" kind="scenario" key="W9-HST-WIR-001-S2">
+        <list ordered="false">
+          <item>**WHEN** (a) Decode JSON control payloads exceeding the configured byte-size bound, exceeding the nesting-depth bound, or containing malformed JSON; (b) encode/decode applied, delivery-unknown, and resend input-ACK payloads; (c) decode stream-end verdicts exited, unknown, and absent.</item>
+          <item>**THEN** (a) All three invalid JSON payloads are rejected; (b) all three input-ACK kinds round-trip faithfully, delivery-unknown never causes the client to resend input, and resend requests ordered replay after the acknowledged sequence; (c) exited returns exited while unknown and absent return unverifiable.</item>
+        </list>
+      </W9-HST-WIR-001-S2>
+    </W9-HST-WIR-001>
+    <W9-HST-WIR-002 title="Bounded per-stream and per-connection chunking, flow-control windows, cadence modes, and stream capacity errors" kind="req" key="W9-HST-WIR-002">
+      <p><W9-HST-WIR-002-RULE fact="true" status="spec/plan">The multiplexed terminal stream wire contract MUST bound framing, credit windows, and concurrency per stream and per connection to prevent memory exhaustion across large paired sessions: individual stream output chunks MUST stay within the configured chunk bound while preserving UTF-8 character boundaries and strictly increasing high-water sequence numbers, and host output batches MUST remain bounded. Flow-control ACK windows and pending queues MUST remain strictly bounded per stream and per connection, and output cadence modes (focused and background) MUST stay byte-exact while allowing longer coalescing for unfocused panes. Post-gap recovery snapshots MUST replace stale client history as a full reset rather than splicing over gaps. Each connection MUST cap concurrent active streams and pending PTY waits, and MUST refuse any excess stream with a typed recoverable stream-limit capacity refusal.</W9-HST-WIR-002-RULE></p>
+      <W9-HST-WIR-002-S1 title="Chunk large multibyte terminal output within the configured chunk bound with strictly increasing sequences" kind="scenario" key="W9-HST-WIR-002-S1">
+        <list ordered="false">
+          <item>**WHEN** A large terminal output UTF-8 string exceeding the configured output chunk bound contains 4-byte UTF-8 emoji and 3-byte CJK scalar values straddling chunk boundaries, with high-water sequence `999999`.</item>
+          <item>**THEN** Every emitted chunk stays within the configured byte bound without splitting any UTF-8 scalar value, reassembling all chunks reproduces the exact UTF-8 byte sequence of the input, and chunk sequence numbers are strictly increasing and end at `999999`.</item>
+        </list>
+      </W9-HST-WIR-002-S1>
+      <W9-HST-WIR-002-S2 title="Signal recoverable capacity rejection when a connection exceeds its active stream limit" kind="scenario" key="W9-HST-WIR-002-S2">
+        <list ordered="false">
+          <item>**WHEN** A paired connection is already at its configured active-stream limit when an additional stream attempts to subscribe, and the host returns a typed stream-limit capacity refusal followed by stream end.</item>
+          <item>**THEN** The client recognizes the typed capacity refusal, marks the stream as capacity-rejected rather than permanently failed, and signals recoverable close with backoff retry.</item>
+        </list>
+      </W9-HST-WIR-002-S2>
+    </W9-HST-WIR-002>
+  </W9-HST-WIR-SEC>
+</spec>

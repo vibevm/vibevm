@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-JRN-SEC title="Versioned SQLite structured chat journal store">
+    <p><W5-JRN-SEC-RULE fact="true" status="spec/plan">Host-local SQLite persistence of structured chat sessions, durable rows, context epochs, command receipts, queued messages, projections, and off-thread WAL checkpointing.</W5-JRN-SEC-RULE></p>
+    <W5-JRN-001 title="Versioned WAL journal database open, forward migration, and read-only guard for ahead schemas" kind="req" key="W5-JRN-001">
+      <p><W5-JRN-001-RULE fact="true" status="spec/plan">The structured chat journal persists session records, durable journal rows, context epochs, command receipts, queued messages, edit leases, attachment claims, outcome projections, retired claim keys, and tab order in a host-local SQLite database starting at schema version 1. Before applying any persistent pragma or DDL, open inspects `user_version`: a database stamped higher than the current schema version (higher than 1 on schema version 1) opens strictly read-only without mutating pragmas or schema; any unsupported older non-zero schema version (a non-zero `user_version` below the minimum supported schema version, including negative values) is refused with a typed unsupported-schema error; a new database (version 0) or a supported version configures `auto_vacuum = INCREMENTAL` prior to table creation on new databases (so background deletion sweeps can reclaim freed pages in bounded steps), `journal_mode = WAL`, `foreign_keys = ON`, `synchronous = NORMAL`, `checkpoint_fullfsync = ON`, `busy_timeout = 5000`, and `journal_size_limit = 128 MiB`, applies schema creation/migration inside a single synchronous `BEGIN IMMEDIATE` transaction, ensures additive tables and indexes, and hardens database file permissions.</W5-JRN-001-RULE></p>
+      <W5-JRN-001-S1 title="Initialize schema-version-1 incremental-vacuum WAL journal, preserve ahead-version database read-only, and refuse unsupported older versions" kind="scenario" key="W5-JRN-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Initialize a new chat journal database, write a session record and state row, reopen it, separately open a database stamped `user_version = 2`, and separately open a database stamped with an unsupported older non-zero schema version (`user_version = -1`, below schema version `1`).</item>
+          <item>**THEN** The new database stamps `user_version = 1`, reports `auto_vacuum = 2` (INCREMENTAL), passes `PRAGMA integrity_check`, and retains its rows on reopen; the `user_version = 2` database opens strictly read-only without altering `user_version` or WAL pragmas; the unsupported older non-zero schema version is refused with a typed unsupported-schema error without mutating the database.</item>
+        </list>
+      </W5-JRN-001-S1>
+    </W5-JRN-001>
+    <W5-JRN-002 title="Byte-for-byte preservation of unreadable records, truncated-prefix replay stop, and typed open refusals" kind="req" key="W5-JRN-002">
+      <p><W5-JRN-002-RULE fact="true" status="spec/plan">Stored JSON session records and journal rows that are corrupt or unrecognized are preserved byte-for-byte without crashing database open or profile import. Cursor-based journal replay counts page limits in logical sequences (never physical compacted contributions), traverses prefix rows before compacted outcome groups, stops immediately at the first unreadable row in a prefix, and returns the last readable sequence boundary, never serving a partial tail past an unreadable row. When opening or reading a journal fails, the host maps storage errors into a typed journal-unreadable refusal distinguishing disk-full errors (`ENOSPC` or SQLite error `13`, instructing the user to free disk space), corrupt/malformed database errors (SQLite error `11`), and transient busy/unavailable errors.</W5-JRN-002-RULE></p>
+      <W5-JRN-002-S1 title="Classify disk-full vs corrupt journal failures and preserve unreadable record bytes" kind="scenario" key="W5-JRN-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Import a journal containing an unreadable session record `'unreadable opaque record'`, then evaluate open refusals for SQLite error `13` (`database or disk is full`), `ENOSPC`, SQLite error `11` (`database disk image is malformed`), and a transient busy error.</item>
+          <item>**THEN** The opaque record survives byte-for-byte in the session records store; the four open failures map to typed journal-unreadable refusals with reasons disk-full, disk-full, corrupt, and unavailable respectively, and retry notices for disk-full retain the free-disk-space instruction.</item>
+        </list>
+      </W5-JRN-002-S1>
+    </W5-JRN-002>
+    <W5-JRN-003 title="Off-thread WAL checkpoint worker supervision and graceful shutdown" kind="req" key="W5-JRN-003">
+      <p><W5-JRN-003-RULE fact="true" status="spec/plan">Journal WAL checkpointing executes in a dedicated off-thread worker so large WAL flushes do not block interactive session writes. When a checkpoint worker exits unexpectedly, the checkpoint owner automatically spawns a replacement worker after its restart delay and resumes checkpointing subsequent commits. When a worker idles out and begins retiring while a replacement worker starts for new commits, closing the checkpoint owner waits until both the active worker and every retiring idle worker have exited before resolving close.</W5-JRN-003-RULE></p>
+      <W5-JRN-003-S1 title="Recover from terminated checkpoint worker and wait for retiring idle worker on close" kind="scenario" key="W5-JRN-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Commit &gt;1000 WAL frames to trigger checkpointing, terminate the first checkpoint worker, commit a second batch, and separately let an idle worker enter retirement while a replacement starts before calling close.</item>
+          <item>**THEN** A second worker spawns automatically and checkpoints the second WAL batch (`checkpointed == log`); close does not resolve until both the active replacement and the retiring idle worker exit.</item>
+        </list>
+      </W5-JRN-003-S1>
+    </W5-JRN-003>
+    <W5-JRN-004 title="Prompt, block, preview, and outline projection bounds" kind="req" key="W5-JRN-004">
+      <p><W5-JRN-004-RULE fact="true" status="spec/plan">User message payloads submitted to the journal are strictly bounded to user role, `1` to `64` blocks (text or image blocks specifying exactly one of path or URL, max 4096 chars), optional `1` to `16` skill references, and total serialized block size at most `256 KiB` UTF-8. Compact instructions are likewise bounded to `256 KiB` UTF-8; inline journal preview items are bounded to `96 KiB`; prompt option lists are capped at `64` options and grouped question cards at `4` questions. Cached conversation outline projections are stamped with current outline cache version `3`; cached entries carrying any older or obsolete cache version (below `3`) are automatically rebuilt deterministically from journal state and persisted back to the outline cache at version `3`.</W5-JRN-004-RULE></p>
+      <W5-JRN-004-S1 title="Reject oversized or invalid send payloads and rebuild stale cached conversation outline" kind="scenario" key="W5-JRN-004-S1">
+        <list ordered="false">
+          <item>**WHEN** Validate a send body with `65` blocks or `&gt;256 KiB` serialized UTF-8 blocks, and read a conversation outline whose cached entry has an outdated cache version (`2`, below current cache version `3`).</item>
+          <item>**THEN** The send validator rejects the oversized/excess-block payload before submission; the outline reader rebuilds the current outline from journal state and updates the cache to version `3` so the subsequent read hits cache.</item>
+        </list>
+      </W5-JRN-004-S1>
+    </W5-JRN-004>
+  </W5-JRN-SEC>
+</spec>

@@ -119,14 +119,14 @@ pub struct DividerHit { pub rect: Rect }
 struct Drag { hit: Divider, original: View }
 #[rustfmt::skip]
 pub struct Layout {
-    pub dividers: Vec<DividerHit>, drag: Option<Drag>, pub toggle: Rect,
+    pub dividers: Vec<DividerHit>, drag: Option<Drag>, pub toggle: Rect, pub framed: bool,
     pub view: View, pub area: Rect, pub rail: bool, pub recent: Vec<SetMember>,
     undo: VecDeque<View>, redo: Vec<View>,
 }
 #[rustfmt::skip]
 impl Default for Layout {
     fn default() -> Self {
-        Self { dividers: vec![], drag: None, toggle: Rect::default(), view: View::default(),
+        Self { dividers: vec![], drag: None, toggle: Rect::default(), framed: false, view: View::default(),
             area: Rect::default(), rail: true, recent: vec![], undo: VecDeque::new(), redo: vec![] }
     }
 }
@@ -193,7 +193,17 @@ impl Layout {
         if g.panes.is_empty() { return vec![(self.view.focus, self.area)]; }
         g.panes.into_iter().map(|(i, r)| (i, rect(r))).collect()
     }
-    pub fn geometry(&self) -> Vec<(SlotId, Rect)> { self.cells(self.projection()) }
+    pub fn geometry(&self) -> Vec<(SlotId, Rect)> {
+        let mut cells = self.cells(self.projection());
+        if self.framed {
+            for (_, r) in &mut cells {
+                r.x = r.x.saturating_add(2);
+                r.width = r.width.saturating_sub(4);
+                r.height = r.height.saturating_sub(1);
+            }
+        }
+        cells
+    }
     pub fn render_cells(&mut self) -> Vec<(SlotId, Rect)> {
         let g = self.projection();
         self.dividers = g.dividers.iter().map(|d| DividerHit { rect: rect(d.bounds) }).collect();

@@ -1,0 +1,425 @@
+#![deny(unsafe_code)]
+use super::{
+    settings_agents_pages::{
+        self as pages,
+        Field::{self, *},
+    },
+    state::PrefsApp,
+};
+use crate::commands::{
+    tg_i18n::UiLang,
+    tree::tui::ui::{DangerModalState, DangerOutcome},
+    workspace_tui::agents_stage::settings::Settings,
+};
+use rat_salsa::Control;
+use ratatui_crossterm::crossterm::event::{Event, KeyCode as K, KeyEventKind};
+use std::collections::BTreeMap;
+
+pub(super) struct Host {
+    pub icon: &'static str,
+    pub name: &'static str,
+    pub kind: &'static str,
+    pub status: &'static str,
+    pub count: &'static str,
+    pub path: &'static str,
+    pub address: &'static str,
+    pub key: &'static str,
+    pub fingerprint: Option<[&'static str; 2]>,
+    pub trusted: bool,
+}
+#[derive(Default)]
+pub(crate) struct AgentsPagesState {
+    pub(super) draft: Settings,
+    pub(super) default_shell: String,
+    saved: Settings,
+    pub(super) selected: [usize; 9],
+    pub(super) offset: [usize; 9],
+    pub(super) edit: Option<String>,
+    pub(super) hosts: Vec<Host>,
+    pub(super) host_index: usize,
+    pub(super) local_shells: bool,
+    pub(super) host_confirm: Option<DangerModalState>,
+    pub(super) usage: Option<[usize; 3]>,
+    pub(super) awake_by: Option<String>,
+    pub(super) reset_confirm: Option<DangerModalState>,
+    // The stage only stores provider IDs; never invent agent names or dates.
+    pub(super) details: BTreeMap<String, (String, String)>,
+    pub(super) dirty: usize,
+    commit: bool,
+    revoke: bool,
+    pub(super) layer_info: bool,
+}
+const SCROLL: &[usize] = &[5000, 10000, 25000, 50000];
+fn step(value: usize, choices: &[usize], back: bool) -> usize {
+    let i = choices.iter().position(|v| *v == value).unwrap_or(0);
+    choices[(i + if back { choices.len() - 1 } else { 1 }) % choices.len()]
+}
+#[derive(PartialEq)]
+pub(super) enum Value {
+    Toggle(bool),
+    Drop(String),
+    Radio(usize, Vec<&'static str>),
+    Segments(usize),
+    Text(String),
+    Action,
+}
+impl Field {
+    pub(super) fn value(self, s: &Settings, l: UiLang) -> Value {
+        use Value::*;
+        match self {
+            Launch(i) => Toggle(s.launch[i].1),
+            Bell => Toggle(s.bell),
+            Wrap => Toggle(s.wrap),
+            Shell => Drop(if s.shell.is_empty() {
+                l.tr("default", "по умолчанию").into()
+            } else {
+                s.shell.clone()
+            }),
+            Args => Text(s.args.clone()),
+            Scroll => Segments(s.scrollback),
+            Speed => Drop(format!(
+                "{} {}",
+                s.speed,
+                l.tr("lines per notch", "строки за щелчок")
+            )),
+            Cursor => Radio(
+                match s.appearance.cursor {
+                    5 | 6 => 1,
+                    3 | 4 => 2,
+                    _ => 0,
+                },
+                vec![
+                    l.tr("block", "блок"),
+                    l.tr("bar", "черта"),
+                    l.tr("underline", "подчёркивание"),
+                ],
+            ),
+            Blink => Toggle(s.appearance.blink),
+            Copy => Toggle(s.copy_on_select),
+            Separators => Text(s.separators.clone()),
+            Guard => Toggle(s.guard),
+            History => Toggle(s.history),
+            Threshold => Drop(format!("{} {}", s.threshold / 1024, l.tr("KB", "КБ"))),
+            Ring => Drop(format!("{} {}", s.ring, l.tr("entries", "записей"))),
+            Click => Drop(
+                [
+                    l.tr("action menu", "меню действий"),
+                    l.tr("open", "открыть"),
+                    l.tr("ignore", "ничего"),
+                ][s.click.min(2)]
+                .into(),
+            ),
+            Preview => Toggle(s.load_link_preview),
+            Policy => Radio(
+                s.policy.min(2),
+                vec![
+                    l.tr("ask", "спрашивать"),
+                    l.tr("allow", "разрешать"),
+                    l.tr("deny", "запрещать"),
+                ],
+            ),
+            Reset => Action,
+            Trim => Toggle(s.trim),
+            Right => Toggle(s.right),
+            Middle => Toggle(s.middle),
+            Limit => Text(s.limit().count.to_string()),
+            Awake => Radio(
+                2 - s.awake.min(2),
+                vec![
+                    l.tr("prevent sleep", "не давать уснуть"),
+                    l.tr("only while agents work", "только пока работают агенты"),
+                    l.tr("allow sleep", "не мешать"),
+                ],
+            ),
+            Screen => Toggle(s.screen),
+            Follow => Toggle(s.follow),
+            Plain => Toggle(s.plain_links),
+            Windows => Text(s.windows.clone()),
+            Powershell => Text(s.powershell.clone()),
+        }
+    }
+    fn change(self, s: &mut Settings, back: bool) {
+        match self {
+            Launch(i) if s.launch[i].0 != "shell" => s.launch[i].1 ^= true,
+            Bell => s.bell ^= true,
+            Wrap => s.wrap ^= true,
+            Scroll => s.scrollback = step(s.scrollback, SCROLL, back),
+            Speed => s.speed = step(s.speed, &[1, 3, 6], back),
+            Cursor => {
+                s.appearance.cursor = step(s.appearance.cursor as usize, &[2, 6, 4], back) as u16
+            }
+            Blink => s.appearance.blink ^= true,
+            Copy => s.copy_on_select ^= true,
+            Guard => s.guard ^= true,
+            History => s.history ^= true,
+            Threshold => s.threshold = step(s.threshold, &[8192, 16384, 32768, 65536], back),
+            Ring => s.ring = step(s.ring, &[10, 25, 50, 100], back),
+            Click => s.click = step(s.click, &[0, 1, 2], back),
+            Preview => s.load_link_preview ^= true,
+            Policy => s.policy = step(s.policy, &[0, 1, 2], back),
+            Trim => s.trim ^= true,
+            Right => s.right ^= true,
+            Middle => s.middle ^= true,
+            Awake => s.awake = step(s.awake, &[2, 1, 0], back),
+            Screen => s.screen ^= true,
+            Follow => s.follow ^= true,
+            Plain => s.plain_links ^= true,
+            Limit if s.limit().editable => {
+                s.limit = if back {
+                    s.limit.saturating_sub(1)
+                } else {
+                    s.limit.saturating_add(1)
+                }
+                .clamp(16, 1024)
+            }
+            _ => {}
+        }
+    }
+    fn assign(self, s: &mut Settings, text: String) -> bool {
+        match self {
+            Shell => s.shell = text,
+            Args => s.args = text,
+            Separators => s.separators = text,
+            Windows => s.windows = text,
+            Powershell => s.powershell = text,
+            Scroll | Limit => {
+                let Ok(n) = text.parse::<usize>() else {
+                    return false;
+                };
+                if self == Limit && (16..=1024).contains(&n) && s.limit().editable {
+                    s.limit = n
+                } else if self == Scroll && (1..=100000).contains(&n) {
+                    s.scrollback = n
+                } else {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+}
+impl AgentsPagesState {
+    pub(crate) fn sync(&mut self, live: &Settings) {
+        self.default_shell = std::env::var("SHELL").unwrap_or_default();
+        if self.dirty == 0 && self.reset_confirm.is_none() && self.edit.is_none() {
+            self.saved = live.clone();
+            self.discard();
+        }
+    }
+    pub(super) fn discard(&mut self) {
+        self.draft = self.saved.clone();
+        self.dirty = 0;
+        self.edit = None;
+    }
+    pub(super) fn save(&mut self) {
+        if self.dirty > 0 {
+            self.saved = self.draft.clone();
+            self.commit = true;
+            self.dirty = 0;
+        }
+    }
+    pub(crate) fn flush(&mut self, live: &mut Settings) {
+        if std::mem::take(&mut self.revoke) {
+            live.grants.retain(|g| !self.saved.grants.contains(g));
+            self.saved.grants = live.grants.clone();
+            self.draft.grants = live.grants.clone();
+            self.recount();
+        }
+        if std::mem::take(&mut self.commit) {
+            self.draft.grants = live.grants.clone();
+            self.draft.effective = live.effective;
+            *live = self.draft.clone();
+            self.saved = self.draft.clone();
+        }
+    }
+    fn recount(&mut self) {
+        let mut seen = Vec::new();
+        for i in 0..9 {
+            for row in pages::rows(i, UiLang::En, &self.draft) {
+                let f = row.field;
+                if !seen.contains(&f)
+                    && f.value(&self.draft, UiLang::En) != f.value(&self.saved, UiLang::En)
+                {
+                    seen.push(f)
+                }
+            }
+        }
+        self.dirty = seen.len() + usize::from(self.draft.grants != self.saved.grants);
+    }
+}
+impl PrefsApp {
+    pub(super) fn agent_page(&self) -> Option<usize> {
+        pages::index(self.open_page.as_deref()?)
+    }
+    pub(super) fn agent_captures(&self) -> bool {
+        self.agents.edit.is_some()
+            || self.agents.reset_confirm.is_some()
+            || self.agents.host_confirm.is_some()
+    }
+    pub(super) fn agent_input(&mut self, event: &Event) -> Option<Control<super::AppEvent>> {
+        let Event::Key(k) = event else { return None };
+        let page = self.agent_page()?;
+        if k.kind != KeyEventKind::Press {
+            return Some(Control::Unchanged);
+        }
+        let a = &mut self.agents;
+        if let Some(m) = &mut a.host_confirm {
+            match m.handle_key(*k) {
+                DangerOutcome::Cancelled => a.host_confirm = None,
+                DangerOutcome::Confirmed => {
+                    if let Some(host) = a.hosts.get_mut(a.host_index) {
+                        host.trusted = true;
+                    }
+                    a.host_confirm = None;
+                }
+                _ => {}
+            }
+            return Some(Control::Changed);
+        }
+        if let Some(m) = &mut a.reset_confirm {
+            match m.handle_key(*k) {
+                DangerOutcome::Cancelled => a.reset_confirm = None,
+                DangerOutcome::Confirmed => {
+                    a.reset_confirm = None;
+                    a.draft.grants.clear();
+                    a.details.clear();
+                    a.revoke = true;
+                    a.recount()
+                }
+                _ => {}
+            }
+            return Some(Control::Changed);
+        }
+        let rows = pages::rows(page, self.lang, &a.draft);
+        let last = rows.len().saturating_sub(1);
+        let i = a.selected[page].min(last);
+        let f = rows.get(i)?.field;
+        if let Some(text) = &mut a.edit {
+            match k.code {
+                K::Esc => a.edit = None,
+                K::Enter => {
+                    if f.assign(&mut a.draft, text.clone()) {
+                        a.edit = None;
+                        self.flash = None;
+                        a.recount()
+                    } else {
+                        self.flash = Some(
+                            self.lang
+                                .tr("Number outside bounds", "Число вне диапазона")
+                                .into(),
+                        )
+                    }
+                }
+                K::Backspace => {
+                    text.pop();
+                }
+                K::Char(c) if !c.is_control() && text.len() < 1024 => text.push(c),
+                _ => {}
+            }
+            return Some(Control::Changed);
+        }
+        self.flash = None;
+        match k.code {
+            K::F(1 | 7) | K::Char('/') => self.open_search(),
+            K::F(2) | K::Char('a') => a.save(),
+            K::F(3) | K::Char('r') => a.discard(),
+            K::F(5) | K::Char('l') => a.layer_info ^= true,
+            K::F(10) | K::Char('q') => return Some(self.request_leave(true)),
+            K::Tab | K::BackTab => self.form_focused = !self.form_focused,
+            K::Up | K::Down if !self.form_focused && a.dirty > 0 => {
+                return Some(self.request_leave(false));
+            }
+            _ if !self.form_focused => return None,
+            K::Esc if page == 8 && a.local_shells => a.local_shells = false,
+            K::Esc => return Some(self.request_leave(false)),
+            code if page == 8 && !a.local_shells => {
+                let last = a.hosts.len().saturating_sub(1);
+                match code {
+                    K::Down => a.host_index = (a.host_index + 1).min(last),
+                    K::Up => a.host_index = a.host_index.saturating_sub(1),
+                    K::Home | K::PageUp => a.host_index = 0,
+                    K::End | K::PageDown => a.host_index = last,
+                    K::Enter if a.host_index == 0 => a.local_shells = true,
+                    K::Enter | K::Char('p' | 'P' | 'п' | 'П') => {
+                        if let Some(host) = a.hosts.get(a.host_index)
+                            && !host.trusted
+                            && host.fingerprint.is_some()
+                        {
+                            a.host_confirm = Some(DangerModalState::new())
+                        }
+                    }
+                    K::Char('n' | 'N') | K::Delete => {
+                        self.flash = Some(
+                            self.lang
+                                .tr(
+                                    "Host management unavailable",
+                                    "Управление хостами недоступно",
+                                )
+                                .into(),
+                        )
+                    }
+                    _ => return None,
+                }
+            }
+            K::Down => a.selected[page] = (i + 1).min(last),
+            K::Up => a.selected[page] = i.saturating_sub(1),
+            K::PageDown => a.selected[page] = (i + 7).min(last),
+            K::PageUp => a.selected[page] = i.saturating_sub(7),
+            K::Home => a.selected[page] = 0,
+            K::End => a.selected[page] = last,
+            K::Char('x') if f != Reset => {
+                let defaults = Settings::default();
+                if let Launch(n) = f {
+                    if a.draft.launch[n].0 != "shell" {
+                        a.draft.launch[n].1 = true
+                    }
+                } else {
+                    let target = f.value(&defaults, self.lang);
+                    match target {
+                        Value::Text(ref t) if f != Limit => {
+                            f.assign(&mut a.draft, t.clone());
+                        }
+                        _ if f == Limit && a.draft.limit().editable => {
+                            a.draft.limit = defaults.limit
+                        }
+                        _ if f == Shell => a.draft.shell.clear(),
+                        _ => {
+                            for _ in 0..4 {
+                                if f.value(&a.draft, self.lang) == target {
+                                    break;
+                                }
+                                f.change(&mut a.draft, false)
+                            }
+                        }
+                    }
+                }
+                a.recount()
+            }
+            K::Enter | K::Char(' ') | K::Left | K::Right => {
+                let enter = matches!(k.code, K::Enter | K::Char(' '));
+                match f {
+                    Reset if k.code == K::Enter && !a.draft.grants.is_empty() => {
+                        a.reset_confirm = Some(DangerModalState::new())
+                    }
+                    Shell if enter => a.edit = Some(a.draft.shell.clone()),
+                    Scroll if enter => a.edit = Some(String::new()),
+                    Limit if enter && a.draft.limit().editable => a.edit = Some(String::new()),
+                    _ => {
+                        if let Value::Text(t) = f.value(&a.draft, self.lang)
+                            && enter
+                            && f != Limit
+                        {
+                            a.edit = Some(t)
+                        } else {
+                            f.change(&mut a.draft, k.code == K::Left)
+                        }
+                    }
+                }
+                a.recount()
+            }
+            _ => return None,
+        }
+        Some(Control::Changed)
+    }
+}

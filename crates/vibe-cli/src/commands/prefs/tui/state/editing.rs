@@ -15,7 +15,8 @@ pub(super) fn language(prefs: &ResolvedPrefs) -> UiLang {
 }
 impl PrefsApp {
     pub(crate) fn captures_keys(&self) -> bool {
-        self.dialog.is_some()
+        self.agent_captures()
+            || self.dialog.is_some()
             || self.search.is_some()
             || self.lint.is_some()
             || (self.form_focused
@@ -26,7 +27,7 @@ impl PrefsApp {
                 }))
     }
     pub(crate) fn has_unsaved_changes(&self) -> bool {
-        self.form.as_ref().is_some_and(|f| f.is_modified())
+        self.agents.dirty > 0 || self.form.as_ref().is_some_and(|f| f.is_modified())
     }
     pub(crate) fn mouse_unsaved_choice(&mut self, choice: usize) -> bool {
         if let Some((_, i)) = &mut self.dialog
@@ -206,7 +207,11 @@ impl PrefsApp {
                 if i == 0 && !self.save() {
                     return Control::Changed;
                 }
+                if i == 0 {
+                    self.agents.save();
+                }
                 if i == 1 {
+                    self.agents.discard();
                     if let Some(form) = self.form.as_mut() {
                         form.reset(&self.prefs);
                     }

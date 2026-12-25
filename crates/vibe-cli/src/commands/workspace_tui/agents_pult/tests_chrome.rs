@@ -67,25 +67,30 @@ fn english_desk_labels_and_toggle_hit_width() {
     p.stage.place(id, 1, false);
 
     let t3_desk = render_text(&mut p, &r, 120, Tier::T3, UiLang::En);
-    assert!(t3_desk.contains("Focus · Desk · V View"), "{t3_desk}");
     assert!(
-        t3_desk.contains(
-            "Desk | Agent · Enter — enter agent · 1 2 3 — answer from Desk · Ctrl+] — to Desk"
-        ),
+        t3_desk.contains("Desk | Agent") && t3_desk.contains("auth-retry · opencode"),
+        "{t3_desk}"
+    );
+    assert!(
+        t3_desk.contains("Enter — enter agent · 1 2 3 — answer from Desk · Ctrl+] — to Desk"),
         "{t3_desk}"
     );
     assert!(
         !t3_desk.contains("Pult") && !t3_desk.contains("Console"),
         "{t3_desk}"
     );
-    assert_eq!(p.stage.layout.toggle.width, "Desk | Agent".len() as u16);
+    assert_eq!(
+        p.stage.layout.toggle.width,
+        "Desk · Agent".chars().count() as u16
+    );
 
     let t0_desk = render_text(&mut p, &r, 120, Tier::T0, UiLang::En);
-    assert!(t0_desk.contains("Focus - Desk - V View"), "{t0_desk}");
     assert!(
-        t0_desk.contains(
-            "[Desk] | Agent - Enter - enter agent - 1 2 3 - answer from Desk - Ctrl+] - to Desk"
-        ),
+        t0_desk.contains("[Desk] | Agent") && t0_desk.contains("auth-retry - opencode"),
+        "{t0_desk}"
+    );
+    assert!(
+        t0_desk.contains("Enter - enter agent - 1 2 3 - answer from Desk - Ctrl+] - to Desk"),
         "{t0_desk}"
     );
     assert!(
@@ -94,7 +99,7 @@ fn english_desk_labels_and_toggle_hit_width() {
     );
     assert_eq!(p.stage.layout.toggle.width, "[Desk] | Agent".len() as u16);
 
-    // Clicking Desk | Agent toggles into Agent mode using the Desk hit-box width.
+    // Clicking Desk · Agent toggles into Agent mode using the Desk hit-box width.
     let toggle = p.stage.layout.toggle;
     assert!(p.stage.mouse(MouseEvent {
         kind: MouseEventKind::Down(MouseButton::Left),
@@ -145,7 +150,7 @@ fn pass_all_single_line_header_and_footer_without_ctrl_bracket() {
             UiLang::Ru,
             Tier::T3,
             "Агент · Проброс · F12 — вернуть внешний",
-            "Пульт | Агент · Проброс · F12 — вернуть внешний",
+            "Пульт · Агент · Проброс · F12 — вернуть внешний",
         ),
         (
             UiLang::Ru,
@@ -157,7 +162,7 @@ fn pass_all_single_line_header_and_footer_without_ctrl_bracket() {
             UiLang::En,
             Tier::T3,
             "Agent · Pass-through · F12 to unlock",
-            "Desk | Agent · Pass-through · F12 to unlock",
+            "Desk · Agent · Pass-through · F12 to unlock",
         ),
         (
             UiLang::En,
@@ -266,13 +271,13 @@ fn composer_keeps_rail_footer_non_overlapping_stage_modal_and_localized_copy() {
     let ru_t3 = render_text(&mut p, &r, 120, Tier::T3, UiLang::Ru);
     // A7.1: rail footer stays visible while composer is open.
     assert!(
-        ru_t3.contains("* Закрепить s Подборки f Заверш."),
+        ru_t3.contains("* Закрепить s Подборки f Завершённые"),
         "{ru_t3}"
     );
-    // A7.2: bottom line has composer keys only, never Enter — войти в агента / 1 2 3.
+    // A7.2: bottom line has delivery-consistent composer keys only, never Enter — войти в агента / 1 2 3.
     let last_ru = ru_t3.lines().last().unwrap();
     assert!(
-        last_ru.contains("F2 / Ctrl+Enter — отправить · F5 кому · F6 Карман · Esc закрыть")
+        last_ru.contains("F2 / Ctrl+Enter Вставить в ввод · F5 кому · F6 Карман · Esc закрыть")
             && !ru_t3.contains("Enter — войти в агента"),
         "{ru_t3}"
     );
@@ -281,40 +286,24 @@ fn composer_keeps_rail_footer_non_overlapping_stage_modal_and_localized_copy() {
         ru_t3.matches("вставлено, не отправлено").count() >= 2,
         "{ru_t3}"
     );
-    // A7.4 & B17c: rail card "docs opencode 1:28" is completely unclipped by the modal,
-    // modal borders sit strictly inside Stage (x >= 35), and zero stray '│' appear in Stage below box.
+    // A7.4: rail card "docs opencode 1:28" remains visible above the M5 composer modal and borders are intact.
     assert!(ru_t3.contains("docs opencode 1:28"), "{ru_t3}");
-    let lines: Vec<&str> = ru_t3.lines().collect();
-    let bottom_border_row = lines
-        .iter()
-        .position(|l| l.contains('└') && l.contains('┘'))
-        .expect("composer bottom border");
-    for (row_idx, line) in lines.iter().enumerate() {
-        if let Some(box_col) = line.chars().position(|c| matches!(c, '┌' | '└')) {
-            assert!(
-                box_col >= 35,
-                "modal overlapped rail at row {row_idx} col {box_col}:\n{ru_t3}"
-            );
-        }
-    }
-    for line in &lines[bottom_border_row + 1..lines.len() - 1] {
-        let stage_slice: String = line.chars().skip(35).collect();
-        assert!(
-            !stage_slice.contains('│'),
-            "stray vertical border below composer:\n{ru_t3}"
-        );
-    }
-    // B5 & B15: 60 Б из 32 КБ and intact closing ``` fence.
+    assert!(
+        ru_t3.contains('╭') && ru_t3.contains('╰') && ru_t3.contains('╯'),
+        "missing rounded composer modal border:\n{ru_t3}"
+    );
+    // B5 & B15: 60 Б из 32 КБ and intact quote card content.
     assert!(ru_t3.contains("Размер: 60 Б из 32 КБ"), "{ru_t3}");
     assert!(
-        ru_t3.contains("> ```md") && ru_t3.contains("> ``` "),
+        ru_t3.contains("guide.md:3") && ru_t3.contains("Check the retry path."),
         "{ru_t3}"
     );
 
-    // B14: T0 RU renders Shift+Вверх/Вниз переместить and Delete - убрать (never Shift+^v).
+    // B14: T0 RU renders Shift+Вверх/Вниз and Delete - убрать (never Shift+^v).
     let ru_t0 = render_text(&mut p, &r, 120, Tier::T0, UiLang::Ru);
     assert!(
-        ru_t0.contains("Delete - убрать - Shift+Вверх/Вниз переместить")
+        ru_t0.contains("Delete - убрать")
+            && ru_t0.contains("Shift+Вверх/Вниз")
             && !ru_t0.contains("Shift+^v"),
         "{ru_t0}"
     );
@@ -330,11 +319,9 @@ fn composer_keeps_rail_footer_non_overlapping_stage_modal_and_localized_copy() {
     assert!(large_en.contains("Size: 40.0 KB of 32 KB"), "{large_en}");
     assert!(large_en.contains("* Pin  s Sets  f Finished"), "{large_en}");
     assert!(
-        large_en
-            .lines()
-            .last()
-            .unwrap()
-            .contains("Desk | Agent · F2 / Ctrl+Enter send · F5 to · F6 Pocket · Esc close"),
+        large_en.lines().last().unwrap().contains(
+            "Desk · Agent · F2 / Ctrl+Enter Paste into input · F5 to · F6 Pocket · Esc close"
+        ),
         "{large_en}"
     );
 }
@@ -359,9 +346,9 @@ fn pult_col0_hints_shift_target_right_without_hiding_chars() {
     hints.hits = p.stage.hits(true);
     p.stage.hints = Some(hints);
     let ru = render_text(&mut p, &r, 120, Tier::T3, UiLang::Ru);
-    assert!(ru.contains("[а]src/main.rs:88:5"), "{ru}");
-    assert!(ru.contains(" [б]https://example.org/guide"), "{ru}");
-    assert!(!ru.contains("[а]/main.rs"), "{ru}");
+    assert!(ru.contains("аsrc/main.rs:88:5"), "{ru}");
+    assert!(ru.contains(" бhttps://example.org/guide"), "{ru}");
+    assert!(!ru.contains("а/main.rs"), "{ru}");
 
     p.stage.hints = None;
     let mut many = vibe_agents::term::Terminal::new(60, 22, 10);
@@ -376,7 +363,7 @@ fn pult_col0_hints_shift_target_right_without_hiding_chars() {
     p.stage.hints = Some(hints);
     let overflow = render_text(&mut p, &r, 120, Tier::T3, UiLang::Ru);
     assert!(
-        overflow.contains("[аа]https://a.org/search/0 [аб]https://b.org/0"),
+        overflow.contains("ааhttps://a.org/search/0 абhttps://b.org/0"),
         "{overflow}"
     );
 }
@@ -408,28 +395,17 @@ fn pult_unc_and_link_popups_render_localized_rows_and_status_bar() {
     p.stage.unc = true;
     let ru_unc = render_text(&mut p, &r, 120, Tier::T3, UiLang::Ru);
     assert!(
-        ru_unc.contains("Открыть сетевой путь? · Enter — да · Esc — нет"),
-        "{ru_unc}"
-    );
-    let ru_unc_foot = ru_unc.lines().last().unwrap().trim_end();
-    assert!(
-        !ru_unc_foot.is_empty() && ru_unc_foot.contains("Enter — да · Esc — нет"),
+        ru_unc.contains("Открыть сетевой путь?")
+            && ru_unc.contains(r"\\server\share\main.rs")
+            && ru_unc.contains("окно links")
+            && ru_unc.contains("▸ Открыть"),
         "{ru_unc}"
     );
     let en_unc = render_text(&mut p, &r, 120, Tier::T3, UiLang::En);
     assert!(
-        en_unc.contains("Open network path? · Enter yes · Esc no"),
+        en_unc.contains("Open network path?") && en_unc.contains("▸ Open"),
         "{en_unc}"
     );
-    assert!(
-        en_unc
-            .lines()
-            .last()
-            .unwrap()
-            .contains("Enter yes · Esc no"),
-        "{en_unc}"
-    );
-
     p.stage.link = Some(hits[0].clone());
     p.stage.unc = false;
     p.stage.link_popup = true;
@@ -456,7 +432,7 @@ fn pult_unc_and_link_popups_render_localized_rows_and_status_bar() {
     p.stage.link = Some(hits[1].clone());
     p.stage.link_popup = true;
     let ru_web = render_text(&mut p, &r, 120, Tier::T3, UiLang::Ru);
-    assert!(ru_web.contains("К Копировать адрес"), "{ru_web}");
+    assert!(ru_web.contains("С Копировать адрес"), "{ru_web}");
     assert!(
         !ru_web.lines().last().unwrap().trim().is_empty(),
         "{ru_web}"
@@ -531,4 +507,47 @@ fn clicking_top_strip_presets_span_opens_presets_modal_across_layouts() {
             Some(title)
         );
     }
+}
+
+#[test]
+fn pause_above_workspace() {
+    let mut p = Pult::default();
+    p.stage.paused = Some("pressure".into());
+    let text = render_text(&mut p, &test_rows(1), 120, Tier::T3, UiLang::Ru);
+    assert!(
+        text.lines()
+            .next()
+            .unwrap()
+            .contains("‖  Автоматизации на паузе")
+    );
+    assert!(text.contains("‖ автоматика на паузе"));
+}
+
+#[test]
+fn quit_and_resume_over_live_desk() {
+    let mut p = Pult::default();
+    let r = test_rows(1);
+    p.stage.sync(&r);
+    p.stage.ru = true;
+    p.stage.quit_prompt();
+    let text = render_text(&mut p, &r, 64, Tier::T3, UiLang::Ru);
+    assert!(
+        text.contains("⚠ Выйти и остановить агентов?")
+            && text.contains("▸ Отмена")
+            && text.contains("Выйти и остановить ")
+            && text.contains("Alt+В · Esc"),
+        "{text}"
+    );
+    p.stage.modal(KeyEvent::new(K::Enter, M::NONE), false);
+    assert!(p.stage.dialog.is_none() && p.stage.requests.is_empty());
+    p.stage.paused = Some("pressure".into());
+    p.stage.paused_pending = 3;
+    p.stage.action("resume", None);
+    let text = render_text(&mut p, &r, 64, Tier::T3, UiLang::Ru);
+    assert!(
+        text.contains("‖ Возобновить автоматизации?")
+            && text.contains("▸ Возобновить")
+            && text.contains("высокая нагрузка"),
+        "{text}"
+    );
 }

@@ -11,6 +11,9 @@
 //!
 //! Only doc_store performs I/O.
 #![allow(dead_code, reason = "Shared editor integration surface")]
+mod agents_chrome;
+#[allow(unused_imports)]
+pub(crate) use agents_chrome::*;
 pub(crate) mod all_commands;
 pub(crate) mod doc_store;
 pub(crate) mod glyphs;

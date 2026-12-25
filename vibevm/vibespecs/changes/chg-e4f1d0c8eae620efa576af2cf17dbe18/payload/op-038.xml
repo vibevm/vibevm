@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-MED-ATTACH-SEC title="Large Text Attachment Preview">
+    <p><W5-MED-ATTACH-SEC-RULE fact="true" status="spec/plan">Extending vibevm's existing file viewer, provides snapshot-verified lazy chunked reading, seam-aligned UTF-8 decoding, 256-column line wrapping, and virtualized viewport windowing for large text attachments. Full-text copy up to 16 MiB is defined in the cross-view text transfers specification (W3-TXT-013).</W5-MED-ATTACH-SEC-RULE></p>
+    <W5-MED-001 title="Snapshot-verified lazy chunked text reading with seam overlap and NUL rejection" kind="req" key="W5-MED-001">
+      <p><W5-MED-001-RULE fact="true" status="spec/plan">Extending vibevm's existing file viewer, large text attachment previews MUST read lazily in 15352-byte logical blocks (15 KiB minus 8 bytes) with a 1024-byte seam overlap and 3-byte leading lookbehind so neighboring blocks agree on UTF-8 code-point boundaries and LF/CRLF line ownership without loading the whole file. Every chunk response MUST validate a 64-lowercase-hex SHA-256 snapshot digest, integer size within the attachment size cap, valid base64 chunk content matching the exact reported byte count and `min(length, size - offset)`, a consistent end-of-file indicator, and unchanged snapshot digest and size across reads; schema failure MUST fail with a typed unreadable-reply refusal and snapshot or byte mismatch MUST abort with a typed snapshot-mismatch refusal. Decoded slices MUST use fatal UTF-8 decoding and reject any NUL byte with a typed non-text-preview refusal. Disposing the preview MUST immediately abort in-flight chunk reads and clear cached blocks. Full-text 16 MiB copy delegates to the cross-view text transfers specification (W3-TXT-013).</W5-MED-001-RULE></p>
+      <W5-MED-001-S1 title="Snapshot drift mid-read and NUL bytes abort attachment text preview cleanly" kind="scenario" key="W5-MED-001-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Preview opens a 40 KiB UTF-8 text attachment; block 0 returns snapshot digest = 64 `'a'` hex chars and size = 40960, then block 1 returns snapshot digest = 64 `'b'` hex chars; (b) preview opens a 1 KiB file containing a NUL byte (`\0`) at offset 12; (c) caller disposes the preview while block 2 read is in flight.</item>
+          <item>**THEN** (a) Block 1 read returns a typed snapshot-mismatch refusal; (b) block 0 returns a typed non-text-preview refusal; (c) disposal cancels the in-flight read and empties all cached block rows.</item>
+        </list>
+      </W5-MED-001-S1>
+    </W5-MED-001>
+    <W5-MED-002 title="256-column line wrapping preserving trailing newline and bounded viewport eviction" kind="req" key="W5-MED-002">
+      <p><W5-MED-002-RULE fact="true" status="spec/plan">Decoded attachment text blocks MUST normalize CRLF and CR line endings to LF and wrap lines into 256-column segments so a line of exactly 256 columns followed by a newline keeps its trailing newline on the same row instead of creating an extra blank row. Virtualized viewport reads MUST coalesce obsolete pending scroll demands, evict cached blocks outside the active visible window plus 4-row overscan budget, provide bounded virtualized scrolling in character rows for the TUI (and on GUI clients (deferred until the GUI client exists), scale logical scroll height into a bounded physical track up to 7999999 pixels), and preserve anchor position when block row counts become known.</W5-MED-002-RULE></p>
+      <W5-MED-002-S1 title="Full 256-column line retains its newline and 257-column line splits cleanly" kind="scenario" key="W5-MED-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Normalized text consisting of 256 `'a'` characters, a newline `'\n'`, and 257 `'b'` characters.</item>
+          <item>**THEN** Produces exactly three display segments: `[256*'a' + '\n', 256*'b', 'b']`, with no spurious empty row between the first and second lines.</item>
+        </list>
+      </W5-MED-002-S1>
+    </W5-MED-002>
+  </W5-MED-ATTACH-SEC>
+</spec>

@@ -20,7 +20,6 @@ impl Drop for DaemonGuard {
         let _ = self.0.wait();
     }
 }
-
 fn resolve_vibe_bin() -> Result<PathBuf> {
     if let Some(p) = std::env::var_os("VIBE_W3_BIN").map(PathBuf::from)
         && p.is_file()
@@ -50,7 +49,6 @@ fn resolve_vibe_bin() -> Result<PathBuf> {
     }
     anyhow::bail!("could not locate vibe binary via VIBE_W3_BIN or target directory")
 }
-
 fn deliv_req(id: &str, text: String, submit: bool) -> DelivReq {
     let mode = if submit {
         vibe_agents::delivery::DeliveryMode::SubmitNow
@@ -64,14 +62,12 @@ fn deliv_req(id: &str, text: String, submit: bool) -> DelivReq {
         human: true,
     }
 }
-
 fn draft_line(screen: &str) -> Option<String> {
     screen
         .lines()
         .rev()
         .find_map(|l| Some(l.trim_start().strip_prefix("> ")?.trim_end().into()))
 }
-
 fn name_card(a: &mut WorkspaceApp, idx: usize, name: &str, state: State) -> SetMember {
     let r = &mut a.roster.snapshot.rows[idx];
     r.attention_state = state;
@@ -158,7 +154,6 @@ impl Port for LivePtyPort<'_> {
         Ok(())
     }
 }
-
 fn capture_nested_one(
     dir: &Path,
     bin: &Path,
@@ -235,7 +230,6 @@ fn capture_nested_one(
     assert!(p.wait()?.success());
     Ok(())
 }
-
 fn wait_pty_contains(pty: &mut Pty, needle: &str, start: Instant, secs: u64) -> Result<()> {
     while !pty
         .screen()
@@ -250,7 +244,6 @@ fn wait_pty_contains(pty: &mut Pty, needle: &str, start: Instant, secs: u64) -> 
     }
     Ok(())
 }
-
 fn capture_delivery(dir: &Path) -> Result<()> {
     let mut slow_cmd = Command::new("/bin/sh");
     slow_cmd.args([
@@ -312,7 +305,6 @@ fn capture_delivery(dir: &Path) -> Result<()> {
     let _ = cat_pty.stop();
     Ok(())
 }
-
 fn write_delivery_frame(
     dir: &Path,
     locale: &str,
@@ -379,7 +371,6 @@ fn write_delivery_frame(
     fs::write(dir.join(format!("delivery-{locale}-{tier:?}.ansi")), out)?;
     Ok(())
 }
-
 #[test]
 fn w3_live() -> Result<()> {
     let Some(dir) = std::env::var_os("VIBE_W3_LIVE").map(PathBuf::from) else {
@@ -404,7 +395,6 @@ fn w3_live() -> Result<()> {
     assert!(status.success(), "nested child capture failed");
     capture_delivery(&dir)
 }
-
 fn spawn_self_contained_wiring(dir: &Path) -> Result<()> {
     let bin = resolve_vibe_bin()?;
     let tmp = tempfile::tempdir()?;
@@ -468,7 +458,6 @@ while [ ! -f "$HOME/exit" ]; do sleep .05; done
     );
     Ok(())
 }
-
 #[test]
 fn agents_wiring_live() -> Result<()> {
     let Some(dir) = std::env::var_os("VIBE_WIRING_FRAMES").map(PathBuf::from) else {
@@ -585,5 +574,23 @@ fn agents_wiring_live() -> Result<()> {
     launch(&mut app, M::ALT);
     assert!(app.roster.pult.consent.is_none() && app.roster.pult.stage.agent);
     assert_eq!(app.roster.snapshot.rows.len(), 2);
+    Ok(())
+}
+#[test]
+fn real_inbox_frame() -> Result<()> {
+    let Some(dir) = std::env::var_os("VIBE_W3_REAL").map(PathBuf::from) else {
+        return Ok(());
+    };
+    for (locale, lang) in [("ru", UiLang::Ru), ("en", UiLang::En)] {
+        let mut app = WorkspaceApp::new(Screen::Agents, None, std::env::current_dir()?, None, true);
+        app.lang = lang;
+        app.theme = Theme::new(PaletteName::RosePine, Tier::T0);
+        app.roster.last = None;
+        app.roster.refresh();
+        app.roster.inbox_active = true;
+        let rendered = ansi(&frame(&mut app, 120, 36));
+        assert!(rendered.contains("Build checks passed."));
+        fs::write(dir.join(format!("real-agent-{locale}-T0.ansi")), rendered)?;
+    }
     Ok(())
 }

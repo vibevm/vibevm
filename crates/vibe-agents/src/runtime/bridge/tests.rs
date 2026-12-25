@@ -1,6 +1,5 @@
 #![deny(unsafe_code)]
 use super::*;
-
 #[test]
 fn authorization_and_stale_stop() {
     let mut b = Bridge::new("owner", Limit::resolve(None).unwrap()).unwrap();
@@ -30,7 +29,6 @@ fn authorization_and_stale_stop() {
         "2 агента уже завершились"
     );
 }
-
 #[test]
 fn launched_agent_is_confined_to_its_live_pane() {
     use std::sync::{Arc, Mutex};
@@ -56,8 +54,23 @@ fn launched_agent_is_confined_to_its_live_pane() {
         )))))
     };
     let open = json!({"provider":"codex","cwd":std::env::current_dir().unwrap()});
-    let own = b.launch(&open).unwrap()["id"].clone();
-    let other = b.launch(&open).unwrap()["id"].clone();
+    let call = |b: &mut Bridge, method, params| b.handle(&owner_req(method, params)).unwrap();
+    let pause = call(&mut b, "automation.pause", json!({}));
+    assert_eq!(pause["paused"], "manual");
+    let auto = json!({"provider":"codex","cwd":open["cwd"],"automated":true});
+    for _ in 0..3 {
+        assert_eq!(call(&mut b, "pty.open", auto.clone())["skipped"], true);
+    }
+    assert!(b.live.is_empty());
+    let own = call(&mut b, "pty.open", open.clone())["id"].clone();
+    assert_eq!(call(&mut b, "service.health", json!({}))["pending"], 3);
+    assert_eq!(b.live.len(), 1);
+    assert_eq!(call(&mut b, "automation.resume", json!({}))["pending"], 0);
+    assert_eq!(call(&mut b, "service.health", json!({}))["pending"], 0);
+    assert_eq!(b.live.len(), 1);
+    let other = b.launch(&auto).unwrap()["id"].clone();
+    b.update_power();
+    assert_eq!(b.awake.handle_count(), 1);
     let token = b.live[own.as_str().unwrap()].token.clone();
     let request = |method: &str, id: &Value| {
         serde_json::from_value(json!({
@@ -66,14 +79,15 @@ fn launched_agent_is_confined_to_its_live_pane() {
         }))
         .unwrap()
     };
-    for method in "service.shutdown service.handover automation.resume pty.terminate \
+    for method in
+        "service.shutdown service.handover automation.pause automation.resume pty.terminate \
         vibe.limit.set power.reconcile pty.paste pty.restart terminal.park pty.wake pty.ack \
         pty.image pairing.admin pty.open pty.roster service.health pty.osc52.poll \
         pty.osc52.decide delivery.send delivery.observe delivery.queue.list \
         delivery.queue.edit delivery.queue.remove delivery.queue.reorder artifacts.grant \
         artifacts.read artifacts.write karman.list karman.push karman.pin karman.delete \
         presets.list presets.upsert presets.delete"
-        .split_whitespace()
+            .split_whitespace()
     {
         assert_eq!(
             b.handle(&request(method, &own)),
@@ -97,7 +111,6 @@ fn launched_agent_is_confined_to_its_live_pane() {
         assert!(b.host.session(id.as_str().unwrap()).is_some());
     }
 }
-
 struct MockPty {
     term: std::sync::Arc<std::sync::Mutex<crate::term::Terminal>>,
     writes: std::sync::Arc<std::sync::Mutex<Vec<Vec<u8>>>>,
@@ -134,14 +147,12 @@ impl signals::ExitProbe for MockPty {
         self.code
     }
 }
-
 fn owner_req(method: &str, params: Value) -> Request {
     serde_json::from_value(
         json!({"id":"req","method":method,"authToken":"owner","caller":"owner","params":params}),
     )
     .unwrap()
 }
-
 fn attach_mock_agent(
     b: &mut Bridge,
     cwd: &Path,
@@ -221,7 +232,6 @@ fn attach_mock_agent(
     );
     (term, writes, done, exit_slot)
 }
-
 #[test]
 fn tracked_exit_codes_reconcile_in_status_engine() {
     let tmp = tempfile::tempdir().unwrap();
@@ -255,7 +265,6 @@ fn tracked_exit_codes_reconcile_in_status_engine() {
         assert!(rec.ended && rec.attention_state == expected);
     }
 }
-
 #[test]
 fn planned_launch_pty_roundtrips_env_hooks_and_exit_code() {
     let tmp = tempfile::tempdir().unwrap();
@@ -343,7 +352,6 @@ fn planned_launch_pty_roundtrips_env_hooks_and_exit_code() {
     assert_eq!(child_env["VIBE_AGENT_HOOK_TOKEN"], ep.token);
     assert_eq!(child_env["VIBE_MUX_PANE"], pane_id);
     assert_eq!(child_env["VIBE_MUX_PARENT_ID"], "svc-main");
-
     let mut out = Vec::new();
     let rc = crate::hooks::win_hook::run_hook_emit(
         io::Cursor::new(r#"{"hook_event_name":"UserPromptSubmit","prompt":"ping"}"#),
@@ -355,14 +363,13 @@ fn planned_launch_pty_roundtrips_env_hooks_and_exit_code() {
     let rec = snap.rows.iter().find(|r| r.owner.id.0 == pane_id).unwrap();
     assert_eq!(rec.attention_state, crate::AttentionState::Working);
 }
-
 #[test]
 fn asking_hold_writes_zero_bytes_and_auto_releases_on_idle_or_done() {
     let tmp = tempfile::tempdir().unwrap();
     let mut b = Bridge::new_with_state(tmp.path(), "owner", Limit::resolve(None).unwrap()).unwrap();
     let pane_id = "local:ask-pane";
     let token = "ask-tok";
-    let (_term, writes, _, _) = attach_mock_agent(&mut b, tmp.path(), pane_id, token, false, None);
+    let (_term, writes, _, _) = attach_mock_agent(&mut b, tmp.path(), pane_id, token, true, None);
     let ep = b.service.as_ref().unwrap().endpoint().unwrap().clone();
     let mut hook_env =
         crate::hooks::installer::launch_hook_overlay(crate::Tier1Agent::Claude, &ep, token).env;
@@ -382,7 +389,6 @@ fn asking_hold_writes_zero_bytes_and_auto_releases_on_idle_or_done() {
     emit(json!({"hook_event_name":"PermissionRequest","session_id":"s1","tool_name":"Bash"}));
     let (snap, _) = b.service.as_ref().unwrap().snapshot().unwrap();
     assert_eq!(snap.rows[0].attention_state, crate::AttentionState::Asking);
-
     let held = b
         .handle(&owner_req(
             "delivery.send",
@@ -396,7 +402,6 @@ fn asking_hold_writes_zero_bytes_and_auto_releases_on_idle_or_done() {
         writes.lock().unwrap().is_empty(),
         "0 PTY bytes must be written during Asking"
     );
-
     emit(json!({"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"done"}));
     let after = b
         .handle(&owner_req("delivery.queue.list", json!({"id":pane_id})))
@@ -409,21 +414,19 @@ fn asking_hold_writes_zero_bytes_and_auto_releases_on_idle_or_done() {
     let wire = writes.lock().unwrap().concat();
     assert!(wire.starts_with(b"\x1b[200~follow up\x1b[201~\r"));
 }
-
 #[test]
-fn persistent_turn_stop_register_holds_across_rpcs_and_structured_routes() {
+fn structured_without_transport_respects_stop_and_writes_only_plain_paste() {
     let tmp = tempfile::tempdir().unwrap();
     let mut b = Bridge::new_with_state(tmp.path(), "owner", Limit::resolve(None).unwrap()).unwrap();
     let pane_id = "local:stop-pane";
     let (term, writes, _, _) =
-        attach_mock_agent(&mut b, tmp.path(), pane_id, "stop-tok", false, None);
+        attach_mock_agent(&mut b, tmp.path(), pane_id, "stop-tok", true, None);
     b.handle(&owner_req(
         "pty.send",
         json!({"id":pane_id,"client":"tui","cols":80,"rows":24,"text":"\u{3}"}),
     ))
     .unwrap();
     assert_eq!(writes.lock().unwrap().as_slice(), [b"\x03".to_vec()]);
-
     let held = b
         .handle(&owner_req(
             "delivery.send",
@@ -460,6 +463,7 @@ fn persistent_turn_stop_register_holds_across_rpcs_and_structured_routes() {
         .unwrap();
     assert_eq!(f8_held["receipt"]["held"], "interrupted");
 
+    assert_eq!(writes.lock().unwrap().len(), 3);
     let structured_calls = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let sink = structured_calls.clone();
     b.set_structured_transport(move |id, req| {
@@ -487,7 +491,6 @@ fn persistent_turn_stop_register_holds_across_rpcs_and_structured_routes() {
         [("local:struct-pane".to_owned(), "structured msg".to_owned())]
     );
 }
-
 #[test]
 fn synchronized_frame_hold_and_large_osc52_pocket_provenance() {
     use base64::{Engine, engine::general_purpose::STANDARD};
@@ -504,8 +507,11 @@ fn synchronized_frame_hold_and_large_osc52_pocket_provenance() {
         )
     };
     b.handle(&bind()).unwrap();
+    let overdue = Instant::now() - std::time::Duration::from_secs(2);
+    b.ticked = overdue;
     term.lock().unwrap().feed(b"\x1b[?2026hpartial");
     assert_eq!(b.handle(&bind()).unwrap(), json!({"synchronized":true}));
+    assert_eq!(b.ticked, overdue, "bind must defer the periodic tick");
     term.lock().unwrap().feed(b"-complete\x1b[?2026l");
     let ready_frame = b.handle(&bind()).unwrap();
     assert!(
@@ -546,6 +552,7 @@ fn synchronized_frame_hold_and_large_osc52_pocket_provenance() {
             json!({"id":pane_id,"frame":true,"client":"tui"}),
         ))
         .unwrap();
+    assert_eq!(bound["entry_id"], decided["entry_id"]);
     assert_eq!(bound["pocket"], true);
     assert_eq!(bound["pocketRoute"], "file");
 
@@ -570,6 +577,7 @@ fn synchronized_frame_hold_and_large_osc52_pocket_provenance() {
     let persisted =
         crate::transfer::KarmanStore::open_persisted(tmp.path().join("karman.json")).unwrap();
     let items: Vec<_> = persisted.search(None, None, "").collect();
+    assert_eq!(persisted.entries()[1].id, decided["entry_id"]);
     assert_eq!(items.len(), 2);
     assert_eq!(items[0].text.len(), 70_000);
     assert_eq!(items[0].provenance.agent_id.as_deref(), Some(pane_id));

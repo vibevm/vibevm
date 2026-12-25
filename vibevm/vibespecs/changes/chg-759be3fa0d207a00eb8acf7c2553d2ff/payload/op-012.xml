@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W6-SET-XFR-SEC title="Safe cross-profile repository transfer validation and crash-recoverable move/copy">
+    <p><W6-SET-XFR-SEC-RULE fact="true" status="spec/plan">Pre-transfer profile and repository checks, cross-store link refusal, duplicate-target detection, and crash-recoverable repository move and copy transfers.</W6-SET-XFR-SEC-RULE></p>
+    <W6-SET-XFR-001 title="Pre-transfer profile validation, cross-store linked-workspace refusal, and duplicate-target protection" kind="req" key="W6-SET-XFR-001">
+      <p><W6-SET-XFR-001-RULE fact="true" status="spec/plan">Before modifying any profile state during a cross-profile repository transfer (deferred until after the MVP), `vibevm` MUST validate both source and target profile IDs: rejecting unknown source or target profiles, rejecting transfers where source and target profiles are identical, and rejecting transfers targeting the currently active profile because active-target transfer requires relaunch. If the source repository contains cross-store linked workspaces, transfer MUST fail BEFORE running move-intent recovery so zero writes occur. Transfer MUST reject an unknown source repository, and if a repository with the same physical key already exists in the target profile, transfer MUST report a duplicate-target result naming the source and target profiles, source repository, and existing duplicate repository without writing to either profile.</W6-SET-XFR-001-RULE></p>
+      <W6-SET-XFR-001-S1 title="Reject identical or unknown profiles and report duplicate target without writing" kind="scenario" key="W6-SET-XFR-001-S1">
+        <list ordered="false">
+          <item>**WHEN** For cross-profile transfer (deferred until after the MVP): (a) transfer called with identical source and target profile IDs; (b) source repo shares physical key with existing repo `dup-1` in target profile.</item>
+          <item>**THEN** (a) Returns a typed matching-profile refusal with zero writes; (b) reports duplicate-target identifying `dup-1` and leaves both profile databases unchanged.</item>
+        </list>
+      </W6-SET-XFR-001-S1>
+    </W6-SET-XFR-001>
+    <W6-SET-XFR-002 title="Crash-recoverable `move` and `copy` repository transfers between isolated profile databases" kind="req" key="W6-SET-XFR-002">
+      <p><W6-SET-XFR-002-RULE fact="true" status="spec/plan">After pre-transfer checks pass for a cross-profile repository transfer (deferred until after the MVP), transfer MUST first recover any previously interrupted pending move intents before writing domain changes. In `copy` mode, transfer MUST duplicate repository settings and metadata into the target profile without moving live sessions or modifying the source profile. In `move` mode, transfer MUST persist a durable crash-recoverable move intent BEFORE writing target domain changes (repository metadata, worktree identities, workspace lineage scoped strictly to the moved repo, sessions, markdown records, and retired names), then apply source repository removal and remove the move intent; any crash before completion leaves the move intent recoverable on the next startup or transfer attempt without losing data. When moving a repository out of the currently active profile, transfer MUST finish before relaunch side effects, then switch the active profile to the target profile and schedule relaunch with an exit handoff.</W6-SET-XFR-002-RULE></p>
+      <W6-SET-XFR-002-S1 title="Move payload carries only the moved repository&apos;s workspace lineage and clears intent on commit" kind="scenario" key="W6-SET-XFR-002-S1">
+        <list ordered="false">
+          <item>**WHEN** In a cross-profile transfer (deferred until after the MVP), source profile holds `repo-1` (with nested worktree and folder-parented lineage) and unrelated `repo-10`; caller executes a repository move transfer for `repo-1`.</item>
+          <item>**THEN** Move intent persists before target write, target receives `repo-1` metadata, sessions, and only `repo-1`'s two lineage records (excluding `repo-10`), source removes `repo-1`, and the move intent is deleted.</item>
+        </list>
+      </W6-SET-XFR-002-S1>
+      <W6-SET-XFR-002-S2 title="Copy mode copies repository settings without live sessions and leaves source intact" kind="scenario" key="W6-SET-XFR-002-S2">
+        <list ordered="false">
+          <item>**WHEN** In a cross-profile transfer (deferred until after the MVP), caller executes a repository copy transfer for `repo-1` to an isolated target profile.</item>
+          <item>**THEN** Target profile receives copied repository settings without live sessions, and source profile retains `repo-1` and its live sessions untouched.</item>
+        </list>
+      </W6-SET-XFR-002-S2>
+    </W6-SET-XFR-002>
+  </W6-SET-XFR-SEC>
+</spec>

@@ -3,11 +3,9 @@ use super::*;
 use crate::commands::tree::tui::theme::{PaletteName, Tier};
 use ratatui_core::style::{Color, Modifier};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers as M};
-
 fn press(app: &mut WorkspaceApp, c: char, mods: M) -> Result<()> {
     shell::handle(&Event::Key(KeyEvent::new(KeyCode::Char(c), mods)), app).map(drop)
 }
-
 #[test]
 fn scoped_navigation_and_persisted_branches() -> Result<()> {
     use Screen::*;
@@ -51,7 +49,6 @@ fn scoped_navigation_and_persisted_branches() -> Result<()> {
     assert_eq!(restored.active.key_badge(&restored.layout_map), "⇧2");
     Ok(())
 }
-
 #[test]
 fn return_labels_follow_every_screen() {
     let mut app = app(Some(tree()), UiLang::En);
@@ -150,7 +147,9 @@ fn five_block_frames() -> Result<()> {
                         }
                     }
                     let badge = if tier == Tier::T0 { "Shift+" } else { "⇧" };
-                    if screen == Screen::Agents {
+                    if screen == Screen::Agents && w < 72 {
+                        assert!(tabs.contains(&format!("{badge}2")));
+                    } else if screen == Screen::Agents {
                         let desk = format!("{badge}1 {}", lang.tr("Desk", "Пульт"));
                         assert!(row(2).contains(&desk), "{}", row(2));
                     }

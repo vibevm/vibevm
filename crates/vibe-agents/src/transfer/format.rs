@@ -119,11 +119,12 @@ pub fn forge_url(
     Some(format!("{base}#{anchor}"))
 }
 pub fn preview_code(raw: &str, windows: bool) -> Option<String> {
+    let raw = raw.replace("\r\n", "\n").replace('\r', "\n");
     bounded(
         if windows && raw.encode_utf16().take(262145).count() <= 262144 {
-            raw.replace("\r\n", "\n").replace('\n', "\r\n")
+            raw.replace('\n', "\r\n")
         } else {
-            raw.into()
+            raw
         },
     )
 }
@@ -318,6 +319,7 @@ fn editor() {
         "url#L1-L5"
     );
     assert!(forge_url(None, 1, None).is_none());
+    assert_eq!(preview_code("a\r\nb\rc", false).unwrap(), "a\nb\nc");
     assert_eq!(preview_code("a\r\nb\n", true).unwrap(), "a\r\nb\r\n");
     assert_eq!(
         preview_quote("f", "a\nb", Some((2, 2)), "b").unwrap(),

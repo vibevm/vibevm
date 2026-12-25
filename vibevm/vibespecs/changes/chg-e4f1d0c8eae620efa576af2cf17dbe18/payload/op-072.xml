@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-GFS-RD-SEC title="Workspace file reads, chunked previews, log tailing, and dotfiles toggle">
+    <p><W5-GFS-RD-SEC-RULE fact="true" status="impl/work">Chunked/byte-range reads, preview grants, batch path existence, symlink-directory listing diagnostics, live local log tailing, and dotfiles toggle shortcut. Today, workspace file viewing and deterministic sorted directory listings already run in the TUI file manager, while byte-range chunk reads, preview-grant range reads, batch existence checks, symlink-following diagnostics, live local log tailing, and GUI dotfiles toggle shortcuts are not built yet.</W5-GFS-RD-SEC-RULE></p>
+    <W5-GFS-RD-001 title="Chunked byte-range reads, preview-grant reads, batch existence checks, and symlink-classified directory listings" kind="req" key="W5-GFS-RD-001">
+      <p><W5-GFS-RD-001-RULE fact="true" status="impl/work">Workspace read operations support validated byte-range chunk reads (with offset and length), scoped media/document preview-grant range reads, batch path-existence checks, markdown-document discovery, and deterministic sorted directory listings with configurable symlink-directory following (verifying symlink targets remain authorized). Directory listing failures record redacted diagnostic breadcrumbs (failure site and path shape without leaking raw user paths) and translate access refusals or missing paths into user-readable explanations. When a file read targets a chat-image attachment still landing in the store, it waits for the write to settle and inspects image signature bytes. Today, deterministic sorted directory listings and workspace file viewing already run in the TUI file manager, while production-wired byte-range chunk reads, preview-grant range reads, batch existence checks, symlink-following diagnostics, and chat-image settle checks are not built yet.</W5-GFS-RD-001-RULE></p>
+      <W5-GFS-RD-001-S1 title="Classify authorized symlink directory on directory listing and read bounded byte slice via chunk read" kind="scenario" key="W5-GFS-RD-001-S1">
+        <list ordered="false">
+          <item>**WHEN** List a directory with symlink following enabled on a directory containing an in-root symlink to a folder and an out-of-root symlink, then request a byte-range chunk read with offset 64 and length 128 on a 1 KiB file.</item>
+          <item>**THEN** The directory listing classifies only the authorized in-root symlink as a directory while refusing traversal outside allowed roots; the chunk read returns exactly bytes `[64, 192)`.</item>
+        </list>
+      </W5-GFS-RD-001-S1>
+    </W5-GFS-RD-001>
+    <W5-GFS-RD-002 title="Live local log tailing with byte-offset identity tracking, rotation drain, and disconnect cleanup" kind="req" key="W5-GFS-RD-002">
+      <p><W5-GFS-RD-002-RULE fact="true" status="spec/plan">Clients may tail authorized regular local log files incrementally (accepting a starting byte offset and expected file identity, returning capped base64 chunks, the next byte offset, whether more bytes remain, and a reset flag when truncation or file-identity rotation occurred) alongside push log-tail start and stop subscriptions (validated subscription ID up to 200 chars). On OS watcher error during log rotation, the host emits one final rename notification so the client can drain trailing bytes before closing that exact watcher; disconnecting or destroying the subscribing client cancels pending setups and closes all its active log-tail watchers.</W5-GFS-RD-002-RULE></p>
+      <W5-GFS-RD-002-S1 title="Read appended log range and signal reset after log truncation or rotation" kind="scenario" key="W5-GFS-RD-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Write `"first\nsecond\n"` to an authorized log file, read the local log tail at offset 6, then truncate the file to `"new\n"` and read again at the prior next byte offset.</item>
+          <item>**THEN** The first read returns `"second\n"` without reset; after truncation, the second read returns `"new\n"` marked reset with updated identity and offset.</item>
+        </list>
+      </W5-GFS-RD-002-S1>
+    </W5-GFS-RD-002>
+    <W5-GFS-RD-003 title="Customizable GUI File Explorer hidden dotfiles toggle shortcut (GUI surfaces only; &quot;2 Files&quot; / «2 Файлы» keeps its own keys)" kind="req" key="W5-GFS-RD-003">
+      <p><W5-GFS-RD-003-RULE fact="true" status="spec/plan">The File Explorer sidebar dotfiles toggle shortcut (deferred until the GUI client exists) leaves TUI "2 Files" / «2 Файлы» with its own keys. When active in the GUI File Explorer sidebar (focused, ignoring key repeats, hidden explorer views, filter inputs, and inline rename inputs), `KEY-SIDEBAR-FILE-TOGGLE-DOTFILES` (`Cmd+Shift+.` on macOS, `Ctrl+Shift+.` on Linux/Windows, customizable including empty-binding disablement) toggles per-worktree visibility of hidden dotfiles. If hiding dotfiles unmounts a currently focused explorer row, focus moves cleanly to the explorer viewport rather than being lost.</W5-GFS-RD-003-RULE></p>
+      <W5-GFS-RD-003-S1 title="Toggle dotfiles in GUI File Explorer with viewport focus fallback while keeping &quot;2 Files&quot; / «2 Файлы» keys unchanged in TUI" kind="scenario" key="W5-GFS-RD-003-S1">
+        <list ordered="false">
+          <item>**WHEN** In the GUI File Explorer (deferred until the GUI client exists), focus `.env` on Linux and press `Ctrl+Shift+.` (`KEY-SIDEBAR-FILE-TOGGLE-DOTFILES`), then rebind `KEY-SIDEBAR-FILE-TOGGLE-DOTFILES` to an empty binding list and press `Ctrl+Shift+.` again; in TUI "2 Files" / «2 Файлы», verify its own keys are unaffected.</item>
+          <item>**THEN** The first press hides dotfiles for the active worktree and moves keyboard focus to the explorer viewport; with an empty custom binding, pressing `Ctrl+Shift+.` has no effect; TUI "2 Files" / «2 Файлы» keeps its own keys.</item>
+        </list>
+      </W5-GFS-RD-003-S1>
+    </W5-GFS-RD-003>
+  </W5-GFS-RD-SEC>
+</spec>

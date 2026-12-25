@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W1-FEED-005 title="Provide Inbox read, clear, snooze, answer, open, and keyboard navigation actions" kind="req" key="W1-FEED-005">
+    <p><W1-FEED-005-RULE fact="true" status="impl/work">The Inbox surface MUST expose actions to open/reveal a thread (marking it read on open), answer active `Asking` prompts in place, toggle read/unread, mark all visible rows read, clear an item, and snooze an item for 15 minutes (`DEFAULT_SNOOZE_MS`), persisting mark changes atomically. Focused Inbox keyboard controls MUST support J/`ArrowDown` (next), K/`ArrowUp` (previous), `Right`/`Left` (expand/collapse Read today section), `Enter` (open and mark read), digits 1–3 (answer active `Asking` prompt in place), `U/П` (toggle read, removing from `opened`), `Shift+U`/`Shift+П` (mark all visible rows read), `E/У`/`Backspace` (clear item), and `Z/О` (snooze 15 minutes), ignored while editing text or when non-Shift modifiers are held. On a GUI client (deferred until the GUI client exists), the filter-focus shortcut MUST follow the configured page-search keybinding (default `Ctrl+F` / `Cmd+F`), matching physical key on non-Latin layouts, logical letter on remapped Latin layouts, and yielding during IME composition. Today, the TUI Inbox handles list navigation, focused Review-summary suggestion card actions without fallthrough (where Enter on any Review row with a non-empty summary marks the item read without opening the agent and 1-3 run local triage actions), digits 1-3 on Asking rows focusing the agent in foreground rather than answering in place, and physical-key triage bindings (U/Г, Shift+U/Shift+Г, E/У/Backspace, Z/Я rather than the specified Cyrillic П and О), while inline reply sending and structured question submission are not wired yet.</W1-FEED-005-RULE></p>
+    <W1-FEED-005-S1 title="Inbox keyboard bindings navigate, answer asks, toggle read, clear, snooze, and ignore editing or modified chords" kind="scenario" key="W1-FEED-005-S1">
+      <list ordered="false">
+        <item>**WHEN** focused Inbox list with `[evt-ask (Asking, live), evt-rev (Review, unread)]` and cursor on `evt-ask`: (a) press digit 1; (b) press J then `U/П`; (c) press `Z/О`; (d) press `E/У` or `Backspace`; (e) press `Shift+U`/`Shift+П`; (f) press J while `editing = true` or `Ctrl+J`</item>
+        <item>**THEN** (a) emits `AnswerInPlace` with choice 1 for `evt-ask`; (b) J moves cursor to `evt-rev` and `U/П` toggles read; (c) `Z/О` snoozes the selected item for 15 minutes; (d) `E/У`/`Backspace` clears the selected item and clamps cursor safely; (e) `Shift+U`/`Shift+П` marks all visible rows read; (f) returns `Ignored`.</item>
+      </list>
+    </W1-FEED-005-S1>
+    <W1-FEED-005-S2 title="GUI client (deferred until the GUI client exists): filter focus shortcut respects layout, custom bindings, and IME" kind="scenario" key="W1-FEED-005-S2">
+      <list ordered="false">
+        <item>**WHEN** On a GUI client (deferred until the GUI client exists), filter-focus keydown events: (a) `Ctrl` plus Cyrillic letter «а» on physical key F; (b) Dvorak `Ctrl` plus logical letter u on physical key F vs logical letter f on physical key Y; (c) page-search shortcut rebound to `["Mod+Shift+L"]` with `Ctrl+Shift+L`; (d) `Ctrl+F` while IME composition is active</item>
+        <item>**THEN** (a) matches (`true`); (b) `false` then `true`; (c) `true` while `Ctrl+F` returns `false`; (d) `false` (deferred until the GUI client exists).</item>
+      </list>
+    </W1-FEED-005-S2>
+  </W1-FEED-005>
+</spec>

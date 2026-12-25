@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-REV-CNF-SEC title="Merge-conflict review surface, sibling buffer sharing, and three-way alignment">
+    <p><W5-REV-CNF-SEC-RULE fact="true" status="impl/work">Shared dirty-buffer coordination with open edit tabs, placeholder and image handling for special conflict kinds, notebook-cap handling (deferred until the GUI client exists), and three-way conflict review alignment extending vibevm's conflict resolver. Today, conflict resolution already provides a three-way merge view with special-conflict guidance placeholders, while sibling-tab dirty buffer sharing, embedded file-tree navigation, image previews, and a notebook size cap are not built yet.</W5-REV-CNF-SEC-RULE></p>
+    <W5-REV-CNF-01 title="Shared conflict-review buffer, special-conflict placeholders, image preview, and 50M-char notebook cap" kind="req" key="W5-REV-CNF-01">
+      <p><W5-REV-CNF-01-RULE fact="true" status="impl/work">Selecting an editable text conflict inside the conflict-review file tree MUST share the underlying buffer, dirty state, and guarded save pipeline with any already-open edit tab for the same path (while read-only overview rows still display a missing-file placeholder even if an edit tab holds a dirty draft). Binary, deleted, or missing-file conflicts MUST render a dedicated placeholder explaining the conflict kind and resolution guidance; raster image conflicts MUST preview through the image viewer; raw-text conflict editing of notebooks (deferred until the GUI client exists) MUST be capped at `50,000,000` characters. Resolving a conflict MUST refresh live status entries and allow advancing to remaining conflicted files or closing the surface. Today, conflict resolution already renders dedicated guidance placeholders for binary, modify/delete, and special conflicts and refreshes status on resolve, while shared dirty buffers with open edit tabs, image previews, and a notebook size cap are not built yet.</W5-REV-CNF-01-RULE></p>
+      <W5-REV-CNF-01-S1 title="Conflict review shares dirty edits with open tab and shows placeholder for deleted conflict" kind="scenario" key="W5-REV-CNF-01-S1">
+        <list ordered="false">
+          <item>**WHEN** Worktree has editable conflict `module.ts` (already open in an edit tab) and deleted-by-us conflict `gone.bin`. Select `module.ts` in conflict review and edit it, then select `gone.bin`.</item>
+          <item>**THEN** Editing `module.ts` updates the same dirty state and save queue as the open edit tab; selecting `gone.bin` renders the dedicated conflict placeholder guidance view rather than an empty text editor.</item>
+        </list>
+      </W5-REV-CNF-01-S1>
+    </W5-REV-CNF-01>
+    <W5-REV-CNF-02 title="Three-way conflict view retained with file-tree navigation and special-conflict placeholders" kind="req" key="W5-REV-CNF-02">
+      <p><W5-REV-CNF-02-RULE fact="true" status="impl/work">In vibevm, conflict resolution MUST keep vibevm's three-way conflict view (base/ours/theirs/result) rather than downgrading to raw inline conflict-marker editing, while adopting file-tree conflict navigation, sibling-tab dirty-state sharing, and special-conflict placeholders from `W5-REV-CNF-01`. Today, conflict resolution already uses a three-way Ours/Result/Theirs view with adaptive column layouts and special-conflict placeholders from Commit, while embedded file-tree conflict navigation and sibling-tab buffer sharing are not built yet.</W5-REV-CNF-02-RULE></p>
+      <W5-REV-CNF-02-S1 title="Opening an unresolved text conflict launches vibevm&apos;s three-way view with file-tree navigation" kind="scenario" key="W5-REV-CNF-02-S1">
+        <list ordered="false">
+          <item>**WHEN** Open an unresolved text merge conflict from "3 Commit" / «3 Коммит» or the combined-diff jump-to-conflict-review action in vibevm.</item>
+          <item>**THEN** The conflict opens in vibevm's three-way merge view with file-tree conflict navigation across all remaining conflicted files and special-conflict placeholders where applicable.</item>
+        </list>
+      </W5-REV-CNF-02-S1>
+    </W5-REV-CNF-02>
+  </W5-REV-CNF-SEC>
+</spec>

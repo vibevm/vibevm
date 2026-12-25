@@ -108,7 +108,7 @@
       <W4-CRUN-001-S1 title="Keepalive timer refresh, pre-write vs post-write timeout, and mismatched runtime identity" kind="scenario" key="W4-CRUN-001-S1">
         <list ordered="false">
           <item>**WHEN** 100 ms request timeout: (a) socket delivers a fragmented keepalive frame at 90 ms then a valid reply at 180 ms; (b) socket never connects before 100 ms; (c) socket connects and writes request, then stalls 100 ms; (d) first frame carries a different runtime identity `"other"`.</item>
-          <item>**THEN** (a) resolves with the reply payload; (b) rejects with a timeout error recording that the request was not sent; (c) rejects with a timeout error without claiming the request was unsent; (d) rejects as runtime unavailable.</item>
+          <item>**THEN** (a) resolves with the reply payload; (b) returns a timeout error recording that the request was not sent; (c) returns a timeout error without claiming the request was unsent; (d) rejects as runtime unavailable.</item>
         </list>
       </W4-CRUN-001-S1>
     </W4-CRUN-001>
@@ -186,7 +186,7 @@
       <W4-CREF-003-S1 title="Split-tab refusal listing handles and unready-tab refusal" kind="scenario" key="W4-CREF-003-S1">
         <list ordered="false">
           <item>**WHEN** (a) Resolve split tab UUID owning `term_a` and `term_b` via `--terminal`; (b) resolve tab UUID whose pane has no running terminal handle yet.</item>
-          <item>**THEN** (a) rejects with an invalid-argument error listing `--terminal term_a` and `--terminal term_b` as next steps; (b) rejects with a terminal-not-ready error.</item>
+          <item>**THEN** (a) returns an invalid-argument error listing `--terminal term_a` and `--terminal term_b` as next steps; (b) returns a terminal-not-ready error.</item>
         </list>
       </W4-CREF-003-S1>
     </W4-CREF-003>
@@ -222,7 +222,7 @@
       <W4-CAGT-003-S1 title="Explicit remote hooks status routing via `--host` and build-mismatch refusal" kind="scenario" key="W4-CAGT-003-S1">
         <list ordered="false">
           <item>**WHEN** (a) `vibe agents agent hooks status` while `[agents.hosts] default_host` is `prod-ssh`; (b) `vibe agents agent hooks status --host prod-ssh --json` against a matching-build host; (c) same against a host at another build.</item>
-          <item>**THEN** (a) ignores `[agents.hosts] default_host` and inspects the local host; (b) routes remotely to `prod-ssh` and reports the runtime-applied hook status; (c) rejects with the version-mismatch error (the remote hosts specification).</item>
+          <item>**THEN** (a) ignores `[agents.hosts] default_host` and inspects the local host; (b) routes remotely to `prod-ssh` and reports the runtime-applied hook status; (c) returns the version-mismatch error (the remote hosts specification).</item>
         </list>
       </W4-CAGT-003-S1>
       <W4-CAGT-003-S2 title="`vibe agents agent hooks on|off` updates vibevm launch setting without editing foreign agent configs" kind="scenario" key="W4-CAGT-003-S2">
@@ -252,7 +252,7 @@
       <W4-CAGT-005-S1 title="Copied chat ID send, replay-only retry contract, and host-pinned follow-up without secrets" kind="scenario" key="W4-CAGT-005-S1">
         <list ordered="false">
           <item>**WHEN** (a) `vibe agents agent send --id 550e8400-e29b-41d4-a716-446655440000 --text hello --host box-1` (bare UUID works now; normalizing a copied chat tab-ID block is deferred until the GUI client exists, per `W4-CREF-002`); (b) retry with `--retry-request dummy-req-1`; (c) `vibe agents agent send` against a host `build-box` running another build.</item>
-          <item>**THEN** (a) normalizes `550e8400-e29b-41d4-a716-446655440000`, sends `"hello"`, and prints follow-up `vibe agents agent wait req-1 --host box-1` with zero secret values; (b) sends a replay-only retry carrying request identifier `"dummy-req-1"` so a missing receipt never duplicates delivery; (c) rejects with the version-mismatch error (the remote hosts specification) confirming nothing was sent.</item>
+          <item>**THEN** (a) normalizes `550e8400-e29b-41d4-a716-446655440000`, sends `"hello"`, and prints follow-up `vibe agents agent wait req-1 --host box-1` with zero secret values; (b) sends a replay-only retry carrying request identifier `"dummy-req-1"` so a missing receipt never duplicates delivery; (c) returns the version-mismatch error (the remote hosts specification) confirming nothing was sent.</item>
         </list>
       </W4-CAGT-005-S1>
       <W4-CAGT-005-S2 title="Asking returns `held: asking` with exact approval-verb hint; `--interrupt` stops working only; `unknown` stays held until person releases" kind="scenario" key="W4-CAGT-005-S2">
@@ -291,7 +291,7 @@
       <W4-CTERM-002-S1 title="Empty `--text` refusal, plain-shell bare `--enter` vs agent-pane bare `--enter` refusal, and `--wait-submit` ceiling" kind="scenario" key="W4-CTERM-002-S1">
         <list ordered="false">
           <item>**WHEN** (a) `vibe agents terminal send --terminal term_shell --text "" --enter`; (b) `vibe agents terminal send --terminal term_shell --enter` on a plain shell pane vs `vibe agents terminal send --terminal term_agent --enter` on an agent pane; (c) `vibe agents terminal send --terminal term_agent --text hi --enter --wait-submit 3601`.</item>
-          <item>**THEN** (a) rejects with an invalid-argument error (missing value for `--text`) and 0 host calls; (b) on `term_shell`, sends bare Enter to `term_shell` without agent-prompt handling; on `term_agent`, refuses bare `--enter` without `--text` with the structured-answer hint; (c) rejects with an invalid-argument error stating `--wait-submit` must be at most 3600 seconds.</item>
+          <item>**THEN** (a) returns an invalid-argument error (missing value for `--text`) and 0 host calls; (b) on `term_shell`, sends bare Enter to `term_shell` without agent-prompt handling; on `term_agent`, refuses bare `--enter` without `--text` with the structured-answer hint; (c) returns an invalid-argument error stating `--wait-submit` must be at most 3600 seconds.</item>
         </list>
       </W4-CTERM-002-S1>
       <W4-CTERM-002-S2 title="Agent pane holds over asking prompt with exit 0, plain shell sends ungated, rejected send exits 1, and missing receipt prints recovery guidance" kind="scenario" key="W4-CTERM-002-S2">
@@ -366,7 +366,7 @@
       <W4-CWORK-003-S1 title="Require destructive confirmation on self-workspace removal, reply before caller stop, and refuse build-mismatched hosts before mutating" kind="scenario" key="W4-CWORK-003-S1">
         <list ordered="false">
           <item>**WHEN** Caller inside terminal `term_self` belonging to target worktree `id:wt-probe` (or folder workspace `f1`) runs `vibe agents worktree rm --worktree id:wt-probe`: (a) target host runs another build; (b) target host runs the matching build — invoked off-TTY with blanket `--yes`, on a TTY with default `N` vs `y`, and off-TTY with matching `--apply a1b2c3d4`; (c) caller passes `--allow-failed-archive-hook` without `--run-hooks`.</item>
-          <item>**THEN** (a) refuses with the version-mismatch error ("Host build-1 runs server v2, this client is v1 · Update" / «На build-1 сервер v2, у этого клиента v1 · Обновить»), sends zero worktree/folder deletion mutations, and exits 1; (b) refuses blanket `--yes` and TTY default `N` without mutating, and once explicitly confirmed via TTY `y` or matching `--apply a1b2c3d4` requests reply-before-caller-stop and completes cleanly before stopping `term_self`; (c) rejects with a typed invalid-argument refusal before any removal mutation.</item>
+          <item>**THEN** (a) refuses with the version-mismatch error ("Host build-1 runs server v2, this client is v1 · Update" / «На build-1 сервер v2, у этого клиента v1 · Обновить»), sends zero worktree/folder deletion mutations, and exits 1; (b) refuses blanket `--yes` and TTY default `N` without mutating, and once explicitly confirmed via TTY `y` or matching `--apply a1b2c3d4` requests reply-before-caller-stop and completes cleanly before stopping `term_self`; (c) returns a typed invalid-argument refusal before any removal mutation.</item>
         </list>
       </W4-CWORK-003-S1>
     </W4-CWORK-003>

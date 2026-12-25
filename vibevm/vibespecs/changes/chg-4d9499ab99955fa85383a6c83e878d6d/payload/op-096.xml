@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W9-RLY-EDG-SEC title="Self-hosted relay host-control seating, host-decided opaque E2EE splicing, clean teardown, and bounded slot limits">
+    <p><W9-RLY-EDG-SEC-RULE fact="true" status="spec/plan">Self-hosted relay edge routing and splicing layer authenticating pinned host control sessions by fresh key proof with one active control per host and keepalive always on, admitting clients solely on the host's answer over its control connection while keeping nothing durable about devices, bridging client and host data legs strictly as opaque E2EE ciphertext without ever terminating E2EE or holding session keys, tearing down both legs cleanly on error or disconnect, and enforcing bounded per-host slot and frame limits with own-device silent-splice reclamation always on; hosted multi-tenant director admin routes, user indexes, and cloud-provider hosting for hosted cloud relay services are out of MVP scope (deferred until after the MVP).</W9-RLY-EDG-SEC-RULE></p>
+    <W9-RLY-EDG-001 title="Host-control key-proof seating, one active control per host, always-on keepalive, and failure isolation" kind="req" key="W9-RLY-EDG-001">
+      <p><W9-RLY-EDG-001-RULE fact="true" status="spec/plan">On the relay's host control route, the relay MUST verify that the connecting host matches a pinned host key in its local store, issue a challenge with bounded expiry, and verify a fresh constant-time host-key proof bound to this relay, the challenge, and the expiry (domain-separated with the host-proof domain separator / the host-challenge domain separator) before seating the control; any mismatched host key, malformed message, expired challenge, or replayed proof MUST be refused. At most one active host control per host MUST be seated at a time: a newer control proving the host key MUST supersede any prior control at once and close prior splices, and keepalive MUST always be enabled with no capability header or negotiation. Any optional resume shortcut MUST live solely in the relay's memory (never persisted). A transient failure during seating MUST return an overload / "retry later" outcome (never an authentication refusal) and MUST NEVER disturb an already-serving control or leave stale state under a live seat.</W9-RLY-EDG-001-RULE></p>
+      <W9-RLY-EDG-001-S1 title="Isolate transient seating failures from an already-serving host control" kind="scenario" key="W9-RLY-EDG-001-S1">
+        <list ordered="false">
+          <item>**WHEN** A host control `C1` is active and serving clients; a second control `C2` completes a valid host-key proof, but seating `C2` encounters a transient failure.</item>
+          <item>**THEN** `C2` closes immediately with an overload / "retry later" outcome (never an authentication refusal), while `C1` remains open and active without disruption.</item>
+        </list>
+      </W9-RLY-EDG-001-S1>
+      <W9-RLY-EDG-001-S2 title="Refuse unpinned keys or invalid/replayed proofs and seat one winning control cleanly with keepalive on" kind="scenario" key="W9-RLY-EDG-001-S2">
+        <list ordered="false">
+          <item>**WHEN** (a) A host connects to the relay's host control route with an unpinned host key, an invalid proof, or a replayed proof; (b) two concurrent valid host-key proofs race and the second hits a transient seating failure while the first succeeds.</item>
+          <item>**THEN** (a) The relay refuses the control connection before seating; (b) the failing proof closes with "retry later", the winning control becomes the sole active seat with keepalive enabled, and no stale orphan state remains under the live seat.</item>
+        </list>
+      </W9-RLY-EDG-001-S2>
+    </W9-RLY-EDG-001>
+    <W9-RLY-EDG-002 title="Host-decided admission, single-use data-leg ticket, zero-knowledge opaque E2EE splicing, and dual-leg teardown" kind="req" key="W9-RLY-EDG-002">
+      <p><W9-RLY-EDG-002-RULE fact="true" status="spec/plan">When a client connects to the client connect route, keyed by host identifier, presenting an attempt-bound proof (with NO outer bearer token and NO durable device record on the relay), the relay MUST verify an active host control is seated (refusing with "host not connected" otherwise) and MUST pass the admission request to the host over the host's control connection so the host decides admission from its own device list. ONLY on an affirmative answer from the host MUST the relay mint a single-use data-leg ticket bound to the connection identifier and the current active control and instruct the host to attach the host data route for that connection identifier; an unknown or revoked device refused by the host MUST NEVER cause a data leg to be opened. When the host attaches the host data route for that connection identifier with the exact data-leg ticket and active control generation (the data-ticket upgrade header, the data-generation upgrade header, with early hello the early-E2EE-hello upgrade header / the early-E2EE-ready upgrade header either always sent or never sent consistently across the protocol and never negotiated), the relay MUST splice both sockets strictly as opaque ciphertext frames: the relay MUST NEVER decrypt, inspect application plaintext, hold E2EE session keys, or persist any device information. Invalid or reused tickets, duplicate attaches, or attaches for a superseded control MUST be refused; a missed host attach deadline MUST fail the client as "host not connected"; closing or erroring either leg MUST cleanly tear down the peer leg, release in-memory splice state, and notify the host control.</W9-RLY-EDG-002-RULE></p>
+      <W9-RLY-EDG-002-S1 title="Admit client on host approval, splice strictly as opaque ciphertext, and tear down both legs together on close" kind="scenario" key="W9-RLY-EDG-002-S1">
+        <list ordered="false">
+          <item>**WHEN** A client requests host `H1` on the client connect route, the relay asks `H1` over its active control, `H1` approves and attaches the host data route for connection `conn-1` with the minted single-use data-leg ticket for the active control, both sides exchange opaque ciphertext frames, and then one leg disconnects.</item>
+          <item>**THEN** Every ciphertext frame passes unchanged between legs with zero plaintext inspection and zero durable device state written, and when one leg drops the peer leg closes cleanly while in-memory splice state is removed and the host control is notified.</item>
+        </list>
+      </W9-RLY-EDG-002-S1>
+      <W9-RLY-EDG-002-S2 title="Open no data leg on host refusal, reject wrong or reused tickets, and report unseated host as not connected" kind="scenario" key="W9-RLY-EDG-002-S2">
+        <list ordered="false">
+          <item>**WHEN** (a) An unknown or revoked client requests `H1` and `H1` answers no over control; (b) a host data socket presents a mismatched, reused, or superseded-control data-leg ticket for the connection identifier; (c) a client dials a host with no active control seated (or the host misses the attach deadline).</item>
+          <item>**THEN** (a) The client is refused and zero data leg is opened; (b) the data socket is refused without splicing; (c) the client receives the "host not connected" outcome.</item>
+        </list>
+      </W9-RLY-EDG-002-S2>
+    </W9-RLY-EDG-002>
+    <W9-RLY-EDG-003 title="Bounded per-host connection limit, dead-slot pruning, always-on own-device silent-splice reclamation, and frame/flood caps" kind="req" key="W9-RLY-EDG-003">
+      <p><W9-RLY-EDG-003-RULE fact="true" status="spec/plan">The relay MUST enforce a bounded per-host concurrent client connection limit and bounded per-frame payload sizes, closing both legs on oversized frames or when a silent-peer flood budget is exceeded without disturbing the host control or other sessions. When a host reaches its bounded per-host connection limit, the relay MUST first probe and prune dead or orphaned splice slots before refusing a new client. If slots remain full, own-device silent-splice reclamation MUST always be on with no configuration switch: using live in-memory splice state only (NEVER persisted), the relay MAY reclaim ONLY the dialing device's own mutually silent splice (re-checking silence atomically at close) and MUST NEVER evict another device's splice or an active splice; if no slot can be freed, admission MUST fail with an "over a limit (retry later)" outcome. Hosted multi-tenant director admin endpoints (an admin path), edge user-to-host indexes, and cloud-provider edge worker hosting for hosted cloud relay services are out of MVP scope (deferred until after the MVP).</W9-RLY-EDG-003-RULE></p>
+      <W9-RLY-EDG-003-S1 title="Reclaim only the dialing device&apos;s own silent splice at bounded capacity and return retry-later when only other devices or active splices hold slots" kind="scenario" key="W9-RLY-EDG-003-S1">
+        <list ordered="false">
+          <item>**WHEN** A host is at its bounded per-host connection limit across devices A and B: (a) device A holds a mutually silent splice and dials again; (b) all slots are held by device B (or device A's splice recently sent frames) and device A dials again.</item>
+          <item>**THEN** (a) Device A's own silent splice is closed cleanly and device A's new dial is admitted; (b) no splice belonging to device B (and no active splice) is evicted, and the excess dial receives the "over a limit (retry later)" outcome.</item>
+        </list>
+      </W9-RLY-EDG-003-S1>
+      <W9-RLY-EDG-003-S2 title="Close both splice legs on oversized frames or silent-peer flood without disturbing host control or other sessions" kind="scenario" key="W9-RLY-EDG-003-S2">
+        <list ordered="false">
+          <item>**WHEN** Over an active spliced connection, one peer sends: (a) a frame exceeding the bounded maximum frame size; (b) a sustained burst exceeding the bounded silent-peer flood budget while the opposite peer stays silent.</item>
+          <item>**THEN** (a) Both splice legs close cleanly for oversized frame; (b) both splice legs close cleanly for flood violation without affecting the host control socket or other active sessions.</item>
+        </list>
+      </W9-RLY-EDG-003-S2>
+    </W9-RLY-EDG-003>
+  </W9-RLY-EDG-SEC>
+</spec>

@@ -27,7 +27,7 @@ use vibe_agents::{
     sets::SetMember as Id,
     state_api::store::{Error, Profile},
     transfer::{
-        Fragment, Provenance,
+        Fragment, KarmanEntry, Provenance,
         presets::{Origin as WireOrigin, Preset as WirePreset},
     },
 };
@@ -43,7 +43,7 @@ pub(super) struct Host {
     prefs: preferences::Preferences,
     limit_synced: bool,
     pocket_open: bool,
-    pocket_synced: Vec<(String, Provenance)>,
+    pocket_synced: Vec<String>,
     presets_synced: BTreeMap<(WireOrigin, char), WirePreset>,
     last_human: BTreeMap<String, Instant>,
 }
@@ -131,6 +131,12 @@ impl Host {
             .collect();
         Self::connect(app, en).map(Some)
     }
+    fn sync_power(&self, st: &super::agents_stage::Stage) {
+        let _ = request(
+            "power.reconcile",
+            json!({"mode":st.settings.awake,"display":st.settings.screen,"en":self.en}),
+        );
+    }
     pub(super) fn connect(app: &mut WorkspaceApp, en: bool) -> Result<Self> {
         let prefs = preferences::Preferences::open(app)?;
         app.roster.pult.stage.settings.normalize();
@@ -154,34 +160,58 @@ impl Host {
             last_human: BTreeMap::new(),
         };
         if !app.is_selector() {
-            host.pocket_synced = app
-                .roster
-                .pult
-                .stage
-                .pocket
-                .search(None, None, "")
-                .map(|f| (f.text.clone(), f.provenance.clone()))
-                .collect();
+            host.sync_power(&app.roster.pult.stage);
             let _ = host.sync_karman(&mut app.roster.pult.stage);
             host.sync_presets(&mut app.roster.pult.stage, true);
         }
         Ok(host)
     }
-    pub(super) fn karman_list() -> Result<Vec<Fragment>> {
-        let v = request("karman.list", json!({}))?;
-        let items = v["items"]
-            .as_array()
-            .ok_or_else(|| anyhow::anyhow!("missing karman items"))?;
-        let mut out = Vec::with_capacity(items.len());
-        for row in items {
-            let text = row["text"]
-                .as_str()
-                .ok_or_else(|| anyhow::anyhow!("invalid karman text"))?;
-            let provenance: Provenance =
-                serde_json::from_value(row["provenance"].clone()).unwrap_or_default();
-            out.push(Fragment::output(text, None, provenance));
+    pub(super) fn karman_list() -> Result<Vec<KarmanEntry>> {
+        Self::pages(|offset| request("karman.list", json!({"offset":offset})))
+    }
+    fn pages(mut fetch: impl FnMut(usize) -> Result<Value>) -> Result<Vec<KarmanEntry>> {
+        let mut out = Vec::new();
+        let mut ids = BTreeSet::new();
+        let mut total = None;
+        for _ in 0..64 {
+            let offset = out.len();
+            let v = fetch(offset)?;
+            let count = serde_json::from_value::<usize>(v["total"].clone())?;
+            ensure!(
+                *total.get_or_insert(count) == count,
+                "pocket changed during sync"
+            );
+            let rows = v["items"]
+                .as_array()
+                .ok_or_else(|| anyhow::anyhow!("missing pocket items"))?;
+            for row in rows {
+                let id = serde_json::from_value::<String>(row["id"].clone())?;
+                ensure!(
+                    !id.is_empty() && ids.insert(id.clone()) && row["index"] == out.len(),
+                    "invalid pocket page"
+                );
+                let text = row["text"]
+                    .as_str()
+                    .ok_or_else(|| anyhow::anyhow!("missing pocket text"))?;
+                let source = serde_json::from_value(row["provenance"].clone())?;
+                out.push(KarmanEntry {
+                    id,
+                    fragment: Fragment::output(text, None, source),
+                });
+            }
+            ensure!(
+                v["next_offset"] == out.len() && out.len() <= count,
+                "invalid offset"
+            );
+            if v["overflow"] == false && out.len() == count {
+                return Ok(out);
+            }
+            ensure!(
+                v["overflow"] == true && out.len() > offset && out.len() < count,
+                "incomplete pocket"
+            );
         }
-        Ok(out)
+        anyhow::bail!("too many pocket pages")
     }
     pub(super) fn karman_push(f: &Fragment) -> Result<bool> {
         let v = request(
@@ -190,8 +220,8 @@ impl Host {
         )?;
         Ok(v["saved"] == true)
     }
-    pub(super) fn karman_delete(index: usize) -> Result<bool> {
-        let v = request("karman.delete", json!({"index": index}))?;
+    pub(super) fn karman_delete(id: &str) -> Result<bool> {
+        let v = request("karman.delete", json!({"id": id}))?;
         Ok(v["removed"] == true)
     }
     #[cfg_attr(not(test), allow(dead_code))]
@@ -201,7 +231,12 @@ impl Host {
         index: usize,
         preset: &WirePreset,
     ) -> Result<WirePreset> {
-        let v = request("karman.pin", json!({"index": index, "preset": preset}))?;
+        let entry = st
+            .pocket
+            .entries()
+            .get(index)
+            .ok_or_else(|| anyhow::anyhow!("missing entry"))?;
+        let v = request("karman.pin", json!({"id": entry.id, "preset": preset}))?;
         let saved: WirePreset = serde_json::from_value(v)?;
         self.presets_synced
             .insert((saved.origin, saved.slot), saved.clone());
@@ -217,17 +252,11 @@ impl Host {
         if f.secret {
             return false;
         }
-        if Self::karman_push(&f).is_ok() {
-            let _ = self.sync_karman(st);
-            return true;
+        let saved = Self::karman_push(&f).unwrap_or(false);
+        if saved {
+            self.sync_karman(st);
         }
-        let ok = st.pocket.capture(f).unwrap_or(false);
-        self.pocket_synced = st
-            .pocket
-            .search(None, None, "")
-            .map(|x| (x.text.clone(), x.provenance.clone()))
-            .collect();
-        ok
+        saved
     }
     #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn delete_from_pocket(
@@ -235,96 +264,36 @@ impl Host {
         st: &mut super::agents_stage::Stage,
         index: usize,
     ) -> bool {
-        if Self::karman_delete(index).is_ok() {
-            let _ = self.sync_karman(st);
-            return true;
+        let Some(e) = st.pocket.entries().get(index) else {
+            return false;
+        };
+        let removed = Self::karman_delete(&e.id).unwrap_or(false);
+        if removed {
+            self.sync_karman(st);
         }
-        let ok = st.pocket.remove(index).is_some();
-        self.pocket_synced = st
-            .pocket
-            .search(None, None, "")
-            .map(|x| (x.text.clone(), x.provenance.clone()))
-            .collect();
-        ok
+        removed
     }
     pub(super) fn sync_karman(&mut self, st: &mut super::agents_stage::Stage) -> Vec<Fragment> {
-        let pre_reload: Vec<_> = st.pocket.search(None, None, "").cloned().collect();
-        let mut local_added = Vec::new();
-        for f in &pre_reload {
-            let pair = (f.text.clone(), f.provenance.clone());
-            if !self.pocket_synced.contains(&pair) {
-                local_added.push(f.clone());
-            }
-        }
-        let _ = st.pocket.reload();
-        let local: Vec<_> = st.pocket.search(None, None, "").cloned().collect();
-        let local_pairs: Vec<_> = local
-            .iter()
-            .map(|f| (f.text.clone(), f.provenance.clone()))
-            .collect();
-        let Ok(mut remote) = Self::karman_list() else {
-            let disk_added: Vec<_> = local
-                .iter()
-                .filter(|r| {
-                    let pair = (r.text.clone(), r.provenance.clone());
-                    !self.pocket_synced.contains(&pair)
-                        && !local_added
-                            .iter()
-                            .any(|l| l.text == r.text && l.provenance == r.provenance)
-                })
-                .cloned()
-                .collect();
-            let changed = self.pocket_synced != local_pairs;
-            self.pocket_synced = local_pairs;
-            if changed
-                && st.dialog.as_ref().is_some_and(|d| {
-                    matches!(d.title.as_str(), "Карман · Недавние" | "Pocket · Recent")
-                })
-            {
-                let status = st.status.clone();
-                st.action("pocket", None);
-                if st.status.is_empty() {
-                    st.status = status;
-                }
-            }
-            return disk_added;
+        let Ok(remote) = Self::karman_list() else {
+            return Vec::new();
         };
-        let mut pushed = false;
-        for f in local_added.iter().rev() {
-            if !remote
-                .iter()
-                .any(|r| r.text == f.text && r.provenance == f.provenance)
-                && Self::karman_push(f).is_ok()
-            {
-                pushed = true;
-            }
-        }
-        if pushed && let Ok(updated) = Self::karman_list() {
-            remote = updated;
-        }
-        let mut daemon_added = Vec::new();
-        for r in &remote {
-            let pair = (r.text.clone(), r.provenance.clone());
-            if !self.pocket_synced.contains(&pair)
-                && !local_added
-                    .iter()
-                    .any(|l| l.text == r.text && l.provenance == r.provenance)
-            {
-                daemon_added.push(r.clone());
-            }
-        }
-        let remote_pairs: Vec<_> = remote
+        let daemon_added = remote
             .iter()
-            .map(|f| (f.text.clone(), f.provenance.clone()))
+            .filter(|e| !self.pocket_synced.contains(&e.id))
+            .map(|e| e.fragment.clone())
             .collect();
-        let changed = local_pairs != remote_pairs || self.pocket_synced != remote_pairs;
-        if local_pairs != remote_pairs {
-            while st.pocket.remove(0).is_some() {}
-            for f in remote.iter().rev() {
-                let _ = st.pocket.capture(f.clone());
-            }
+        let changed = !remote
+            .iter()
+            .map(|e| (&e.id, &e.fragment.text, &e.fragment.provenance))
+            .eq(st
+                .pocket
+                .entries()
+                .iter()
+                .map(|e| (&e.id, &e.fragment.text, &e.fragment.provenance)));
+        self.pocket_synced = remote.iter().map(|e| e.id.clone()).collect();
+        if changed {
+            st.pocket = vibe_agents::transfer::KarmanStore::projection(remote);
         }
-        self.pocket_synced = remote_pairs;
         if changed
             && st.dialog.as_ref().is_some_and(|d| {
                 matches!(d.title.as_str(), "Карман · Недавние" | "Pocket · Recent")

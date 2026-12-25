@@ -11,7 +11,30 @@ pub struct Message {
     pub edit: Option<usize>,
     pub confirm: bool,
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Delivery {
+    Paste,
+    SendNow,
+    File,
+}
 impl Message {
+    fn delivery(&self) -> Delivery {
+        match self.mode {
+            1 => Delivery::SendNow,
+            2 => Delivery::File,
+            _ => Delivery::Paste,
+        }
+    }
+    pub fn action(&self, ru: bool) -> &'static str {
+        match (self.delivery(), ru) {
+            (Delivery::Paste, true) => "Вставить в ввод",
+            (Delivery::Paste, false) => "Paste into input",
+            (Delivery::SendNow, true) => "Отправить сразу",
+            (Delivery::SendNow, false) => "Send now",
+            (Delivery::File, true) => "Передать файлом",
+            (Delivery::File, false) => "As file",
+        }
+    }
     pub fn body(&self) -> String {
         match &self.quote {
             Some((source, text)) => {
@@ -56,7 +79,7 @@ impl Stage {
                 self.message = Some(m);
                 return;
             }
-            let data = serde_json::json!({"text":m.body(),"file":m.mode==2,"submit":m.mode==1,"human":true,"threshold":self.settings.threshold,"index":m.edit,"confirm":m.confirm,"state":if state==A::Unknown&&m.confirm{A::Idle}else{state}});
+            let data = serde_json::json!({"text":m.body(),"file":m.delivery()==Delivery::File,"submit":m.delivery()==Delivery::SendNow,"human":true,"threshold":self.settings.threshold,"index":m.edit,"confirm":m.confirm,"state":if state==A::Unknown&&m.confirm{A::Idle}else{state}});
             self.requests.push_back(Request::Delivery(
                 target,
                 if m.edit.is_some() {
@@ -146,11 +169,17 @@ impl Stage {
             return vec![];
         };
         let plan = match session.attention.unwrap_or(A::Unknown) {
-            A::Idle => tr("Idle · insert", "Свободен · вставить"),
+            A::Idle => match m.delivery() {
+                Delivery::Paste => tr("Idle · paste into input", "Свободен · вставить в ввод"),
+                Delivery::SendNow => {
+                    tr("Idle · will send immediately", "Свободен · отправлю сразу")
+                }
+                Delivery::File => tr("Idle · as file", "Свободен · передать файлом"),
+            },
             A::Asking => tr("Asking · hold until answered", "Вопрос · ждать ответа"),
             A::Working => tr("Working · queue until idle", "Работает · в очередь"),
             _ => tr(
-                "Unknown · confirm before inserting",
+                "Unknown · confirm delivery",
                 "Состояние неизвестно · спросить",
             ),
         };
@@ -177,17 +206,19 @@ impl Stage {
             rows.resize(11, String::new());
         }
         let mut modes = tr("How:", "Как:").to_owned();
-        for (i, label) in [
-            tr("Insert", "Вставить в ввод"),
-            tr("Send now", "Отправить сразу"),
-            tr("As file", "Передать файлом"),
-        ]
-        .iter()
-        .enumerate()
-        {
+        for i in 0..3 {
+            let option = Message {
+                mode: i,
+                ..Default::default()
+            };
+            let label = option.action(self.ru);
             modes.push_str(&format!(
                 " ({}) {label}",
-                if m.mode == i { '*' } else { ' ' }
+                if m.delivery() == option.delivery() {
+                    '*'
+                } else {
+                    ' '
+                }
             ));
         }
         rows.push(modes);
@@ -197,7 +228,7 @@ impl Stage {
             tr("Size:", "Размер:"),
             format_message_size(bytes, self.settings.threshold, self.ru)
         ));
-        if m.mode == 2 || bytes > self.settings.threshold {
+        if m.delivery() == Delivery::File || bytes > self.settings.threshold {
             rows.push(tr("File · one-line link", "Файл · ссылка в одну строку").into());
         }
         rows.push(
@@ -210,19 +241,19 @@ impl Stage {
         if m.confirm {
             rows.push(
                 tr(
-                    "Unknown state. Insert? F2 yes · Esc cancel",
-                    "Состояние неизвестно. Вставить? F2 да · Esc отмена",
+                    "Unknown state. Confirm? F2 yes · Esc cancel",
+                    "Состояние неизвестно. Подтвердить? F2 да · Esc отмена",
                 )
                 .into(),
             );
         }
-        rows.push(
-            tr(
-                "F2 / Ctrl+Enter send · F5 recipient · F6 Pocket · Tab mode",
-                "F2 / Ctrl+Enter отправить · F5 адресат · F6 Карман · Tab режим",
-            )
-            .into(),
-        );
+        rows.push(format!(
+            "F2 / Ctrl+Enter {} · F5 {} · F6 {} · Tab {}",
+            m.action(self.ru),
+            tr("recipient", "адресат"),
+            tr("Pocket", "Карман"),
+            tr("mode", "режим")
+        ));
         if !session.queue.is_empty() {
             rows.push(
                 match (self.ru, ascii) {
@@ -434,5 +465,42 @@ mod compose_tests {
         assert_eq!(en_t0.last().unwrap(), "> ...5 more lines");
         let en_t3 = format_quote_preview("", long, false, false);
         assert_eq!(en_t3.last().unwrap(), "> …5 more lines");
+    }
+
+    #[test]
+    fn radio_summary_action_and_wire_agree() {
+        for (ru, mode, summary, action, wrong) in [
+            (true, 0, "вставить в ввод", "Вставить в ввод", "отправ"),
+            (true, 1, "отправлю сразу", "Отправить сразу", "встав"),
+            (false, 0, "paste into input", "Paste into input", "send"),
+            (false, 1, "will send immediately", "Send now", "paste"),
+        ] {
+            let (mut st, id) = demo_stage(ru);
+            st.compose(None);
+            let m = st.message.as_mut().unwrap();
+            m.mode = mode;
+            m.draft = "check".into();
+            let rows = st.message_rows(st.message.as_ref().unwrap());
+            assert!(rows[0].contains(summary));
+            assert!(rows.iter().any(|r| r.contains(&format!("(*) {action}"))));
+            assert!(rows.last().unwrap().contains(action));
+            for row in [&rows[0], rows.last().unwrap()] {
+                assert!(!row.to_lowercase().contains(wrong));
+            }
+            st.sessions.get_mut(&id).unwrap().attention = Some(A::Working);
+            assert!(
+                st.message_rows(st.message.as_ref().unwrap())[0].contains(if ru {
+                    "в очередь"
+                } else {
+                    "queue"
+                })
+            );
+            st.sessions.get_mut(&id).unwrap().attention = Some(A::Idle);
+            st.compose_key(KeyEvent::new(K::F(2), M::NONE));
+            let Request::Delivery(_, _, data) = st.requests.back().unwrap() else {
+                panic!()
+            };
+            assert_eq!(data["submit"], mode == 1);
+        }
     }
 }

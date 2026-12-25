@@ -52,6 +52,8 @@ pub const GROUP_WORKTREES: &str = "vibe.prefs.worktrees";
 /// Tree display mode, sort, shape and block order.
 pub const GROUP_TREE: &str = "vibe.prefs.tree";
 
+pub const GROUP_AGENTS: &str = "vibe.prefs.agents";
+
 /// The "Spots" group — Telegram accounts, Spot repositories, and Spot package buffer (`PROP-088`).
 pub const GROUP_SPOT: &str = "vibe.prefs.spot";
 
@@ -88,7 +90,7 @@ pub fn builtin_registry() -> PageRegistry {
 /// each leaf's body is the default §4 form, built on first open.
 pub fn builtin_pages() -> Vec<PageDecl> {
     let l = crate::commands::tg_i18n::current_lang();
-    vec![
+    let mut pages = vec![
         // ── Appearance group ────────────────────────────────────────────────
         PageDecl::new(
             GROUP_APPEARANCE,
@@ -338,7 +340,9 @@ pub fn builtin_pages() -> Vec<PageDecl> {
         .with_parent(GROUP_SPOT)
         .with_weight(40)
         .with_body(super::spot_pages::body),
-    ]
+    ];
+    pages.extend(super::settings_agents_pages::pages(l));
+    pages
 }
 
 /// Translate built-in names only, leaving contributed names intact.
@@ -347,6 +351,9 @@ pub(crate) fn localized_page_name<'a>(
     name: &'a str,
     lang: crate::commands::tg_i18n::UiLang,
 ) -> &'a str {
+    if let Some(title) = super::settings_agents_pages::title(id, lang) {
+        return title;
+    }
     match (id, name) {
         (git::ID, _) => "Git",
         ("vibe.prefs.appearance.startup-mode", "Startup mode" | "Режим запуска") => {
@@ -434,19 +441,19 @@ mod tests {
     }
 
     #[test]
-    fn builtin_registry_has_six_groups_and_twenty_leaf_pages() {
+    fn builtin_registry_has_seven_groups_and_twenty_nine_leaf_pages() {
         let r = builtin_registry();
-        assert_eq!(r.pages().len(), 26);
+        assert_eq!(r.pages().len(), 36);
         let leaves = r
             .pages()
             .iter()
             .filter(|d| d.parent_id.is_some() || d.id == git::ID)
             .count();
-        assert_eq!(leaves, 20);
+        assert_eq!(leaves, 29);
     }
 
     #[test]
-    fn builtin_tree_resolves_six_groups_with_their_children() {
+    fn builtin_tree_resolves_seven_groups_with_their_children() {
         let r = builtin_registry();
         let roots = r.tree(true);
         // No unresolved parents → no synthetic "Other".
@@ -462,6 +469,7 @@ mod tests {
                 editor::GROUP,
                 GROUP_KEYBOARD,
                 GROUP_TREE,
+                GROUP_AGENTS,
                 GROUP_SPOT,
                 git::ID,
                 GROUP_WORKTREES

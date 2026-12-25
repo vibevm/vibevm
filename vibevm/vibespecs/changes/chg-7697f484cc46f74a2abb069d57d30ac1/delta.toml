@@ -1,0 +1,49 @@
+schema = 1
+[[operation]]
+id = "op-001"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A09-inbox-and-search#W1-FEED-004"
+base = "sha256:cab256325ffac51003034a1ae003cf13df9290b9a788bfa6d24b922d7b37fcf4"
+payload = "payload/op-001.xml"
+[[operation]]
+id = "op-002"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A09-inbox-and-search#W1-FEED-005"
+base = "sha256:131b4848a816ff1f0d19b5db35c41e01488d98fe78287c6b23de9b798d121d39"
+payload = "payload/op-002.xml"
+[[operation]]
+id = "op-003"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A13-daemon-pty#W2-ADM-SEC"
+base = "sha256:4fffee595cb64b770111588ddf44a4aa2f05389f67841de8d3ac141e06b8e29a"
+payload = "payload/op-003.xml"
+[[operation]]
+id = "op-004"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A14-runtime#W2-PWR-SEC"
+base = "sha256:d13be2c723741cc373ce1e1bea4b99fab5118e3cf4892f45d4e36312f61ea3a3"
+payload = "payload/op-004.xml"
+[[operation]]
+id = "op-005"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A45-remote-hosts-and-migration#W9-HST-SRV-SEC"
+base = "sha256:68881e0d9be68488fe91db78f95444d7ae854a5293d90057f3937a4a2e399dc9"
+payload = "payload/op-005.xml"
+[[operation]]
+id = "op-006"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A51-automations#W10-AUT-RUN-SEC"
+base = "sha256:f63151ba1de5dca1549f189a2f622dcb0a9eda1f9a28a7c9bf442b5ea8beb952"
+payload = "payload/op-006.xml"
+[[operation]]
+id = "op-007"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A51-automations#W10-AUT-OWN-SEC"
+base = "sha256:525604e27af6c209400203993f7305d46f7ad15f959fba9d4d9d9c88d3e5bc39"
+payload = "payload/op-007.xml"
+[[operation]]
+id = "op-008"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A52-bots-and-bot-work#W10-BCH-HOM-SEC"
+base = "sha256:f21df0d297174ee6ecdee98204b5d99f45a30d5622deae8d1f13bc5e209fe706"
+payload = "payload/op-008.xml"

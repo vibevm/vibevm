@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-MD-004 title="Fenced carousel slide parsing with single-pass decoding, URL scheme guard, and TUI text list" kind="req" key="W5-MD-004">
+    <p><W5-MD-004-RULE fact="true" status="spec/plan">Extending vibevm's existing Markdown editor, fenced code blocks with case-insensitive `carousel` language tag MUST split slides on standalone `&lt;!-- slide --&gt;` separator lines outside nested fences, requiring exactly one Markdown image per slide (`![alt](dest "title")`). Alt text, destination, and optional title MUST decode CommonMark ASCII backslash escapes and decimal, hex, and named character entities in a single pass before destination validation. Valid destinations MUST allow relative paths, POSIX/Windows absolute paths, and `http:`, `https:`, or `file:` URLs with no ASCII control characters (below U+0020 or DEL U+007F), while rejecting empty slides, extra non-image prose, nested fences, `javascript:`, `data:`, or entity-encoded disallowed schemes (returning no parsed carousel so the block falls back to ordinary code rendering). Interactive image slides (deferred until the GUI client exists) and kitty-graphics terminal slides are replaced in text-only TUI sessions by a text list, one line per slide showing the alt text and the path.</W5-MD-004-RULE></p>
+    <W5-MD-004-S1 title="Carousel decodes escapes once, rejects disallowed schemes, and renders one-line-per-slide text list in TUI" kind="scenario" key="W5-MD-004-S1">
+      <list ordered="false">
+        <item>**WHEN** (a) Carousel fence containing `'![A &amp;amp; \[B\]](./a&amp;amp;b.png "A &amp;#x26; B")\n&lt;!-- slide --&gt;\n![Win](C:\\work\\map_(1).png)'`; (b) carousel fence `'![Invalid](unsupported&amp;colon;image.png)'` and `'![Invalid](java&amp;#x09;script:alert(1))'`.</item>
+        <item>**THEN** (a) Parses two slides (first with source `./a&amp;b.png`, alt `A &amp; [B]`, title `A &amp; B`; second with source `C:\\work\\map_(1).png`, alt `Win`), rendered in text-only TUI as a two-line text list with each slide's alt text and path; (b) both return no parsed carousel and fall back to ordinary code rendering so no unsafe image URL is accepted.</item>
+      </list>
+    </W5-MD-004-S1>
+  </W5-MD-004>
+</spec>

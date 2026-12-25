@@ -12,14 +12,14 @@ pub(super) struct Signals {
     arbiter: Osc133Arbiter,
     last: Option<Instant>,
     serial: u64,
-    pocket_offloaded: bool,
+    pocket_offloaded: Option<String>,
 }
 impl Signals {
     pub(super) fn human(&mut self, now: Instant) {
         self.last = Some(now)
     }
-    pub(super) fn take_pocket_offloaded(&mut self) -> bool {
-        std::mem::replace(&mut self.pocket_offloaded, false)
+    pub(super) fn take_pocket_offloaded(&mut self) -> Option<String> {
+        self.pocket_offloaded.take()
     }
 }
 impl Bridge {
@@ -227,11 +227,14 @@ impl Bridge {
                     captured_at_ms,
                     ..Default::default()
                 };
-                self.transfers
+                let entry_id = self
+                    .transfers
                     .pocket
-                    .capture(crate::transfer::Fragment::output(&a.text, None, provenance))
-                    .map_err(|_| "capture_failed")?;
-                signals.pocket_offloaded = true;
+                    .capture_with_id(crate::transfer::Fragment::output(&a.text, None, provenance))
+                    .map_err(|_| "capture_failed")?
+                    .ok_or("capture_failed")?;
+                reply["entry_id"] = json!(entry_id);
+                signals.pocket_offloaded = Some(entry_id);
                 reply["pocket"] = json!(true);
                 reply["pocketRoute"] = json!("file");
                 reply["pocketOrigin"] = json!(origin);

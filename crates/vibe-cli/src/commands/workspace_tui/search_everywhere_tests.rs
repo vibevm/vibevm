@@ -190,7 +190,7 @@ fn unicode_queries_highlight_source_byte_boundaries_and_backspace_is_safe() {
     assert_eq!(
         hit.highlights
             .iter()
-            .map(|&(s, e)| &hit.item.title[s..e])
+            .flat_map(|&(s, e)| hit.item.title.chars().skip(s).take(e - s))
             .collect::<String>(),
         "Язык"
     );

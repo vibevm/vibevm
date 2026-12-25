@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W5-GFS-GRF-SEC title="Pinned commit-history pagination and bounded ref-selector">
+    <p><W5-GFS-GRF-SEC-RULE fact="true" status="impl/work">1,000-ref validation, nested tag peeling, host-pinned history tokens, and lightweight branch-list mode. Today, commit history already streams in batches with basic branch-filter validation and annotated tag peeling, while the 1,000-ref Unicode-space validator, host-pinned UUID pagination tokens, and branch-list-only mode are not built yet.</W5-GFS-GRF-SEC-RULE></p>
+    <W5-GFS-GRF-001 title="Bounded ref selector, nested tag peeling, host-pinned history tokens, and lightweight branch-list-only mode" kind="req" key="W5-GFS-GRF-001">
+      <p><W5-GFS-GRF-001-RULE fact="true" status="impl/work">Repository history queries validate explicit ref filter arrays up to 1,000 full `refs/(heads|remotes|tags)/...` names (rejecting ASCII space (U+0020), ASCII control/DEL characters (below U+0020 or U+007F), and Git ref metacharacters (`~`, `^`, `:`, `?`, `*`, `[`, `\`), while permitting Git-valid Unicode whitespace above `U+0020` such as non-breaking or ideographic spaces), enumerate branches/tags/worktree paths via NUL-framed `for-each-ref`, and peel nested annotated tags to commits via batch `cat-file`. Multi-ref pagination pins the resolved revision list on the host under a UUID history pagination token (bounded at 32 entries / 8 MiB LRU with 15 min idle TTL); expired tokens or vanished objects report that history changed instead of shifting page offsets mid-scroll. Queries also report incoming and outgoing upstream change flags from upstream merge-base and support a branch-list-only mode to omit expensive ahead/behind/unpushed counts when only cutting a branch list at its base ref. Today, commit history already streams in batches with basic branch-filter validation and annotated tag peeling, while the 1,000-ref Unicode-space-aware validator, host-pinned UUID pagination tokens with history-changed reporting, and branch-list-only mode are not built yet.</W5-GFS-GRF-001-RULE></p>
+      <W5-GFS-GRF-001-S1 title="Report changed history on expired pagination token and reject &gt;1,000 ref filter array" kind="scenario" key="W5-GFS-GRF-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Pass an unknown/expired history pagination token to a paginated history query; separately pass an array of 1,001 ref names; separately validate ref filters `refs/heads/release\u00A0v1` (non-breaking space), `refs/heads/bad name` (ASCII space), and `refs/heads/bad~1`.</item>
+          <item>**THEN** The expired token returns an empty items page reporting that history changed; the 1,001-ref array is rejected with a validation error; `refs/heads/release\u00A0v1` is accepted while `refs/heads/bad name` and `refs/heads/bad~1` (the ASCII-space and tilde refs) are rejected.</item>
+        </list>
+      </W5-GFS-GRF-001-S1>
+    </W5-GFS-GRF-001>
+  </W5-GFS-GRF-SEC>
+</spec>

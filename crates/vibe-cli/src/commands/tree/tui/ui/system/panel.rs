@@ -11,7 +11,101 @@ pub(crate) struct PanelLayout {
     pub outer: Rect,
     pub inner: Rect,
 }
+pub struct ChromePanelSpec<'a> {
+    pub left_title: Line<'a>,
+    pub right_title: Option<Line<'a>>,
+    pub bottom_right: Option<Line<'a>>,
+    pub border_style: Style,
+    pub bg: Style,
+    pub rounded: bool,
+    pub focused: bool,
+    pub inset_x: u16,
+}
+
 pub(crate) struct Panel;
+impl Panel {
+    pub fn paint_chrome(
+        outer: Rect,
+        spec: ChromePanelSpec<'_>,
+        theme: &Theme,
+        buf: &mut Buffer,
+    ) -> PanelLayout {
+        let outer = outer.intersection(buf.area);
+        let ascii = theme.tier() == Tier::T0;
+        let mut block = Self::bordered(ascii, spec.focused)
+            .border_style(spec.border_style)
+            .padding(ratatui_widgets::block::Padding::horizontal(
+                spec.inset_x.min(2),
+            ));
+        if spec.rounded && !ascii {
+            block = block.border_type(BorderType::Rounded);
+        }
+        let inner = block.inner(outer);
+        fill(outer, spec.bg, buf);
+        block.render(outer, buf);
+        if outer.width > 4 && outer.height > 1 {
+            let start = outer.x + 2;
+            let end = outer.right() - 2;
+            let mut right = |line: Line<'_>, y| {
+                let x = end.saturating_sub(cells(line.width())).max(start);
+                buf.set_line(x, y, &line, end - x);
+                x.saturating_sub(1)
+            };
+            if let Some(line) = spec.bottom_right {
+                right(line, outer.bottom() - 1);
+            }
+            let limit = spec.right_title.map_or(end, |line| right(line, outer.y));
+            buf.set_line(
+                start,
+                outer.y,
+                &spec.left_title,
+                limit.saturating_sub(start),
+            );
+        }
+        PanelLayout { outer, inner }
+    }
+}
+
+#[cfg(test)]
+mod chrome_tests {
+    use super::*;
+    use crate::commands::tree::tui::theme::PaletteName;
+    #[test]
+    fn chrome_titles_and_frames() {
+        for (tier, rounded, corner, h) in [
+            (Tier::T3, true, "╭", "─"),
+            (Tier::T3, false, "┌", "─"),
+            (Tier::T0, true, "+", "="),
+        ] {
+            let t = Theme::new(PaletteName::RosePine, tier);
+            let area = Rect::new(1, 2, 30, 6);
+            let mut b = Buffer::empty(area);
+            let spec = ChromePanelSpec {
+                left_title: "Left".into(),
+                right_title: Some("Right".into()),
+                bottom_right: Some("Help".into()),
+                border_style: t.dim(),
+                bg: t.panel(),
+                rounded,
+                focused: true,
+                inset_x: 2,
+            };
+            assert_eq!(
+                Panel::paint_chrome(area, spec, &t, &mut b).inner,
+                Rect::new(4, 3, 24, 4)
+            );
+            for (p, s) in [
+                ((1, 2), corner),
+                ((2, 2), h),
+                ((3, 2), "L"),
+                ((24, 2), "R"),
+                ((25, 7), "H"),
+            ] {
+                assert_eq!(b[p].symbol(), s);
+            }
+        }
+    }
+}
 impl Panel {
     fn bordered(ascii: bool, focused: bool) -> Block<'static> {
         let mut block = Block::bordered();

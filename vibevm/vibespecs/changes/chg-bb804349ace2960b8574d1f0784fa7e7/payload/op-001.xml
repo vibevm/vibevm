@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <W2-TSET-01 title="Per-OS shell executable, custom shell arguments, Windows profiles, and worktree-scoped shell history" kind="req" key="W2-TSET-01">
+    <p><W2-TSET-01-RULE fact="true" status="impl/work">Global and host-scoped settings operations MUST persist and expose shell selection and history-isolation settings, applying them to newly spawned terminal panes through `spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam.xml#W1-LAUNCH-SEAM` without disturbing running panes: `SET-TERMINAL-DEFAULT-SHELL` (string; default `""` = system login shell; POSIX shell name on PATH or absolute path on macOS/Linux), `SET-TERMINAL-DEFAULT-SHELL-ARGS` (string list; default unset = `-l` login shell; one argument per line, empty list passes no arguments), `SET-TERMINAL-WINDOWS-SHELL` (enum; default `powershell.exe`; allowed `powershell.exe`, `cmd.exe`, or Git for Windows Bash (`bash.exe`) when installed, plus read-only retained `wsl.exe`), `SET-TERMINAL-WINDOWS-POWERSHELL-VERSION` (enum; default `auto` = PowerShell 7+ if installed else inbox Windows PowerShell; allowed `auto | powershell.exe | pwsh.exe`), and `SET-TERMINAL-PER-WORKSPACE-HISTORY` (boolean; default `true`; host-owned, isolates Bash/zsh/fish history per workspace on macOS, Linux, and WSL). Settings UI MUST show Windows shell controls when either the local machine or target host is Windows, show POSIX shell controls on non-Windows local hosts, and preserve in-progress multi-line Enter edits in the custom shell-arguments field while async saves are in flight (multi-line textarea draft editing deferred until the GUI client exists). Today the TUI lets users edit and persist the default shell name in portable TOML (and shows Windows shell and PowerShell text rows on Windows) and launches new shells with that configured shell, while custom shell arguments, Windows profile/PowerShell selection at spawn, remote-host OS control visibility, and per-workspace shell history isolation are not wired in production.</W2-TSET-01-RULE></p>
+    <W2-TSET-01-S1 title="Custom shell arguments preserve multi-line edits during async save and persist string array" kind="scenario" key="W2-TSET-01-S1">
+      <list ordered="false">
+        <item>**WHEN** On a GUI client (deferred until the GUI client exists), user edits the Shell arguments textarea through `''`, `'--rcfile'`, `'--rcfile\n'`, `'--rcfile\n/x/rc'` while the settings-update operation is async.</item>
+        <item>**THEN** Draft preserves trailing newline during typing and persists `SET-TERMINAL-DEFAULT-SHELL-ARGS` as `['--rcfile', '/x/rc']`.</item>
+      </list>
+    </W2-TSET-01-S1>
+    <W2-TSET-01-S2 title="Shell setting controls match local client and remote target host OS" kind="scenario" key="W2-TSET-01-S2">
+      <list ordered="false">
+        <item>**WHEN** Render Terminal settings for (a) Windows client targeting Linux host, (b) macOS client targeting Windows host, (c) macOS client targeting Linux host.</item>
+        <item>**THEN** (a) shows Windows shell controls only (including Git Bash when available); (b) shows both Windows and POSIX shell controls; (c) shows POSIX shell controls only.</item>
+      </list>
+    </W2-TSET-01-S2>
+  </W2-TSET-01>
+</spec>
