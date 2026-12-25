@@ -112,7 +112,8 @@ impl<'a> Switcher<'a> {
             } else {
                 v.paint(DIM, bg)
             };
-            v.put(b, center(item.title), 8, tw - 2, item.title, style);
+            let title = crate::shell::desktop::resize_ui::fit_title(item.title, tw - 2, v.tier);
+            v.put(b, center(&title), 8, tw - 2, &title, style);
             if item.minimized {
                 let dock = "[Dock]";
                 v.put(b, center(dock), 9, tw - 2, dock, v.paint(TEAL, bg));
@@ -166,5 +167,31 @@ impl<'a> Switcher<'a> {
             v.paint(DIM, CARD),
         );
         layer
+    }
+}
+
+#[test]
+fn switcher_marks_truncated_titles() {
+    use vibe_tui_kit::{UiLang, UiTier};
+    let b = Buffer::empty(Rect::new(0, 0, 120, 36));
+    let cards = [WindowCard {
+        id: vibe_mux::protocol::WindowId(1),
+        title: "tail -f app.log",
+        minimized: false,
+        snapshot: &b,
+    }];
+    for (tier, expected) in [
+        (UiTier::T3, "tail -f app.l…"),
+        (UiTier::T0, "tail -f app..."),
+    ] {
+        let v = View {
+            width: 120,
+            height: 36,
+            tier,
+            lang: UiLang::En,
+        };
+        let layer = Switcher::new(&cards, false).render(v, &b);
+        let text: String = layer.cells.content.iter().map(|c| c.symbol()).collect();
+        assert!(text.contains(expected), "{text}");
     }
 }

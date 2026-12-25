@@ -98,8 +98,8 @@ fn strip(b: &mut Buffer, d: Display, title: &str, r: R) {
     let l = d.lang;
     let bold = |fg, bg| style(d, fg, bg).add_modifier(Modifier::BOLD);
     let badge = l.tr(" resize ", " размер ");
-    let x = r.x + (11 + width(title)).min(r.width.saturating_sub(width(badge) + 5));
-    if x >= r.x + 8 && r.y < d.height {
+    let x = r.x.saturating_add(11).saturating_add(width(title));
+    if x.saturating_add(width(badge) + 5) <= r.x + r.width && r.y < d.height {
         b.set_string(x, r.y, badge, bold(BG, ACC));
     }
     let y = d.height - 1;
@@ -227,16 +227,17 @@ pub fn draw(
         return;
     };
     let r = active.rect();
-    strip(b, d, title(id.0), r);
-    let Some(initial) = initial else { return };
-    let before = |id| {
-        initial
+
+    let before = |id| -> Option<R> {
+        initial?
             .tiles
             .iter()
             .find(|t| t.ids().contains(&id))
             .map(|t| t.rect())
     };
-    let Some(old) = before(id.0) else { return };
+    // The preview moves the edge, not the underlying window header.
+    let old = before(id.0).unwrap_or(r);
+    strip(b, d, title(id.0), old);
     if (r.width, r.height) == (old.width, old.height) || r.width < 3 || r.height < 3 {
         return;
     }

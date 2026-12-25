@@ -131,7 +131,7 @@ pub fn tiny_strip(
     let n = area.width.saturating_sub(detail.chars().count() as u16 + 9);
     Line::from(vec![
         Span::styled(
-            format!(" {}", title.chars().take(n.into()).collect::<String>()),
+            format!(" {}", fit_title(title, n, tier)),
             paint(tier, ACC, BAR).add_modifier(Modifier::BOLD),
         ),
         Span::styled(detail, paint(tier, DIM, BAR)),
@@ -468,5 +468,41 @@ fn owner_shortcuts_fit() {
             assert_eq!(msg.contains("подстроить"), !readonly && cols == 120);
             assert!(msg.contains("120×36"));
         }
+    }
+}
+
+pub(crate) fn fit_title(title: &str, columns: u16, tier: UiTier) -> String {
+    use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+    let n = usize::from(columns);
+    if title.width() <= n {
+        return title.to_owned();
+    }
+    let suffix = if tier == UiTier::T0 { "..." } else { "…" };
+    if n < suffix.width() {
+        return String::new();
+    }
+    let mut used = suffix.width();
+    let prefix: String = title
+        .chars()
+        .take_while(|c| {
+            used += c.width().unwrap_or(0);
+            used <= n
+        })
+        .collect();
+    prefix + suffix
+}
+
+#[test]
+fn tiny_title_marks_truncation() {
+    for (tier, expected) in [(UiTier::T3, "nvim src/m…"), (UiTier::T0, "nvim src...")] {
+        let bar = tiny_strip(
+            Rect::new(0, 0, 40, 11),
+            tier,
+            UiLang::Ru,
+            "nvim src/main.rs",
+            3,
+        );
+        let text: String = bar.cells.content.iter().map(|c| c.symbol()).collect();
+        assert!(text.contains(expected), "{text}");
     }
 }

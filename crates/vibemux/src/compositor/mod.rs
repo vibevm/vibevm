@@ -204,12 +204,17 @@ fn scrim(cells: &mut [Cell], tier: UiTier) {
         if tier == UiTier::T0 {
             cell.modifier.insert(Modifier::DIM);
         } else {
-            // Inverted badges use canvas-colored ink. Mixing it toward the
-            // badge by 65% would exactly match the dimmed background.
-            if cell.fg != BG {
-                cell.fg = mix(cell.fg, cell.bg, 65);
+            // Dark panels keep their depth. On bright terminal fills, dim both
+            // channels toward the canvas so dark ink never picks up the fill.
+            if ansi::rgb(cell.bg, BG).into_iter().any(|c| c >= 128) {
+                cell.fg = mix(cell.fg, BG, 75);
+                cell.bg = mix_bg(cell.bg, BG, 75);
+            } else {
+                if cell.fg != BG {
+                    cell.fg = mix(cell.fg, cell.bg, 65);
+                }
+                cell.bg = mix_bg(cell.bg, BG, 35);
             }
-            cell.bg = mix_bg(cell.bg, BG, 35);
         }
     }
 }
@@ -426,5 +431,35 @@ fn paint_cell(cell: &mut Cell, c: &vibe_mux::term::Cell) {
         if yes {
             cell.modifier.insert(flag);
         }
+    }
+}
+
+#[test]
+fn opacity_dim_darkens_rgb_and_indexed_fills() {
+    let rect = Rect::new(0, 0, 3, 1);
+    let mut base = LayerSurface {
+        id: 0,
+        layer: CompositorLayer::Background,
+        rect,
+        exclusive_zone: Default::default(),
+        cells: Buffer::empty(rect),
+        opacity_dim: false,
+    };
+    for (x, bg) in [GREEN, Color::Indexed(46)].into_iter().enumerate() {
+        base.cells[(x as u16, 0)].set_fg(TXT).set_bg(bg);
+    }
+    let overlay = LayerSurface {
+        id: 1,
+        layer: CompositorLayer::Overlay,
+        rect: Rect::new(2, 0, 1, 1),
+        cells: Buffer::empty(Rect::new(0, 0, 1, 1)),
+        exclusive_zone: Default::default(),
+        opacity_dim: true,
+    };
+    let frame = Compositor::new(UiTier::T3).compose(3, 1, &[], &[base, overlay]);
+    for x in 0..2 {
+        let cell = &frame[(x, 0)];
+        assert!(ansi::rgb(cell.bg, BG)[1] < 100);
+        assert_ne!(cell.fg, TXT);
     }
 }

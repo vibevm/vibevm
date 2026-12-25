@@ -98,7 +98,8 @@ fn desktop(
             activity: true,
         })
         .unwrap();
-        shell.zones.bottom = view.surface.exclusive_zone.bottom;
+        // Keep the snap preview above the floating dock in the demo.
+        shell.zones.bottom = view.surface.rect.height;
         shell.layers.push(view.surface);
     }
     let focus = m.windows[&WindowId(1)].active_pane.0;
@@ -373,7 +374,8 @@ fn workflows(d: Display, b: &Buffer, m: &ModelSnapshot, _slots: &[Rect]) {
     let rows = [Running {id:SID,name,path:APP,desktops:&desks[..4],clients:&[],
         detached_since:lang.tr(" · detached 2 h 14 min ago"," · отключились 2 ч 14 мин назад"),
         activity:lang.tr("since then: output in 3 windows · 1 bell · 1 failed","с тех пор: вывод в 3 окнах · 1 звонок · 1 упал")},
-        Running{id:INFRA,name:"infra",path:OPS,desktops:&desks[4..],clients:&["212×58 · ssh"],detached_since:"",activity:""}];
+        Running{id:INFRA,name:"infra",path:OPS,desktops:&desks[4..],clients:&["212×58 · ssh"],detached_since:"",
+            activity:lang.tr("active now · terraform plan running 4:12", "активен сейчас · terraform plan идёт 4:12")}];
     let mut picker=SessionPicker::default();
     picker.host_status=lang.tr("host · up 3 days","хост · работает 3 дня").into();
     picker.prefill(rows[0].path,Some(name),lang);
@@ -452,4 +454,17 @@ fn frame_captures() {
             capture(d, "21-resize-second-client", &second);
         }
     }
+}
+
+#[test]
+fn resize_preview_preserves_the_rendered_title() {
+    let d = Display {
+        width: 120,
+        height: 36,
+        tier: UiTier::T3,
+        lang: UiLang::Ru,
+    };
+    let (b, _, _) = render(d, 25);
+    let header: String = (0..d.width).map(|x| b[(x, 1)].symbol()).collect();
+    assert!(header.contains("cargo test  размер "), "{header}");
 }

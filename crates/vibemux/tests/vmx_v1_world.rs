@@ -79,7 +79,7 @@ pub fn fixture(d: Display, scene: u8) -> MuxState {
     };
     let l = d.lang;
     for (sid, number, name, ids) in [
-        (SID, 1, l.tr("Code", "Код"), &[1,2,3,4][..]),
+        (SID, 1, l.tr("Code", "Код"), if scene == 14 { &[1,2,3,4,15,5][..] } else { &[1,2,3,4][..] }),
         (SID, 2, l.tr("Tests", "Тесты"), &[8,6,7]),
         (SID, 3, l.tr("Logs", "Логи"), &[9]),
         (SID, 4, l.tr("Notes", "Заметки"), &[10]),
@@ -92,7 +92,7 @@ pub fn fixture(d: Display, scene: u8) -> MuxState {
         s.links.push(WindowLink { index: s.links.len() as u32, window: id });
         let mut layout = ArrangementIntention::new(if number == 1 && scene == 14 {
             DesktopIntention::Floating(vec![float(1,3,3,58,20), float(3,24,17,50,12),
-                float(2,72,8,46,15), float(4,4,4,40,12)])
+                float(2,72,8,46,15), float(4,4,4,40,12), float(15,6,6,40,12), float(5,8,8,40,12)])
         } else {
             use wm::split::Axis::*;
             let tree = match ids {
@@ -106,18 +106,21 @@ pub fn fixture(d: Display, scene: u8) -> MuxState {
         });
         let overlay = number == 1 && scene == 16;
         if overlay { layout.floating_overlay = Some(float(5,25,8,54,14)); }
-        if number == 1 && scene != 20 { layout.minimize(4); }
+        if number == 1 && scene != 20 {
+            for &pane in &ids[3..] { layout.minimize(pane); }
+        }
         let active = match (number,scene) { (1,14|25) => 2, (1,16) => 5, _ => ids[0] };
         m.windows.insert(id, Window::new(name.into(), layout, PaneId(active), &s.options));
         for n in ids.iter().copied().chain(overlay.then_some(5)) {
             let mut p = Pane::new(id);
             p.title = match n {
                 1 => "nvim src/main.rs", 2 | 8 => "cargo test", 3 | 9 => "tail -f app.log",
+                4 if scene == 14 => "npm run dev", 15 => "psql prod",
                 4 | 10 => "notes.md", 5 | 11 => "htop", 6 => "git diff", 7 => "git log",
                 12 => "zsh", 13 => "journalctl", _ => "nginx",
             }.into();
             p.cwd = if sid == SID { APP } else { OPS }.into();
-            p.minimized = n == 4 && scene != 20;
+            p.minimized = number == 1 && scene != 20 && ids[3..].contains(&n);
             p.activity = matches!(n,4|8|10);
             p.bell = n == 9;
             p.exit_code = (n == 2).then_some(101);
@@ -225,7 +228,7 @@ pub fn program(id: u64, w: u16, h: u16) -> Terminal {
     for y in 0..h {
         let line = text.lines().nth(y.into()).unwrap_or_default();
         let mut row = match id {
-            1 if y + 1 == h => format!("@h NORMAL @t src/main.rs  [+]  rust  {}:1 ", y),
+            1 if y + 1 == h => format!("@h NORMAL @s src/main.rs  [+]  rust  {}:1 ", y),
             1 if usize::from(y) >= CODE.lines().count() => "@d~".into(),
             1 => format!("@d{:3}  @w{line}", y + 1),
             8 if y >= 7 => "".into(),
@@ -240,6 +243,7 @@ pub fn program(id: u64, w: u16, h: u16) -> Terminal {
             ("@g", "38;2;126;211;145"),
             ("@d", "38;2;131;146;172"),
             ("@w", "0"),
+            ("@s", "0;38;2;229;231;243;48;2;36;35;50"),
             ("@h", "1;38;2;20;25;40;48;2;126;211;145"),
         ] {
             row = row.replace(tag, &format!("\x1b[{sgr}m"));

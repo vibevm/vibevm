@@ -476,16 +476,23 @@ impl Editor {
         p.editor_bars(g, draw);
         let canvas = Rect::new(2, 3, w * g.cols as u16 + 1, h * g.rows as u16 + 1);
         p.rulers(canvas, w, h);
-        for i in self.layout.layers() {
-            let r = project(&g.slots[i], w, h);
+        let layers = self.layout.layers();
+        let draft = matches!(self.drag, Some(Drag::Draw)) || self.mode == Mode::Keys;
+        let mut covers: Vec<_> = layers.iter().map(|&i| project(&g.slots[i], w, h)).collect();
+        if draft {
+            covers.push(project(&region(self.anchor, self.cursor), w, h));
+        }
+        for (n, &i) in layers.iter().enumerate() {
+            let r = covers[n];
             p.slot(r, &self.layout, i, i == self.selected);
+            place_header(p.0, r, &self.layout.labels[i], &covers[n + 1..]);
         }
         if self.guides
             && let Some(s) = g.slots.get(self.selected)
         {
             p.guides(canvas, project(s, w, h));
         }
-        if matches!(self.drag, Some(Drag::Draw)) || self.mode == Mode::Keys {
+        if draft {
             let s = region(self.anchor, self.cursor);
             p.draft(project(&s, w, h), &s, draw);
         }
@@ -512,4 +519,60 @@ fn project(s: &GridSlot, w: u16, h: u16) -> Rect {
         1 + w * s.col_span as u16,
         1 + h * s.row_span as u16,
     )
+}
+
+// Move the painted number and title as a unit, preserving the tier-specific styles.
+fn place_header(b: &mut Buffer, r: Rect, label: &str, covers: &[Rect]) {
+    if r.width < 8 || r.height < 3 || !b.area.contains((r.right() - 1, r.bottom() - 1).into()) {
+        return;
+    }
+    let len = (5 + label.chars().count()).min(usize::from(r.width - 3)) as u16;
+    let x = r.x + 2;
+    let y = r.y + 1;
+    let free = |x, y| {
+        let row = Rect::new(x, y, len, 1);
+        covers.iter().all(|c| !row.intersects(*c))
+    };
+    if free(x, y) {
+        return;
+    }
+    let start = b.index_of(x, y);
+    let cells = b.content[start..start + usize::from(len)].to_vec();
+    let blank = b[(x - 1, y)].clone();
+    b.content[start..start + usize::from(len)].fill(blank);
+    for row in y..r.bottom() - 2 {
+        if let Some(col) = (x..r.right() - len).find(|&col| free(col, row)) {
+            let dest = b.index_of(col, row);
+            b.content[dest..dest + usize::from(len)].clone_from_slice(&cells);
+            break;
+        }
+    }
+}
+
+#[test]
+fn slot_titles_clear_cursor_and_higher_slots() {
+    use vibe_mux::wm::grid::GridSpec;
+    let spec = GridSpec {
+        id: "test".into(),
+        name: "test".into(),
+        cols: 12,
+        rows: 6,
+        slots: vec![
+            GridSlot::new(0, 0, 7, 4),
+            GridSlot::new(7, 3, 5, 2),
+            GridSlot::new(4, 2, 4, 3),
+        ],
+    };
+    let editor = Editor::new(Layout {
+        spec,
+        labels: vec!["Редактор".into(), "Логи".into(), "Notes".into()],
+        tag: String::new(),
+    })
+    .unwrap();
+    let mut b = Buffer::empty(Rect::new(0, 0, 120, 36));
+    editor.render(&mut b, UiTier::T3);
+    let text: String = b.content.iter().map(|c| c.symbol()).collect();
+    for label in ["Редактор", "Логи", "1×1"] {
+        assert!(text.contains(label), "{label}");
+    }
 }
