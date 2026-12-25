@@ -271,6 +271,10 @@ impl Actor {
                     },
                 )?
             }
+            "select-pane" if c.has('m') || c.has('M') => {
+                self.state.marked_pane = (!c.has('M')).then_some((s, w, p));
+                return Ok(String::new());
+            }
             "last-pane" | "select-pane" => {
                 if let Some(title) = c.value('T') {
                     self.state.panes.get_mut(&p).unwrap().title = title.into();

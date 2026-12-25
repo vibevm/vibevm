@@ -67,10 +67,27 @@ impl Actor {
             }
             let result = match name {
                 "copy-mode" => {
-                    // Scroll position is client-local. Only validate the target here.
-                    let target = c.value('t');
-                    if self.sid(id, target).is_err() {
-                        self.resolve(id, target, Level::Pane)?;
+                    let Target(s, w, p) = self.resolve(id, c.value('t'), Level::Pane)?;
+                    // A standalone command has no display: prefer the size owner,
+                    // then the first attached display in the target session.
+                    let owner = self.state.windows[&w].sizing().owner();
+                    let attached = self.state.clients.contains_key(&id);
+                    let target = self
+                        .state
+                        .clients
+                        .iter()
+                        .filter(|(cid, client)| {
+                            client.session == s
+                                && if attached {
+                                    **cid == id
+                                } else {
+                                    client.capabilities.is_ui_client
+                                }
+                        })
+                        .min_by_key(|(cid, _)| Some(**cid) != owner)
+                        .map(|(&cid, _)| cid);
+                    if let Some(client) = target.and_then(|cid| self.state.clients.get_mut(&cid)) {
+                        client.copy_mode_req = Some((p, !c.has('q')));
                     }
                     Ok(String::new())
                 }
@@ -164,6 +181,23 @@ impl Actor {
                 }
                 (window, pane)
             }
+            Some(T::Bare(S::Marked)) => {
+                let (s, w, p) = self.state.marked_pane.ok_or("no marked pane")?;
+                if !self
+                    .state
+                    .sessions
+                    .get(&s)
+                    .is_some_and(|session| session.links.iter().any(|l| l.window == w))
+                    || !self
+                        .state
+                        .panes
+                        .get(&p)
+                        .is_some_and(|pane| pane.window == w)
+                {
+                    return Err("no marked pane".into());
+                }
+                return Ok(Target(s, w, p));
+            }
             Some(T::Bare(S::Pane(p))) => {
                 let w = self.state.panes.get(&p).ok_or("unknown pane")?.window;
                 (Some(S::Window(w)), Some(S::Pane(p)))
@@ -222,6 +256,13 @@ impl Actor {
         let a = window.active_pane;
         let p = match pane {
             None => a,
+            Some(S::Marked) => {
+                self.state
+                    .marked_pane
+                    .filter(|&(s, v, p)| s == sid && v == w && ids.contains(&p.0))
+                    .ok_or("no marked pane")?
+                    .2
+            }
             Some(S::Pane(p)) if ids.contains(&p.0) => p,
             Some(S::Index(i)) => PaneId(
                 *ids.get(usize::try_from(i).map_err(|_| "index")?)

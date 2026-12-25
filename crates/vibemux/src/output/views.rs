@@ -40,6 +40,9 @@ impl Views {
         !self.page.is_empty()
     }
     pub fn close(&mut self) {
+        if self.page == "search" {
+            self.search.reset();
+        }
         self.page = "";
         self.query.clear();
         self.cycle = 0;
@@ -299,9 +302,9 @@ impl Views {
                 match code {
                     Some(K::Up) => self.search.step(-1),
                     Some(K::Down) => self.search.step(1),
-                    Some(K::Tab) => {
-                        self.search.tab();
-                        self.search.refresh(&items, d.lang)
+                    Some(K::Tab | K::BackTab) => {
+                        self.search
+                            .cycle_scope(code == Some(K::BackTab), &items, d.lang)
                     }
                     Some(K::Enter) => {
                         let intent = self.search.activate();
@@ -324,7 +327,7 @@ impl Views {
                             _ => (),
                         }
                         self.search
-                            .set(search::Scope::All, &self.query, &items, d.lang);
+                            .set(self.search.scope(), &self.query, &items, d.lang);
                     }
                     None => self.search.refresh(&items, d.lang),
                 }

@@ -165,6 +165,40 @@ pub fn tiny_desktop(
     b
 }
 
+pub(super) fn owner_message(
+    cols: u16,
+    lang: UiLang,
+    owner: &str,
+    size: Size,
+    readonly: bool,
+) -> String {
+    let label = lang.tr("Size set by", "Размер задаёт");
+    let action = lang.tr("fit this terminal", "подстроить под этот терминал");
+    let dim = format!("{}×{}", size.cols, size.rows);
+    let full = format!(" ◐ {label} {owner} · {dim}");
+    let key = if readonly { "" } else { " · Ctrl+B r" };
+    let fits = |s: &String| Line::from(s.as_str()).width() <= usize::from(cols);
+    if !readonly {
+        let msg = format!("{full}{key} — {action} ");
+        if fits(&msg) {
+            return msg;
+        }
+    }
+    [
+        format!("{full}{key} "),
+        format!("{owner} · {dim}{key}"),
+        format!("{dim}{key}"),
+        if readonly {
+            dim.clone()
+        } else {
+            key.trim().to_owned()
+        },
+    ]
+    .into_iter()
+    .find(fits)
+    .unwrap_or_else(|| if readonly { dim } else { "Ctrl+B r".into() })
+}
+
 pub fn owner_banner(
     area: Rect,
     tier: UiTier,
@@ -172,12 +206,7 @@ pub fn owner_banner(
     owner: &str,
     size: Size,
 ) -> LayerSurface {
-    let label = lang.tr("Size set by", "Размер задаёт");
-    let action = lang.tr("fit this terminal", "подстроить под этот терминал");
-    let message = format!(
-        " ◐ {label} {owner} · {}×{} · Ctrl+B r — {action} ",
-        size.cols, size.rows
-    );
+    let message = owner_message(area.width, lang, owner, size, false);
     let rect = Rect {
         height: area.height.min(1),
         ..area
@@ -187,7 +216,7 @@ pub fn owner_banner(
     bar.exclusive_zone.top = rect.height;
     let bg = mix_color(BAR, AMBER, 0.12);
     bar.cells.set_style(rect, paint(tier, TXT, bg));
-    let w = rect.width.min(message.chars().count() as u16);
+    let w = rect.width.min(super::slim_bar::width(&message));
     Line::styled(message, paint(tier, AMBER, bg).add_modifier(Modifier::BOLD)).render(
         Rect::new(rect.x + (rect.width - w) / 2, rect.y, w, rect.height),
         &mut bar.cells,
@@ -416,6 +445,28 @@ pub fn paint_stack<'a>(
                     c.clone_from(&layer.cells[(x, y)]);
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn owner_shortcuts_fit() {
+    for cols in [120, 70, 48] {
+        for readonly in [false, true] {
+            let msg = owner_message(
+                cols,
+                UiLang::Ru,
+                "workstation",
+                Size {
+                    cols: 120,
+                    rows: 36,
+                },
+                readonly,
+            );
+            assert!(Line::from(msg.as_str()).width() <= usize::from(cols));
+            assert_eq!(msg.contains("· Ctrl+B r"), !readonly);
+            assert_eq!(msg.contains("подстроить"), !readonly && cols == 120);
+            assert!(msg.contains("120×36"));
         }
     }
 }

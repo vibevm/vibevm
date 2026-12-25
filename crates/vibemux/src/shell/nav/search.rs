@@ -29,6 +29,7 @@ pub enum Scope {
     Settings,
     Launch,
 }
+mod scope;
 const SCOPES: [Scope; 8] = [
     Scope::All,
     Scope::Launch,
@@ -204,12 +205,6 @@ impl Search {
         *index = index
             .saturating_add_signed(delta)
             .min(count.saturating_sub(1));
-    }
-
-    pub fn tab(&mut self) {
-        if matches!(self.activate(), Some(Intent::Launch(..))) {
-            self.action = self.action.is_none().then_some(0);
-        }
     }
 
     pub fn activate(&self) -> Option<Intent> {

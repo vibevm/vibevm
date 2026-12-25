@@ -123,6 +123,7 @@ fn bytes(k: KeyEvent) -> Vec<u8> {
         )
         .into_bytes(),
         other => match other {
+            K::Tab if k.modifiers.contains(M::SHIFT) => "\x1b[Z",
             K::Tab => "\t",
             K::BackTab => "\x1b[Z",
             K::Esc => "\x1b",

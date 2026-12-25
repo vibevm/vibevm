@@ -182,3 +182,85 @@ fn idle_clients_receive_remote_end_reasons() {
         assert!(reader.join().unwrap().contains(expected));
     }
 }
+
+#[test]
+fn marked_target_follows_the_mark_not_focus() {
+    let m = Mux::new();
+    m.run(&["new-session", "-d", "-s", "app"]);
+    let original = m.run(&["display-message", "-p", "#{pane_id}"]);
+    m.run(&["split-window"]);
+    m.run(&["select-pane", "-m", "-t", original.trim()]);
+    assert_ne!(m.run(&["display-message", "-p", "#{pane_id}"]), original);
+    let show = ["display-message", "-p", "-t", "{marked}", "#{pane_id}"];
+    assert_eq!(m.run(&show), original);
+    m.run(&["select-pane", "-M"]);
+    m.cmd().args(show).assert().failure();
+}
+
+#[test]
+fn cli_copy_mode_targets_one_display() {
+    use std::{
+        io::Read,
+        process::{Command as Process, Stdio},
+        sync::mpsc,
+    };
+    let m = Mux::new();
+    m.run(&["new-session", "-d", "-s", "app"]);
+    let attach = || {
+        let mut child = Process::new(env!("CARGO_BIN_EXE_vibemux"))
+            .env("XDG_RUNTIME_DIR", m.0.path())
+            .env("LC_ALL", "C")
+            .args(["-L", "test", "attach", "-t", "app"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut output = child.stdout.take().unwrap();
+        let (tx, rx) = mpsc::channel();
+        let reader = thread::spawn(move || {
+            let mut buf = [0; 4096];
+            let mut bytes = Vec::new();
+            let mut ready = false;
+            while let Ok(n) = output.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                if bytes.is_empty() {
+                    tx.send(()).unwrap();
+                }
+                bytes.extend_from_slice(&buf[..n]);
+                if !ready && String::from_utf8_lossy(&bytes).contains("[scroll +0/") {
+                    ready = true;
+                    tx.send(()).unwrap();
+                }
+            }
+            ready
+        });
+        rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        (child, reader, rx)
+    };
+    let (mut a, reader_a, rx) = attach();
+    let (mut b, reader_b, _other) = attach();
+    m.run(&["copy-mode", "-t", "app"]);
+    rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    m.run(&["copy-mode", "-q", "-t", "app"]);
+    // Once back in live mode, ordinary keys reach the PTY again.
+    use std::io::Write;
+    a.stdin
+        .as_mut()
+        .unwrap()
+        .write_all(b"after_scroll")
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !m.run(&["capture-pane", "-p"]).contains("after_scroll") {
+        assert!(
+            Instant::now() < deadline,
+            "copy-mode -q did not release input"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    m.run(&["detach-client", "-s", "app"]);
+    assert!(a.wait().unwrap().success() && b.wait().unwrap().success());
+    assert!(reader_a.join().unwrap());
+    assert!(!reader_b.join().unwrap());
+}

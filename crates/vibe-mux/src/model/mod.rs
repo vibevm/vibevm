@@ -95,12 +95,14 @@ impl Pane {
 }
 #[derive(Clone, Debug)]
 pub struct Client {
+    pub copy_mode_req: Option<(PaneId, bool)>,
     pub session: SessionId,
     pub capabilities: ClientCapabilities,
 }
 
 #[derive(Default)]
 pub struct MuxState {
+    pub marked_pane: Option<(SessionId, WindowId, PaneId)>,
     pub sessions: BTreeMap<SessionId, Session>,
     pub windows: BTreeMap<WindowId, Window>,
     pub panes: BTreeMap<PaneId, Pane>,
@@ -140,6 +142,7 @@ impl MuxState {
         self.clients.insert(
             id,
             Client {
+                copy_mode_req: None,
                 session,
                 capabilities,
             },

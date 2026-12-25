@@ -529,3 +529,22 @@ fn export(name: &str, l: UiLang, t: UiTier, b: &Buffer, bytes: &[u8]) {
         fs::remove_dir(dir).unwrap();
     }
 }
+
+#[test]
+fn small_ribbons_use_keytips_only() {
+    for (cols, rows, class) in [(80, 24, SizeClass::Compact), (100, 15, SizeClass::Tiny)] {
+        assert_eq!(SizeClass::from_outer(Size { cols, rows }), class);
+        let r = ribbon(
+            Rect::new(0, 0, cols, rows),
+            UiTier::T3,
+            UiLang::En,
+            RibbonMode::Expanded,
+            true,
+            't',
+        )
+        .unwrap();
+        let line = text(&r.surface.cells);
+        assert!(line.contains('▣') && line.contains('C'));
+        assert!(!line.contains("desktop") && !line.contains("Search"));
+    }
+}

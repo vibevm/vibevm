@@ -140,6 +140,9 @@ impl Actor {
     pub fn forget_pane(&mut self, p: PaneId) {
         self.state.scheduler.forget(p);
         self.children.remove(&p);
+        if self.state.marked_pane.is_some_and(|(_, _, pane)| pane == p) {
+            self.state.marked_pane = None;
+        }
         self.state.panes.remove(&p);
         self.cli.commands.remove(&p);
         self.cli.options.remove(&p.to_string());

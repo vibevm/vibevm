@@ -99,7 +99,22 @@ fn shared_session_and_independent_views() {
     b.input(b"i=0; while [ $i -lt 90 ]; do echo line-$i; i=$((i+1)); done\r")
         .unwrap();
     wait_for(&mut b, "line-89");
-    assert_eq!(a.execute("copy-mode -euq -t demo").unwrap(), "");
+    a.execute("copy-mode -t demo").unwrap();
+    for enter in [true, false] {
+        if !enter {
+            a.execute("copy-mode -euq -t demo").unwrap();
+        }
+        let (model, _) = capture.read(&mut a);
+        assert_eq!(
+            model.clients[&ClientId(first.client)].copy_mode_req,
+            Some((PaneId(1), enter))
+        );
+        assert_eq!(model.clients[&ClientId(second.client)].copy_mode_req, None);
+        assert_eq!(
+            capture.read(&mut a).0.clients[&ClientId(first.client)].copy_mode_req,
+            None
+        );
+    }
     let (_, surfaces) = capture.read(&mut a);
     let grid = &surfaces[&PaneId(1)];
     let pinned = grid.viewport(grid.history.len()).screen_copy(true);
@@ -110,6 +125,10 @@ fn shared_session_and_independent_views() {
     let live = &newer[&PaneId(1)];
     assert!(live.history.len() > grid.history.len());
     assert_eq!(pinned, live.viewport(live.history.len()).screen_copy(true));
+    let flag = "display-message -p '#{vibemux_pane_floating}'";
+    for client in [&mut a, &mut b] {
+        assert_eq!(client.execute(flag).unwrap(), "0\n");
+    }
     for (command, floating, minimized) in [
         ("toggle-floating -t %1", true, false),
         ("minimize-window -t demo", true, true),
@@ -118,6 +137,10 @@ fn shared_session_and_independent_views() {
     ] {
         a.execute(command).unwrap();
         for client in [&mut a, &mut b] {
+            assert_eq!(
+                client.execute(flag).unwrap(),
+                if floating { "1\n" } else { "0\n" }
+            );
             let (model, _) = capture.read(client);
             let w = &model.windows[&WindowId(1)];
             assert_eq!(w.intention.floating_overlay.is_some(), floating);

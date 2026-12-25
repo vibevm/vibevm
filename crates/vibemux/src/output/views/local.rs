@@ -45,6 +45,9 @@ impl Local {
     pub fn enter(&mut self, pane: PaneId, len: usize) {
         self.scroll.entry(pane).or_default().sync(len);
     }
+    pub fn exit(&mut self, pane: PaneId) {
+        self.scroll.remove(&pane);
+    }
     pub fn offset(&self, pane: PaneId) -> usize {
         self.scroll.get(&pane).map_or(0, |s| s.offset)
     }

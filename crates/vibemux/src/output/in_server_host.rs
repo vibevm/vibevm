@@ -173,6 +173,15 @@ fn dispatch(
         let pane = window.active_pane;
         let len = surfaces.get(&pane).map_or(0, |g| g.history.len());
         let readonly = client.capabilities.read_only;
+        if let Some((target, enter)) = client.copy_mode_req {
+            if enter {
+                views
+                    .local
+                    .enter(target, surfaces.get(&target).map_or(0, |g| g.history.len()));
+            } else {
+                views.local.exit(target);
+            }
+        }
         views.local.update(
             m,
             pane,

@@ -7,10 +7,7 @@ use crate::{
     input::{KeyCode as K, KeyEvent, KeyEventKind, KeyModifiers},
 };
 use ratatui_core::{buffer::Buffer, layout::Rect, style::Modifier, text::Line};
-use vibe_tui_kit::{
-    UiTier,
-    theme::{mix_color, palette::*},
-};
+use vibe_tui_kit::theme::{mix_color, palette::*};
 
 /// The caller supplies the frozen MRU order, current window first.
 pub struct Switcher<'a> {
@@ -50,17 +47,16 @@ impl<'a> Switcher<'a> {
     pub fn render(&self, v: View, background: &Buffer) -> LayerSurface {
         self.render_with(v, background, &|_| Info::default())
     }
-    /// Compose above the live desktop. Only the shadow samples the previous frame.
-    pub fn render_with(&self, v: View, background: &Buffer, details: &Details<'_>) -> LayerSurface {
+    /// Leave the desktop outside the panel to the compositor scrim.
+    pub fn render_with(
+        &self,
+        v: View,
+        _background: &Buffer,
+        details: &Details<'_>,
+    ) -> LayerSurface {
         let w = v.width.saturating_sub(4).min(92);
         let h = v.height.saturating_sub(2).min(17);
-        let shadow = u16::from(v.tier == UiTier::T3 && v.width > w && v.height > h);
-        let rect = Rect::new(
-            (v.width - w) / 2,
-            (v.height - h) / 2,
-            w + shadow,
-            h + shadow,
-        );
+        let rect = Rect::new((v.width - w) / 2, (v.height - h) / 2, w, h);
         let mut layer = LayerSurface {
             id: 5,
             layer: CompositorLayer::Overlay,
@@ -70,18 +66,6 @@ impl<'a> Switcher<'a> {
             opacity_dim: true,
         };
         let b = &mut layer.cells;
-        if shadow > 0 {
-            for (x, y) in (0..=w).map(|x| (x, h)).chain((0..h).map(|y| (w, y))) {
-                let c = &mut b[(x, y)];
-                if let Some(source) = background.cell((rect.x + x, rect.y + y)) {
-                    *c = source.clone();
-                    c.fg = mix_color(source.fg, source.bg, 0.8);
-                    c.bg = mix_color(source.bg, BG, 0.85);
-                } else {
-                    c.set_style(v.tokens().wallpaper);
-                }
-            }
-        }
         v.panel(b, Rect::new(0, 0, w, h), FAINT, CARD, false);
         if h < 17 || w < 20 {
             return layer;
@@ -110,7 +94,8 @@ impl<'a> Switcher<'a> {
                 "✎" => PINK,
                 _ => GREEN,
             };
-            let tile = mix_color(bg, col, if active { 0.75 } else { 0.45 });
+            // Break half-channel ties toward the panel rather than the accent.
+            let tile = mix_color(bg, col, if active { 0.75 - f32::EPSILON } else { 0.45 });
             let mid = x + tw / 2;
             b.set_style(Rect::new(mid - 3, 4, 6, 3), v.paint(TXT, tile));
             v.put(

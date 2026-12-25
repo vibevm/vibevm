@@ -56,6 +56,9 @@ impl CommandBus for MuxState {
                             Rect::new(0, 0, cols, rows),
                         ),
                     });
+                    for (id, pane) in self.panes.iter_mut().filter(|(_, p)| p.window == window) {
+                        pane.floating = overlay.is_some_and(|entry| entry.id == id.0);
+                    }
                 }
             }
             BusCommand::RestoreLastMinimized { window } => {

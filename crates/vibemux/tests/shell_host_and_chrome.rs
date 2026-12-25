@@ -140,7 +140,7 @@ fn localized_frames() {
     let snapshot = fixture().snapshot();
     for lang in [UiLang::Ru, UiLang::En] {
         for tier in [UiTier::T0, UiTier::T3] {
-            for (width, height) in [(120, 36), (90, 25), (66, 20), (40, 11)] {
+            for (width, height) in [(120, 36), (100, 15), (90, 25), (80, 24), (66, 20), (40, 11)] {
                 let d = Display {
                     lang,
                     tier,
@@ -163,8 +163,8 @@ fn localized_frames() {
                     "{line}"
                 );
                 assert!(line.contains('●') && line.contains('!'), "{line}");
-                assert_eq!(line.contains("vibemux"), width >= 80);
-                if width >= 80 {
+                assert_eq!(line.contains("vibemux"), width >= 100 && height >= 16);
+                if width >= 80 && height >= 16 {
                     assert!(
                         line.contains(
                             lang.tr("dev · 2 clients · 12:45", "dev · 2 клиента · 12:45")

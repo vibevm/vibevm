@@ -249,6 +249,9 @@ impl Actor {
             return false;
         };
         let model = self.state.snapshot();
+        if let Some(client) = self.state.clients.get_mut(&id) {
+            client.copy_mode_req = None;
+        }
         let surfaces = self.state.windows[&wid]
             .intention
             .ids()

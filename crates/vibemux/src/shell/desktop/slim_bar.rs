@@ -12,11 +12,11 @@ use ratatui_core::{
 };
 use vibe_mux::{
     protocol::{ClientId, ModelSnapshot, SessionId},
-    wm::ExclusiveZones,
+    wm::{ExclusiveZones, Size, SizeClass},
 };
 use vibe_tui_kit::{
     UiLang, UiTier, UiTokens,
-    widgets::{BarWidth, CellGridView, GridCell, HudToast, TerminalPane},
+    widgets::{CellGridView, GridCell, HudToast, TerminalPane},
 };
 
 pub struct Context<'a> {
@@ -140,8 +140,11 @@ pub fn render_with_mode(
     if bar.rect.is_empty() {
         return bar;
     }
-    let mode = BarWidth::classify(d.width);
-    let tiny = mode == BarWidth::Tiny;
+    let mode = SizeClass::from_outer(Size {
+        cols: d.width,
+        rows: d.height,
+    });
+    let tiny = mode == SizeClass::Tiny;
     let t = UiTokens::for_tier(d.tier);
     let count = model
         .clients
@@ -199,7 +202,9 @@ pub fn render_with_mode(
         paint(icon, 1, "≡", bold(color(ACC)));
     }
     paint(end, width(&right).min(d.width - end), &right, t.slim_bar);
-    if let Some(kind) = desktop_mode.filter(|_| mode == BarWidth::Wide) {
+    if let Some(kind) =
+        desktop_mode.filter(|_| matches!(mode, SizeClass::Regular | SizeClass::Wide))
+    {
         let chip = match kind {
             Mode::Floating => d.lang.tr("◱ Floating desktop", "◱ Плавающий стол"),
             Mode::Tiled => d.lang.tr("◫ Tiled desktop", "◫ Плиточный стол"),
@@ -210,7 +215,7 @@ pub fn render_with_mode(
             start = x + width(chip) + 1;
         }
     }
-    if mode == BarWidth::Wide {
+    if matches!(mode, SizeClass::Regular | SizeClass::Wide) {
         start = start.max(38).min(end);
     }
     let available = end.saturating_sub(start.saturating_add(1));
@@ -246,7 +251,7 @@ pub fn render_with_mode(
         x += 1;
         if !tiny {
             let mut name = (i + 1).to_string();
-            if matches!(mode, BarWidth::Wide | BarWidth::Regular) {
+            if matches!(mode, SizeClass::Wide | SizeClass::Regular) {
                 name.push(' ');
                 name.push_str(
                     model
@@ -293,18 +298,7 @@ pub fn render_with_mode(
             .get(&ctx.client)
             .is_some_and(|c| c.capabilities.read_only);
         if readonly || d.tier != UiTier::T3 {
-            let mut msg = format!(
-                " ◐ {} {name} · {}×{} ",
-                d.lang.tr("Size set by", "Размер задаёт"),
-                size.cols,
-                size.rows
-            );
-            if !readonly {
-                msg.push_str(d.lang.tr(
-                    "· Ctrl+B r — fit this terminal",
-                    "· Ctrl+B r — подстроить под этот терминал",
-                ));
-            }
+            let msg = super::resize_ui::owner_message(d.width, d.lang, name, size, readonly);
             let style = if d.tier == UiTier::T3 {
                 t.ribbon.fg(AMBER).bg(BG)
             } else {

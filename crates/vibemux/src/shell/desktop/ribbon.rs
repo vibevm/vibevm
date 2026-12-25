@@ -241,7 +241,14 @@ pub fn ribbon(
     let command = |e: &Entry| {
         Line::from(vec![
             Span::styled(e.2, style(ACC).add_modifier(Modifier::BOLD)),
-            Span::styled(format!(" {} ", e.title(lang)), style(TXT)),
+            Span::styled(
+                if compact {
+                    String::new()
+                } else {
+                    format!(" {} ", e.title(lang))
+                },
+                style(TXT),
+            ),
             Span::styled(format!(" {} ", e.3), badge),
         ])
     };
