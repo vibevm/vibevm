@@ -1,4 +1,5 @@
 //! 4-tier default-branch cascade and `git worktree list --porcelain -z` parser.
+#![deny(unsafe_code)]
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
@@ -162,8 +163,8 @@ fn apply_porcelain_field(wt: &mut WorktreeInfo, token: &str) {
     if let Some(head) = token.strip_prefix("HEAD ") {
         wt.head = Some(head.to_owned());
     } else if let Some(branch) = token.strip_prefix("branch ") {
-        let short = branch.strip_prefix("refs/heads/").unwrap_or(branch);
-        wt.branch = Some(short.to_owned());
+        wt.branch = branch.strip_prefix("refs/heads/").map(str::to_owned);
+        wt.is_detached = wt.branch.is_none();
     } else if token == "bare" {
         wt.is_bare = true;
     } else if token == "detached" {

@@ -1,4 +1,5 @@
 //! Exercise `vibe wt` against actual Git worktrees and the production prompt builder.
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-076#SYS-HARNESS-DELIVERY");
 
 use serde_json::Value;
@@ -16,6 +17,58 @@ use vibe_workspace::{
 const BOOT: &str = "vibevm/vibespecs/boot";
 const DEPS: &str = "vibevm/vibedeps/org.example.demo/1.0.0/data";
 const LOCAL: &str = ".vibe/settings.local.toml";
+#[test]
+fn host_remove_refuses_current_checkout_even_with_chdir_and_force() {
+    let f = Fixture::new();
+    put(&f.dst, "precious", b"keep");
+    let home = f.base.path().join("home");
+    fs::create_dir(&home).unwrap();
+    for (cwd, effective) in [(&f.dst, &f.dst), (&f.dst, &f.src), (&f.src, &f.dst)] {
+        for json in [false, true] {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_vibe"));
+            command
+                .current_dir(cwd)
+                .env("HOME", &home)
+                .env("VIBE_SETTINGS", home.join("vibe"))
+                .env("XDG_CONFIG_HOME", home.join("config"))
+                .env("VWT_DIRECTIVE_CD_FILE", home.join("cd"));
+            if json {
+                command.arg("--json");
+            }
+            let out = command
+                .args([
+                    "wt",
+                    "-C",
+                    effective.to_str().unwrap(),
+                    "remove",
+                    "feature",
+                    "--force",
+                    "--force-delete",
+                    "--yes",
+                    "--no-cd",
+                    "--foreground",
+                    "--purge-now",
+                ])
+                .output()
+                .unwrap();
+            assert!(!out.status.success());
+            let text = format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            assert!(text.contains("current-worktree"), "{text}");
+            if json {
+                assert!(out.stdout.is_empty());
+                let body: Value = serde_json::from_slice(&out.stderr).unwrap();
+                assert_eq!(body["ok"], false);
+            }
+            assert_eq!(fs::read(f.dst.join("precious")).unwrap(), b"keep");
+            assert!(f.dst.join(".git").is_file());
+            assert!(!home.join("cd").exists());
+        }
+    }
+}
 fn put(root: &Path, rel: &str, bytes: &[u8]) {
     let p = root.join(rel);
     fs::create_dir_all(p.parent().unwrap()).unwrap();

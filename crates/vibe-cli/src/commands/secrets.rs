@@ -1,4 +1,5 @@
 //! Local operator keyring surface; no raw-value output or consumer discovery.
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-000#TS-USER-KEYRING");
 use crate::{
     cli::{SecretsArgs, SecretsCommand},
@@ -21,10 +22,14 @@ pub fn run(ctx: &output::Context, args: SecretsArgs, cancel: &CancellationToken)
     let settings = admitted_settings()?;
     let store = Store::at_settings(&settings)?;
     cancel.checkpoint()?;
-    match args.command {
+    let result = match args.command {
         None => interactive(ctx, &store, cancel),
         Some(command) => execute(ctx, &store, command, cancel),
+    };
+    for mode in store.take_rehardening_notices()? {
+        eprintln!("notice: secrets directory re-hardened from {mode:04o} to 0700");
     }
+    result
 }
 fn id(raw: String) -> Result<SecretId> {
     SecretId::try_from(raw).map_err(Into::into)

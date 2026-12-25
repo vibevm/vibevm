@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Ordinary deletion consumes the source tip from the integration proof, not a fresh tip.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-INTEGRATION");
 use super::*;
@@ -8,7 +9,7 @@ pub(super) fn maybe_delete_branch(
     force: bool,
     backup: &mut Option<String>,
 ) -> WtResult<bool> {
-    if !force && !proof.is_integrated() {
+    if !force && !proof.commits_reachable() {
         return Ok(false);
     }
     let branch = &proof.branch;
@@ -20,7 +21,7 @@ pub(super) fn maybe_delete_branch(
             path: repo.git_common_dir.clone(),
             reason: "missing proven tip".into(),
         })?;
-    if force && !proof.is_integrated() && backup.is_none() {
+    if force && !proof.commits_reachable() && backup.is_none() {
         let name = unmerged::format_unified_backup_ref(branch);
         let c = &repo.git_common_dir;
         repo.git_checked(

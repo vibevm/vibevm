@@ -9,6 +9,7 @@
 //! 6. Dirty worktree check — with `--force`, commits dirty tree into
 //!    `refs/vwt-backup/<branch>` via a temporary index first (refusing removal on failure).
 
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 pub(crate) mod branch_delete;
@@ -271,6 +272,7 @@ pub fn run_remove_with_controls(
         &approved,
         controls,
         crate::family::remove_exec::RemovalPolicy {
+            direct: true,
             purge_now,
             confirm_kill,
         },
@@ -299,6 +301,9 @@ pub(crate) fn remove_impl(
     resources: Option<&crate::hooks::resources::ApprovedResourcePlan>,
     on_removed: Option<&OnRemoved>,
 ) -> WtResult<RemoveReport> {
+    if guard.direct {
+        unmerged::refuse_current_worktrees(cwd, &guard.remaining_paths)?;
+    }
     let removed_key_path = on_removed
         .map(|_| {
             target_wt.path.canonicalize().map_err(|source| WtError::Io {
@@ -369,10 +374,11 @@ pub(crate) fn remove_impl(
     let immediate = stage.retention.is_none();
     let _ = repo.git(&canon_wt, &["fsmonitor--daemon", "stop"]);
 
-    let removing_current = repo
-        .worktree_root
-        .as_deref()
-        .is_some_and(|cur| canonicalize_with_parents(cur) == canon_wt);
+    let removing_current = !guard.direct
+        && repo
+            .worktree_root
+            .as_deref()
+            .is_some_and(|cur| canonicalize_with_parents(cur) == canon_wt);
 
     let fallback_dir = fallback_cd_target(repo, &canon_wt, default_branch);
     let cd_path = if removing_current && !opts.no_cd {
@@ -392,7 +398,7 @@ pub(crate) fn remove_impl(
     #[cfg(windows)]
     {
         let process_cwd = std::env::current_dir().map_err(|err| WtError::io(cwd, err))?;
-        if canonicalize_with_parents(&process_cwd).starts_with(&canon_wt) {
+        if !guard.direct && canonicalize_with_parents(&process_cwd).starts_with(&canon_wt) {
             std::env::set_current_dir(&repo.git_common_dir)
                 .map_err(|err| WtError::io(&repo.git_common_dir, err))?;
         }
@@ -400,6 +406,9 @@ pub(crate) fn remove_impl(
 
     let leave_placeholder = removing_current && !opts.foreground;
     let trash = crate::family::reparent_hydrate::with_staging(repo, &canon_wt, guard.plan, || {
+        if guard.direct {
+            unmerged::refuse_current_worktrees(cwd, &guard.remaining_paths)?;
+        }
         if controls.is_some() || opts.recursive {
             crate::lock_guard::require(
                 &[(&canon_wt, &admin.wt_admin_dir)],

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Offline branch inventory and journal-backed local mutations.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
@@ -112,7 +113,8 @@ fn integrated(
         && resolve_ref_commit(repo, &b.full_ref)?.is_some()
     {
         return Ok(
-            check_branch_integration(repo, &b.name, display_branch_name(&target))?.is_integrated(),
+            check_branch_integration(repo, &b.name, display_branch_name(&target))?
+                .commits_reachable(),
         );
     }
     let out = repo.git(

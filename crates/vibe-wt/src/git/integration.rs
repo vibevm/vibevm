@@ -11,6 +11,7 @@
 //! 6. [`IntegrationReason::PatchIdMatch`] — `git patch-id --verbatim` comparing
 //!    the branch's squashed diff against up to 500 commits on target.
 
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use std::ffi::OsStr;
@@ -86,6 +87,14 @@ pub struct IntegrationCheck {
 }
 
 impl IntegrationCheck {
+    /// Only ancestry proves that deleting the source loses no commits.
+    /// Content-equivalence tiers remain useful for display and checkout cleanup.
+    pub const fn commits_reachable(&self) -> bool {
+        matches!(
+            self.reason,
+            Some(IntegrationReason::SameCommit | IntegrationReason::Ancestor)
+        )
+    }
     /// Return `true` when any of the 6 integration tiers matched.
     ///
     /// ```

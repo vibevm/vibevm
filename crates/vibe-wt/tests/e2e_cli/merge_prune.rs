@@ -109,6 +109,16 @@ fn e2e_remove_all_six_gates_backup_ref_and_nofollow_trash_drain() {
         &["remove", "feat-gates", "--force", "--foreground", "--json"],
         &[],
     );
+    assert!(!rm_force.status.success());
+    assert!(String::from_utf8_lossy(&rm_force.stderr).contains("current-worktree"));
+    assert!(wt.is_dir() && admin_dir.is_dir());
+    assert_eq!(fs::read(wt.join("wip.txt")).unwrap(), b"uncommitted-gold\n");
+    let rm_force = run_vwt(
+        &repo,
+        &xdg,
+        &["remove", "feat-gates", "--force", "--foreground", "--json"],
+        &[],
+    );
     assert!(
         rm_force.status.success(),
         "{}",
@@ -228,7 +238,7 @@ fn e2e_prune_squash_merge_min_age_and_slot_reclamation() {
     assert_eq!(dry_json["candidates"][0]["removed"], false);
     assert!(wt_sq.exists());
 
-    // `--min-age 0s --foreground` prunes worktree, deletes branch, and reclaims slot 1
+    // Prune the equivalent checkout and reclaim its slot, retaining unmerged commits.
     let applied = run_vwt(
         &repo,
         &xdg,
@@ -244,6 +254,7 @@ fn e2e_prune_squash_merge_min_age_and_slot_reclamation() {
     assert_eq!(app_json["candidates"][0]["removed"], true);
     assert_eq!(app_json["candidates"][0]["reclaimed_slot"], 1);
     assert!(!wt_sq.exists());
+    assert!(!run_git(&repo, &["rev-parse", "refs/heads/feat-sq"]).is_empty());
 }
 
 #[test]

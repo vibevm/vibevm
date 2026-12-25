@@ -1,4 +1,5 @@
 //! User-private filesystem capabilities for the explicitly managed local keyring.
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-000#TS-USER-KEYRING");
 use crate::{LockGuard, Pinned};
 use anyhow::{Result, bail};
@@ -74,6 +75,51 @@ impl std::fmt::Display for PrivateDirectoryMode {
 impl std::error::Error for PrivateDirectoryMode {}
 
 impl Pinned {
+    /// Re-harden an owned held directory, returning its previous mode as a notice.
+    /// Ownership and type are checked before changing the retained handle.
+    pub fn reharden_user_private(&self) -> Result<Option<u32>> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{MetadataExt, PermissionsExt};
+            let file = self.dir.try_clone()?.into_std_file();
+            let metadata = file.metadata()?;
+            if !metadata.is_dir() || metadata.uid() != effective_uid() {
+                bail!("private storage requires a current-user-owned directory");
+            }
+            let mode = metadata.permissions().mode() & 0o7777;
+            if mode == 0o700 {
+                return Ok(None);
+            }
+            // Directory capabilities may use O_PATH on Linux, which rejects
+            // File::set_permissions. Resolve only "." relative to this held
+            // capability, never the ambient path or a replaceable child name.
+            self.dir.set_permissions(
+                ".",
+                cap_std::fs::Permissions::from_std(std::fs::Permissions::from_mode(0o700)),
+            )?;
+            owner(&file.metadata()?, 0o700)?;
+            Ok(Some(mode))
+        }
+        #[cfg(not(unix))]
+        bail!("private storage requires witnessed current-user ACLs")
+    }
+
+    /// Open a secrets root without following links and record any mode repair.
+    pub fn private_child_rehardening(
+        &self,
+        name: &str,
+        create: bool,
+    ) -> Result<Option<(Self, bool, Option<u32>)>> {
+        crate::ensure_safe_component(name)?;
+        if let Some(child) = self.open_child_checked(name)? {
+            let notice = child.reharden_user_private()?;
+            return Ok(Some((child, false, notice)));
+        }
+        Ok(self
+            .private_child_recording(name, create)?
+            .map(|(child, created)| (child, created, None)))
+    }
+
     /// Check ownership/mode on this held directory, never its ambient spelling.
     pub fn verify_user_private(&self) -> Result<()> {
         let file = self.dir.try_clone()?.into_std_file();
@@ -268,6 +314,35 @@ impl Pinned {
 mod tests {
     use crate::Project;
     use std::os::unix::fs::PermissionsExt;
+    #[test]
+    fn secrets_root_rehardening_records_drift_and_refuses_symlinks() {
+        let temp = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let root = Project::open(temp.path()).unwrap().root_dir().unwrap();
+        let path = temp.path().join("secrets");
+        std::fs::create_dir(&path).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let (held, created, notice) = root
+            .private_child_rehardening("secrets", false)
+            .unwrap()
+            .unwrap();
+        assert!(!created);
+        assert_eq!(notice, Some(0o755));
+        held.verify_user_private().unwrap();
+        assert_eq!(held.reharden_user_private().unwrap(), None);
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::set_permissions(outside.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::os::unix::fs::symlink(outside.path(), &path).unwrap();
+        assert!(root.private_child_rehardening("secrets", false).is_err());
+        assert_eq!(
+            std::fs::metadata(outside.path())
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o7777,
+            0o755
+        );
+    }
     #[test]
     fn private_creation_records_one_winner_without_repairing_existing_modes() {
         let temp = tempfile::Builder::new()

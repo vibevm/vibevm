@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
@@ -182,21 +183,18 @@ fn symlinks_unsafe_permissions_and_hardlinked_values_refuse() {
         std::fs::Permissions::from_mode(0o755),
     )
     .unwrap();
+    assert!(store.list().unwrap().is_empty());
+    assert_eq!(store.take_rehardening_notices().unwrap(), vec![0o755]);
     assert_eq!(
-        store.list(),
-        Err(Error::DirectoryMode {
-            path: root.path().join("secrets").to_str().unwrap().to_owned(),
-            mode: 0o755,
-        })
-    );
-    assert_eq!(
-        std::fs::symlink_metadata(root.path().join("secrets"))
+        std::fs::metadata(root.path().join("secrets"))
             .unwrap()
             .permissions()
             .mode()
             & 0o7777,
-        0o755
+        0o700
     );
+    assert!(store.list().unwrap().is_empty());
+    assert!(store.take_rehardening_notices().unwrap().is_empty());
     std::fs::set_permissions(
         root.path().join("secrets"),
         std::fs::Permissions::from_mode(0o700),
