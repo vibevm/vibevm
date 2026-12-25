@@ -74,3 +74,5 @@ mod w2_settings_syntax_tests;
 
 #[cfg(test)]
 mod terminal_keys_tests;
+pub(crate) mod vibemux_pages;
+pub(crate) mod vibemux_render;

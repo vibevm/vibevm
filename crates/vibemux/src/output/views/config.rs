@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 use crate::{
     input::LeaderKey,
@@ -140,6 +141,13 @@ impl Views {
         Ok(())
     }
     pub fn setting_click(&mut self, target: RibbonTarget) {
+        if self
+            .settings
+            .as_ref()
+            .is_some_and(|s| s.confirm_reset.is_some())
+        {
+            return;
+        }
         let intent = self.settings.as_mut().unwrap().command(target);
         if let Some(intent) = intent {
             self.apply_setting(intent);
@@ -164,19 +172,23 @@ impl Views {
             Leader, Ribbon, Dock, Motion, Theme, Mouse, Slim, Broadcast, Grids, All,
         ];
         let i = options.iter().position(|v| *v == page.selected).unwrap();
-        if let Some(k) = key
-            && !page.receipt(k)
-        {
-            match k.code {
-                K::Down => page.selected = options[(i + 1) % options.len()],
-                K::Up => page.selected = options[(i + options.len() - 1) % options.len()],
-                K::Char('a') if quick => self.page = "settings",
-                K::Char('h') if quick => self.page = "search",
-                K::Enter | K::Char(' ') | K::Right => {
-                    let intent = page.activate(page.selected);
+        if let Some(k) = key {
+            if page.confirm_reset.is_some() || k.code == K::Delete {
+                if let Some(intent) = page.reset_key(k) {
                     self.apply_setting(intent);
                 }
-                _ => (),
+            } else if k.kind == crate::input::KeyEventKind::Press && !page.receipt(k) {
+                match k.code {
+                    K::Down => page.selected = options[(i + 1) % options.len()],
+                    K::Up => page.selected = options[(i + options.len() - 1) % options.len()],
+                    K::Char('a') if quick => self.page = "settings",
+                    K::Char('h') if quick => self.page = "search",
+                    K::Enter | K::Char(' ') | K::Right => {
+                        let intent = page.activate(page.selected);
+                        self.apply_setting(intent);
+                    }
+                    _ => (),
+                }
             }
         }
         let page = self.settings.as_ref().unwrap();
@@ -202,6 +214,70 @@ fn konsole_indicators_are_independent() {
     assert!(is_konsole(true, None));
     assert!(is_konsole(false, Some("Konsole")));
     assert!(!is_konsole(false, Some("xterm")));
+}
+
+#[test]
+fn settings_confirmation_routes_escape_and_persists_only_approval() {
+    let (model, surfaces) = super::overlays::tests::sample();
+    let model = model.snapshot();
+    let d = Display {
+        width: 120,
+        height: 36,
+        tier: vibe_tui_kit::UiTier::T3,
+        lang: UiLang::En,
+    };
+    let p = wm::project(
+        &model.windows[&WindowId(1)].intention,
+        Size {
+            cols: 120,
+            rows: 36,
+        },
+        wm::ExclusiveZones::default(),
+        1,
+        wm::DEFAULT_MIN_TILE,
+    );
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("settings.toml");
+    let source = "vibemux.leader='f12'";
+    fs::write(&path, source).unwrap();
+    let mut views = Views::default();
+    views.load_config(d);
+    views.config.path = Some(path.clone());
+    views.config.source = source.into();
+    views.config.error = false;
+    views.preferences = Some(VibemuxSettings::load(source, "", "", "").unwrap());
+    views.settings.as_mut().unwrap().draft.leader = LeaderKey::F12;
+    views.page = "settings";
+    let mut key = |code| {
+        views.paint(
+            d,
+            &model,
+            ClientId(1),
+            &surfaces,
+            &mut Buffer::empty(Rect::new(0, 0, 120, 36)),
+            Some(KeyEvent::from(code)),
+            &mut Pending::default(),
+            &p,
+        );
+        (
+            views.page,
+            views.draft().leader,
+            views.settings.as_ref().unwrap().confirm_reset,
+        )
+    };
+    for cancel in [K::Enter, K::Esc] {
+        assert_eq!(key(K::Delete).2, Some(Leader));
+        assert_eq!(key(cancel), ("settings", LeaderKey::F12, None));
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
+    }
+    key(K::Delete);
+    key(K::Tab);
+    assert_eq!(key(K::Enter), ("settings", LeaderKey::CtrlB, None));
+    let saved = VibemuxSettings::load(&fs::read_to_string(path).unwrap(), "", "", "").unwrap();
+    assert_eq!(
+        saved.effective().leader,
+        crate::services::settings::Leader::CtrlB
+    );
 }
 
 #[test]

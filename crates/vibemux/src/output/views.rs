@@ -183,7 +183,13 @@ impl Views {
             self.search.tab();
             return;
         }
-        if code == Some(K::Esc) {
+        if code == Some(K::Esc)
+            && !(matches!(self.page, "settings" | "quick")
+                && self
+                    .settings
+                    .as_ref()
+                    .is_some_and(|s| s.confirm_reset.is_some()))
+        {
             self.close();
             return;
         }

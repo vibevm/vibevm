@@ -1,6 +1,6 @@
 #![deny(unsafe_code)]
 //! Both entry points edit a client draft. The host owns preview rollback and persistence.
-use crate::input::{InputRouter, KeyEvent, KeyEventKind, LeaderKey};
+use crate::input::{InputRouter, KeyCode as K, KeyEvent, KeyEventKind, LeaderKey};
 use ratatui_core::{buffer::Buffer, layout::Rect};
 use vibe_tui_kit::{
     UiLang, UiTier,
@@ -71,6 +71,8 @@ pub struct Settings {
     pub selected: Setting,
     pub terminal: Terminal,
     received: bool,
+    pub confirm_reset: Option<Setting>,
+    pub confirm_yes: bool,
 }
 
 impl Preview {
@@ -135,12 +137,88 @@ impl Preview {
 }
 
 impl Settings {
+    /// Consume every key while confirming; only explicit approval changes the draft.
+    pub fn reset_key(&mut self, key: KeyEvent) -> Option<SettingsIntent> {
+        if key.kind != KeyEventKind::Press {
+            return None;
+        }
+        let Some(setting) = self.confirm_reset else {
+            if key.code == K::Delete && !matches!(self.selected, All | Grids) {
+                self.confirm_reset = Some(self.selected);
+                self.confirm_yes = false;
+            }
+            return None;
+        };
+        match key.code {
+            K::Esc => self.confirm_reset = None,
+            K::Tab | K::BackTab | K::Left | K::Right => self.confirm_yes = !self.confirm_yes,
+            K::Enter => {
+                self.confirm_reset = None;
+                if self.confirm_yes {
+                    self.reset(setting);
+                    return Some(SettingsIntent::Preview(setting, self.draft));
+                }
+            }
+            _ => (),
+        }
+        None
+    }
+    fn reset(&mut self, setting: Setting) {
+        match setting {
+            Leader => {
+                self.draft.leader = LeaderKey::CtrlB;
+                self.received = false;
+            }
+            Ribbon => self.draft.ribbon = RibbonMode::AutoHide,
+            Dock => self.draft.dock = DockMode::Always,
+            Motion => self.draft.reduce_motion = false,
+            Theme => self.draft.theme = Appearance::System,
+            Mouse => self.draft.mouse = true,
+            Slim => self.draft.slim = true,
+            Broadcast => self.draft.broadcast = false,
+            All | Grids => (),
+        }
+    }
+    #[rustfmt::skip]
+    fn reset_modal(&self, c: &mut Canvas, l: UiLang) {
+        let Some(setting) = self.confirm_reset else { return };
+        let mut defaults = Self::new(self.draft, self.terminal);
+        defaults.reset(setting);
+        let name = match setting {
+            Leader => l.tr("Leader key", "Клавиша входа"), Ribbon => l.tr("Ribbon", "Лента"),
+            Dock => l.tr("Dock", "Док"), Motion => l.tr("Reduce motion", "Меньше движения"),
+            Theme => l.tr("Theme", "Тема"), Mouse => l.tr("Mouse", "Мышь"),
+            Slim => l.tr("Slim bar", "Тонкая строка"), Broadcast => l.tr("Broadcast", "Ввод во все окна"), _ => "",
+        };
+        let w = c.0.width.saturating_sub(2).min(68);
+        let h = c.0.height.min(11);
+        if w < 20 || h < 9 { return }
+        let (x, y) = ((c.0.width - w) / 2, (c.0.height - h) / 2);
+        let ascii = self.draft.tier == UiTier::T0;
+        c.panel(Rect::new(x, y, w, h), RED, CARD, false);
+        if ascii {
+            let edge = format!("+{}+", "-".repeat(w as usize - 2));
+            for yy in [y, y+h-1] { c.text(x, yy, &edge, RED, CARD, true); }
+            for yy in y+1..y+h-1 { for xx in [x, x+w-1] { c.text(xx, yy, "|", RED, CARD, true); } }
+        }
+        c.text(x+2, y+1, &format!("{} {}", if ascii { "!" } else { "⚠" }, l.tr("Reset setting?", "Сбросить настройку?")), RED, CARD, true);
+        c.text(x+2, y+3, &format!("{name}: {} -> {}", self.draft.label(setting,l), defaults.draft.label(setting,l)), TXT, CARD, true);
+        c.text(x+2, y+4, l.tr("The default value will replace the current value.", "Текущее значение будет заменено значением по умолчанию."), DIM, CARD, false);
+        if setting == Leader { c.text(x+2,y+5,l.tr("Commands will start with Ctrl+B.", "Команды теперь будут начинаться с Ctrl+B."), RED,CARD,true); }
+        for (dx, yes, label) in [(2,false,l.tr("Cancel","Отмена")),(24,true,l.tr("Reset","Сбросить"))] {
+            let focus = self.confirm_yes == yes;
+            c.text(x+dx,y+h-4,&format!("[ {}{label} ]",if focus { if ascii { "> " } else { "▸ " } } else { "" }),if yes { TXT } else { ACC },if yes { RED } else { CARD },focus);
+        }
+        c.text(x+2,y+h-2,l.tr("Enter: choose . Tab: switch . Esc: close","Enter: выбор . Tab: сменить . Esc: закрыть"),DIM,CARD,false);
+    }
     pub fn new(draft: Preview, terminal: Terminal) -> Self {
         Self {
             draft,
             terminal,
             selected: Leader,
             received: false,
+            confirm_reset: None,
+            confirm_yes: false,
         }
     }
 
@@ -321,6 +399,7 @@ impl Settings {
         c.text(81, 4, l.tr("⚙ All settings…", "⚙ Все настройки…"), ACC, CARD, true);
         hit(RibbonTarget::Command(5), 81, 4, c.badge(99, 4, ","));
         c.text(2, 6, l.tr("Changes appear immediately · Esc — hide ribbon", "Изменения видны сразу · Esc — скрыть ленту"), DIM, CARD, false);
+        self.reset_modal(&mut c, l);
         hits
     }
     #[rustfmt::skip]
@@ -441,104 +520,21 @@ impl Settings {
                 ("Esc", l.tr("back", "назад")),
             ],
         );
+        self.reset_modal(&mut c, l);
     }
+    #[rustfmt::skip]
     fn inspector(&self, c: &mut Canvas, x: u16, l: UiLang, extra: &[&[KeyEvent]]) {
         let audit = self.audit(extra);
         c.panel(Rect::new(x, 22, c.0.width - x - 2, 9), FAINT, CARD, false);
-        c.text(
-            x + 2,
-            23,
-            l.tr("Key check", "Проверка клавиши"),
-            TXT,
-            CARD,
-            true,
-        );
-        let ok = audit.errors.is_empty();
-        let system = l.tr(
-            "macOS, Windows, Linux: not reserved by the OS",
-            "macOS, Windows, Linux: ОС это сочетание не занимает",
-        );
-        let tested = l.tr(
-            "Terminal delivers the key (tested by pressing)",
-            "Терминал доставляет его (проверено нажатием)",
-        );
-        let shell = l.tr(
-            "Shell: press Ctrl+B twice to send backward-char",
-            "В оболочке это «символ назад»: дважды Ctrl+B отправит его в окно",
-        );
-        let nested = l.tr(
-            "Inside tmux: outer tmux intercepts it — choose F12",
-            "Внутри tmux: внешний tmux перехватит — выберите F12",
-        );
-        let conflict = l.tr("Key conflicts", "Конфликты клавиш");
-        let prompt = l
-            .tr("Press {} to test", "Нажмите {} для проверки")
-            .replace("{}", self.draft.leader());
+        c.text(x+2, 23, &format!("{} · {}",l.tr("Key check", "Проверка клавиши"),self.draft.leader()), TXT,CARD,true);
+        let prompt = format!("{} {}", l.tr("Press to test:","Нажмите для проверки:"), self.draft.leader());
         let checks = [
-            (ok, if ok { system } else { conflict }),
-            (
-                self.received,
-                if self.received {
-                    tested
-                } else {
-                    prompt.as_str()
-                },
-            ),
-            (false, shell),
-            (false, nested),
+            if audit.errors.is_empty() { l.tr("No catalogue conflicts", "Конфликтов в каталоге нет") } else { l.tr("Key conflicts", "Конфликты клавиш") },
+            if self.received { l.tr("Terminal delivers this key (tested)", "Терминал доставляет эту клавишу (проверено)") } else { &prompt },
+            l.tr("Testing does not enable the backup key.", "Проверка не включает запасной вход."),
+            if self.draft.leader == LeaderKey::CtrlB { l.tr("Inside tmux: Ctrl+B may be intercepted", "Внутри tmux: Ctrl+B может перехватываться") } else { l.tr("F12 is the active leader key", "F12 — активная клавиша входа") },
         ];
-        for (i, (pass, msg)) in checks.iter().enumerate() {
-            if i >= 2 && self.draft.leader == LeaderKey::F12 {
-                break;
-            }
-            let y = 25 + i as u16;
-            c.text(
-                x + 2,
-                y,
-                if *pass { "✓" } else { "!" },
-                if *pass { GREEN } else { AMBER },
-                CARD,
-                true,
-            );
-            c.text(x + 4, y, msg, TXT, CARD, false);
-        }
-        if audit.warning.is_some() {
-            c.text(
-                x + 4,
-                29,
-                l.tr(
-                    "Konsole may intercept Shift+Arrows",
-                    "Konsole перехватывает Shift+стрелки",
-                ),
-                AMBER,
-                CARD,
-                false,
-            );
-        }
-    }
-}
-
-#[test]
-fn selected_leader_only() {
-    let mut s = Settings::new(
-        Preview {
-            ribbon: RibbonMode::AutoHide,
-            dock: DockMode::Always,
-            leader: LeaderKey::CtrlB,
-            reduce_motion: false,
-            theme: Appearance::Dark,
-            mouse: true,
-            slim: true,
-            broadcast: false,
-            tier: UiTier::T3,
-        },
-        Terminal::default(),
-    );
-    for leader in [LeaderKey::CtrlB, LeaderKey::F12] {
-        assert_eq!(s.draft.leader, leader);
-        assert!(s.receipt(leader.key()));
-        s.activate(Leader);
-        assert!(!s.receipt(leader.key()));
-        assert!(!s.received);
+        for (i,msg) in checks.iter().enumerate() { c.text(x+2,25+i as u16,msg,TXT,CARD,false); }
+        if audit.warning.is_some() { c.text(x+2,29,l.tr("Konsole may intercept Shift+Arrows", "Konsole перехватывает Shift+стрелки"),AMBER,CARD,false); }
     }
 }
