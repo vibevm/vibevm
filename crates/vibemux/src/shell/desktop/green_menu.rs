@@ -62,7 +62,7 @@ const ITEMS: [(Action, &str, &str, &str, &str); 7] = [
         "На отдельный стол",
         "Ctrl+B !",
     ),
-    (GridSlot, "◳", "To grid slot…", "В слот сетки…", "Ctrl+B G"),
+    (GridSlot, "◳", "To grid slot…", "В слот сетки…", "Ctrl+B g"),
     (ToggleFloating, "◱", "Floating", "Плавающее", "Ctrl+B F"),
     (
         Minimize,
@@ -156,7 +156,7 @@ pub fn render(d: Display, selected: usize) -> LayerSurface {
     menu(d, selected, &Target::default())
 }
 fn menu(d: Display, selected: usize, target: &Target<'_>) -> LayerSurface {
-    let (w, h) = (d.width.min(48), d.height.saturating_sub(1).min(20));
+    let (w, h) = (d.width.min(48), d.height.saturating_sub(1).min(19));
     let mut c = Card::new(
         d,
         15,
@@ -167,7 +167,7 @@ fn menu(d: Display, selected: usize, target: &Target<'_>) -> LayerSurface {
         return c.finish();
     }
     let l = d.lang;
-    let full = h == 20;
+    let full = h == 19;
     let start = if full {
         7
     } else if h >= 12 {
@@ -214,9 +214,6 @@ fn menu(d: Display, selected: usize, target: &Target<'_>) -> LayerSurface {
     for (i, &(item, icon, en, ru, key)) in ITEMS.iter().enumerate() {
         if full && matches!(item, GridSlot | MoveDesktop) {
             // Separate the desktop actions from the placement group.
-            if item == GridSlot {
-                y += 1;
-            }
             c.text(2, y, &"─".repeat((w - 4) as usize), FAINT, false);
             y += 1;
         }
@@ -263,7 +260,7 @@ fn menu(d: Display, selected: usize, target: &Target<'_>) -> LayerSurface {
 
 pub fn layers(d: Display, selected: usize, target: Target<'_>) -> Vec<LayerSurface> {
     let mut layers = vec![menu(d, selected, &target)];
-    if action(selected) == Some(OwnDesktop) && d.width >= 93 && d.height >= 22 {
+    if action(selected) == Some(OwnDesktop) && d.width >= 93 && d.height >= 21 {
         let mut c = Card::new(d, 16, Rect::new(53, 9, 40, 5), CARD2);
         let l = d.lang;
         c.text(

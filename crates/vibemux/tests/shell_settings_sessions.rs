@@ -9,13 +9,13 @@ use vibe_tui_kit::{
     UiLang, UiTier,
     collision::Terminal,
     theme::{mix_color, palette::*},
-    widgets::WindowFrame,
     widgets::{RibbonMode, RibbonTarget},
 };
 use vibemux::{
     compositor::encode_frame,
     input::{KeyCode, LeaderKey},
     services::sessions::{Exit, Sessions},
+    shell::desktop::chrome::Chrome,
     shell::workflows::{sessions::*, settings::*},
 };
 
@@ -118,7 +118,7 @@ fn paint(tier: UiTier, fg: Color, bg: Color) -> Style {
         Style::default()
     }
 }
-fn desktop(tier: UiTier, b: &mut Buffer) {
+fn desktop(tier: UiTier, l: UiLang, b: &mut Buffer) {
     let style = |fg| paint(tier, fg, PANEL);
     b.set_style(b.area, style(TXT));
     b.set_style(Rect::new(0, 0, 120, 1), paint(tier, TXT, BAR));
@@ -140,58 +140,42 @@ fn desktop(tier: UiTier, b: &mut Buffer) {
     bar(86, "!", RED, true);
     bar(90, "+", DIM, false);
     bar(96, "app · 2 клиента · 14:32", DIM, false);
-    for (r, title, path, badge, col, lines) in [
+    for (r, icon, title, path, badge, lines) in [
         (
             Rect::new(0, 1, 72, 35),
-            "◆ nvim",
-            "~/src/app/main.rs ",
-            "",
-            TXT,
+            "◆",
+            "nvim",
+            "~/src/app/main.rs",
+            None,
             CODE,
         ),
         (
             Rect::new(72, 1, 48, 18),
-            "▸ cargo test",
+            "▸",
+            "cargo test",
             "~/src/app",
-            " ✕ 1 ",
-            RED,
+            Some(("✕ 1", RED)),
             TESTS,
         ),
         (
             Rect::new(72, 19, 48, 17),
-            "≡ tail -f",
+            "≡",
+            "tail -f",
             "logs/api.log",
-            " ● ",
-            AMBER,
+            Some(("●", AMBER)),
             LOGS,
         ),
     ] {
         let active = r.x == 0;
-        WindowFrame {
-            tier,
+        Chrome {
             active,
+            icon,
             title,
-            lock_badge: None,
+            path,
+            floating: false,
+            fixed: false,
         }
-        .render(r, b);
-        // Only the focused title is bold, not the surrounding chrome.
-        if active {
-            for y in r.y..r.bottom() {
-                for x in r.x..r.right() {
-                    if y != r.y || !(8..15).contains(&x) {
-                        b[(x, y)].modifier.remove(Modifier::BOLD);
-                    }
-                }
-            }
-        }
-        let x = r.x + 9 + title.chars().count() as u16;
-        b.set_string(x, r.y, path, style(if active { DIM } else { FAINT }));
-        b.set_string(
-            r.right() - 1 - badge.chars().count() as u16,
-            r.y,
-            badge,
-            style(col).add_modifier(Modifier::BOLD),
-        );
+        .render_with_badge(tier, l, r, b, badge);
         for (i, line) in lines.iter().enumerate() {
             let mut x = r.x + 2;
             for &(part, fg) in *line {
@@ -224,8 +208,8 @@ fn dual_settings() {
                 l.tr("Key check", "Проверка клавиши"),
                 l.tr("Terminal delivers", "Терминал доставляет"),
                 l.tr(
-                    "default · file does not set it",
-                    "по умолчанию · файл не задаёт",
+                    "default · ~/.config/vibemux/vibemux.conf does not set it",
+                    "по умолчанию · ~/.config/vibemux/vibemux.conf не задаёт",
                 ),
             ] {
                 assert!(page.contains(text), "{text}");
@@ -234,7 +218,7 @@ fn dual_settings() {
                 assert!(!page.contains(id));
             }
             let ribbon = frame("10-ribbon-settings", l, tier, |a, b| {
-                desktop(tier, b);
+                desktop(tier, l, b);
                 let hits = s.ribbon(l, a, b);
                 assert!(
                     hits.iter()
@@ -407,7 +391,7 @@ fn running_only_and_return() {
                 tier,
             };
             let text = frame("12-welcome-back", l, tier, |a, b| {
-                desktop(tier, b);
+                desktop(tier, l, b);
                 card(&history, size).render(a, b)
             });
             for name in [

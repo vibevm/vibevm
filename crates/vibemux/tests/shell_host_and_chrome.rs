@@ -487,6 +487,9 @@ fn early_frames() {
             assert!(text(&b).contains("Окно nvim · стол 1 editor"));
             assert!(text(&b).contains("Окно уедет на новый стол справа"));
             assert!(!text(&b).contains("В новое окно терминала"));
+            assert_eq!(b[(6, 11)].symbol(), "─");
+            assert_eq!(b[(48, 12)].symbol(), "g");
+            assert_eq!(b[(4, 20)].symbol(), "╰");
         }
         assert_eq!(b[(72, 1)].fg, FAINT);
         assert_eq!(b[(74, 1)].fg, FAINT);

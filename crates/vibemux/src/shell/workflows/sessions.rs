@@ -172,8 +172,8 @@ impl SessionPicker {
         }
         let new = selected == rows.len();
         if h >= 31 || new {
-            let y = if h >= 31 { 20 } else { 4 };
-            let x = w - width - 2;
+            let y = if h >= 31 { 19 } else { 4 };
+            let x = 2;
             c.panel(
                 Rect::new(x, y, width, 10),
                 if new { ACC } else { FAINT },
@@ -401,7 +401,7 @@ impl Widget for ReturnCard<'_> {
                 .map(|i| (x + i, y + h, '▀'))
                 .chain((1..h).map(|i| (x + w, y + i, '▌')))
             {
-                b[(px, py)].set_char(ch).set_fg(BG);
+                b[(px, py)].set_char(ch).set_fg(SHADOW_FG);
             }
         }
         let mut c = Canvas(Rect::new(x, y, w, h), b, self.tier);

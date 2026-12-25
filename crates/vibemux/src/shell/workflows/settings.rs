@@ -390,8 +390,8 @@ impl Settings {
             self.inspector(&mut c, x, l, extra);
             let source = match origin {
                 "L1" | "" => l.tr(
-                    "default · file does not set it",
-                    "по умолчанию · файл не задаёт",
+                    "default · ~/.config/vibemux/vibemux.conf does not set it",
+                    "по умолчанию · ~/.config/vibemux/vibemux.conf не задаёт",
                 ),
                 _ => l.tr("configured", "задано в настройках"),
             };
