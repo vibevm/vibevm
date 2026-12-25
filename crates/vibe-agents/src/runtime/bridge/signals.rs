@@ -186,15 +186,28 @@ impl Signals {
         self.exit.get().copied().flatten()
     }
 }
+pub(super) trait ExitProbe: Session {
+    fn harvest_exit_code(&mut self) -> Option<i32>;
+}
 #[cfg(unix)]
-pub(super) struct Tracked(pub(super) crate::daemon::unix::Pty, pub(super) Exit);
-#[cfg(unix)]
-impl Session for Tracked {
+impl ExitProbe for crate::daemon::unix::Pty {
+    fn harvest_exit_code(&mut self) -> Option<i32> {
+        self.wait().ok().and_then(|s| s.code())
+    }
+}
+#[cfg(windows)]
+impl ExitProbe for crate::daemon::windows::Pty {
+    fn harvest_exit_code(&mut self) -> Option<i32> {
+        self.try_wait().ok().flatten().map(|code| code as i32)
+    }
+}
+pub(super) struct Tracked<S>(pub(super) S, pub(super) Exit);
+impl<S: ExitProbe> Session for Tracked<S> {
     fn exited(&mut self) -> io::Result<bool> {
         if !self.0.exited()? {
             return Ok(false);
         }
-        let _ = self.1.set(self.0.wait().ok().and_then(|s| s.code()));
+        let _ = self.1.set(self.0.harvest_exit_code());
         Ok(true)
     }
     fn foreground(&self) -> io::Result<Option<String>> {

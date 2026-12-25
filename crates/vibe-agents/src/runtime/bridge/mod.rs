@@ -395,12 +395,13 @@ fn launch_planned_agent(
     mut env: BTreeMap<String, String>,
     exit: signals::Exit,
 ) -> io::Result<Box<dyn Session>> {
+    use crate::{daemon::launch::TerminalExecutor, launch_seam::*};
     let name = if provider == "shell" {
         if cfg!(windows) { "cmd" } else { "sh" }
     } else {
         provider
     };
-    let file = if cfg!(windows) {
+    let file = if cfg!(windows) && !name.to_ascii_lowercase().ends_with(".exe") {
         format!("{name}.exe")
     } else {
         name.to_owned()
@@ -410,75 +411,50 @@ fn launch_planned_agent(
         .map(|p| p.join(&file))
         .find(|p| p.is_file())
         .ok_or(io::ErrorKind::NotFound)?;
-    #[cfg(unix)]
-    {
-        use crate::{daemon::launch::TerminalExecutor, launch_seam::*};
-        let keys = [
-            "PATH",
-            "HOME",
-            "USER",
-            "SHELL",
-            "TMPDIR",
-            "LANG",
-            "LC_ALL",
-            "XDG_CONFIG_HOME",
-            "XDG_RUNTIME_DIR",
-            "SSH_AUTH_SOCK",
-            "HTTPS_PROXY",
-            "HTTP_PROXY",
-            "NO_PROXY",
-            "https_proxy",
-            "http_proxy",
-            "no_proxy",
-        ];
-        if crate::Tier1Agent::from_app(provider).is_some() {
-            env.insert("VIBE_PANE_KEY".into(), context.pane.into());
-            env.insert("VIBE_LAUNCH_TOKEN".into(), token.into());
-        }
-        env.extend(context.environment());
-        let spec = LaunchSpec {
-            program: exe.to_str().ok_or(io::ErrorKind::InvalidInput)?.into(),
-            args,
-            env,
-            policy: EnvPolicy::AllowList(keys.into_iter().map(String::from).collect()),
-            cwd: cwd.into(),
-            launch_token: token.into(),
-            host_target: "local".into(),
-            prompt: PromptChannel::None,
-            stdio: StdioMode::Pty {
-                rows: 24,
-                cols: 80,
-                encoding: "utf-8".into(),
-            },
-        };
-        Ok(Box::new(signals::Tracked(
-            TerminalExecutor { scrollback: 2000 }
-                .open(spec)
-                .map_err(io::Error::other)?,
-            exit,
-        )))
+    let keys = [
+        "PATH",
+        "HOME",
+        "USER",
+        "SHELL",
+        "TMPDIR",
+        "LANG",
+        "LC_ALL",
+        "XDG_CONFIG_HOME",
+        "XDG_RUNTIME_DIR",
+        "SSH_AUTH_SOCK",
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "NO_PROXY",
+        "https_proxy",
+        "http_proxy",
+        "no_proxy",
+    ];
+    if crate::Tier1Agent::from_app(provider).is_some() || env.contains_key("VIBE_HOOK_PROVIDER") {
+        env.insert("VIBE_PANE_KEY".into(), context.pane.into());
+        env.insert("VIBE_LAUNCH_TOKEN".into(), token.into());
     }
-    #[cfg(windows)]
-    {
-        let _ = (token, &mut env, exit);
-        let mut line = format!("\"{}\"", exe.display());
-        for arg in args {
-            if arg.contains('"') || arg.ends_with('\\') {
-                return Err(io::ErrorKind::InvalidInput.into());
-            }
-            line.push_str(&format!(" \"{arg}\""));
-        }
-        Ok(Box::new(crate::daemon::windows::Pty::configured(
-            &exe,
-            &line,
-            80,
-            24,
-            2000,
-            Some(cwd),
-            crate::osc7501::terminal_config(),
-            Some(context),
-        )?))
-    }
+    env.extend(context.environment());
+    let spec = LaunchSpec {
+        program: exe.to_str().ok_or(io::ErrorKind::InvalidInput)?.into(),
+        args,
+        env,
+        policy: EnvPolicy::AllowList(keys.into_iter().map(String::from).collect()),
+        cwd: cwd.into(),
+        launch_token: token.into(),
+        host_target: "local".into(),
+        prompt: PromptChannel::None,
+        stdio: StdioMode::Pty {
+            rows: 24,
+            cols: 80,
+            encoding: "utf-8".into(),
+        },
+    };
+    Ok(Box::new(signals::Tracked(
+        TerminalExecutor { scrollback: 2000 }
+            .open(spec)
+            .map_err(io::Error::other)?,
+        exit,
+    )))
 }
 
 fn dimensions(p: &Value) -> Result<Size, Code> {

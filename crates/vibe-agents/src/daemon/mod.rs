@@ -1,6 +1,5 @@
 #![deny(unsafe_code)]
 pub use vibe_mux::daemon::*;
-#[cfg(unix)]
 pub mod launch;
 pub mod service {
     pub use vibe_mux::daemon::service::*;

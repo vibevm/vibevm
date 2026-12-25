@@ -2,6 +2,8 @@
 use super::Session;
 use crate::term::Terminal;
 use std::{
+    collections::BTreeMap,
+    ffi::OsString,
     io::{self, Read, Write},
     os::windows::{
         ffi::OsStrExt,
@@ -43,7 +45,64 @@ impl Drop for Console {
         unsafe { ClosePseudoConsole(self.0) }
     }
 }
+const SCRUBBED_ENV: [&str; 9] = [
+    "VIBE_TERMINAL_HOST_BIN",
+    "VIBE_APP_RESOURCES_PATH",
+    "NO_COLOR",
+    "APPIMAGE",
+    "APPDIR",
+    "ARGV0",
+    "OWD",
+    "APPIMAGE_LIBRARY_PATH",
+    "__COMPAT_LAYER",
+];
+
+fn encode_env_block(vars: &BTreeMap<String, String>) -> io::Result<Vec<u16>> {
+    if vars
+        .iter()
+        .any(|(k, v)| k.is_empty() || k.contains(['=', '\0']) || v.contains('\0'))
+    {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let scrubbed = |name: &str| {
+        name.to_ascii_uppercase().starts_with("VIBE_")
+            || SCRUBBED_ENV.iter().any(|s| name.eq_ignore_ascii_case(s))
+    };
+    let mut entries: Vec<(OsString, OsString)> = std::env::vars_os()
+        .filter(|(k, v)| {
+            let key = k.to_string_lossy();
+            !key.is_empty()
+                && !key.contains('=')
+                && !k.encode_wide().any(|u| u == 0)
+                && !v.encode_wide().any(|u| u == 0)
+                && !scrubbed(&key)
+                && !vars.keys().any(|name| key.eq_ignore_ascii_case(name))
+        })
+        .chain(vars.iter().map(|(k, v)| (k.into(), v.into())))
+        .collect();
+    entries.sort_by_cached_key(|(k, _)| {
+        k.to_string_lossy()
+            .to_uppercase()
+            .encode_utf16()
+            .collect::<Vec<u16>>()
+    });
+    let mut block = Vec::new();
+    for (k, v) in entries {
+        block.extend(k.encode_wide());
+        block.push(u16::from(b'='));
+        block.extend(v.encode_wide());
+        block.push(0);
+    }
+    if block.is_empty() {
+        block.push(0);
+    }
+    block.push(0);
+    Ok(block)
+}
+
 pub struct Pty {
+    pid: u32,
+    exit_code: Option<u32>,
     last_size: (u16, u16),
     process: OwnedHandle,
     job: Option<OwnedHandle>,
@@ -67,11 +126,6 @@ impl Pty {
     ) -> io::Result<Self> {
         Self::configured(exe, line, cols, rows, limit, cwd, Default::default(), None)
     }
-    #[specmark::spec(
-        deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
-        reason = "unsafe-gate: create a suspended native process and contain it before resuming the primary thread"
-    )]
-    #[allow(unsafe_code)]
     pub fn configured(
         exe: &Path,
         line: &str,
@@ -81,6 +135,24 @@ impl Pty {
         cwd: Option<&Path>,
         config: crate::term::TerminalConfig,
         context: Option<super::spawn::PaneContext>,
+    ) -> io::Result<Self> {
+        let vars = context.map(|ctx| ctx.environment());
+        Self::configured_with_env(exe, line, cols, rows, limit, cwd, config, vars.as_ref())
+    }
+    #[specmark::spec(
+        deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+        reason = "unsafe-gate: create a suspended native process and contain it before resuming the primary thread"
+    )]
+    #[allow(unsafe_code)]
+    pub fn configured_with_env(
+        exe: &Path,
+        line: &str,
+        cols: u16,
+        rows: u16,
+        limit: usize,
+        cwd: Option<&Path>,
+        config: crate::term::TerminalConfig,
+        env: Option<&BTreeMap<String, String>>,
     ) -> io::Result<Self> {
         if !exe.is_absolute()
             || !exe
@@ -100,23 +172,7 @@ impl Pty {
         if cwd.as_ref().is_some_and(|s| s[..s.len() - 1].contains(&0)) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let environment = context.map(|ctx| {
-            let vars = ctx.environment();
-            let mut entries: Vec<_> = std::env::vars_os()
-                .filter(|(k, _)| !vars.keys().any(|name| k.eq_ignore_ascii_case(name)))
-                .chain(vars.iter().map(|(k, v)| (k.into(), v.into())))
-                .collect();
-            entries.sort_by_key(|(k, _)| k.to_string_lossy().to_uppercase());
-            let mut block = Vec::new();
-            for (k, v) in entries {
-                block.extend(k.encode_wide());
-                block.push(61);
-                block.extend(v.encode_wide());
-                block.push(0);
-            }
-            block.push(0);
-            block
-        });
+        let environment = env.map(encode_env_block).transpose()?;
         let app: Vec<_> = exe.as_os_str().encode_wide().chain([0]).collect();
         let mut command: Vec<_> = line.encode_utf16().chain([0]).collect();
         let (read, input) = io::pipe()?;
@@ -221,6 +277,8 @@ impl Pty {
                 return Err(e);
             }
             Ok(Self {
+                pid: pi.dwProcessId,
+                exit_code: None,
                 last_size: (cols, rows),
                 process,
                 job: Some(job),
@@ -230,6 +288,17 @@ impl Pty {
                 terminal,
             })
         }
+    }
+    pub fn pid(&self) -> u32 {
+        self.pid
+    }
+    pub fn try_wait(&mut self) -> io::Result<Option<u32>> {
+        if let Some(code) = self.exit_code {
+            return Ok(Some(code));
+        }
+        let code = self.status(0)?;
+        self.exit_code = code;
+        Ok(code)
     }
     #[specmark::spec(
         deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
@@ -251,9 +320,22 @@ impl Pty {
         }
     }
     pub fn wait(&mut self) -> io::Result<u32> {
-        let code = self.status(INFINITE)?.ok_or(io::ErrorKind::TimedOut)?;
+        let code = match self.exit_code {
+            Some(code) => code,
+            None => {
+                let code = self.status(INFINITE)?.ok_or(io::ErrorKind::TimedOut)?;
+                self.exit_code = Some(code);
+                code
+            }
+        };
         self.finish()?;
         Ok(code)
+    }
+    pub fn stop(&mut self) -> io::Result<u32> {
+        if self.try_wait()?.is_none() {
+            drop(self.job.take());
+        }
+        self.wait()
     }
     fn finish(&mut self) -> io::Result<()> {
         drop(self.job.take());
@@ -274,7 +356,7 @@ impl Session for Pty {
         self.input.write(data)
     }
     fn exited(&mut self) -> io::Result<bool> {
-        Ok(self.status(0)?.is_some())
+        Ok(self.try_wait()?.is_some())
     }
     fn screen(&self) -> Arc<Mutex<Terminal>> {
         self.terminal.clone()
