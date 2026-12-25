@@ -40,6 +40,7 @@ fn command_surface() {
         "kill-pane killp",
         "list-panes lsp",
         "copy-mode",
+        "toggle-fixed-size",
         "toggle-floating",
         "minimize-window",
         "restore-window",
@@ -248,7 +249,7 @@ fn snapshot_and_projection() {
 #[test]
 fn command_resolution() {
     assert_eq!(parse("a").unwrap().commands[0].spec.name, "attach-session");
-    assert_eq!(parse("missing").unwrap_err(), "unknown command missing");
+    assert_eq!(parse("missing").unwrap_err(), "unknown command: missing");
     assert_eq!(parse("new").unwrap().commands[0].spec.name, "new-session");
     assert!(!COMMANDS.iter().any(|s| s.aliases.contains(&"a")));
     for (input, candidates) in [
@@ -263,5 +264,45 @@ fn command_resolution() {
             parse(input).unwrap_err(),
             format!("ambiguous command: {input}, could be: {candidates}")
         );
+    }
+}
+
+#[test]
+fn fixed_size_format_tracks_only_the_target_pane() {
+    use vibe_mux::{
+        bus::CommandBus,
+        model::Window,
+        protocol::{BusCommand, CommandResult, Size},
+        wm::{ArrangementIntention, DesktopIntention, split::SplitNode},
+    };
+    let mut state = MuxState::default();
+    let (window, pane) = (WindowId(1), PaneId(2));
+    state.windows.insert(
+        window,
+        Window::new(
+            "desk".into(),
+            ArrangementIntention::new(DesktopIntention::Tiled(SplitNode::Leaf(pane.0))),
+            pane,
+            &Default::default(),
+        ),
+    );
+    state.panes.insert(pane, Pane::new(window));
+    let before = state.windows[&window].sizing().size();
+    let size = Size { cols: 51, rows: 18 };
+    for expected in [Some(size), None] {
+        assert!(matches!(
+            state.dispatch(
+                BusCommand::ToggleFixedSize { window, pane, size },
+                std::time::Instant::now()
+            ),
+            CommandResult::Ok
+        ));
+        let ctx = FormatContext::from_snapshot(&state.snapshot(), SessionId(1), window, pane, None);
+        assert_eq!(
+            ctx.expand("#{vibemux_pane_fixed_size}"),
+            if expected.is_some() { "1" } else { "0" }
+        );
+        assert_eq!(state.panes[&pane].fixed_size, expected);
+        assert_eq!(state.windows[&window].sizing().size(), before);
     }
 }

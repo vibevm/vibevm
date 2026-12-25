@@ -83,6 +83,14 @@ impl Views {
                 }
                 return;
             }
+            RibbonAction("pin-ribbon") => {
+                let target = vibe_tui_kit::widgets::RibbonTarget::Command(0);
+                if self.draft().ribbon == RibbonMode::AutoHide {
+                    self.setting_click(target);
+                }
+                self.setting_click(target);
+                return;
+            }
             Minimize(_) => "minimize-window",
             RestoreLastMinimized => "restore-window",
             ToggleFloating(_) => "toggle-floating",
@@ -325,13 +333,6 @@ impl Views {
                         )
                     })
                     .collect();
-                for name in &self.history.buffers {
-                    items.push(search::Item {
-                        name: format!("Clipboard: {name}"),
-                        preview: name.clone(),
-                        intent: search::Intent::Command(A::RibbonAction("buffers")),
-                    });
-                }
                 for (title, a) in [
                     ("Sessions", A::Sessions),
                     ("Grids", A::GridPicker),

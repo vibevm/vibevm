@@ -108,7 +108,7 @@ pub(crate) fn panes(
             cells,
             active: *active,
             size_owner: true,
-            fixed_size: false,
+            fixed_size: m.panes[&PaneId(placement.id)].fixed_size.is_some(),
         })
         .collect();
     compositor.compose_with_snap(d.width, d.height, &windows, layers, snap)

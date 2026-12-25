@@ -197,6 +197,13 @@ fn dispatch(
         shell::desktop::{dock, green_menu, resize_ui, slim_bar},
     };
     use ratatui_core::layout::Rect;
+    use vibe_mux::{
+        protocol::{BusCommand, PaneId},
+        wm::{
+            ProjectedTile,
+            floating::{FloatingAnchor, SnapZone as Z},
+        },
+    };
 
     shell.tick(model, d, |state, m, f| {
         let client = &m.clients[&id];
@@ -269,6 +276,8 @@ fn dispatch(
         if views.modal() && router.table() == KeyTable::Prefix {
             *router = InputRouter::new(views.draft().leader).with_tips(ribbon::key_tips(d.lang));
         }
+        let mut placement = None;
+        let mut fix = false;
         if state.green_menu.is_some() {
             use KeyCode::*;
             match key.take().map(|k| k.code) {
@@ -283,21 +292,30 @@ fn dispatch(
                     use green_menu::Action::*;
                     if let Some(action) = green_menu::action(state.selected) {
                         match action {
-                            Zoom | Full => views.action(A::ZoomPane, out),
+                            _ if readonly => views.local.blocked(),
+                            Zoom => views.action(A::ZoomPane, out),
+                            Full if !m.panes[&pane].floating => views.action(A::ZoomPane, out),
+                            Full => placement = Some(Z::Full),
+                            Left => placement = Some(Z::Left),
+                            Right => placement = Some(Z::Right),
+                            Top => placement = Some(Z::Top),
+                            Bottom => placement = Some(Z::Bottom),
+                            TopLeft => placement = Some(Z::TopLeft),
+                            TopRight => placement = Some(Z::TopRight),
+                            BottomLeft => placement = Some(Z::BottomLeft),
+                            BottomRight => placement = Some(Z::BottomRight),
                             Close => views.action(A::KillPane, out),
                             GridSlot => views.action(A::GridPicker, out),
                             Minimize => views.action(A::Minimize(wid), out),
                             ToggleFloating => views.action(A::ToggleFloating(wid), out),
-                            FixedSize if readonly => views.local.blocked(),
-                            FixedSize => {
-                                f.commands
-                                    .push(vibe_mux::protocol::BusCommand::ResizeWindow {
-                                        window: wid,
-                                        size: window.sizing().size(),
-                                    })
+                            FixedSize => fix = true,
+                            MoveDesktop if session.links.len() > 1 => {
+                                let index =
+                                    session.links.iter().position(|l| l.window == wid).unwrap();
+                                let next = session.links[(index + 1) % session.links.len()].window;
+                                out.script = Some(format!("join-pane -s {pane} -t {next}"));
                             }
-                            OwnDesktop => out.script = Some("break-pane".into()),
-                            _ => (),
+                            OwnDesktop | MoveDesktop => out.script = Some("break-pane".into()),
                         }
                     }
                     state.green_menu = None;
@@ -334,9 +352,18 @@ fn dispatch(
         }
         f.zones = bar.exclusive_zone;
         f.layers.push(bar);
+        let ribbon_area = if views.draft().ribbon.reserved_rows() == 0 {
+            rect
+        } else {
+            Rect {
+                y: f.zones.top,
+                height: rect.height.saturating_sub(f.zones.top),
+                ..rect
+            }
+        };
         if !views.modal()
             && let Some(r) = ribbon::ribbon(
-                rect,
+                ribbon_area,
                 d.tier,
                 d.lang,
                 views.draft().ribbon,
@@ -344,6 +371,7 @@ fn dispatch(
                 views.tab,
             )
         {
+            f.zones.top += r.surface.exclusive_zone.top.min(ribbon_area.height);
             views.pointer.ribbon = r.hits;
             f.layers.push(r.surface);
         }
@@ -358,7 +386,10 @@ fn dispatch(
             |p| dock::DockItem {
                 icon: "□",
                 title: &m.panes[&vibe_mux::protocol::PaneId(p.0)].title,
-                activity: false,
+                activity: m
+                    .panes
+                    .get(&PaneId(p.0))
+                    .is_some_and(|p| p.activity || p.bell),
             },
         ) {
             views.pointer.layers.extend(v.hits);
@@ -407,6 +438,33 @@ fn dispatch(
         {
             views.pointer_event(event, &projection, state, out, d);
         }
+        if fix
+            && let Some(t) = projection.tiles.iter().find(|t| match t {
+                ProjectedTile::Window { id, .. } => *id == pane.0,
+                ProjectedTile::Stack { active, .. } => *active == pane.0,
+            })
+        {
+            let r = t.rect();
+            f.commands.push(BusCommand::ToggleFixedSize {
+                window: wid,
+                pane,
+                size: vibe_mux::wm::Size {
+                    cols: r.width,
+                    rows: r.height,
+                },
+            });
+        }
+        let work = projection.work_area;
+        if let Some((pane, r)) = placement
+            .map(|z| (pane, z.preview(work)))
+            .or_else(|| views.pointer.released.take())
+        {
+            f.commands.push(BusCommand::PlaceFloating {
+                window: wid,
+                pane,
+                anchor: FloatingAnchor::nearest(r, work),
+            });
+        }
         if projection.summary.tiny_hidden_count > 0 {
             f.layers.push(resize_ui::tiny_strip(
                 Rect::new(0, 0, canvas.width, canvas.height),
@@ -453,6 +511,7 @@ fn dispatch(
                 d,
                 state.selected,
                 green_menu::Target {
+                    floating: m.panes[&pane].floating,
                     title: crate::shell::host::pane_title(m, wid),
                     desktop: &window.name,
                     number: session

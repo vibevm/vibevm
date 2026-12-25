@@ -92,24 +92,38 @@ impl Actor {
     pub fn rects(&self, w: WindowId) -> BTreeMap<PaneId, Rect> {
         let r = self.area(w);
         let i = &self.state.windows[&w].intention;
+        let overlay = i.floating_overlay.filter(|e| !i.is_minimized(e.id));
         let mut out: BTreeMap<_, _> = match &i.desktop {
-            DesktopIntention::Tiled(t) => t
-                .geometry(wide(r), (1, 1))
-                .map(|g| {
-                    g.panes
-                        .into_iter()
-                        .map(|(p, a)| {
-                            (
-                                PaneId(p),
-                                Rect::new(a.x as _, a.y as _, a.width as _, a.height as _),
-                            )
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
+            DesktopIntention::Tiled(t) => {
+                let mut pruned;
+                let t = if let Some(a) = overlay {
+                    pruned = t.clone();
+                    pruned.remove(a.id);
+                    &pruned
+                } else {
+                    t
+                };
+                t.geometry(wide(r), (1, 1))
+                    .map(|g| {
+                        g.panes
+                            .into_iter()
+                            .map(|(p, a)| {
+                                (
+                                    PaneId(p),
+                                    Rect::new(a.x as _, a.y as _, a.width as _, a.height as _),
+                                )
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            }
             DesktopIntention::Grid(spec) => GridPolicy {
                 spec: spec.clone(),
-                windows: i.grid_windows.clone(),
+                windows: i
+                    .grid_windows
+                    .iter()
+                    .map(|slot| slot.filter(|id| !overlay.is_some_and(|a| a.id == *id)))
+                    .collect(),
                 focused: None,
             }
             .arrange(r)
@@ -126,7 +140,7 @@ impl Actor {
             .map(|a| (PaneId(a.id), a.rect))
             .collect(),
         };
-        if let Some(a) = i.floating_overlay {
+        if let Some(a) = overlay {
             out.insert(PaneId(a.id), FloatingPolicy::place(a, r));
         }
         if let Some(p) = i.zoomed {

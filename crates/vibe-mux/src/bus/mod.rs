@@ -34,6 +34,35 @@ impl CommandBus for MuxState {
                 };
                 target.update_size(client, &source.capabilities, Action::Take, now);
             }
+            BusCommand::ToggleFixedSize { window, pane, size } => {
+                let Some(p) = self
+                    .panes
+                    .get_mut(&pane)
+                    .filter(|p| p.window == window && self.windows.contains_key(&window))
+                else {
+                    return CommandResult::Error("unknown pane".into());
+                };
+                p.fixed_size = p.fixed_size.is_none().then_some(size);
+            }
+            BusCommand::PlaceFloating {
+                window,
+                pane,
+                anchor,
+            } => {
+                let Some(target) = self.windows.get_mut(&window) else {
+                    return CommandResult::Error("unknown window".into());
+                };
+                if !self
+                    .panes
+                    .get(&pane)
+                    .is_some_and(|p| p.window == window && !p.minimized)
+                {
+                    return CommandResult::Error("unknown pane".into());
+                }
+                target.intention.zoomed = None;
+                target.intention.floating_overlay = Some(FloatingEntry { id: pane.0, anchor });
+                self.sync_floating();
+            }
             BusCommand::ToggleFloating { window, pane }
             | BusCommand::MinimizePane { window, pane } => {
                 let Some(target) = self.windows.get_mut(&window) else {

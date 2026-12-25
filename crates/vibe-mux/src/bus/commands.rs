@@ -46,6 +46,7 @@ commands! {
     "kill-pane" ["killp"]: "a", "t";
     "list-panes" ["lsp"]: "asr", "FfOt";
     "copy-mode" []: "euq", "t";
+    "toggle-fixed-size" []: "", "t";
     "toggle-floating" []: "", "t";
     "minimize-window" []: "", "t";
     "restore-window" []: "", "t";
@@ -85,7 +86,7 @@ pub fn lookup(name: &str) -> Result<&'static CommandSpec, String> {
     }
     let mut matches = COMMANDS.iter().filter(|s| s.name.starts_with(name));
     let Some(first) = matches.next() else {
-        return Err(format!("unknown command {name}"));
+        return Err(format!("unknown command: {name}"));
     };
     let mut names = vec![first.name];
     names.extend(matches.map(|s| s.name));

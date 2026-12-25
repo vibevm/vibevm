@@ -137,13 +137,15 @@ fn s09_sizes() {
 }
 #[test]
 fn s10_local_overlays() {
-    let (_m, mut a, mut b) = Mux::pair();
+    let (m, mut a, mut b) = Mux::pair();
+    m.run(&["set-buffer", "-b", "shelf-only", "private"]);
     for (key, label, marker) in [
         ("\x1b[A", "All desktops", "OVERLIVE"),
         (" ", "Windows", "SEARCHLIVE"),
     ] {
         a.prefix(key);
-        a.see(label);
+        let rows = a.see(label);
+        assert!(!rows.join(" ").contains("Clipboard:"));
         b.send(&format!("echo {marker}\r"));
         output(&b, marker);
         b.gone(label);
@@ -392,6 +394,76 @@ fn pointer_launch_and_float_snap() {
     let y = row + 1;
     a.send(&format!("\x1b[<0;{x};{y}M\x1b[<32;120;{y}M"));
     a.see("Right half");
+    a.see("60×18");
     a.send(&format!("\x1b[<0;120;{y}m"));
     a.gone("Right half");
+}
+
+fn green(a: &mut Client, index: usize) {
+    a.prefix(">");
+    a.see("To desktop");
+    a.send(&format!("{}\r", "\x1b[B".repeat(index)));
+    a.gone("To desktop");
+}
+#[test]
+fn green_size_lock_and_placement() {
+    let (m, mut a, _b) = Mux::pair();
+    let flag = || m.run(&["display-message", "-p", "#{vibemux_pane_fixed_size}"]);
+    assert_eq!(flag().trim(), "0");
+    green(&mut a, 13);
+    a.see("Fixed size");
+    assert_eq!(flag().trim(), "1");
+    green(&mut a, 13);
+    a.gone("Fixed size");
+    assert_eq!(flag().trim(), "0");
+    a.prefix("%");
+    a.send("echo POSITIONED\r");
+    a.see("POSITIONED");
+    for (index, x, y) in [
+        (4, 0, 1),
+        (5, 60, 1),
+        (6, 0, 18),
+        (7, 60, 18),
+        (0, 0, 1),
+        (1, 60, 1),
+        (2, 0, 1),
+        (3, 0, 18),
+        (8, 0, 1),
+    ] {
+        green(&mut a, index);
+        a.until("floating frame at snap origin", |rows| {
+            rows[y]
+                .chars()
+                .skip(x)
+                .take(60)
+                .collect::<String>()
+                .contains("◱ floating")
+                || (matches!(index, 2 | 3 | 8) && rows[y].contains("◱ floating"))
+        });
+    }
+}
+#[test]
+fn green_move_desktop_breaks_then_joins() {
+    let (_m, mut a, b) = Mux::pair();
+    a.prefix("%");
+    a.send("echo MOVED\r");
+    b.see("MOVED");
+    green(&mut a, 15);
+    b.see("◉ 2");
+    green(&mut a, 15);
+    b.gone("○ 1");
+    b.see("MOVED");
+}
+#[test]
+fn ribbon_pin_click_reserves_three_rows_below_slim_bar() {
+    let (_m, mut a, _b) = Mux::pair();
+    for (row, top) in [(7, 4), (8, 1)] {
+        a.prefix("");
+        a.see("Pin ribbon");
+        a.send(&format!("\x1b[<0;106;{row}M\x1b[<0;106;{row}m\x1b"));
+        a.gone("Pin ribbon");
+        a.until("pane below reserved rows", |rows| {
+            rows[0].contains("Ctrl+B") && rows[top].contains('●')
+        });
+    }
 }

@@ -138,11 +138,32 @@ pub fn snap_preview(
     tier: UiTier,
     lang: UiLang,
 ) -> LayerSurface {
-    let (zone, title) = match edge {
-        Direction::Right => (SnapZone::Right, lang.tr("Right half", "Правая половина")),
-        Direction::Left => (SnapZone::Left, lang.tr("Left half", "Левая половина")),
-        Direction::Up => (SnapZone::Top, lang.tr("Top half", "Верхняя половина")),
-        Direction::Down => (SnapZone::Bottom, lang.tr("Bottom half", "Нижняя половина")),
+    let zone = match edge {
+        Direction::Right => SnapZone::Right,
+        Direction::Left => SnapZone::Left,
+        Direction::Up => SnapZone::Top,
+        Direction::Down => SnapZone::Bottom,
+    };
+    snap_preview_zone(scene, area, windows, zone, tier, lang)
+}
+pub fn snap_preview_zone(
+    scene: &Buffer,
+    area: wm::Rect,
+    windows: &[Rect],
+    zone: SnapZone,
+    tier: UiTier,
+    lang: UiLang,
+) -> LayerSurface {
+    let title = match zone {
+        SnapZone::Right => lang.tr("Right half", "Правая половина"),
+        SnapZone::Left => lang.tr("Left half", "Левая половина"),
+        SnapZone::Top => lang.tr("Top half", "Верхняя половина"),
+        SnapZone::Bottom => lang.tr("Bottom half", "Нижняя половина"),
+        SnapZone::Full => lang.tr("Full desktop", "Весь стол"),
+        SnapZone::TopLeft => lang.tr("Top left", "Слева вверху"),
+        SnapZone::TopRight => lang.tr("Top right", "Справа вверху"),
+        SnapZone::BottomLeft => lang.tr("Bottom left", "Слева внизу"),
+        SnapZone::BottomRight => lang.tr("Bottom right", "Справа внизу"),
     };
     let r = zone.preview(area);
     let rect = Rect::new(r.x, r.y, r.width, r.height).intersection(scene.area);
@@ -195,6 +216,7 @@ pub fn snap_preview(
     if let Some(slot) = slots
         .filter(|s| windows.iter().all(|win| !win.intersects(*s)))
         .min_by_key(|s| s.y.abs_diff(rect.bottom().saturating_sub(3)))
+        .or_else(|| (!rect.is_empty()).then(|| Rect::new(x, rect.y + rect.height / 2, w, 1)))
     {
         label.render(slot, &mut cells);
     }

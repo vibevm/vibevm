@@ -1,4 +1,5 @@
-use super::{Direction, InputRoute, ShellAction};
+use super::{InputRoute, ShellAction};
+use vibe_mux::wm::floating::SnapZone;
 use vibe_mux::{
     protocol::{PaneId, WindowId},
     wm::{Rect, WindowPlacement},
@@ -113,16 +114,28 @@ impl MouseRouter {
                 }
             }
             Some(Capture::Title(id, ox, oy)) => {
-                let edge = if x <= area.x {
-                    Some(Direction::Left)
-                } else if x - area.x >= area.width.saturating_sub(1) {
-                    Some(Direction::Right)
-                } else if y <= area.y {
-                    Some(Direction::Up)
-                } else if y - area.y >= area.height.saturating_sub(1) {
-                    Some(Direction::Down)
-                } else {
-                    None
+                let at = |band| {
+                    SnapZone::at(
+                        area,
+                        x.clamp(area.x, area.x.saturating_add(area.width.saturating_sub(1))),
+                        y.clamp(area.y, area.y.saturating_add(area.height.saturating_sub(1))),
+                        band,
+                    )
+                };
+                let edge = match at(2) {
+                    corner @ Some(
+                        SnapZone::TopLeft
+                        | SnapZone::TopRight
+                        | SnapZone::BottomLeft
+                        | SnapZone::BottomRight,
+                    ) => corner,
+                    _ => at(1).map(|z| {
+                        if z == SnapZone::Top {
+                            SnapZone::Full
+                        } else {
+                            z
+                        }
+                    }),
                 };
                 match edge {
                     Some(dir) => Snap(id, dir),

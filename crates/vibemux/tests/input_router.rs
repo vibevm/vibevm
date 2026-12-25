@@ -107,7 +107,7 @@ fn commands_and_ru() {
 #[test]
 fn move_and_keytips() {
     let mut r = InputRouter::default().with_tips(vec![KeyTip {
-        tab: 'a',
+        tab: 'b',
         key: 'b',
         action: "open",
     }]);
@@ -122,7 +122,7 @@ fn move_and_keytips() {
         assert_eq!(shell(key(&mut r, plain(K::Left), t)), Move(Direction::Left));
     }
     prefix(&mut r, t);
-    assert_eq!(shell(key(&mut r, plain(K::Char('ф')), t)), RibbonTab('a'));
+    assert_eq!(shell(key(&mut r, plain(K::Char('и')), t)), RibbonTab('b'));
     assert_eq!(
         shell(key(&mut r, plain(K::Char('и')), t)),
         RibbonAction("open")
@@ -218,7 +218,19 @@ fn hit_priority_and_drags() {
                     y: 6
                 }
             );
-            assert_eq!(shell(m.drag(area, 19, 6)), Snap(W, Direction::Right));
+            use vibe_mux::wm::floating::SnapZone as Z;
+            for (x, y, z) in [
+                (19, 6, Z::Right),
+                (0, 6, Z::Left),
+                (7, 0, Z::Full),
+                (7, 19, Z::Bottom),
+                (1, 1, Z::TopLeft),
+                (18, 1, Z::TopRight),
+                (0, 19, Z::BottomLeft),
+                (19, 19, Z::BottomRight),
+            ] {
+                assert_eq!(shell(m.drag(area, x, y)), Snap(W, z));
+            }
         } else {
             m.down(&map, 9, 3, b"");
             assert_eq!(
@@ -241,7 +253,7 @@ fn localized_badges_and_physical_fallback() {
     use vibe_tui_kit::UiLang::*;
     use vibemux::shell::desktop::ribbon::key_tips;
     let t = Instant::now();
-    for (lang, badges, fallback) in [(En, "DWLCSVT", "ВЦДСЫМЕ"), (Ru, "СОРКЕВН", "CJHRTDY")]
+    for (lang, badges, fallback) in [(En, "DWLCSVT", "ВЦДСЫМЕ"), (Ru, "СОКЕВН", "CJRTDY")]
     {
         let mut r = InputRouter::default().with_tips(key_tips(lang));
         for (tab, alt) in badges.chars().zip(fallback.chars()) {
@@ -268,5 +280,24 @@ fn localized_badges_and_physical_fallback() {
         prefix(&mut r, t);
         key(&mut r, plain(K::Char('g')), t);
         assert_eq!(r.table(), KeyTable::Move);
+    }
+}
+
+#[test]
+fn restore_precedes_russian_layout_badge() {
+    use vibe_tui_kit::UiLang::*;
+    use vibemux::shell::desktop::ribbon::key_tips;
+    let t = Instant::now();
+    for lang in [En, Ru] {
+        let mut r = InputRouter::default().with_tips(key_tips(lang));
+        for mods in [M::NONE, M::SHIFT] {
+            prefix(&mut r, t);
+            assert_eq!(
+                shell(key(&mut r, KeyEvent::new(K::Char('H'), mods), t)),
+                RestoreLastMinimized
+            );
+        }
+        prefix(&mut r, t);
+        assert_eq!(shell(key(&mut r, plain(K::Char('h')), t)), Minimize(W));
     }
 }

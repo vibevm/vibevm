@@ -91,9 +91,20 @@ impl Actor {
                     }
                     Ok(String::new())
                 }
-                "toggle-floating" | "minimize-window" | "restore-window" => {
+                "toggle-fixed-size" | "toggle-floating" | "minimize-window" | "restore-window" => {
                     let Target(_, window, pane) = self.resolve(id, c.value('t'), Level::Pane)?;
                     let command = match name {
+                        "toggle-fixed-size" => {
+                            let r = *self.rects(window).get(&pane).ok_or("no space")?;
+                            BusCommand::ToggleFixedSize {
+                                window,
+                                pane,
+                                size: crate::wm::Size {
+                                    cols: r.width,
+                                    rows: r.height,
+                                },
+                            }
+                        }
                         "toggle-floating" => BusCommand::ToggleFloating { window, pane },
                         "minimize-window" => BusCommand::MinimizePane { window, pane },
                         _ => BusCommand::RestoreLastMinimized { window },

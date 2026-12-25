@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     compositor::{AnimationState, Compositor, LayerSurface},
-    input::{Direction, HitMap, InputRoute, LayerHit, MouseRouter, WindowGeometry, WindowHit},
+    input::{HitMap, InputRoute, LayerHit, MouseRouter, WindowGeometry, WindowHit},
     shell::{desktop::floating, host::ShellState},
 };
 use std::{collections::BTreeMap, time::Instant};
@@ -13,7 +13,10 @@ pub(crate) struct Pointer {
     pub ribbon: Vec<(Rect, A)>,
     positions: BTreeMap<u64, R>,
     border: Option<Rect>,
-    snap: Option<(WindowId, Direction)>,
+    snap: Option<(WindowId, SnapZone)>,
+    dragging: Option<WindowId>,
+    pending: Option<(PaneId, bool, i32)>,
+    pub released: Option<(PaneId, R)>,
     last: Option<wm::Size>,
     hud: Option<(Instant, wm::Size)>,
     pub area: R,
@@ -25,14 +28,6 @@ fn tile(t: &ProjectedTile) -> (u64, bool) {
     match *t {
         ProjectedTile::Window { id, floating, .. } => (id, floating),
         ProjectedTile::Stack { active, .. } => (active, false),
-    }
-}
-fn zone(dir: Direction) -> SnapZone {
-    match dir {
-        Direction::Left => SnapZone::Left,
-        Direction::Right => SnapZone::Right,
-        Direction::Up => SnapZone::Top,
-        Direction::Down => SnapZone::Bottom,
     }
 }
 fn regions(t: &ProjectedTile, p: &FrameProjection) -> Vec<(R, WindowHit)> {
@@ -158,8 +153,7 @@ impl Pointer {
         )
     }
     pub fn snap_rect(&self) -> Option<(Rect, i32)> {
-        self.snap
-            .map(|(_, dir)| (rect(zone(dir).preview(self.area)), 1))
+        self.snap.map(|(_, dir)| (rect(dir.preview(self.area)), 1))
     }
     pub fn decorate(
         &mut self,
@@ -180,6 +174,9 @@ impl Pointer {
             self.hud = Some((Instant::now(), old));
             self.border = None;
             self.snap = None;
+            self.pending = None;
+            self.dragging = None;
+            self.positions.clear();
             self.router.up();
         }
         if let Some((start, old)) = self.hud {
@@ -203,7 +200,7 @@ impl Pointer {
         }
         if let Some((_, dir)) = self.snap {
             let windows = p.tiles.iter().map(|t| rect(t.rect())).collect::<Vec<_>>();
-            layers.push(floating::snap_preview(
+            layers.push(floating::snap_preview_zone(
                 scene, self.area, &windows, dir, d.tier, d.lang,
             ));
         }
@@ -221,6 +218,21 @@ impl Pointer {
             );
             *scene = c.compose(d.width, d.height, &[], &layers);
         }
+        if let Some(id) = self.dragging
+            && let Some(t) = p.tiles.iter().find(|t| tile(t) == (id.0, true))
+        {
+            let r = rect(t.rect()).intersection(scene.area);
+            if !r.is_empty() {
+                let label = format!(" {}×{} ", r.width, r.height);
+                scene.set_stringn(
+                    r.x,
+                    r.y,
+                    label,
+                    r.width as usize,
+                    vibe_tui_kit::UiTokens::for_tier(d.tier).key_tip,
+                );
+            }
+        }
     }
 }
 impl Views {
@@ -236,10 +248,29 @@ impl Views {
         if kind == 2 {
             self.pointer.router.up();
             self.pointer.border = None;
-            if let Some((id, dir)) = self.pointer.snap.take() {
-                self.pointer
-                    .positions
-                    .insert(id.0, zone(dir).preview(self.pointer.area));
+            if let Some(id) = self.pointer.dragging.take() {
+                let moved = self.pointer.positions.remove(&id.0);
+                let pos = self
+                    .pointer
+                    .snap
+                    .take()
+                    .map(|(_, z)| z.preview(self.pointer.area))
+                    .or(moved);
+                self.pointer.released = pos.map(|r| (PaneId(id.0), r));
+            }
+            if let Some((first, vertical, delta)) = self.pointer.pending.take()
+                && delta != 0
+            {
+                let dir = match (vertical, delta > 0) {
+                    (true, true) => 'R',
+                    (true, false) => 'L',
+                    (false, true) => 'D',
+                    _ => 'U',
+                };
+                out.script = Some(format!(
+                    "resize-pane -t {first} -{dir} {}",
+                    delta.unsigned_abs()
+                ));
             }
             return;
         }
@@ -279,6 +310,7 @@ impl Views {
             return;
         }
         let routes = if kind == 0 {
+            self.pointer.pending = None;
             self.pointer.down(p, x, y)
         } else {
             vec![self.pointer.router.drag(self.pointer.area, x, y)]
@@ -300,8 +332,12 @@ impl Views {
                     state.green_menu = Some(id);
                     state.selected = 0;
                 }
-                A::Snap(id, dir) => self.pointer.snap = Some((id, dir)),
+                A::Snap(id, dir) => {
+                    self.pointer.dragging = Some(id);
+                    self.pointer.snap = Some((id, dir));
+                }
                 A::MoveFloating { window, x, y } => {
+                    self.pointer.dragging = Some(window);
                     self.pointer.snap = None;
                     if let Some(t) = p.tiles.iter().find(|t| tile(t).0 == window.0) {
                         let mut r = t.rect();
@@ -320,18 +356,7 @@ impl Views {
                             r.y = y;
                             dy
                         };
-                        let dir = match (vertical, delta > 0) {
-                            (true, true) => 'R',
-                            (true, false) => 'L',
-                            (false, true) => 'D',
-                            _ => 'U',
-                        };
-                        if delta != 0 {
-                            out.script = Some(format!(
-                                "resize-pane -t {first} -{dir} {}",
-                                delta.unsigned_abs()
-                            ));
-                        }
+                        self.pointer.pending.get_or_insert((first, vertical, 0)).2 += delta;
                     }
                 }
                 _ => self.action(a, out),
@@ -380,4 +405,44 @@ fn hud_expires_and_respects_reduced_motion() {
     pointer.hud.as_mut().unwrap().0 -= std::time::Duration::from_secs(2);
     pointer.decorate(d, &p, &mut b, &compositor, false);
     assert!(pointer.hud.is_none());
+}
+
+#[test]
+fn border_commits_once_on_release() {
+    use wm::{ArrangementIntention, DesktopIntention, split::SplitNode};
+    let mut tree = SplitNode::Leaf(1);
+    tree.hsplit(1, 2);
+    let p = wm::project(
+        &ArrangementIntention::new(DesktopIntention::Tiled(tree)),
+        wm::Size {
+            cols: 120,
+            rows: 36,
+        },
+        Default::default(),
+        1,
+        wm::DEFAULT_MIN_TILE,
+    );
+    let d = Display {
+        width: 120,
+        height: 36,
+        tier: vibe_tui_kit::UiTier::T3,
+        lang: UiLang::En,
+    };
+    let mut v = Views::default();
+    v.load_config(d);
+    v.pointer.area = p.work_area;
+    let mut state = ShellState::default();
+    let mut out = Pending::default();
+    let r = p.tiles[0].rect();
+    let x = r.x + r.width - 1;
+    v.pointer_event((0, x, 5), &p, &mut state, &mut out, d);
+    for dx in [1, 3, 2, 4, 5] {
+        v.pointer_event((1, x + dx, 5), &p, &mut state, &mut out, d);
+        assert_eq!(v.pointer.border.unwrap().x, x + dx);
+        assert!(out.script.is_none());
+    }
+    v.pointer_event((2, x + 5, 5), &p, &mut state, &mut out, d);
+    assert_eq!(out.script.take().as_deref(), Some("resize-pane -t %1 -R 5"));
+    v.pointer_event((2, x + 5, 5), &p, &mut state, &mut out, d);
+    assert!(out.script.is_none());
 }

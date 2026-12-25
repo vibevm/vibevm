@@ -187,14 +187,9 @@ impl InputRouter {
             }
         }
         let binding = character(&ev, PREFIX.chars());
-        // Lowercase tmux bindings win; uppercase badges select tabs even
-        // when their physical key also has a shifted binding (Р / H).
-        if let K::Char(ch) = ev.code
+        if binding.is_none()
+            && let K::Char(ch) = ev.code
             && (ev.modifiers - M::SHIFT).is_empty()
-            && (binding.is_none()
-                || self.tips.iter().any(|tip| Some(tip.tab) == binding)
-                || ch.is_uppercase()
-                || ev.modifiers.contains(M::SHIFT))
         {
             let upper = ch.to_uppercase().next().unwrap_or(ch);
             let tabs = || self.tips.iter().map(|t| t.tab);

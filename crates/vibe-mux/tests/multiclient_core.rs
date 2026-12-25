@@ -263,3 +263,19 @@ fn shared_session_and_independent_views() {
         assert_eq!(client.snapshot().unwrap().ended, end("demo", true));
     }
 }
+
+#[test]
+fn floating_sibling_frees_tiled_pty_and_fixed_size_is_per_pane() {
+    let (_dir, _server, capture, mut client, _) = desktop();
+    client
+        .execute("split-window -h; toggle-floating; select-pane -t %1; refresh-client")
+        .unwrap();
+    assert_eq!(client.snapshot().unwrap().pty, [120, 36, 0, 0]);
+    let before = client.snapshot().unwrap().desktop;
+    for locked in [true, false] {
+        client.execute("toggle-fixed-size").unwrap();
+        let model = capture.read(&mut client).0;
+        assert_eq!(model.panes[&PaneId(1)].fixed_size.is_some(), locked);
+        assert_eq!(client.snapshot().unwrap().desktop, before);
+    }
+}

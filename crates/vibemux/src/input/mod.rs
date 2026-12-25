@@ -78,5 +78,5 @@ pub enum ShellAction {
         x: u16,
         y: u16,
     },
-    Snap(WindowId, Direction),
+    Snap(WindowId, vibe_mux::wm::floating::SnapZone),
 }
