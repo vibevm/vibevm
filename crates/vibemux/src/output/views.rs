@@ -405,6 +405,9 @@ impl Views {
                     }
                 }
                 if self.search_input(code, &items, d.lang, out) {
+                    if self.modal() && self.page != "search" {
+                        self.paint(d, m, client, surfaces, b, None, out, projection);
+                    }
                     return;
                 }
                 *b = self.search.compose(b.clone(), d.tier, d.lang);

@@ -35,6 +35,49 @@ pub(crate) fn panes(
     )
 }
 impl Views {
+    pub(crate) fn green_layers(
+        &self,
+        d: Display,
+        m: &ModelSnapshot,
+        sid: SessionId,
+        wid: WindowId,
+        pane: PaneId,
+        selected: usize,
+    ) -> Vec<LayerSurface> {
+        use crate::shell::desktop::green_menu;
+        let session = &m.sessions[&sid];
+        let window = &m.windows[&wid];
+        let mut layers = green_menu::layers(
+            d,
+            selected,
+            green_menu::Target {
+                floating: m.panes[&pane].floating,
+                title: crate::shell::host::pane_title(m, wid),
+                desktop: &window.name,
+                number: session
+                    .links
+                    .iter()
+                    .position(|l| l.window == wid)
+                    .unwrap_or_default()
+                    + 1,
+                ..Default::default()
+            },
+        );
+        if let Some(sub) = self.pointer.submenu {
+            let names = session
+                .links
+                .iter()
+                .map(|l| m.windows[&l.window].name.as_str())
+                .collect::<Vec<_>>();
+            let current = session
+                .links
+                .iter()
+                .position(|l| l.window == wid)
+                .unwrap_or_default();
+            layers.push(green_menu::desktops(d, sub, current, &names));
+        }
+        layers
+    }
     pub fn desktop_key(
         &mut self,
         k: KeyEvent,

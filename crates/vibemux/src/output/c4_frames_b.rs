@@ -107,7 +107,7 @@ pub(super) struct Live {
     pub(super) state: MuxState,
     surfaces: Surfaces,
     host: ShellHost,
-    router: InputRouter,
+    pub(super) router: InputRouter,
     pub(super) views: Views,
     pub(super) rows: Vec<String>,
     pub(super) frame: Option<ratatui_core::buffer::Buffer>,

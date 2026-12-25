@@ -106,3 +106,49 @@ fn command_footer_after_tui_exit() {
     );
     save(&l, "03-command-footer-vs-tui-closed");
 }
+
+#[test]
+fn search_routes_green_menu_desktop_picker_and_move_table() {
+    use crate::input::KeyTable;
+    let run_search = |query: &str| {
+        let mut l = Live::new(false);
+        l.tick(b"\x02");
+        l.tick(b" ");
+        for ch in query.chars() {
+            let mut buf = [0u8; 4];
+            l.tick(ch.encode_utf8(&mut buf).as_bytes());
+        }
+        l.tick(b"\r");
+        l
+    };
+
+    // 1. «Меню окна» opens the green window menu (never All windows or Mission Control).
+    let mut l = run_search("Меню окна");
+    assert!(!l.views.modal());
+    let text = l.rows.join("\n");
+    assert!(text.contains("Двигать с клавиатуры"), "{text}");
+    assert!(!text.contains("Все окна") && !text.contains("Все столы"));
+    save(&l, "01-green-menu-from-search");
+    l.tick(b"\x1b");
+    assert!(!l.rows.join("\n").contains("Двигать с клавиатуры"));
+
+    // 2. «Выбрать стол» opens the desktop picker (never All windows or Mission Control).
+    let mut l = run_search("Выбрать стол");
+    assert!(l.views.modal());
+    let text = l.rows.join("\n");
+    assert!(
+        text.contains("Выбрать стол") && text.contains("Тесты"),
+        "{text}"
+    );
+    assert!(!text.contains("Все окна") && !text.contains("Все столы"));
+    assert_eq!(l.tick(b"2").script.as_deref(), Some("select-window -t @2"));
+
+    // 3. «Переместить окно» enters KeyTable::Move (never Mission Control or All windows).
+    let mut l = run_search("Переместить окно");
+    assert!(!l.views.modal());
+    assert_eq!(l.router.table(), KeyTable::Move);
+    assert_eq!(
+        l.tick(b"\x1b[C").script.as_deref(),
+        Some("swap-pane -s %1 -t %2 ; select-pane -t %1")
+    );
+}

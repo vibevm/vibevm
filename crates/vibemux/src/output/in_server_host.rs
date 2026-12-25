@@ -195,7 +195,7 @@ pub(super) fn dispatch(
     use crate::{
         compositor::{CompositorLayer, LayerSurface},
         input::{InputRoute, KeyTable, ShellAction as A},
-        shell::desktop::{dock, green_menu, resize_ui, slim_bar},
+        shell::desktop::{dock, resize_ui, slim_bar},
     };
     use ratatui_core::layout::Rect;
     use vibe_mux::{
@@ -515,36 +515,8 @@ pub(super) fn dispatch(
             );
         }
         if state.green_menu.is_some() {
-            f.layers.extend(green_menu::layers(
-                d,
-                state.selected,
-                green_menu::Target {
-                    floating: m.panes[&pane].floating,
-                    title: crate::shell::host::pane_title(m, wid),
-                    desktop: &window.name,
-                    number: session
-                        .links
-                        .iter()
-                        .position(|l| l.window == wid)
-                        .unwrap_or_default()
-                        + 1,
-                    ..Default::default()
-                },
-            ));
-            if let Some(selected) = views.pointer.submenu {
-                let names = session
-                    .links
-                    .iter()
-                    .map(|l| m.windows[&l.window].name.as_str())
-                    .collect::<Vec<_>>();
-                let current = session
-                    .links
-                    .iter()
-                    .position(|l| l.window == wid)
-                    .unwrap_or_default();
-                f.layers
-                    .push(green_menu::desktops(d, selected, current, &names));
-            }
+            f.layers
+                .extend(views.green_layers(d, m, sid, wid, pane, state.selected));
         }
         let mut scene = if remote {
             compositor.compose(d.width, d.height, &[], &f.layers)
@@ -572,6 +544,23 @@ pub(super) fn dispatch(
             crate::shell::desktop::chrome::moving(&mut scene, d, r);
         }
         views.paint(d, m, id, surfaces, &mut scene, key, out, &projection);
+        if std::mem::take(&mut views.open_green_menu) {
+            state.green_menu = Some(wid);
+            state.selected = 0;
+            let mut layers = vec![LayerSurface {
+                id: 0,
+                rect,
+                cells: scene,
+                layer: CompositorLayer::Background,
+                exclusive_zone: Default::default(),
+                opacity_dim: false,
+            }];
+            layers.extend(views.green_layers(d, m, sid, wid, pane, 0));
+            scene = compositor.compose(d.width, d.height, &[], &layers);
+        }
+        if std::mem::take(&mut views.enter_move_table) {
+            router.enter_move();
+        }
         if readonly && out.script.take().is_some() {
             views.local.blocked();
         }
