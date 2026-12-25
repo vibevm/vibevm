@@ -443,10 +443,7 @@ impl Launcher {
             );
             &counted
         } else {
-            l.tr(
-                "Graphical applications hidden · ",
-                "Графические приложения скрыты · ",
-            )
+            ""
         };
         let y = footer;
         let x = p.text(3, y, msg, FAINT, CARD, false);

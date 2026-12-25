@@ -19,6 +19,8 @@ use vibe_tui_kit::{UiLang, widgets::RibbonMode};
 #[cfg(test)]
 mod c4_frames_a;
 #[cfg(test)]
+mod c5_frames_a;
+#[cfg(test)]
 mod s1_acceptance_frames;
 mod surface;
 pub(crate) use surface::panes;
@@ -33,6 +35,8 @@ mod overlays;
 pub(crate) struct Views {
     page: &'static str,
     pub tab: char,
+    pub open_green_menu: bool,
+    pub enter_move_table: bool,
     picker: sessions::SessionPicker,
     search: search::Search,
     query: String,
@@ -86,6 +90,19 @@ impl Views {
                 if matches!(t, 'T' | 'Н') {
                     self.page = "quick";
                 }
+                return;
+            }
+            GreenMenu(_) => {
+                self.open_green_menu = true;
+                return;
+            }
+            RibbonAction("move-window") => {
+                self.enter_move_table = true;
+                return;
+            }
+            RibbonAction("select-desktop") => {
+                self.cycle = 0;
+                self.page = "desktop-picker";
                 return;
             }
             RibbonAction("pin-ribbon") => {
@@ -189,6 +206,39 @@ impl Views {
         };
         let area = b.area;
         match self.page {
+            "desktop-picker" => {
+                let links = &s.links[..s.links.len().min(9)];
+                if let Some(index) = self.desktop_choice(code, links.len()) {
+                    out.script = Some(format!("select-window -t {}", links[index].window));
+                    self.close();
+                    return;
+                }
+                let t = vibe_tui_kit::UiTokens::for_tier(d.tier);
+                let width = area.width.min(48);
+                let x = area.x + (area.width - width) / 2;
+                let y = area.y + area.height.saturating_sub(links.len() as u16 + 1) / 2;
+                let title = d.lang.tr("Select desktop", "Выбрать стол");
+                let rows = std::iter::once(format!("  {title} · Esc")).chain(
+                    links
+                        .iter()
+                        .enumerate()
+                        .map(|(i, link)| format!("  {}. {}", i + 1, m.windows[&link.window].name)),
+                );
+                for (i, row) in rows.take(area.height as usize).enumerate() {
+                    let style = if i == self.cycle + 1 {
+                        t.key_tip
+                    } else {
+                        t.ribbon
+                    };
+                    b.set_stringn(
+                        x,
+                        y + i as u16,
+                        format!("{row:width$}", width = width as usize),
+                        width as usize,
+                        style,
+                    );
+                }
+            }
             "welcome" => {
                 if key.is_some() {
                     self.close();
@@ -224,7 +274,7 @@ impl Views {
                 };
                 let history = self.history.welcome.as_ref().unwrap_or(&empty);
                 for (i, _) in history.recent_exits.iter().enumerate() {
-                    events.push((d.lang.tr("Pane", "Панель"), sessions::Event::Exit(i)));
+                    events.push((d.lang.tr("Window", "Окно"), sessions::Event::Exit(i)));
                 }
                 sessions::ReturnCard {
                     history,
@@ -407,6 +457,22 @@ impl Views {
 }
 
 impl Views {
+    fn desktop_choice(&mut self, code: Option<K>, count: usize) -> Option<usize> {
+        let last = count.saturating_sub(1);
+        self.cycle = self.cycle.min(last);
+        match code? {
+            K::Up => self.cycle = self.cycle.saturating_sub(1),
+            K::Down => self.cycle = (self.cycle + 1).min(last),
+            K::Enter if count > 0 => return Some(self.cycle),
+            K::Char(c @ '1'..='9') => {
+                let i = (c as u8 - b'1') as usize;
+                return (i < count).then_some(i);
+            }
+            _ => (),
+        }
+        None
+    }
+
     fn search_items(
         &self,
         items: &mut Vec<search::Item>,
@@ -429,7 +495,7 @@ impl Views {
                 name: format!("{} {}", i + 1, w.name),
                 preview: format!(
                     "{}: {n}\n{}: {layout}",
-                    l.tr("Panes", "Панели"),
+                    l.tr("Windows", "Окна"),
                     l.tr("Layout", "Раскладка")
                 ),
                 intent: Intent::Desktop(link.window),

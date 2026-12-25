@@ -150,8 +150,12 @@ pub fn ribbon(
     ribbon_with_tooltip(area, tier, lang, mode, prefix, tab, LeaderKey::CtrlB, None)
 }
 pub fn shortcut_for(action: &str, leader: LeaderKey) -> Option<String> {
+    shortcut_for_lang(action, leader, UiLang::En)
+}
+pub fn shortcut_for_lang(action: &str, leader: LeaderKey, lang: UiLang) -> Option<String> {
     let key = match action {
-        "new-desktop" | "new-window" => "c",
+        "new-desktop" => "c",
+        "new-window" => lang.tr("W n", "О n"),
         "break-pane" => "!",
         "previous-desktop" => "←",
         "next-desktop" => "→",
@@ -169,7 +173,7 @@ pub fn shortcut_for(action: &str, leader: LeaderKey) -> Option<String> {
         "grid-picker" => "G",
         "scroll" => "[",
         "sessions" => "s",
-        "settings" => "T a",
+        "settings" => lang.tr("T a", "Н"),
         "help" => "?",
         _ => return None,
     };
@@ -192,7 +196,13 @@ pub(crate) fn commands(
     TABS.iter()
         .flat_map(|(_, items)| items.iter())
         .filter(move |e| seen.insert(e.4))
-        .map(move |e| (e.4, e.title(lang), shortcut_for(e.4, leader).unwrap()))
+        .map(move |e| {
+            (
+                e.4,
+                e.title(lang),
+                shortcut_for_lang(e.4, leader, lang).unwrap(),
+            )
+        })
 }
 #[allow(clippy::too_many_arguments)]
 pub fn ribbon_with_tooltip(
@@ -282,12 +292,59 @@ pub fn ribbon_with_tooltip(
         rect.width,
         Some(ShellAction::SearchEverywhere),
     );
+    let command = |e: &Entry| {
+        Line::from(vec![
+            Span::styled(e.2, style(ACC).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                if compact {
+                    String::new()
+                } else {
+                    format!(" {} ", e.title(lang))
+                },
+                style(TXT),
+            ),
+            Span::styled(format!(" {} ", e.3), badge),
+        ])
+    };
+    let tooltip = focused_action.and_then(|action| {
+        let entry = items.iter().find(|e| e.4 == action)?;
+        Some(format!(
+            "{} · {}",
+            entry.title(lang),
+            shortcut_for_lang(action, leader, lang)?
+        ))
+    });
     let mut x = 1;
     if !compact {
+        let pinned = tooltip.as_deref().filter(|_| (3..7).contains(&rect.height));
+        // If the commands fit on one row, leave all tab labels in place.
+        let pinned = if let Some(text) = pinned
+            && items.iter().map(|e| command(e).width() + 2).sum::<usize>() <= rect.width as usize
+        {
+            put(
+                2,
+                rect.height - 1,
+                Line::styled(text, style(ACC)),
+                rect.width,
+                None,
+            );
+            None
+        } else {
+            pinned
+        };
+        let mut spare =
+            end.saturating_sub(pinned.map_or(0, |text| Line::from(text).width() as u16 + 2));
+        // Reserve the active title and every tab key before fitting inactive titles.
+        spare = spare.saturating_sub(
+            3 + 6 * TABS.len() as u16 + Line::from(TABS[active].0.title(lang)).width() as u16,
+        );
         for (i, (e, _)) in TABS.iter().enumerate() {
             let name = if i == active {
                 format!(" {} ", e.title(lang))
+            } else if pinned.is_some() && Line::from(e.title(lang)).width() > spare as usize {
+                String::new()
             } else {
+                spare = spare.saturating_sub(Line::from(e.title(lang)).width() as u16);
                 e.title(lang).to_owned()
             };
             let line = Line::from(vec![
@@ -307,21 +364,10 @@ pub fn ribbon_with_tooltip(
             );
             x += w + 2;
         }
+        if let Some(text) = pinned {
+            put(x, 0, Line::styled(text, style(ACC)), end, None);
+        }
     }
-    let command = |e: &Entry| {
-        Line::from(vec![
-            Span::styled(e.2, style(ACC).add_modifier(Modifier::BOLD)),
-            Span::styled(
-                if compact {
-                    String::new()
-                } else {
-                    format!(" {} ", e.title(lang))
-                },
-                style(TXT),
-            ),
-            Span::styled(format!(" {} ", e.3), badge),
-        ])
-    };
     if rect.height >= 7 {
         let captions = [
             lang.tr("Create", "Создание"),
@@ -362,14 +408,6 @@ pub fn ribbon_with_tooltip(
         }
         let pin = Line::styled(lang.tr("Pin ribbon  ◇", "Закрепить ленту  ◇"), style(DIM));
         let at = rect.width.saturating_sub(pin.width() as u16 + 4);
-        let tooltip = focused_action.and_then(|action| {
-            let entry = items.iter().find(|e| e.4 == action)?;
-            Some(format!(
-                "{} · {}",
-                entry.title(lang),
-                shortcut_for(action, leader)?
-            ))
-        });
         put(
             2,
             6,

@@ -120,7 +120,14 @@ impl Search {
                 {
                     continue;
                 }
-                let named = item.name.to_lowercase().contains(&needle);
+                let named = item.name.to_lowercase().contains(&needle)
+                    || (matches!(
+                        item.intent,
+                        Intent::Command(ShellAction::RibbonAction("select-desktop"))
+                    ) && l
+                        .tr("Select desktop", "Выбрать стол")
+                        .to_lowercase()
+                        .contains(&needle));
                 let matches = if source == Scope::Windows {
                     // Annotated summaries are indexed separately from their text snippets.
                     let live = item.name.contains("\t\t");
@@ -316,7 +323,7 @@ impl Search {
         let hints = if self.launcher.picking {
             l.tr("Enter — pin to Favorites", "Enter — закрепить в избранном")
         } else if gallery {
-            l.tr("←→↑↓ select · Enter — open in new window · Tab — actions · Ctrl+B a or «+» on the bar","←→↑↓ выбор · Enter — открыть в новом окне · Tab — действия · Ctrl+B a или «+» на панели")
+            l.tr("←→↑↓ select · Enter — open in new window · Tab — actions · Ctrl+B a or «+» on the bar","←→↑↓ выбор · Enter — открыть в новом окне · Tab — действия · Ctrl+B a или «+» в строке")
         } else if launch {
             l.tr(
                 "↑↓ select · Enter — open · Tab — actions · «:» — arguments · Esc",

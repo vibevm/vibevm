@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The dock projects the selected desktop's restore list, not its open windows.
 use crate::{
     compositor::{CompositorLayer, LayerSurface},
@@ -116,7 +117,7 @@ pub fn dock_with_badges<'a>(
                 base
             };
             let mut spans = vec![Span::styled(text, style)];
-            if item.activity && !badges.bell {
+            if item.activity {
                 let mark = if tier == UiTier::T3 {
                     style.fg(AMBER)
                 } else {

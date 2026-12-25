@@ -125,22 +125,22 @@ pub(crate) fn options(
         shell::{desktop::ribbon, workflows::settings::Setting::*},
     };
     for (setting, en, ru, preview) in [
-        (Leader, "Leader", "Префикс", format!("{:?}", p.leader)),
+        (Leader, "Leader", "Клавиша входа", format!("{:?}", p.leader)),
         (Ribbon, "Ribbon", "Лента", format!("{:?}", p.ribbon)),
-        (Dock, "Dock", "Док", format!("{:?}", p.dock)),
+        (Dock, "Dock", "Dock", format!("{:?}", p.dock)),
         (
             Motion,
-            "Reduced motion",
+            "Reduce motion",
             "Меньше движения",
             p.reduce_motion.to_string(),
         ),
         (Theme, "Theme", "Тема", format!("{:?}", p.theme)),
         (Mouse, "Mouse", "Мышь", p.mouse.to_string()),
-        (Slim, "Slim bar", "Узкая панель", p.slim.to_string()),
+        (Slim, "Slim bar", "Тонкая строка", p.slim.to_string()),
         (
             Broadcast,
             "Broadcast",
-            "Трансляция",
+            "Ввод во все окна",
             p.broadcast.to_string(),
         ),
     ] {
@@ -164,7 +164,6 @@ pub(crate) fn options(
             match id {
                 "rename-desktop" => A::RenameWindow,
                 "scroll" => A::EnterScroll,
-                "select-desktop" | "move-window" => A::MissionControl,
                 "close-window" => A::KillPane,
                 _ => A::RibbonAction(id),
             },
@@ -173,11 +172,11 @@ pub(crate) fn options(
     for (en, ru, key, a) in [
         (
             "Search everywhere",
-            "Искать везде",
+            "Поиск везде",
             "Space",
             A::SearchEverywhere,
         ),
-        ("Window menu", "Меню окна", ">", A::Expose),
+        ("Window menu", "Меню окна", ">", A::GreenMenu(WindowId(0))),
         (
             "Restore window",
             "Восстановить окно",
@@ -185,9 +184,9 @@ pub(crate) fn options(
             A::RestoreLastMinimized,
         ),
         ("Detach", "Отключиться", "d", A::Detach),
-        ("Zoom pane", "Развернуть панель", "z", A::ZoomPane),
-        ("Next pane", "Следующая панель", "o", A::NextPane),
-        ("Last pane", "Предыдущая панель", ";", A::LastPane),
+        ("Zoom window", "Развернуть окно", "z", A::ZoomPane),
+        ("Next window", "Следующее окно", "o", A::NextPane),
+        ("Last window", "Предыдущее окно", ";", A::LastPane),
         (
             "Split vertically",
             "Разделить вертикально",
@@ -200,14 +199,19 @@ pub(crate) fn options(
             "%",
             A::SplitHorizontal,
         ),
-        ("Show panes", "Показать панели", "q", A::DisplayPanes),
+        ("Show windows", "Показать окна", "q", A::DisplayPanes),
         (
-            "Swap previous",
-            "Обмен с предыдущей",
+            "Swap previous window",
+            "Поменять с предыдущим окном",
             "{",
             A::SwapPreviousPane,
         ),
-        ("Swap next", "Обмен со следующей", "}", A::SwapNextPane),
+        (
+            "Swap next window",
+            "Поменять со следующим окном",
+            "}",
+            A::SwapNextPane,
+        ),
     ] {
         add(l.tr(en, ru), ribbon::chord(p.leader, key), a);
     }
