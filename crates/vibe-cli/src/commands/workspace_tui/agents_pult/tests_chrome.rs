@@ -459,7 +459,7 @@ fn pult_unc_and_link_popups_render_localized_rows_and_status_bar() {
     p.stage.link = Some(hits[1].clone());
     p.stage.link_popup = true;
     let ru_web = render_text(&mut p, &r, 120, Tier::T3, UiLang::Ru);
-    assert!(ru_web.contains("К Копировать адрес"), "{ru_web}");
+    assert!(ru_web.contains("С Копировать адрес"), "{ru_web}");
     assert!(
         !ru_web.lines().last().unwrap().trim().is_empty(),
         "{ru_web}"

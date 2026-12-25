@@ -100,7 +100,7 @@ impl Stage {
             })
         } else if self.link_popup {
             Some(if self.ru {
-                "Enter — открыть · В — в Карман · Ц — цитировать · К — копировать · Tab · Esc"
+                "Enter — открыть · В — в Карман · Ц — цитировать · С — копировать · Tab · Esc"
             } else {
                 "Enter open · D Pocket · W quote · C copy · Tab next · Esc"
             })

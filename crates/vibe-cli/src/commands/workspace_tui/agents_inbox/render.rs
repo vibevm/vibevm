@@ -270,7 +270,7 @@ pub(crate) fn draw(
     }
     let card = inbox.rows.get(inbox.cursor).and_then(|r| r.suggestion(l));
     let preview_width = usize::from(pw.saturating_sub(2));
-    let preview_lines = usize::from(height.saturating_sub(py + 2));
+    let wrapped_lines = usize::from(height.saturating_sub(py + 2));
     if let Some(card) = &card {
         put(px + 2, py, pw, card.title, iris);
         let safe = super::super::agents_bridge::display_text(
@@ -278,7 +278,7 @@ pub(crate) fn draw(
             ascii,
             l,
         );
-        for (n, line) in wrap_preview(&safe, preview_width, preview_lines, ascii)
+        for (n, line) in wrap_preview(&safe, preview_width, wrapped_lines, ascii)
             .into_iter()
             .enumerate()
         {
@@ -311,7 +311,7 @@ pub(crate) fn draw(
             .unwrap_or_else(|| detail(r));
         let safe =
             super::super::agents_bridge::display_text(&format_agent_detail(text, l), ascii, l);
-        for (n, s) in wrap_preview(&safe, preview_width, preview_lines, ascii)
+        for (n, s) in wrap_preview(&safe, preview_width, wrapped_lines, ascii)
             .into_iter()
             .enumerate()
         {
