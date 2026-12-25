@@ -7,4 +7,4 @@ pub mod karman;
 pub mod paths;
 pub mod presets;
 pub use fragment::{Fragment, Provenance, SourceKind};
-pub use karman::KarmanStore;
+pub use karman::{KarmanEntry, KarmanStore};

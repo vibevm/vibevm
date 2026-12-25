@@ -368,7 +368,7 @@ fn asking_hold_writes_zero_bytes_and_auto_releases_on_idle_or_done() {
     let mut b = Bridge::new_with_state(tmp.path(), "owner", Limit::resolve(None).unwrap()).unwrap();
     let pane_id = "local:ask-pane";
     let token = "ask-tok";
-    let (_term, writes, _, _) = attach_mock_agent(&mut b, tmp.path(), pane_id, token, false, None);
+    let (_term, writes, _, _) = attach_mock_agent(&mut b, tmp.path(), pane_id, token, true, None);
     let ep = b.service.as_ref().unwrap().endpoint().unwrap().clone();
     let mut hook_env =
         crate::hooks::installer::launch_hook_overlay(crate::Tier1Agent::Claude, &ep, token).env;
@@ -414,14 +414,13 @@ fn asking_hold_writes_zero_bytes_and_auto_releases_on_idle_or_done() {
     let wire = writes.lock().unwrap().concat();
     assert!(wire.starts_with(b"\x1b[200~follow up\x1b[201~\r"));
 }
-
 #[test]
-fn persistent_turn_stop_register_holds_across_rpcs_and_structured_routes() {
+fn structured_without_transport_respects_stop_and_writes_only_plain_paste() {
     let tmp = tempfile::tempdir().unwrap();
     let mut b = Bridge::new_with_state(tmp.path(), "owner", Limit::resolve(None).unwrap()).unwrap();
     let pane_id = "local:stop-pane";
     let (term, writes, _, _) =
-        attach_mock_agent(&mut b, tmp.path(), pane_id, "stop-tok", false, None);
+        attach_mock_agent(&mut b, tmp.path(), pane_id, "stop-tok", true, None);
     b.handle(&owner_req(
         "pty.send",
         json!({"id":pane_id,"client":"tui","cols":80,"rows":24,"text":"\u{3}"}),
@@ -465,6 +464,7 @@ fn persistent_turn_stop_register_holds_across_rpcs_and_structured_routes() {
         .unwrap();
     assert_eq!(f8_held["receipt"]["held"], "interrupted");
 
+    assert_eq!(writes.lock().unwrap().len(), 3);
     let structured_calls = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let sink = structured_calls.clone();
     b.set_structured_transport(move |id, req| {
@@ -492,7 +492,6 @@ fn persistent_turn_stop_register_holds_across_rpcs_and_structured_routes() {
         [("local:struct-pane".to_owned(), "structured msg".to_owned())]
     );
 }
-
 #[test]
 fn synchronized_frame_hold_and_large_osc52_pocket_provenance() {
     use base64::{Engine, engine::general_purpose::STANDARD};
@@ -554,6 +553,7 @@ fn synchronized_frame_hold_and_large_osc52_pocket_provenance() {
             json!({"id":pane_id,"frame":true,"client":"tui"}),
         ))
         .unwrap();
+    assert_eq!(bound["entry_id"], decided["entry_id"]);
     assert_eq!(bound["pocket"], true);
     assert_eq!(bound["pocketRoute"], "file");
 
@@ -578,6 +578,7 @@ fn synchronized_frame_hold_and_large_osc52_pocket_provenance() {
     let persisted =
         crate::transfer::KarmanStore::open_persisted(tmp.path().join("karman.json")).unwrap();
     let items: Vec<_> = persisted.search(None, None, "").collect();
+    assert_eq!(persisted.entries()[1].id, decided["entry_id"]);
     assert_eq!(items.len(), 2);
     assert_eq!(items[0].text.len(), 70_000);
     assert_eq!(items[0].provenance.agent_id.as_deref(), Some(pane_id));

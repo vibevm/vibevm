@@ -214,8 +214,9 @@ fn capture_fallback_copy(
     pocket: Option<&mut vibe_agents::transfer::KarmanStore>,
     lang: super::UiLang,
 ) {
-    use vibe_agents::transfer::{Fragment, KarmanStore, Provenance};
+    use vibe_agents::transfer::{Fragment, Provenance};
     let provenance = Provenance {
+        agent_id: None,
         path: Some(path.display().to_string()),
         terminal_title: Some(personal_copy_label(lang).into()),
         captured_at_ms: std::time::SystemTime::now()
@@ -234,34 +235,10 @@ fn capture_fallback_copy(
         }
         return;
     }
-    let already_in_daemon =
-        crate::commands::agents::runtime::request("karman.list", serde_json::json!({}))
-            .ok()
-            .and_then(|v| v["items"].as_array().and_then(|a| a.first()).cloned())
-            .is_some_and(|top| top["text"].as_str() == Some(clean));
-    if !already_in_daemon {
-        let _ = crate::commands::agents::runtime::request(
-            "karman.push",
-            serde_json::json!({"text": clean, "provenance": provenance, "secret": false}),
-        );
-    }
-    if let Ok(state) = crate::commands::agents::state_dir() {
-        let mut builder = std::fs::DirBuilder::new();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        if builder.recursive(true).create(&state).is_ok()
-            && let Ok(mut store) = KarmanStore::open_persisted(state.join("karman.json"))
-            && store
-                .search(None, None, "")
-                .next()
-                .is_none_or(|f| f.text != clean)
-        {
-            let _ = store.capture(Fragment::output(clean, None, provenance));
-        }
-    }
+    let _ = crate::commands::agents::runtime::request(
+        "karman.push",
+        serde_json::json!({"text":clean,"provenance":provenance,"secret":false}),
+    );
 }
 #[test]
 fn multiline_limits() {
@@ -325,8 +302,7 @@ mod tests {
             (UiLang::Ru, "Личная копия", "буфер: файл"),
             (UiLang::En, "Personal copy", "clipboard: file"),
         ] {
-            let tmp = tempfile::tempdir().unwrap();
-            let mut store = KarmanStore::open_persisted(tmp.path().join("karman.json")).unwrap();
+            let mut store = KarmanStore::default();
             let route =
                 write_with_mode(&payload, ClipboardMode::Osc52, Some(&mut store), lang).unwrap();
             assert!(route.label(lang).starts_with(expected_route));

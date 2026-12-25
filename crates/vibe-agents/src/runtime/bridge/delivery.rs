@@ -143,16 +143,7 @@ impl Port for Live<'_> {
             transport(self.pane_id, req)?;
             return Ok(true);
         }
-        let mut frame = serde_json::to_vec(&json!({
-            "type": "user_message",
-            "id": req.id,
-            "text": req.text,
-            "submit": req.mode == DeliveryMode::SubmitNow,
-        }))
-        .map_err(|_| Refusal::Storage)?;
-        frame.push(b'\n');
-        self.write(&frame)?;
-        Ok(true)
+        Ok(false)
     }
     fn write(&mut self, mut bytes: &[u8]) -> Result<(), Refusal> {
         while !bytes.is_empty() {

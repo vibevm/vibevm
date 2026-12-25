@@ -144,7 +144,8 @@ impl Bridge {
                 let used = serde_json::to_vec(&frame).map_or(usize::MAX, |v| v.len());
                 let history = t.recent_history(1_000_000usize.saturating_sub(used));
                 let mut out = json!({"lineCount":lines,"image":t.image(),"frame":frame,"history":history,"wrapped":g.rows.iter().map(|r|r.wrapped).collect::<Vec<_>>(),"cols":g.cols,"rows":g.rows.len(),"process":process,"cropped":e.size.banner(client,false).is_some()});
-                if e.signals.take_pocket_offloaded() {
+                if let Some(id) = e.signals.take_pocket_offloaded() {
+                    out["entry_id"] = json!(id);
                     out["pocket"] = json!(true);
                     out["pocketRoute"] = json!("file");
                 }

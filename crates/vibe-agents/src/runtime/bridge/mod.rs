@@ -138,6 +138,7 @@ impl Bridge {
             "artifacts.read",
             "artifacts.write",
             "karman.list",
+            "karman.update_provenance",
             "karman.push",
             "karman.pin",
             "karman.delete",
