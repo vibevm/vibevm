@@ -294,11 +294,20 @@ fn planned_launch_pty_roundtrips_env_hooks_and_exit_code() {
         format!("env > '{}' && exit 42", env_dump.display()),
     ];
     #[cfg(windows)]
-    let args = vec![
-        "/d".into(),
-        "/c".into(),
-        format!("set VIBE_ > \"{}\" & exit /b 42", env_dump.display()),
-    ];
+    let args = {
+        let script = tmp.path().join("dump_env.cmd");
+        std::fs::write(
+            &script,
+            "@echo off\r\nset VIBE_ > \"%~1\"\r\nexit /b 42\r\n",
+        )
+        .unwrap();
+        vec![
+            "/d".into(),
+            "/c".into(),
+            script.display().to_string(),
+            env_dump.display().to_string(),
+        ]
+    };
     let exit_slot: signals::Exit = Default::default();
     let mut session = launch_planned_agent(
         "shell",
@@ -488,21 +497,17 @@ fn synchronized_frame_hold_and_large_osc52_pocket_provenance() {
     let (term, _writes, _, _) =
         attach_mock_agent(&mut b, tmp.path(), pane_id, "osc-tok", false, None);
 
+    let bind = || {
+        owner_req(
+            "vibe.pty.bind",
+            json!({"id":pane_id,"frame":true,"client":"tui"}),
+        )
+    };
+    b.handle(&bind()).unwrap();
     term.lock().unwrap().feed(b"\x1b[?2026hpartial");
-    let held_frame = b
-        .handle(&owner_req(
-            "vibe.pty.bind",
-            json!({"id":pane_id,"frame":true,"client":"tui"}),
-        ))
-        .unwrap();
-    assert_eq!(held_frame, json!({"synchronized":true}));
+    assert_eq!(b.handle(&bind()).unwrap(), json!({"synchronized":true}));
     term.lock().unwrap().feed(b"-complete\x1b[?2026l");
-    let ready_frame = b
-        .handle(&owner_req(
-            "vibe.pty.bind",
-            json!({"id":pane_id,"frame":true,"client":"tui"}),
-        ))
-        .unwrap();
+    let ready_frame = b.handle(&bind()).unwrap();
     assert!(
         ready_frame["frame"]
             .as_str()

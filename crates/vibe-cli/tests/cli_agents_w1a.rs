@@ -193,6 +193,7 @@ fn live_hooks_agree_with_cli_and_mcp() {
     .unwrap();
     let settled = r.json(&["status"]);
     assert_eq!(settled["rows"][2]["attention_state"], "idle");
+    assert_eq!(settled["badges"]["unread_inbox_count"], 2);
     assert_eq!(settled, r.mcp("vibe_agents_status", json!({})));
     let event = v["inbox"]
         .as_array()
@@ -203,7 +204,7 @@ fn live_hooks_agree_with_cli_and_mcp() {
         .as_str()
         .unwrap();
     let read = r.mcp("vibe_agents_mark", json!({"action":"read","id":event}));
-    assert_eq!(read["badges"]["unread_inbox_count"], 2);
+    assert_eq!(read["badges"]["unread_inbox_count"], 1);
     assert_eq!(read["rows"][1]["checked"], false);
     assert_eq!(read, r.json(&["status"]));
     let checked = r.json(&["mark", "check", "tab:codex"]);
@@ -212,18 +213,18 @@ fn live_hooks_agree_with_cli_and_mcp() {
     assert_eq!(checked, r.mcp("vibe_agents_status", json!({})));
     assert_eq!(
         r.json(&["mark", "unread", event])["badges"]["unread_inbox_count"],
-        3
+        2
     );
     assert_eq!(
         r.json(&["mark", "snooze", event, "--minutes", "2"])["badges"]["unread_inbox_count"],
-        2
+        1
     );
     assert_eq!(
         r.json(&["mark", "clear", event])["inbox"]
             .as_array()
             .unwrap()
             .len(),
-        2
+        1
     );
 }
 #[test]
