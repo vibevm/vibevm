@@ -46,6 +46,12 @@ fn capture(d: Display, name: &str, b: &Buffer) {
     assert!(!text.trim().is_empty(), "{name}");
     let ansi = String::from_utf8(encode_frame(None, b, d.tier)).unwrap();
     assert!(!ansi.is_empty());
+    if d.lang == UiLang::En {
+        assert!(
+            !ansi.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c)),
+            "{name}: Cyrillic in English capture"
+        );
+    }
     if d.tier == UiTier::T0 {
         assert!(!ansi.contains("38;2;") && !ansi.contains("48;2;"), "{name}");
     }
@@ -319,16 +325,17 @@ cols=12
 rows=6
 slots=[{{col=0,row=0,col_span=7,row_span=4}},{{col=7,row=0,col_span=5,row_span=3}},{{col=7,row=3,col_span=5,row_span=2}}]"#
     );
-    let mut gallery = Gallery::load(&VibemuxSettings::load(&config, "", "", "").unwrap());
+    let mut gallery =
+        Gallery::load_in(&VibemuxSettings::load(&config, "", "", "").unwrap(), d.lang);
     gallery.render(&mut b, d.tier, 1, title);
     capture(d, "07a-grid-gallery", &b);
     let layout = gallery.grids.remove(0);
-    let mut draw = Editor::new(layout.clone()).unwrap();
+    let mut draw = Editor::new_in(layout.clone(), d.lang).unwrap();
     draw.down(b.area, 4, 24, false);
     draw.drag(b.area, 22, 32);
     draw.render(&mut b, d.tier);
     capture(d, "07b-grid-editor-draw", &b);
-    let mut keys = Editor::new(layout).unwrap();
+    let mut keys = Editor::new_in(layout, d.lang).unwrap();
     for (n, key, mods) in [
         (8, Right, Mods::NONE),
         (5, Down, Mods::NONE),

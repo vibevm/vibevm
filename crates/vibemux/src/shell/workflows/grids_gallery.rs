@@ -5,7 +5,7 @@ use crate::{
 };
 use ratatui_core::{buffer::Buffer, layout::Rect, style::Color};
 use vibe_mux::wm::grid::{GridSlot, GridSpec};
-use vibe_tui_kit::theme::{UiTier, mix_color, palette::*};
+use vibe_tui_kit::theme::{UiLang, UiTier, mix_color, palette::*};
 
 pub(super) const COLORS: [Color; 6] = [BLUE, GREEN, AMBER, PINK, TEAL, ORANGE];
 pub(super) const NAMES: [&str; 6] = ["blue", "green", "amber", "pink", "teal", "orange"];
@@ -26,6 +26,9 @@ pub struct Layout {
 }
 impl Layout {
     pub fn from_settings(id: &str, g: &Grid) -> Option<Self> {
+        Self::from_settings_in(id, g, UiLang::Ru)
+    }
+    fn from_settings_in(id: &str, g: &Grid, lang: UiLang) -> Option<Self> {
         let t = &g.layout;
         let string = |key: &str| t.get(key)?.as_str();
         let mut labels = vec![];
@@ -53,7 +56,10 @@ impl Layout {
                     .and_then(|v| v.as_integer())
                     .and_then(|n| n.try_into().ok())
                     .unwrap_or(i as i32);
-                labels.push(field("name").unwrap_or_else(|| format!("Слот {}", i + 1)));
+                labels.push(
+                    field("name")
+                        .unwrap_or_else(|| format!("{} {}", lang.tr("Slot", "Слот"), i + 1)),
+                );
                 slots.push(s);
             }
             GridSpec {
@@ -69,7 +75,7 @@ impl Layout {
         spec.valid().then(|| Self {
             spec,
             labels,
-            tag: string("tag").unwrap_or("моя").into(),
+            tag: string("tag").unwrap_or(lang.tr("mine", "моя")).into(),
         })
     }
     pub fn save(&self, settings: &mut VibemuxSettings) -> Result<(), String> {
@@ -146,6 +152,7 @@ impl Layout {
         }
     }
     fn preview(&self, p: &mut Paint, desk: u16) {
+        let lang = p.2;
         let g = &self.spec;
         p.fill(Rect::new(86, 2, 33, 32), CARD);
         p.bold(88, 3, &g.name, TXT, CARD);
@@ -156,10 +163,12 @@ impl Layout {
             88,
             4,
             &format!(
-                "{} слота · {}×{} · {overlaps} поверх",
+                "{} {} · {}×{} · {overlaps} {}",
                 g.slots.len(),
+                lang.tr("slots", "слота"),
                 g.cols,
-                g.rows
+                g.rows,
+                lang.tr("on top", "поверх")
             ),
             DIM,
             CARD,
@@ -182,11 +191,21 @@ impl Layout {
             p.text(102, y, &clip(summary, 16), DIM, CARD);
         }
         for (i, (key, label)) in [
-            ("Enter", format!("Применить к столу {desk}").as_str()),
-            ("E", "Изменить"),
-            ("D", "Дублировать"),
-            ("*", "По умолчанию для столов"),
-            ("Del", "Удалить"),
+            (
+                "Enter",
+                format!(
+                    "{} {desk}",
+                    lang.tr("Apply to desktop", "Применить к столу")
+                )
+                .as_str(),
+            ),
+            ("E", lang.tr("Edit", "Изменить")),
+            ("D", lang.tr("Duplicate", "Дублировать")),
+            (
+                "*",
+                lang.tr("Default for desktops", "По умолчанию для столов"),
+            ),
+            ("Del", lang.tr("Delete", "Удалить")),
         ]
         .into_iter()
         .enumerate()
@@ -195,8 +214,23 @@ impl Layout {
             let x = p.badge(88, y, key) + 1;
             p.write(x, y, label, if i == 0 { TXT } else { DIM }, CARD, i == 0);
         }
-        p.text(88, 31, "Окна встанут в слоты по номерам;", DIM, CARD);
-        p.text(88, 32, "лишние — на новый стол.", DIM, CARD);
+        p.text(
+            88,
+            31,
+            lang.tr(
+                "Windows fill slots in order;",
+                "Окна встанут в слоты по номерам;",
+            ),
+            DIM,
+            CARD,
+        );
+        p.text(
+            88,
+            32,
+            lang.tr("extras go to a new desktop.", "лишние — на новый стол."),
+            DIM,
+            CARD,
+        );
     }
 }
 
@@ -209,22 +243,30 @@ pub enum Action {
     Back,
 }
 pub struct Gallery {
+    lang: UiLang,
     pub grids: Vec<Layout>,
     pub selected: usize,
     pub query: Option<String>,
 }
 impl Gallery {
     pub fn load(settings: &VibemuxSettings) -> Self {
+        Self::load_in(settings, UiLang::Ru)
+    }
+    pub fn load_in(settings: &VibemuxSettings, lang: UiLang) -> Self {
         let mut grids: Vec<_> = settings
             .effective()
             .grids
             .iter()
-            .filter_map(|(id, g)| Layout::from_settings(id, g))
+            .filter_map(|(id, g)| Layout::from_settings_in(id, g, lang))
             .collect();
         for (id, name, n) in [
-            ("tiled", "Плитка", 4),
-            ("main-vertical", "Главная слева", 4),
-            ("even-horizontal", "Ровно по горизонтали", 3),
+            ("tiled", lang.tr("Tiled", "Плитка"), 4),
+            ("main-vertical", lang.tr("Main left", "Главная слева"), 4),
+            (
+                "even-horizontal",
+                lang.tr("Even horizontal", "Ровно по горизонтали"),
+                3,
+            ),
         ] {
             let mut spec = GridSpec::preset(id, n).unwrap();
             spec.name = name.into();
@@ -233,17 +275,21 @@ impl Gallery {
             }
             grids.push(Layout {
                 spec,
-                labels: (1..=n).map(|i| format!("Слот {i}")).collect(),
-                tag: format!("встроенная · {id}"),
+                labels: (1..=n)
+                    .map(|i| format!("{} {i}", lang.tr("Slot", "Слот")))
+                    .collect(),
+                tag: format!("{} · {id}", lang.tr("built-in", "встроенная")),
             });
         }
         Self {
+            lang,
             grids,
             selected: 0,
             query: None,
         }
     }
     pub fn key(&mut self, key: KeyCode) -> Option<Action> {
+        let lang = self.lang;
         use KeyCode::*;
         if let Some(q) = &mut self.query {
             match key {
@@ -290,11 +336,11 @@ impl Gallery {
             Char('e' | 'E') => Action::Edit(g.clone()),
             Char('d' | 'D') => {
                 let mut copy = g.clone();
-                copy.spec.name.push_str(" · копия");
+                copy.spec.name.push_str(lang.tr(" · copy", " · копия"));
                 while self.grids.iter().any(|g| g.spec.id == copy.spec.id) {
                     copy.spec.id.push_str("-copy");
                 }
-                copy.tag = "моя".into();
+                copy.tag = lang.tr("mine", "моя").into();
                 Action::Edit(copy)
             }
             Char('*') => Action::Default(g.spec.id.clone()),
@@ -303,25 +349,32 @@ impl Gallery {
         })
     }
     pub fn render(&self, b: &mut Buffer, tier: UiTier, desk: u16, name: &str) {
-        let mut p = Paint(b, tier);
+        let lang = self.lang;
+        let mut p = Paint(b, tier, lang);
         p.fill(p.0.area, PANEL);
         p.fill(Rect::new(0, 0, p.0.area.width, 1), BAR);
-        p.bold(2, 0, "Сетки", TXT, BAR);
+        p.bold(2, 0, lang.tr("Grids", "Сетки"), TXT, BAR);
         p.text(
             9,
             0,
-            &format!("· {} сеток · для стола {desk} · {name}", self.grids.len()),
+            &format!(
+                "· {} {} {desk} · {name}",
+                self.grids.len(),
+                lang.tr("grids · for desktop", "сеток · для стола")
+            ),
             DIM,
             BAR,
         );
         p.text(
             86,
             0,
-            self.query.as_deref().unwrap_or("⌕ Найти сетку"),
+            self.query
+                .as_deref()
+                .unwrap_or(lang.tr("⌕ Find grid", "⌕ Найти сетку")),
             DIM,
             CARD2,
         );
-        p.bold(104, 0, " + Новая сетка ", BG, ACC);
+        p.bold(104, 0, lang.tr(" + New grid ", " + Новая сетка "), BG, ACC);
         let start = self.selected / 9 * 9;
         for j in 0..9 {
             let i = start + j;
@@ -352,18 +405,24 @@ impl Gallery {
                     g.preview(&mut p, desk);
                 }
             } else {
-                p.bold(x + 8, y + 5, "+ Новая сетка", ACC, bg);
+                p.bold(
+                    x + 8,
+                    y + 5,
+                    lang.tr("+ New grid", "+ Новая сетка"),
+                    ACC,
+                    bg,
+                );
             }
         }
         p.footer(
             BAR,
             &[
-                ("стрелки", "выбор"),
-                ("Enter", "применить"),
-                ("E", "изменить"),
-                ("N", "новая"),
-                ("/", "найти"),
-                ("Esc", "назад"),
+                (lang.tr("arrows", "стрелки"), lang.tr("select", "выбор")),
+                ("Enter", lang.tr("apply", "применить")),
+                ("E", lang.tr("edit", "изменить")),
+                ("N", lang.tr("new", "новая")),
+                ("/", lang.tr("find", "найти")),
+                ("Esc", lang.tr("back", "назад")),
             ],
         );
     }
@@ -380,32 +439,46 @@ impl Layout {
         )
     }
     pub(super) fn inspector(&self, p: &mut Paint, i: usize) {
+        let lang = p.2;
         let g = &self.spec;
         let width = p.0.area.width;
         let height = p.0.area.height.saturating_sub(1);
         p.fill(Rect::new(88, 2, 32, 32), CARD);
-        p.bold(90, 2, " Слот ", BG, ACC);
-        p.text(97, 2, " Сетка ", DIM, CARD2);
-        p.text(105, 2, " Слои ", DIM, CARD2);
+        p.bold(90, 2, lang.tr(" Slot ", " Слот "), BG, ACC);
+        p.text(97, 2, lang.tr(" Grid ", " Сетка "), DIM, CARD2);
+        p.text(105, 2, lang.tr(" Layers ", " Слои "), DIM, CARD2);
         let Some(s) = g.slots.get(i) else { return };
         let c = color(s, i);
         p.number(90, 4, 4, i, c);
         let x = p.bold(95, 4, &clip(&self.labels[i], 21), TXT, CARD);
         p.text(x + 2, 4, "✎", DIM, CARD);
         let place = format!(
-            "кол. {}–{} · стр. {}–{}",
+            "{} {}–{} · {} {}–{}",
+            lang.tr("col.", "кол."),
             s.col + 1,
             s.col + s.col_span,
+            lang.tr("row", "стр."),
             s.row + 1,
             s.row + s.row_span
         );
-        let order = format!("‹ {} › из {}", s.fill_order as u64 + 1, g.slots.len());
+        let order = format!(
+            "‹ {} › {} {}",
+            s.fill_order as u64 + 1,
+            lang.tr("of", "из"),
+            g.slots.len()
+        );
         for (row, (k, v)) in [
-            ("Место", place.as_str()),
-            ("Размер", &self.size(s)),
-            ("Порядок", &order),
-            ("Каталог", s.cwd.as_deref().unwrap_or("—")),
-            ("Команда", s.start_cmd.as_deref().unwrap_or("—")),
+            (lang.tr("Position", "Место"), place.as_str()),
+            (lang.tr("Size", "Размер"), &self.size(s)),
+            (lang.tr("Order", "Порядок"), &order),
+            (
+                lang.tr("Folder", "Каталог"),
+                s.cwd.as_deref().unwrap_or("—"),
+            ),
+            (
+                lang.tr("Command", "Команда"),
+                s.start_cmd.as_deref().unwrap_or("—"),
+            ),
         ]
         .into_iter()
         .enumerate()
@@ -414,10 +487,10 @@ impl Layout {
             p.text(90, y, k, DIM, CARD);
             p.text(99, y, &clip(v, 21), TXT, CARD);
         }
-        p.text(90, 16, "Слой", DIM, CARD);
-        p.text(99, 16, " ▲ выше ", TXT, CARD2);
-        p.text(108, 16, " ▼ ниже ", TXT, CARD2);
-        p.text(90, 18, "Цвет", DIM, CARD);
+        p.text(90, 16, lang.tr("Layer", "Слой"), DIM, CARD);
+        p.text(99, 16, lang.tr(" ▲ up ", " ▲ выше "), TXT, CARD2);
+        p.text(108, 16, lang.tr(" ▼ down ", " ▼ ниже "), TXT, CARD2);
+        p.text(90, 18, lang.tr("Color", "Цвет"), DIM, CARD);
         for (j, a) in COLORS.into_iter().enumerate() {
             p.write(
                 99 + 2 * j as u16,
@@ -428,7 +501,7 @@ impl Layout {
                 a == c,
             );
         }
-        p.text(90, 20, "Поверх других", DIM, CARD);
+        p.text(90, 20, lang.tr("On top", "Поверх других"), DIM, CARD);
         p.bold(
             105,
             20,
@@ -440,7 +513,7 @@ impl Layout {
             BG,
             TEAL,
         );
-        p.bold(90, 23, "СЛОИ", FAINT, CARD);
+        p.bold(90, 23, lang.tr("LAYERS", "СЛОИ"), FAINT, CARD);
         let mut y = 24;
         for j in self.layers().into_iter().rev().take(7) {
             let bg = if i == j { SEL } else { CARD };
@@ -453,7 +526,7 @@ impl Layout {
         p.text(
             90,
             y + 1,
-            &format!("▦ На столе {width}×{height}:"),
+            &format!("▦ {} {width}×{height}:", lang.tr("On desktop", "На столе")),
             DIM,
             CARD,
         );
@@ -462,7 +535,12 @@ impl Layout {
         p.text(
             90,
             y + 2,
-            &format!("слот {} = {w}×{h} клеток", i + 1),
+            &format!(
+                "{} {} = {w}×{h} {}",
+                lang.tr("slot", "слот"),
+                i + 1,
+                lang.tr("cells", "клеток")
+            ),
             TXT,
             CARD,
         );

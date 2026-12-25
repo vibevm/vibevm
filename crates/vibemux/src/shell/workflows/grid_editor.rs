@@ -5,7 +5,7 @@ use super::{
 use crate::input::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers as Mods};
 use ratatui_core::{buffer::Buffer, layout::Rect};
 use vibe_mux::wm::grid::GridSlot;
-use vibe_tui_kit::theme::UiTier;
+use vibe_tui_kit::{UiLang, UiTier};
 
 type Point = (u8, u8);
 #[derive(Clone, Copy)]
@@ -26,6 +26,7 @@ pub enum Effect {
     Cancel,
 }
 pub struct Editor {
+    lang: UiLang,
     layout: Layout,
     selected: usize,
     anchor: Point,
@@ -52,13 +53,17 @@ fn axis(start: &mut u8, len: &mut u8, max: u8, step: i8, resize: bool) {
     }
 }
 impl Editor {
-    pub fn new(mut layout: Layout) -> Option<Self> {
+    pub fn new(layout: Layout) -> Option<Self> {
+        Self::new_in(layout, UiLang::Ru)
+    }
+    pub fn new_in(mut layout: Layout, lang: UiLang) -> Option<Self> {
         if !layout.spec.valid() {
             return None;
         }
         layout.labels.resize(layout.spec.slots.len(), String::new());
         let selected = layout.layers().pop().unwrap_or(0);
         Some(Self {
+            lang,
             layout,
             selected,
             anchor: (0, 0),
@@ -126,9 +131,11 @@ impl Editor {
             .saturating_add(1);
         slot.fill_order = self.selected as u32;
         slots.push(slot);
-        self.layout
-            .labels
-            .push(format!("Слот {}", self.selected + 1));
+        self.layout.labels.push(format!(
+            "{} {}",
+            self.lang.tr("Slot", "Слот"),
+            self.selected + 1
+        ));
     }
     fn layer(&mut self, up: bool) {
         let mut order = self.layout.layers();
@@ -463,7 +470,7 @@ impl Editor {
     }
     pub fn render(&self, b: &mut Buffer, tier: UiTier) {
         let (w, h) = self.scale(b.area);
-        let mut p = Paint(b, tier);
+        let mut p = Paint(b, tier, self.lang);
         let g = &self.layout.spec;
         let draw = self.mode == Mode::Draw;
         p.editor_bars(g, draw);

@@ -5,7 +5,7 @@ use ratatui_core::{
     style::{Color, Modifier},
 };
 use vibe_mux::wm::grid::GridPolicy;
-use vibe_tui_kit::theme::{UiTier, UiTokens, mix_color, palette::*};
+use vibe_tui_kit::theme::{UiLang, UiTier, UiTokens, mix_color, palette::*};
 
 const RU: &str = "абвгдежзиклмнопрстуфхцчшщэ";
 const EN: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -37,7 +37,11 @@ impl SlotPicker<'_> {
         true
     }
     pub fn overlay(&self, frame: &mut Buffer, tier: UiTier) {
-        let mut p = Paint(frame, tier);
+        let mut p = Paint(
+            frame,
+            tier,
+            if self.russian { UiLang::Ru } else { UiLang::En },
+        );
         let letters = if self.russian { RU } else { EN };
         for (r, letter) in self.slots.iter().zip(letters.chars()) {
             let x = r.x + r.width / 2;
@@ -66,7 +70,7 @@ impl SlotPicker<'_> {
 }
 
 /// Shared clipped drawing primitives for the grid workflows.
-pub(super) struct Paint<'a>(pub &'a mut Buffer, pub UiTier);
+pub(super) struct Paint<'a>(pub &'a mut Buffer, pub UiTier, pub UiLang);
 use super::grids_gallery::{Layout, clip, color};
 use vibe_mux::wm::grid::{GridSlot, GridSpec};
 impl Paint<'_> {
@@ -85,8 +89,9 @@ impl Paint<'_> {
         }
     }
     pub fn empty_hint(&mut self, r: Rect, h: u16) {
+        let lang = self.2;
         let y = r.bottom() - 1 - h + h / 2;
-        let text = "пусто — фон стола";
+        let text = lang.tr("empty — desktop background", "пусто — фон стола");
         let len = text.chars().count() as u16;
         let mut start = r.x + 1;
         let mut best = (0, 0);
@@ -129,6 +134,7 @@ impl Paint<'_> {
         }
     }
     pub fn slot(&mut self, r: Rect, l: &Layout, i: usize, sel: bool) {
+        let lang = self.2;
         let s = &l.spec.slots[i];
         let c = color(s, i);
         let bg = mix_color(PANEL, c, if sel { 0.3 } else { 0.2 });
@@ -157,7 +163,7 @@ impl Paint<'_> {
         if r.height > 3 && r.width > 3 {
             let mut info = format!("{}×{}", s.col_span, s.row_span);
             if let Some(j) = l.under(i) {
-                info += &format!(" · поверх слота {}", j + 1);
+                info += &format!(" · {} {}", lang.tr("over slot", "поверх слота"), j + 1);
             } else if r.width >= 40 {
                 info = l.size(s);
             }
@@ -180,6 +186,7 @@ impl Paint<'_> {
         }
     }
     pub fn draft(&mut self, r: Rect, s: &GridSlot, draw: bool) {
+        let lang = self.2;
         let (x, y, u, z) = (r.x, r.y, r.right() - 1, r.bottom() - 1);
         let size = format!("{}×{}", s.col_span, s.row_span);
         let bg = mix_color(BG, TEAL, if draw { 0.18 } else { 0.25 });
@@ -196,15 +203,21 @@ impl Paint<'_> {
                 }
             }
             if r.height > 6 && r.width >= 20 {
-                self.text(x + 2, y + 4, "отпустите кнопку", DIM, bg);
+                self.text(
+                    x + 2,
+                    y + 4,
+                    lang.tr("release mouse", "отпустите кнопку"),
+                    DIM,
+                    bg,
+                );
             }
             if r.height > 3 && r.width > 3 {
                 self.put(u - 1, z - 1, '↘', TXT, bg, true);
             }
-            format!(" Новый слот · {size} ")
+            format!(" {} · {size} ", lang.tr("New slot", "Новый слот"))
         } else {
             self.outline(r, TEAL, bg, true);
-            format!(" {size} · Shift+→ ещё ")
+            format!(" {size} · Shift+→ {} ", lang.tr("more", "ещё"))
         };
         if r.height > 3 && r.width > 4 {
             self.bold(
@@ -221,32 +234,39 @@ impl Paint<'_> {
         }
     }
     pub fn editor_bars(&mut self, g: &GridSpec, draw: bool) {
+        let lang = self.2;
         let w = self.0.area.width;
         let y = self.0.area.height.saturating_sub(2);
         self.fill(self.0.area, PANEL);
         self.fill(Rect::new(0, 0, w, 1), BAR);
-        self.text(2, 0, "Сетки", DIM, BAR);
+        self.text(2, 0, lang.tr("Grids", "Сетки"), DIM, BAR);
         self.text(8, 0, "▸", FAINT, BAR);
         self.bold(10, 0, &format!("«{}»", clip(&g.name, 18)), TXT, BAR);
         self.text(24, 0, "✎", DIM, BAR);
-        self.text(32, 0, "Колонки", DIM, BAR);
+        self.text(32, 0, lang.tr("Columns", "Колонки"), DIM, BAR);
         self.bold(40, 0, &format!(" ‹ {} › ", g.cols), TXT, CARD2);
-        self.text(50, 0, "Строки", DIM, BAR);
+        self.text(50, 0, lang.tr("Rows", "Строки"), DIM, BAR);
         self.bold(57, 0, &format!(" ‹ {} › ", g.rows), TXT, CARD2);
         self.text(67, 0, "↶  ↷", DIM, BAR);
-        self.text(75, 0, " ◧ Примерить на столе ", TXT, CARD2);
-        self.text(100, 0, " Отмена ", DIM, CARD2);
-        self.bold(110, 0, " ✓ Готово ", BG, ACC);
+        self.text(
+            75,
+            0,
+            lang.tr(" ◧ Preview on desktop ", " ◧ Примерить на столе "),
+            TXT,
+            CARD2,
+        );
+        self.text(100, 0, lang.tr(" Cancel ", " Отмена "), DIM, CARD2);
+        self.bold(110, 0, lang.tr(" ✓ Done ", " ✓ Готово "), BG, ACC);
         self.fill(Rect::new(0, y, w, 1), BAR);
         let mut x = 2;
         for (name, k) in [
-            ("▭ Рисовать", "R"),
-            ("✥ Двигать", "M"),
-            ("◫ Разрезать", "S"),
-            ("⊞ Заполнить", "F"),
-            ("⇆ Отразить", "X"),
-            ("▲ Наверх", "]"),
-            ("⌫ Удалить", "Del"),
+            (lang.tr("▭ Draw", "▭ Рисовать"), "R"),
+            (lang.tr("✥ Move", "✥ Двигать"), "M"),
+            (lang.tr("◫ Split", "◫ Разрезать"), "S"),
+            (lang.tr("⊞ Fill", "⊞ Заполнить"), "F"),
+            (lang.tr("⇆ Flip", "⇆ Отразить"), "X"),
+            (lang.tr("▲ Bring forward", "▲ Наверх"), "]"),
+            (lang.tr("⌫ Delete", "⌫ Удалить"), "Del"),
         ] {
             let on = draw && k == "R";
             x = self.write(
@@ -263,23 +283,29 @@ impl Paint<'_> {
             self.footer(
                 PANEL,
                 &[
-                    ("тянуть", "новый слот"),
-                    ("край", "размер"),
-                    ("Alt+тянуть", "без привязки"),
-                    ("2×клик", "имя"),
-                    ("Ctrl+Z", "отменить"),
+                    (lang.tr("drag", "тянуть"), lang.tr("new slot", "новый слот")),
+                    (lang.tr("edge", "край"), lang.tr("resize", "размер")),
+                    (
+                        lang.tr("Alt+drag", "Alt+тянуть"),
+                        lang.tr("no snapping", "без привязки"),
+                    ),
+                    (lang.tr("double-click", "2×клик"), lang.tr("rename", "имя")),
+                    ("Ctrl+Z", lang.tr("undo", "отменить")),
                 ],
             );
         } else {
             self.footer(
                 PANEL,
                 &[
-                    ("стрелки", "клетка"),
-                    ("Shift+стрелки", "растянуть"),
-                    ("Enter", "поставить"),
-                    ("Tab", "след. слот"),
-                    ("[ ]", "слой"),
-                    ("Esc", "выйти"),
+                    (lang.tr("arrows", "стрелки"), lang.tr("cell", "клетка")),
+                    (
+                        lang.tr("Shift+arrows", "Shift+стрелки"),
+                        lang.tr("extend", "растянуть"),
+                    ),
+                    ("Enter", lang.tr("place", "поставить")),
+                    ("Tab", lang.tr("next slot", "след. слот")),
+                    ("[ ]", lang.tr("layer", "слой")),
+                    ("Esc", lang.tr("exit", "выйти")),
                 ],
             );
         }
