@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Client-local drag feedback over the last composed scene.
 use crate::{
     compositor::{CompositorLayer, LayerSurface},
@@ -25,7 +26,24 @@ pub fn floating_frame(
     title: &str,
     active: bool,
 ) -> WindowHits {
-    let badge = lang.tr("◱ floating", "◱ плавает");
+    frame_with_size(cells, tier, lang, title, active, false)
+}
+
+pub(crate) fn frame_with_size(
+    cells: &mut Buffer,
+    tier: UiTier,
+    lang: UiLang,
+    title: &str,
+    active: bool,
+    moving: bool,
+) -> WindowHits {
+    let floating = lang.tr("◱ floating", "◱ плавает");
+    let a = cells.area;
+    let sized = moving.then(|| format!("{}×{} {floating}", a.width, a.height));
+    let badge = sized
+        .as_deref()
+        .filter(|s| a.width > s.chars().count() as u16 + 11)
+        .unwrap_or(floating);
     let hits = WindowFrame {
         tier,
         title,
@@ -33,7 +51,6 @@ pub fn floating_frame(
         lock_badge: Some(badge),
     }
     .render_with_hits(cells.area, cells);
-    let a = cells.area;
     let w = badge.chars().count() as u16 + 2;
     if tier == UiTier::T3 && a.width > w + 9 && a.height >= 2 {
         cells.set_style(

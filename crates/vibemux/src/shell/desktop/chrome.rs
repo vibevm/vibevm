@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Decorate a window snapshot before composition, preserving its content.
 use super::slim_bar::{label, width};
 use ratatui_core::{buffer::Buffer, layout::Rect, style::Modifier};
@@ -161,9 +162,6 @@ pub(crate) fn moving(b: &mut Buffer, d: crate::shell::host::Display, r: vibe_mux
             }
         }
     }
-    let size = format!(" {}×{} ", a.width, a.height);
-    let w = width(&size).min(a.width);
-    b.set_stringn(a.right() - w, a.y, size, usize::from(w), s);
     let bar = Rect::new(0, d.height - 1, d.width, 1);
     for x in 0..d.width {
         b[(x, bar.y)].reset();

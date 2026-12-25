@@ -114,7 +114,7 @@ fn live_scopes_and_frames() {
     let mut views = Views::default();
     views.load_config(d);
     views.preferences = Some(VibemuxSettings::load("", "", "", "").unwrap());
-    views.settings.as_mut().unwrap().draft.leader = LeaderKey::CtrlB;
+    views.set_test_leader(LeaderKey::CtrlB);
     let mut items = Vec::new();
     views.search_items(&mut items, &model, SessionId(1), d.lang);
     use search::{Intent, Scope};
@@ -234,4 +234,10 @@ fn live_scopes_and_frames() {
         sessions::connection_lost(area, d.tier, d.lang, "14:02"),
         "Связь потеряна в 14:02 · переподключение…",
     );
+}
+
+impl Views {
+    pub(crate) fn set_test_leader(&mut self, leader: LeaderKey) {
+        self.settings.as_mut().unwrap().draft.leader = leader;
+    }
 }

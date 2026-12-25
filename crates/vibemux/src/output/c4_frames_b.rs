@@ -263,6 +263,7 @@ fn move_preview_cancel_confirm() {
             .join("")
             .contains(&format!("{}×{}", preview.width, preview.height))
     );
+    assert!(l.rows.iter().any(|row| row.contains("59×35 ◱ плавает")));
     l.save("05-move-with-keyboard");
     l.tick(b"\x1b[1;2A");
     assert_eq!(l.views.pointer.moving.unwrap().1.height, orig.height - 1);
@@ -328,4 +329,40 @@ fn hover_inactive_lights() {
     }
     l.tick(b"\x1b[<35;0;0M");
     assert_eq!(l.frame.as_ref().unwrap()[(x, y)].fg, FAINT);
+}
+
+#[test]
+fn ribbon_hover_shows_shortcut_and_restores_hint() {
+    use crate::input::LeaderKey;
+    for (leader, prefix, shortcut) in [
+        (LeaderKey::CtrlB, b"\x02".as_slice(), "Ctrl+B c"),
+        (LeaderKey::F12, b"\x1b[24~".as_slice(), "F12 c"),
+    ] {
+        let mut l = Live::new(false);
+        l.views.set_test_leader(leader);
+        l.router = InputRouter::new(leader).with_tips(ribbon::key_tips(DISPLAY.lang));
+        l.tick(prefix);
+        let (r, _) = *l
+            .views
+            .pointer
+            .ribbon
+            .iter()
+            .find(|(_, a)| {
+                matches!(
+                    a,
+                    crate::input::ShellAction::RibbonAction("new-desktop" | "new-window")
+                )
+            })
+            .unwrap();
+        let hint = l
+            .rows
+            .iter()
+            .find(|row| row.contains("Буква — команда"))
+            .unwrap()
+            .clone();
+        l.tick(format!("\x1b[<35;{};{}M", r.x, r.y).as_bytes());
+        assert!(l.rows.join("").contains(shortcut));
+        l.tick(b"\x1b[<35;0;0M");
+        assert!(l.rows.contains(&hint));
+    }
 }

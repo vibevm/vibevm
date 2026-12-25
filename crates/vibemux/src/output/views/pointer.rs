@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 use crate::{
     compositor::{AnimationState, Compositor, LayerSurface},
@@ -314,9 +315,17 @@ impl Views {
             }
             if kind == 0 && self.page == "search" && self.search.scope() == search::Scope::Launch {
                 let a = self.search.surface(d.width, d.height, d.tier, d.lang).rect;
-                if a.contains((x, y).into())
-                    && (self.search.launch_footer_row(a, d.lang) == Some(y - a.y)
-                        || (y - a.y == 2 && x - a.x >= a.width.saturating_sub(34)))
+                if !a.contains((x, y).into()) {
+                    return;
+                }
+                if self
+                    .search
+                    .add_favorite_rect(a, d.lang)
+                    .is_some_and(|r| r.contains((x - a.x, y - a.y).into()))
+                {
+                    self.pick_favorite(&[], d.lang);
+                } else if self.search.launch_footer_row(a, d.lang) == Some(y - a.y)
+                    || (y - a.y == 2 && x - a.x >= a.width.saturating_sub(34))
                 {
                     self.filter_click = true;
                 }

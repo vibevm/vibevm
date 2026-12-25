@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::views::Views;
 use crate::{
     compositor::{Compositor, encode_frame},
@@ -243,15 +244,12 @@ pub(super) fn dispatch(
         let mut motion = (None, false);
         if views.pointer.moving.is_some() {
             mouse = None;
-            use crate::input::KeyCode as K;
-            motion = match bytes {
-                [27, b'[', b'1', b';', b'2', dir @ b'A'..=b'D'] => (
-                    Some([K::Up, K::Down, K::Right, K::Left][usize::from(*dir - b'A')]),
-                    true,
-                ),
-                _ => (key.map(|k| k.code), false),
-            };
-            key = None;
+            if let Some(k) = key.take() {
+                motion = (
+                    Some(k.code),
+                    k.modifiers.contains(crate::input::KeyModifiers::SHIFT),
+                );
+            }
         }
         if !readonly
             && !views.modal()
@@ -307,6 +305,16 @@ pub(super) fn dispatch(
         let (placement, fix, start_move) =
             views.green(state, m, sid, wid, d, &mut key, &mut mouse, out, readonly);
         views.pointer.layers.clear();
+        let hovered_action = views.pointer.hover.and_then(|(x, y)| {
+            views
+                .pointer
+                .ribbon
+                .iter()
+                .find_map(|(r, action)| match action {
+                    A::RibbonAction(id) if r.contains((x, y).into()) => Some(*id),
+                    _ => None,
+                })
+        });
         views.pointer.ribbon.clear();
         let floating = m
             .panes
@@ -345,13 +353,15 @@ pub(super) fn dispatch(
             }
         };
         if !views.modal()
-            && let Some(r) = ribbon::ribbon(
+            && let Some(r) = ribbon::ribbon_with_tooltip(
                 ribbon_area,
                 d.tier,
                 d.lang,
                 views.draft().ribbon,
                 router.table() == KeyTable::Prefix,
                 views.tab,
+                views.draft().leader,
+                hovered_action,
             )
         {
             f.zones.top += r.surface.exclusive_zone.top.min(ribbon_area.height);

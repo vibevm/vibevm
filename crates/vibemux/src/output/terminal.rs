@@ -134,9 +134,13 @@ fn bytes(k: KeyEvent) -> Vec<u8> {
             K::Esc => "\x1b",
             K::Backspace => "\x7f",
             K::Enter => "\r",
+            K::Up if k.modifiers.contains(M::SHIFT) => "\x1b[1;2A",
             K::Up => "\x1b[A",
+            K::Down if k.modifiers.contains(M::SHIFT) => "\x1b[1;2B",
             K::Down => "\x1b[B",
+            K::Left if k.modifiers.contains(M::SHIFT) => "\x1b[1;2D",
             K::Left => "\x1b[D",
+            K::Right if k.modifiers.contains(M::SHIFT) => "\x1b[1;2C",
             K::Right => "\x1b[C",
             K::Home => "\x1b[H",
             K::End => "\x1b[F",
@@ -160,9 +164,13 @@ pub(crate) fn decode(b: &[u8]) -> KeyEvent {
         b"\x7f" => K::Backspace,
         b"\x1b" => K::Esc,
         b"\x1b[A" => K::Up,
+        b"\x1b[1;2A" => return KeyEvent::new(K::Up, M::SHIFT),
         b"\x1b[B" => K::Down,
+        b"\x1b[1;2B" => return KeyEvent::new(K::Down, M::SHIFT),
         b"\x1b[D" => K::Left,
+        b"\x1b[1;2D" => return KeyEvent::new(K::Left, M::SHIFT),
         b"\x1b[C" => K::Right,
+        b"\x1b[1;2C" => return KeyEvent::new(K::Right, M::SHIFT),
         b"\x1b[Z" => K::BackTab,
         b"\x1b[H" => K::Home,
         b"\x1b[F" => K::End,
@@ -205,6 +213,7 @@ fn buffered_key(input: &mut impl io::BufRead) -> io::Result<Vec<u8>> {
         0xf0..=0xf4 => 3,
         27 => match input.fill_buf()? {
             [b'[', b'A'..=b'D' | b'H' | b'F', ..] => 2,
+            [b'[', b'1', b';', b'2', b'A'..=b'D', ..] => 5,
             [b'[', b'5' | b'6', b'~', ..] => 3,
             _ => 0,
         },
@@ -430,4 +439,22 @@ fn lost_transport_only() {
         connection_message(UiLang::Ru, "14:02"),
         "Связь потеряна в 14:02 · переподключение…"
     );
+}
+
+#[test]
+fn shifted_arrows_round_trip() {
+    for (code, suffix) in [
+        (K::Up, 'A'),
+        (K::Down, 'B'),
+        (K::Right, 'C'),
+        (K::Left, 'D'),
+    ] {
+        let event = KeyEvent::new(code, M::SHIFT);
+        let mut wire = bytes(event);
+        assert_eq!(wire, format!("\x1b[1;2{suffix}").as_bytes());
+        wire.push(b'x');
+        let mut input = wire.as_slice();
+        assert_eq!(decode(&buffered_key(&mut input).unwrap()), event);
+        assert_eq!(input, b"x");
+    }
 }

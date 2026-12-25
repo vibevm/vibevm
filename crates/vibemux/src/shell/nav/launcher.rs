@@ -267,7 +267,7 @@ impl Launcher {
                 }
                 p.text(x + 2, y, &summary, DIM, CARD, false);
             }
-            let cols = usize::from((p.w - 4) / 13);
+            let cols = gallery::columns(p.w);
             let pos = rows
                 .iter()
                 .position(|(idx, _)| *idx == selected)
@@ -351,14 +351,15 @@ impl Launcher {
                     p.text(tx, y, time, DIM, bg, false);
                     continue;
                 }
-                let x = 3 + i * 13;
+                let tile = gallery::tile_rect(i, y);
+                let x = tile.x;
                 let bg = if sel { SEL } else { CARD2 };
                 let edge = if sel {
                     ACC
                 } else {
                     mix_color(CARD2, FAINT, 0.6)
                 };
-                p.panel(Rect::new(x, y + 1, 12, 5), edge, bg);
+                p.panel(tile, edge, bg);
                 if r.intent == Intent::AddFavorite {
                     p.text(x + 4, y + 2, " + ", BG, if sel { ACC } else { FAINT }, true);
                     p.text(

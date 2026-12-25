@@ -178,3 +178,40 @@ impl super::Launcher {
             .unwrap_or('·')
     }
 }
+
+use ratatui_core::layout::Rect;
+
+pub(super) fn tile_rect(column: u16, row: u16) -> Rect {
+    Rect::new(3 + column * 13, row + 1, 12, 5)
+}
+
+pub(super) fn columns(width: u16) -> usize {
+    usize::from((width - 4) / 13)
+}
+
+impl super::Launcher {
+    pub(in crate::shell::nav) fn add_rect(
+        &self,
+        hits: &[Hit],
+        selected: usize,
+        width: u16,
+        l: UiLang,
+    ) -> Option<Rect> {
+        let (_, group, y) = sections(l, hits)
+            .1
+            .into_iter()
+            .find(|(kind, _, _)| *kind == Section::Favorites)?;
+        let mut favorites = hits.iter().enumerate().filter(|(_, r)| r.group == group);
+        let pos = favorites
+            .clone()
+            .position(|(idx, _)| idx == selected)
+            .unwrap_or_default();
+        let cols = columns(width);
+        let column = favorites
+            .by_ref()
+            .skip(pos / cols * cols)
+            .take(cols)
+            .position(|(_, r)| r.intent == super::Intent::AddFavorite)?;
+        Some(tile_rect(column as u16, y))
+    }
+}

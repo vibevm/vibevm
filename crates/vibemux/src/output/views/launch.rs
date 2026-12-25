@@ -109,6 +109,10 @@ fn command(entry: &launcher::Entry, action: Action) -> Option<String> {
     Some(format!("{op} {}{after}", quote(&shell)))
 }
 impl Views {
+    pub(super) fn pick_favorite(&mut self, items: &[search::Item], lang: UiLang) {
+        self.search.launcher.picking = true;
+        self.search.set(search::Scope::Launch, "", items, lang);
+    }
     pub(super) fn search_input(
         &mut self,
         code: Option<K>,
@@ -148,8 +152,7 @@ impl Views {
                 let intent = self.search.activate();
                 match intent {
                     Some(Intent::AddFavorite) => {
-                        self.search.launcher.picking = true;
-                        self.search.set(Scope::Launch, "", items, lang);
+                        self.pick_favorite(items, lang);
                         return false;
                     }
                     Some(Intent::Launch(key, action)) => {
@@ -297,6 +300,49 @@ mod tests {
         let mut out = Pending::default();
         assert!(!views.search_input(Some(K::Enter), &[], UiLang::En, &mut out));
         assert!(out.script.is_none() && !views.search.actions_open() && !views.config.error);
+    }
+    #[test]
+    fn click_add_tile_opens_picker() {
+        use vibe_mux::wm::{self, ArrangementIntention, DesktopIntention, split::SplitNode};
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(tmp.path().join("htop.exe"), []).unwrap();
+        let mut v = open(tmp.path());
+        v.search.set(Scope::Launch, "htop", &[], UiLang::En);
+        drawer(&mut v, 5);
+        let d = Display {
+            width: 120,
+            height: 36,
+            tier: vibe_tui_kit::UiTier::T3,
+            lang: UiLang::Ru,
+        };
+        v.load_config(d);
+        v.page = "search";
+        v.search.set(Scope::Launch, "", &[], d.lang);
+        let p = wm::project(
+            &ArrangementIntention::new(DesktopIntention::Tiled(SplitNode::Leaf(1))),
+            wm::Size {
+                cols: d.width,
+                rows: d.height,
+            },
+            Default::default(),
+            1,
+            wm::DEFAULT_MIN_TILE,
+        );
+        let surface = v.search.surface(d.width, d.height, d.tier, d.lang);
+        let a = surface.rect;
+        assert_eq!(surface.cells[(21, 9)].symbol(), "+");
+        v.pointer_event(
+            (0, a.x + 21, a.y + 9),
+            &p,
+            &mut Default::default(),
+            &mut Pending::default(),
+            d,
+        );
+        assert!(v.search.launcher.picking);
+        assert!(matches!(
+            v.search.activate(),
+            Some(Intent::Launch(_, Action::Favorite(true)))
+        ));
     }
     #[test]
     fn launch_survives_reload_and_add_tile_pins() {

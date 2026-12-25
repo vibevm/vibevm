@@ -232,6 +232,18 @@ impl Search {
         }
     }
 
+    pub(crate) fn add_favorite_rect(&self, a: Rect, l: UiLang) -> Option<Rect> {
+        if self.scope != Scope::Launch
+            || !self.query.is_empty()
+            || self.launcher.picking
+            || a.height < 33
+            || a.width < 90
+        {
+            return None;
+        }
+        self.launcher
+            .add_rect(&self.hits, self.selected, a.width, l)
+    }
     pub(crate) fn launch_footer_row(&self, a: Rect, l: UiLang) -> Option<u16> {
         (self.query.is_empty() && a.height >= 8 && a.width >= 8).then(|| {
             if a.height >= 33 && a.width >= 90 {

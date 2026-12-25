@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 use crate::{
     compositor::{Compositor, LayerSurface, WindowSurface, blit_grid_at},
@@ -29,6 +30,7 @@ pub(crate) fn panes(
         layers,
         snap,
         scroll_offset,
+        None,
         None,
     )
 }
@@ -86,6 +88,7 @@ impl Views {
             snap,
             scroll_offset,
             self.pointer.hover,
+            self.pointer.moving.map(|(id, _)| id),
         )
     }
 }
@@ -101,6 +104,7 @@ fn paint_panes(
     snap: Option<(Rect, i32)>,
     scroll_offset: usize,
     hover: Option<(u16, u16)>,
+    moving: Option<PaneId>,
 ) -> Buffer {
     let mut buffers = vec![];
     for t in &p.tiles {
@@ -148,7 +152,14 @@ fn paint_panes(
         } else {
             let margin = if r.width > 4 && r.height > 3 {
                 if floating {
-                    floating::floating_frame(&mut b, d.tier, d.lang, title, active);
+                    floating::frame_with_size(
+                        &mut b,
+                        d.tier,
+                        d.lang,
+                        title,
+                        active,
+                        moving == Some(pid),
+                    );
                 } else {
                     chrome::Chrome {
                         active,
