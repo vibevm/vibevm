@@ -341,6 +341,55 @@ fn base_resolution() {
     assert_eq!(b.unwrap(), "develop")
 }
 #[test]
+fn explicit_remote_is_verified_and_fetched_only_when_missing() {
+    for (present, fetched_ref) in [(true, true), (false, true), (false, false)] {
+        let mut fetched = false;
+        let result = base("upstream/main", |args| {
+            Ok(match args {
+                ["remote"] => Some("upstream\n".into()),
+                ["fetch", "upstream"] => {
+                    fetched = true;
+                    Some(String::new())
+                }
+                [
+                    "show-ref",
+                    "--verify",
+                    "--quiet",
+                    "refs/remotes/upstream/main",
+                ] if present || fetched && fetched_ref => Some(String::new()),
+                _ => None,
+            })
+        });
+        assert_eq!(fetched, !present);
+        assert_eq!(result.is_ok(), present || fetched_ref);
+        if result.is_ok() {
+            assert_eq!(result.unwrap(), "refs/remotes/upstream/main");
+        }
+    }
+    assert!(
+        base("upstream/main", |args| match args[0] {
+            "remote" => Ok(Some("upstream".into())),
+            "fetch" => Err("offline".into()),
+            _ => Ok(None),
+        })
+        .unwrap_err()
+        .contains("offline")
+    );
+}
+#[test]
+fn missing_local_and_ambiguous_remote_have_actionable_errors() {
+    for (remotes, expected) in [("", "no remotes"), ("fork\nupstream", "fork/main")] {
+        let result = base("main", |args| {
+            Ok(if args[0] == "remote" {
+                Some(remotes.into())
+            } else {
+                None
+            })
+        });
+        assert!(result.unwrap_err().contains(expected));
+    }
+}
+#[test]
 fn first_words() {
     for (text, prefix, want) in [
         (

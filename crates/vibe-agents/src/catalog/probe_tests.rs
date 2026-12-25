@@ -170,17 +170,50 @@ fn include_literals_first_and_exclude_links() {
     .unwrap();
     let ignored = ".agent/deep/one.json\0.agent/deep/two.json\0.agent/worktrees/w/.envrc\0node_modules/debug.log\0debug.log\0link.log\0";
     let result = includes(&dir, &[dir.join(".agent/worktrees/w")], |args| {
-        if args.contains(&"--exclude-standard".into()) {
+        if args[0] == "check-ignore" {
+            Ok(args[3].clone())
+        } else if args.contains(&"--directory".into()) {
+            Ok("node_modules/\0.agent/\0".into())
+        } else if args.contains(&"--exclude-standard".into()) {
             Ok(format!("{ignored}svc/.envrc\0"))
         } else {
             assert!(args.contains(&"--exclude=!keep-out.log".into()));
             Ok(format!("{ignored}untracked.txt\0"))
         }
-    });
+    })
+    .unwrap();
     assert_eq!(
         result,
         [".agent/deep/two.json", ".agent/deep/one.json", "debug.log"]
     )
+}
+
+#[test]
+fn linked_alias_is_canonicalized_even_when_listing_exposes_nested_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    fs::create_dir_all(root.join(".agent/worktrees/one")).unwrap();
+    fs::write(root.join(".agent/settings.json"), "{}").unwrap();
+    fs::write(root.join(".agent/worktrees/one/secret"), "secret").unwrap();
+    let alias = root.join("alias");
+    std::os::unix::fs::symlink(root.join(".agent/worktrees/one"), &alias).unwrap();
+    for (pattern, expected) in [
+        (".agent*", vec![]),
+        ("**/.agent*", vec![]),
+        (".agent/**", vec![".agent/settings.json"]),
+    ] {
+        fs::write(root.join(".worktreeinclude"), pattern).unwrap();
+        let result = includes(root, std::slice::from_ref(&alias), |args| {
+            Ok(if args.iter().any(|a| a == "--directory") {
+                ".agent/\0"
+            } else {
+                ".agent/settings.json\0.agent/worktrees/one/secret\0"
+            }
+            .into())
+        })
+        .unwrap();
+        assert_eq!(result, expected, "{pattern}");
+    }
 }
 
 #[test]

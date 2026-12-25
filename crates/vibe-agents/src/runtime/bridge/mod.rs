@@ -287,7 +287,7 @@ impl Bridge {
             self.update_power();
         }
     }
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     fn working(&self) -> bool {
         self.service.as_ref().is_some_and(|s| {
             self.live
@@ -526,6 +526,14 @@ fn launch_planned_agent(
     let keys = [
         "PATH",
         "HOME",
+        "SystemRoot",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "TEMP",
+        "TMP",
+        "COMSPEC",
+        "PATHEXT",
         "USER",
         "SHELL",
         "TMPDIR",

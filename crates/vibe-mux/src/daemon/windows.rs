@@ -57,7 +57,7 @@ const SCRUBBED_ENV: [&str; 9] = [
     "__COMPAT_LAYER",
 ];
 
-fn encode_env_block(vars: &BTreeMap<String, String>) -> io::Result<Vec<u16>> {
+fn encode_env_block(vars: &BTreeMap<String, String>, inherit: bool) -> io::Result<Vec<u16>> {
     if vars
         .iter()
         .any(|(k, v)| k.is_empty() || k.contains(['=', '\0']) || v.contains('\0'))
@@ -71,7 +71,8 @@ fn encode_env_block(vars: &BTreeMap<String, String>) -> io::Result<Vec<u16>> {
     let mut entries: Vec<(OsString, OsString)> = std::env::vars_os()
         .filter(|(k, v)| {
             let key = k.to_string_lossy();
-            !key.is_empty()
+            inherit
+                && !key.is_empty()
                 && !key.contains('=')
                 && !k.encode_wide().any(|u| u == 0)
                 && !v.encode_wide().any(|u| u == 0)
@@ -139,11 +140,6 @@ impl Pty {
         let vars = context.map(|ctx| ctx.environment());
         Self::configured_with_env(exe, line, cols, rows, limit, cwd, config, vars.as_ref())
     }
-    #[specmark::spec(
-        deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
-        reason = "unsafe-gate: create a suspended native process and contain it before resuming the primary thread"
-    )]
-    #[allow(unsafe_code)]
     pub fn configured_with_env(
         exe: &Path,
         line: &str,
@@ -153,6 +149,25 @@ impl Pty {
         cwd: Option<&Path>,
         config: crate::term::TerminalConfig,
         env: Option<&BTreeMap<String, String>>,
+    ) -> io::Result<Self> {
+        Self::configured_environment(exe, line, cols, rows, limit, cwd, config, env, true)
+    }
+    /// A complete environment from a launch policy must not inherit ambient variables.
+    #[specmark::spec(
+        deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+        reason = "unsafe-gate: create a suspended native process and contain it before resuming the primary thread"
+    )]
+    #[allow(unsafe_code)]
+    pub fn configured_environment(
+        exe: &Path,
+        line: &str,
+        cols: u16,
+        rows: u16,
+        limit: usize,
+        cwd: Option<&Path>,
+        config: crate::term::TerminalConfig,
+        env: Option<&BTreeMap<String, String>>,
+        inherit: bool,
     ) -> io::Result<Self> {
         if !exe.is_absolute()
             || !exe
@@ -172,7 +187,11 @@ impl Pty {
         if cwd.as_ref().is_some_and(|s| s[..s.len() - 1].contains(&0)) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let environment = env.map(encode_env_block).transpose()?;
+        let environment = match env {
+            Some(vars) => Some(encode_env_block(vars, inherit)?),
+            None if inherit => None,
+            None => Some(vec![0, 0]),
+        };
         let app: Vec<_> = exe.as_os_str().encode_wide().chain([0]).collect();
         let mut command: Vec<_> = line.encode_utf16().chain([0]).collect();
         let (read, input) = io::pipe()?;
@@ -398,4 +417,15 @@ impl Session for Pty {
         self.last_size = size;
         Ok(())
     }
+}
+
+#[test]
+fn explicit_environment_does_not_inherit_ambient_variables() {
+    let vars = BTreeMap::from([("VIBE_AGENT_LAUNCH_TOKEN".into(), "fresh".into())]);
+    let block = encode_env_block(&vars, false).unwrap();
+    assert_eq!(
+        String::from_utf16(&block).unwrap(),
+        "VIBE_AGENT_LAUNCH_TOKEN=fresh\0\0"
+    );
+    assert_eq!(encode_env_block(&BTreeMap::new(), false).unwrap(), [0, 0]);
 }

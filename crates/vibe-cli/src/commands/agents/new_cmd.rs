@@ -9,12 +9,204 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
+use std::{io::Read, sync::mpsc, time::Instant};
+use vibe_agents::launch_seam::{EnvPolicy, LaunchSpec, ProcessExecutor, StdioMode};
 use vibe_agents::{
     Tier1Agent,
     catalog::{launch::*, options::*, preflight::Search, rename::Naming, source},
     launch_seam::{LocalProcessExecutor, PromptChannel},
 };
-use vibe_wt::git::{RepoContext, run_git_with_timeout};
+use vibe_wt::git::{GitCommandOutput, WorktreeInfo, parse_worktree_porcelain_z};
+
+fn git(cwd: &Path, args: &[&str]) -> Result<GitCommandOutput> {
+    let mut child = LocalProcessExecutor.spawn(LaunchSpec {
+        program: "git".into(),
+        args: args.iter().map(|s| s.to_string()).collect(),
+        env: [("GIT_TERMINAL_PROMPT".into(), "0".into())].into(),
+        policy: EnvPolicy::AllowList(
+            [
+                "PATH",
+                "HOME",
+                "USERPROFILE",
+                "SystemRoot",
+                "APPDATA",
+                "LOCALAPPDATA",
+                "TEMP",
+                "TMP",
+                "TMPDIR",
+                "XDG_CONFIG_HOME",
+                "SSH_AUTH_SOCK",
+                "HTTPS_PROXY",
+                "HTTP_PROXY",
+                "NO_PROXY",
+                "https_proxy",
+                "http_proxy",
+                "no_proxy",
+            ]
+            .into_iter()
+            .map(String::from)
+            .collect(),
+        ),
+        cwd: cwd.into(),
+        launch_token: vibe_mux::nonce()?,
+        host_target: "local".into(),
+        prompt: PromptChannel::None,
+        stdio: StdioMode::Pipes,
+    })?;
+    drop(child.take_stdin());
+    let (tx, rx) = mpsc::sync_channel(16);
+    for (index, stream) in [child.take_stdout(), child.take_stderr()]
+        .into_iter()
+        .enumerate()
+    {
+        let tx = tx.clone();
+        let mut stream = stream.ok_or_else(|| anyhow!("missing git output stream"))?;
+        std::thread::spawn(move || {
+            let mut buffer = [0; 8192];
+            loop {
+                match stream.read(&mut buffer) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        if tx.send((index, Ok(buffer[..n].to_vec()))).is_err() {
+                            break;
+                        }
+                    }
+                    Err(e) => {
+                        let _ = tx.send((index, Err(e)));
+                        break;
+                    }
+                }
+            }
+        });
+    }
+    drop(tx);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut output = [Vec::new(), Vec::new()];
+    let result = (|| -> Result<_> {
+        loop {
+            ensure!(Instant::now() < deadline, "git timed out after 30 seconds");
+            match rx.recv_timeout(Duration::from_millis(5)) {
+                Ok((index, bytes)) => {
+                    output[index].extend(bytes?);
+                    ensure!(
+                        output[index].len() <= 16 * 1024 * 1024,
+                        "git output exceeds limit"
+                    );
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    if let Some(exit) = child.try_wait()? {
+                        break Ok(exit);
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => (),
+            }
+        }
+    })();
+    if result.is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    let exit = result?;
+    let [stdout, stderr] = output;
+    Ok(GitCommandOutput {
+        status_code: exit.code,
+        success: exit.code == Some(0),
+        stdout,
+        stderr,
+    })
+}
+struct Repo {
+    worktree_root: Option<PathBuf>,
+    common: PathBuf,
+    repo_name: String,
+}
+impl Repo {
+    fn discover(cwd: &Path) -> Result<Self> {
+        let common = git(cwd, &["rev-parse", "--git-common-dir"])?;
+        ensure!(common.success, "not a git repository");
+        let common = cwd.join(common.stdout_trimmed()).canonicalize()?;
+        let top = git(cwd, &["rev-parse", "--show-toplevel"])?;
+        let worktree_root = if top.success {
+            Some(PathBuf::from(top.stdout_trimmed()).canonicalize()?)
+        } else {
+            None
+        };
+        let bare = git(&common, &["config", "--bool", "core.bare"])?;
+        let name = common.file_name().unwrap_or_default().to_string_lossy();
+        let root = if name == ".git" || (bare.stdout_trimmed() == "true" && name.starts_with('.')) {
+            common.parent().unwrap_or(&common)
+        } else {
+            &common
+        };
+        let name = root.file_name().unwrap_or_default().to_string_lossy();
+        let repo_name = name
+            .strip_suffix(".git")
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&name)
+            .to_owned();
+        Ok(Self {
+            worktree_root,
+            common,
+            repo_name,
+        })
+    }
+    fn git(&self, cwd: &Path, args: &[&str]) -> Result<GitCommandOutput> {
+        let start = Instant::now();
+        let out = git(cwd, args)?;
+        use vibe_wt::git::audit::{AuditEntry, CommandAuditLog};
+        CommandAuditLog::new(&self.common).record(&AuditEntry::new(
+            cwd.to_string_lossy().as_ref(),
+            args,
+            out.status_code,
+            start.elapsed().as_millis(),
+            false,
+        ))?;
+        Ok(out)
+    }
+    fn git_checked(&self, cwd: &Path, args: &[&str]) -> Result<String> {
+        let out = self.git(cwd, args)?;
+        ensure!(
+            out.success,
+            "git {} failed: {}",
+            args[0],
+            String::from_utf8_lossy(&out.stderr)
+        );
+        Ok(out.stdout_trimmed())
+    }
+    fn list_worktrees(&self) -> Result<Vec<WorktreeInfo>> {
+        let text = self.git(&self.common, &["worktree", "list", "--porcelain", "-z"])?;
+        ensure!(text.success, "cannot list worktrees");
+        Ok(parse_worktree_porcelain_z(&text.stdout)
+            .into_iter()
+            .filter(|w| !w.is_bare)
+            .collect())
+    }
+    fn petname(&self, all: &[WorktreeInfo]) -> Result<String> {
+        let seed = vibe_mux::nonce()?;
+        for attempt in 0..100 {
+            let name = vibe_wt::generate_petname(&seed, attempt);
+            if all.iter().any(|w| w.branch.as_ref() == Some(&name)) {
+                continue;
+            }
+            let out = self.git(
+                &self.common,
+                &[
+                    "show-ref",
+                    "--verify",
+                    "--quiet",
+                    &format!("refs/heads/{name}"),
+                ],
+            )?;
+            match out.status_code {
+                Some(1) => return Ok(name),
+                Some(0) => (),
+                _ => return Err(anyhow!("cannot check branch availability")),
+            }
+        }
+        Err(anyhow!("no vacant branch in 100 attempts"))
+    }
+}
 #[derive(Debug, clap::Args)]
 pub struct Options {
     #[arg(long)]
@@ -43,12 +235,19 @@ pub struct Options {
 fn copy_ignored(root: &Path, target: &Path, linked: &[PathBuf]) -> Result<()> {
     let files = source::includes(root, linked, |args| {
         let args = args.iter().map(String::as_str).collect::<Vec<_>>();
-        let out = run_git_with_timeout(root, &args, Duration::from_secs(30), &[], None)
-            .map_err(std::io::Error::other)?;
-        if !out.success {
-            return Err(std::io::Error::other("cannot list ignored entries"));
+        let out = git(root, &args).map_err(std::io::Error::other)?;
+        if !out.success && !(args[0] == "check-ignore" && out.status_code == Some(1)) {
+            return Err(std::io::Error::other(format!(
+                "git {}: {}",
+                args[0],
+                String::from_utf8_lossy(&out.stderr)
+            )));
         }
         String::from_utf8(out.stdout).map_err(std::io::Error::other)
+    })
+    .unwrap_or_else(|err| {
+        eprintln!("{err}");
+        err.files
     });
     let root = root.canonicalize()?;
     let target = target.canonicalize()?;
@@ -77,7 +276,7 @@ fn checkout(cwd: &Path, r: &Request, agent: Tier1Agent) -> Result<PathBuf> {
     if r.source == Source::CurrentWorktree {
         return Ok(cwd.into());
     }
-    let repo = RepoContext::discover(cwd)?;
+    let repo = Repo::discover(cwd)?;
     let all = repo.list_worktrees()?;
     let existing = matches!(r.source, Source::ExistingBranch(_)) && r.branch.is_none();
     let base = match &r.source {
@@ -136,7 +335,7 @@ fn checkout(cwd: &Path, r: &Request, agent: Tier1Agent) -> Result<PathBuf> {
     } else if let Some(b) = &r.branch {
         b.clone()
     } else {
-        vibe_wt::petname::allocate_unique_petname(&repo, &all, 100)?
+        repo.petname(&all)?
     };
     ensure!(source::safe_ref(&branch), "invalid branch");
     let root = repo.worktree_root.as_deref().unwrap_or(cwd);
@@ -169,7 +368,8 @@ fn checkout(cwd: &Path, r: &Request, agent: Tier1Agent) -> Result<PathBuf> {
         }
         naming.save(&path)?;
     }
-    let linked = all.iter().map(|w| w.path.clone()).collect::<Vec<_>>();
+    // Discovery canonicalizes the entire set before copying any file.
+    let linked = all.into_iter().map(|w| w.path).collect::<Vec<_>>();
     if let Err(err) = copy_ignored(root, &dir, &linked) {
         eprintln!("{0}: skipped workspace includes: {err}", agent.slug())
     }
@@ -302,4 +502,90 @@ fn is_root() -> bool {
 #[cfg(not(unix))]
 fn is_root() -> bool {
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn repository() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for args in [
+            vec!["init", "-q", "-b", "main"],
+            vec![
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.test",
+                "commit",
+                "--allow-empty",
+                "-qm",
+                "initial",
+            ],
+        ] {
+            let out = git(dir.path(), &args).unwrap();
+            assert!(out.success, "{out:?}");
+        }
+        dir
+    }
+
+    #[test]
+    fn new_cmd_git_launch_retains_token_and_nul_output() {
+        let dir = repository();
+        let out = git(
+            dir.path(),
+            &[
+                "-c",
+                "alias.identity=!printf '%s\\000' \"$VIBE_AGENT_LAUNCH_TOKEN\"",
+                "identity",
+            ],
+        )
+        .unwrap();
+        assert!(out.success);
+        assert_eq!(out.stdout.len(), 65);
+        assert_eq!(out.stdout[64], 0);
+        assert!(out.stdout[..64].iter().all(u8::is_ascii_hexdigit));
+    }
+
+    #[test]
+    fn new_cmd_checkout_uses_seam_for_discovery_and_creation() {
+        let dir = repository();
+        let request = Request {
+            source: Source::NewBranch {
+                base: "main".into(),
+            },
+            branch: Some("resolver-test".into()),
+            ..Request::default()
+        };
+        let path = checkout(dir.path(), &request, Tier1Agent::Claude).unwrap();
+        assert!(path.exists());
+        let repo = Repo::discover(dir.path()).unwrap();
+        assert!(
+            repo.list_worktrees()
+                .unwrap()
+                .iter()
+                .any(|w| w.path.canonicalize().ok().as_ref() == Some(&path))
+        );
+        assert_eq!(
+            repo.git_checked(&path, &["branch", "--show-current"])
+                .unwrap(),
+            "resolver-test"
+        );
+        repo.git_checked(dir.path(), &["worktree", "remove", path.to_str().unwrap()])
+            .unwrap();
+    }
+
+    #[test]
+    fn new_cmd_copy_reports_pattern_failure_but_keeps_literals() {
+        let dir = repository();
+        let target = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(".gitignore"), "secret\n").unwrap();
+        fs::write(dir.path().join("secret"), "fixture").unwrap();
+        fs::write(dir.path().join(".worktreeinclude"), "secret\n*\0bad\n").unwrap();
+        copy_ignored(dir.path(), target.path(), &[]).unwrap();
+        assert_eq!(
+            fs::read_to_string(target.path().join("secret")).unwrap(),
+            "fixture"
+        );
+    }
 }
