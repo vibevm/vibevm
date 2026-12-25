@@ -327,7 +327,13 @@ pub fn mode_chip(b: &mut Buffer, tier: UiTier, lang: UiLang, floating: bool) {
         if tier == UiTier::T3 {
             style = style.fg(TEAL).bg(BAR);
         }
-        b.set_stringn(b.area.x + 20, b.area.y, label, 18, style);
+        let x = b.area.x
+            + if lang == UiLang::En && floating {
+                18
+            } else {
+                20
+            };
+        b.set_stringn(x, b.area.y, label, 18, style);
     }
 }
 

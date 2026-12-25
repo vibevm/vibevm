@@ -328,7 +328,7 @@ impl AllWindows {
             return layer;
         }
         let limit = v.search_x() - 1;
-        let mut x = 13;
+        let mut x = if v.lang == UiLang::En { 15 } else { 13 };
         if v.width >= 94
             && let Some((num, name)) = list.first().and_then(|w| details(w.id).desktop)
         {

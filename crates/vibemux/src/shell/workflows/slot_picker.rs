@@ -241,8 +241,10 @@ impl Paint<'_> {
         self.fill(Rect::new(0, 0, w, 1), BAR);
         self.text(2, 0, lang.tr("Grids", "Сетки"), DIM, BAR);
         self.text(8, 0, "▸", FAINT, BAR);
-        self.bold(10, 0, &format!("«{}»", clip(&g.name, 18)), TXT, BAR);
-        self.text(24, 0, "✎", DIM, BAR);
+        let title = format!("«{}»", clip(&g.name, 18));
+        self.bold(10, 0, &title, TXT, BAR);
+        let pencil_x = (10 + title.chars().count() as u16 + 1).clamp(24, 30);
+        self.text(pencil_x, 0, "✎", DIM, BAR);
         self.text(32, 0, lang.tr("Columns", "Колонки"), DIM, BAR);
         self.bold(40, 0, &format!(" ‹ {} › ", g.cols), TXT, CARD2);
         self.text(50, 0, lang.tr("Rows", "Строки"), DIM, BAR);
