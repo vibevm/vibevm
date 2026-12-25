@@ -64,6 +64,8 @@ pub mod palette {
     pub const BLUE: Color = Color::Rgb(0x86, 0xb3, 0xf5);
     pub const PINK: Color = Color::Rgb(0xf0, 0xa0, 0xc8);
     pub const ORANGE: Color = Color::Rgb(0xf5, 0xa6, 0x6b);
+    pub const BLACK: Color = Color::Rgb(0x00, 0x00, 0x00);
+    pub const SHADOW_FG: Color = Color::Rgb(0x08, 0x07, 0x0b);
 }
 
 pub fn mix_color(from: Color, to: Color, t: f32) -> Color {
