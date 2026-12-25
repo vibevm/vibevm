@@ -483,7 +483,17 @@ impl Editor {
             p.draft(project(&s, w, h), &s, draw);
         }
         if draw {
-            p.empty_hint(canvas, w, h);
+            // Center the caption under the right-hand stack, not across the whole desk.
+            let mut region = canvas;
+            if let Some(slot) = g
+                .slots
+                .iter()
+                .find(|s| s.col + s.col_span == g.cols && s.row == 0)
+            {
+                region = project(slot, w, h);
+                region.height = canvas.height;
+            }
+            p.empty_hint(region, h);
         }
         self.layout.inspector(&mut p, self.selected);
     }

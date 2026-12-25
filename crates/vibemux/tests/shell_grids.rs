@@ -173,7 +173,7 @@ fn move_and_swap() {
 #[test]
 fn picker() {
     let mut b = Compositor::new(T).compose(120, 36, &[], &[]);
-    let slots = [
+    let windows = [
         Rect::new(0, 1, 80, 26),
         Rect::new(80, 1, 40, 18),
         Rect::new(80, 19, 40, 9),
@@ -223,7 +223,7 @@ fn picker() {
     .into_iter()
     .enumerate()
     {
-        let r = slots[i];
+        let r = windows[i];
         let active = i == 1;
         for y in r.y..r.bottom() {
             b.set_string(
@@ -255,6 +255,9 @@ fn picker() {
         };
         let path = title.rsplit_once(" ").unwrap().1;
         let offset = title.chars().count() - path.chars().count();
+        if !active {
+            b.set_style(Rect::new(r.x + 8, r.y, offset as u16, 1), style.fg(DIM));
+        }
         for x in r.x..r.right() {
             for y in r.y..r.bottom() {
                 let c = &mut b[(x, y)];
@@ -301,6 +304,9 @@ fn picker() {
                     (" in", PINK),
                     ("async move", PINK),
                     ("main", BLUE),
+                    ("handle", BLUE),
+                    ("\"app.toml\"", GREEN),
+                    ("TcpListener::", TEAL),
                     ("route", BLUE),
                     ("spawn", BLUE),
                     ("read_request", BLUE),
@@ -329,12 +335,23 @@ fn picker() {
                 _ => &[],
             };
             for &(token, fg) in tokens {
+                if token == "handle" && !line.starts_with("fn ") {
+                    continue;
+                }
                 if let Some(at) = line.find(token) {
+                    let token = token.trim_end_matches(':');
                     b.set_string(r.x + 2 + at as u16, y, token, style.fg(dim(fg)));
                 }
             }
         }
     }
+    // Destination slots are independent of the current window bounds.
+    let slots = [
+        Rect::new(0, 1, 42, 22),
+        Rect::new(80, 1, 40, 17),
+        Rect::new(80, 18, 40, 9),
+        windows[3],
+    ];
     let p = SlotPicker {
         slots: &slots,
         russian: true,
@@ -342,7 +359,14 @@ fn picker() {
     let before = b.clone();
     p.overlay(&mut b, T);
     export("08-grid-slots", &b);
-    assert_eq!(b[(100, 10)].symbol(), "б");
+    for (pos, letter) in [
+        ((21, 12), "а"),
+        ((100, 9), "б"),
+        ((100, 22), "в"),
+        ((64, 28), "г"),
+    ] {
+        assert_eq!(b[pos].symbol(), letter);
+    }
     assert_eq!(b[(82, 2)], before[(82, 2)]);
     assert_eq!(b[(80, 1)].fg, ACC);
     assert_eq!(b[(0, 1)].fg, FAINT);

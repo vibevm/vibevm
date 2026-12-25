@@ -84,19 +84,33 @@ impl Paint<'_> {
             }
         }
     }
-    pub fn empty_hint(&mut self, r: Rect, w: u16, h: u16) {
+    pub fn empty_hint(&mut self, r: Rect, h: u16) {
         let y = r.bottom() - 1 - h + h / 2;
         let text = "пусто — фон стола";
-        let end = r.right().saturating_sub(text.chars().count() as u16);
-        for x in (r.x + 2..end).step_by(w as usize) {
-            if (x..x + text.chars().count() as u16).all(|a| {
-                self.0
-                    .cell((a, y))
-                    .is_some_and(|c| c.bg == BG && matches!(c.symbol(), " " | "·"))
-            }) {
-                self.text(x, y, text, mix_color(BG, ACCD, 0.9), BG);
-                break;
+        let len = text.chars().count() as u16;
+        let mut start = r.x + 1;
+        let mut best = (0, 0);
+        for x in start..r.right() {
+            if !self
+                .0
+                .cell((x, y))
+                .is_some_and(|c| c.bg == BG && matches!(c.symbol(), " " | "·"))
+                || x + 1 == r.right()
+            {
+                if x - start > best.1 {
+                    best = (start, x - start);
+                }
+                start = x + 1;
             }
+        }
+        if best.1 >= len {
+            self.text(
+                best.0 + (best.1 - len) / 2,
+                y,
+                text,
+                mix_color(BG, ACCD, 0.9),
+                BG,
+            );
         }
     }
     fn overlay_char(&mut self, x: u16, y: u16, ch: char, fg: Color, blank_only: bool) {
@@ -121,10 +135,10 @@ impl Paint<'_> {
         let (x, y, u, z) = (r.x, r.y, r.right() - 1, r.bottom() - 1);
         if sel {
             for a in x + 1..=u + 1 {
-                self.overlay_char(a, z + 1, '▀', BG, false);
+                self.overlay_char(a, z + 1, '▀', SHADOW_FG, false);
             }
             for b in y + 1..=z {
-                self.overlay_char(u + 1, b, '▌', BG, false);
+                self.overlay_char(u + 1, b, '▌', SHADOW_FG, false);
             }
         }
         self.outline(r, if sel { TXT } else { c }, bg, sel);

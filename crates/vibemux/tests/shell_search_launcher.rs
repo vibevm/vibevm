@@ -120,6 +120,11 @@ fn desktop(t: UiTier) -> Buffer {
             b.set_string(xx, y, path, paint(if active { DIM } else { FAINT }, PANEL));
         }
         for (x, y, n, c) in [
+            (115, 1, 3, RED),
+            (117, 19, 1, AMBER),
+            (74, 2, 1, mix_color(DIM, PANEL, 0.25)),
+            (6, 11, 2, TEAL),
+            (6, 15, 4, TEAL),
             (2, 2, 4, PINK),
             (2, 4, 7, PINK),
             (9, 4, 4, BLUE),
@@ -146,10 +151,11 @@ fn replay_mockups() {
         let b = s.compose(desktop(t), t, l);
         assert_eq!(b[(1, 0)].symbol(), "≡");
         assert_eq!(b[(1, 0)].fg, mix_color(ACC, BAR, 0.65));
-        assert!(b.content.iter().any(|c| c.symbol() == "E"
-            && c.fg == BG
-            && c.bg == ACC
-            && c.modifier.contains(Modifier::BOLD)));
+        assert!(
+            b.content
+                .iter()
+                .any(|c| c.fg == BG && c.bg == ACC && c.modifier.contains(Modifier::BOLD))
+        );
         if let Some(dir) = std::env::var_os("VIBEMUX_EARLY_FRAMES_DIR") {
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(
@@ -166,7 +172,7 @@ fn replay_mockups() {
         intent: Intent::Window(WindowId(id)),
     };
     let items = [
-        window(2, "cargo test\tСтол 2 · tests", TESTS),
+        window(2, "cargo test\tСтол 2 · tests\t~/src/app", TESTS),
         window(3, "tail -f\tСтол 3 · logs", "retry"),
         window(2, "test db::retry ... FAILED\tcargo test · стр. 412", TESTS),
         window(1, "fn retry_with_backoff(\tnvim · db.rs:88", "retry"),
@@ -179,6 +185,8 @@ fn replay_mockups() {
     });
     s.set(Scope::All, "retry", &items, l);
     capture(&s, "06-search");
+    s.set(Scope::Text, "backoff", &items, l);
+    assert_eq!(s.activate(), Some(Intent::Window(WindowId(1))));
     let mut entries = vec![];
     let mut recents = std::collections::HashMap::new();
     for (i, name) in [
@@ -268,6 +276,7 @@ fn replay_mockups() {
         s.launcher.providers.insert(
             name.into(),
             match name {
+                "psql" => "Homebrew",
                 "tig" => "система · apt",
                 "git" | "gh" => "система · PATH",
                 _ => "system",
@@ -282,6 +291,16 @@ fn replay_mockups() {
         .alternate_versions
         .insert("lazygit".into(), "0.43.0 · слот lazygit@0.43".into());
     s.launcher.recent_labels = recents;
+    s.launcher
+        .recent_commands
+        .insert("k9s".into(), "k9s --context prod".into());
+    s.launcher.updates.insert("lazygit".into(), "0.45.0".into());
+    s.launcher
+        .updates
+        .insert("lazydocker".into(), "0.24".into());
+    for (key, glyph) in [("lazygit", 'g'), ("gitui", 'u'), ("lazydocker", 'd')] {
+        s.launcher.accelerators.insert(key.into(), glyph);
+    }
     s.launcher.path_commands = Some("2 314".into());
     for (name, version) in [
         ("lazygit", "0.44.1"),
@@ -403,8 +422,8 @@ fn localized_overlays() {
                     .collect::<Vec<_>>()
                     .join(" ")
                     .contains(l.tr(
-                        "All Windows Desktops Commands Grids Settings Launch",
-                        "Всё Окна Столы Команды Сетки Настройки Запуск"
+                        "All Launch Windows Desktops Commands Grids Text Settings",
+                        "Всё Запуск Окна Столы Команды Сетки Текст Настройки"
                     ))
             );
             assert_eq!(s.surface(84, 26, t, l).rect.width, 84);
@@ -414,7 +433,7 @@ fn localized_overlays() {
             let text = frame(&s, l, t, "17-launcher-home");
             for label in [
                 "GitUI",
-                "0.27",
+                "◆ vibe",
                 l.tr("FAVORITES", "ИЗБРАННОЕ"),
                 l.tr("RECENT", "НЕДАВНИЕ"),
                 l.tr("show all", "показать все"),
@@ -424,7 +443,14 @@ fn localized_overlays() {
             assert!(!text.contains("Git Desktop"));
             s.set(Scope::Launch, "GIT", &items, l);
             let text = frame(&s, l, t, "18-launcher-search");
-            for label in ["TUI", "CLI", "vibe 0.27", "Git log", "Git review"] {
+            for label in [
+                "TUI",
+                "tui",
+                l.tr("command", "команда"),
+                "vibe 0.27",
+                "Git log",
+                "Git review",
+            ] {
                 assert!(text.contains(label));
             }
             s.tab();

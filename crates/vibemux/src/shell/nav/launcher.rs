@@ -46,8 +46,8 @@ impl LaunchAction {
             WithArguments => l.tr("Open with arguments", "С аргументами…"),
             Favorite(true) => l.tr("Pin to favorites", "Закрепить"),
             Favorite(false) => l.tr("Unpin from favorites", "Убрать из избранного"),
-            Hide => l.tr("Hide", "Скрыть"),
-            OpenFiles => l.tr("Open folder", "Открыть папку"),
+            Hide => l.tr("Hide from launch", "Скрыть из запуска"),
+            OpenFiles => l.tr("Show files", "Показать файлы"),
         }
     }
 }
@@ -70,6 +70,9 @@ pub struct Launcher {
     pub providers: HashMap<String, String>,
     pub usage: HashMap<String, String>,
     pub recent_labels: HashMap<String, String>,
+    pub updates: HashMap<String, String>,
+    pub recent_commands: HashMap<String, String>,
+    pub accelerators: HashMap<String, char>,
     pub alternate_versions: HashMap<String, String>,
     show_all: bool,
 }
@@ -138,9 +141,9 @@ impl Launcher {
             let kind = if !entry.terminal {
                 "GUI"
             } else if info.is_some_and(|d| d.tui) {
-                "TUI"
+                "tui"
             } else {
-                "CLI"
+                l.tr("command", "команда")
             };
             let version = info.and_then(|d| d.version.as_deref()).unwrap_or("");
             let version = if gallery {
@@ -177,6 +180,11 @@ impl Launcher {
                     time,
                     Hit {
                         group: l.tr("Recent", "Недавние"),
+                        label: self
+                            .recent_commands
+                            .get(&entry.key)
+                            .unwrap_or(&entry.name)
+                            .clone(),
                         badge: self.recent_labels.get(&entry.key).unwrap_or(time).clone(),
                         ..hit.clone()
                     },
@@ -224,7 +232,20 @@ impl Launcher {
                 .collect();
             let x = p.text(3, y, &group.to_uppercase(), FAINT, CARD, true);
             if y >= 18 {
-                p.text(x + 2, y, &format!("· {}", rows.len()), DIM, CARD, false);
+                let mut summary = format!("· {}", rows.len());
+                if y == 18 {
+                    let n=rows.iter().filter(|(_,r)|matches!(&r.intent, Intent::Launch(k,_) if self.updates.contains_key(k))).count();
+                    if n > 0 {
+                        let noun = match (n % 100, n % 10) {
+                            (11..=14, _) => l.tr("updates", "обновлений"),
+                            (_, 1) => l.tr("update", "обновление"),
+                            (_, 2..=4) => l.tr("updates", "обновления"),
+                            _ => l.tr("updates", "обновлений"),
+                        };
+                        summary.push_str(&format!(" · {n} {noun}"));
+                    }
+                }
+                p.text(x + 2, y, &summary, DIM, CARD, false);
             }
             let cols = usize::from((p.w - 4) / 13);
             let pos = rows
@@ -308,6 +329,7 @@ impl Launcher {
                 let add = l.tr("add", "добавить");
                 p.text(x + 1 + (10 - width(add)) / 2, y + 3, add, TXT, CARD2, false);
             }
+            let mut used_keys = Vec::new();
             for (i, &(idx, r)) in rows.iter().skip(start).take(cols).enumerate() {
                 let sel = idx == selected;
                 let i = i as u16;
@@ -324,17 +346,9 @@ impl Launcher {
                         false,
                     );
                     p.clip(x + 2, y, &r.label, 25, TXT, bg, sel);
-                    {
-                        let time = &r.badge;
-                        p.text(
-                            x + (p.w - 4) / 2 - 3 - width(time).min(21),
-                            y,
-                            time,
-                            DIM,
-                            bg,
-                            false,
-                        );
-                    }
+                    let time = &r.badge;
+                    let tx = x + (p.w - 4) / 2 - 3 - width(time).min(21);
+                    p.text(tx, y, time, DIM, bg, false);
                     continue;
                 }
                 let x = 3 + i * 13;
@@ -350,7 +364,8 @@ impl Launcher {
                 } else {
                     [GREEN, ORANGE, AMBER, BLUE, PINK, TEAL, RED, FAINT]
                 };
-                let glyph = r.label.chars().next().unwrap_or('·');
+                let glyph = self.glyph(r, &used_keys);
+                used_keys.push(glyph);
                 p.text(
                     x + 4,
                     y + 2,
@@ -359,20 +374,33 @@ impl Launcher {
                     colors[i as usize],
                     true,
                 );
-                let sub = if sel && r.local && r.badge.starts_with("vibe ") {
-                    &r.badge[5..]
-                } else if r.kind == "GUI" {
+                let sub = if r.kind == "GUI" {
                     "GUI"
                 } else if y == 7 && r.local {
                     "◆ vibe"
                 } else if y == 7 {
-                    l.tr("system", "система")
+                    if r.badge == "system" {
+                        l.tr("system", "система")
+                    } else {
+                        &r.badge
+                    }
                 } else {
                     r.badge.strip_prefix("vibe ").unwrap_or(r.kind)
                 };
                 for (line, s, col, bold) in [
                     (y + 3, r.label.as_str(), TXT, sel),
-                    (y + 4, sub, if y == 7 && r.local { ACC } else { DIM }, false),
+                    (
+                        y + 4,
+                        sub,
+                        if y == 7 && r.local {
+                            ACC
+                        } else if sub.ends_with('↑') {
+                            AMBER
+                        } else {
+                            DIM
+                        },
+                        false,
+                    ),
                 ] {
                     p.clip(
                         x + 1 + 10u16.saturating_sub(width(s)) / 2,
@@ -395,16 +423,29 @@ impl Launcher {
             )
         };
         let x = p.text(3, 28, msg, FAINT, CARD, false);
-        let x = p.text(x, 28, self.toggle_label(l), TEAL, CARD, false);
-        p.text(x + 1, 28, "F2", BG, ACC, true);
+        p.text(x, 28, self.toggle_label(l), TEAL, CARD, false);
+    }
+    fn glyph(&self, r: &Hit, used: &[char]) -> char {
+        let Intent::Launch(key, _) = &r.intent else {
+            return '·';
+        };
+        self.accelerators
+            .get(key)
+            .copied()
+            .into_iter()
+            .chain(r.label.chars())
+            .chain('a'..='z')
+            .find(|c| !used.contains(c))
+            .unwrap_or('·')
     }
 
     pub(super) fn preview(&self, p: &mut Paint, x: u16, r: &Hit) {
         let l = p.l;
-        let glyph = r.label.chars().next().unwrap_or('·');
+        let glyph = self.glyph(r, &[]);
         p.text(x, 7, &format!(" {glyph} "), BG, ORANGE, true);
         let end = p.clip(x + 4, 7, &r.label, 16, TXT, CARD, true);
-        let end = p.text(end + 1, 7, &format!(" {} ", r.kind), BG, TEAL, true);
+        let chip = if r.kind == "tui" { "TUI" } else { r.kind };
+        let end = p.text(end + 1, 7, &format!(" {chip} "), BG, TEAL, true);
         p.text(
             end + 1,
             7,
@@ -424,6 +465,16 @@ impl Launcher {
             return;
         };
         let slot = format!("{} · {}", r.label, l.tr("default", "по умолчанию"));
+        if let Some(v) = self.updates.get(key) {
+            p.text(
+                x + 11,
+                13,
+                &format!("{} {v}", l.tr("available", "есть")),
+                AMBER,
+                CARD,
+                false,
+            );
+        }
         let rows = [
             (
                 l.tr("Version", "Версия"),
@@ -474,7 +525,7 @@ impl Launcher {
             return;
         }
         let w = 44.min(p.w - 4);
-        let h = 17.min(p.h - 2);
+        let h = 14.min(p.h - 2);
         let x = p.w - w - 2;
         let y = 11.min(p.h - h - 1);
         let rect = Rect::new(x, y, w, h);
@@ -486,36 +537,11 @@ impl Launcher {
         p.clip(x + 2, y, &title, w - 4, ACC, CARD2, true);
         let keys = ["Enter", "S", "G", "F", ":", "P", "H", "O"];
         for (i, a) in LaunchAction::choices(r.pinned).iter().enumerate() {
-            let row = y
-                + i as u16
-                + if h < 14 {
-                    1
-                } else if i < 5 {
-                    2
-                } else if h == 17 {
-                    if i == 5 { 6 } else { 7 }
-                } else {
-                    3
-                };
-            if i == 5 && h == 17 {
-                p.text(
-                    x + 2,
-                    y + 7,
-                    &"─".repeat(w as usize - 4),
-                    FAINT,
-                    CARD2,
-                    false,
-                );
-            }
+            let offset = if h < 14 { 1 } else { 2 + u16::from(i >= 5) };
+            let row = y + i as u16 + offset;
             if i == 5 && h >= 14 {
-                p.text(
-                    x + 2,
-                    row - 1,
-                    &"─".repeat(w as usize - 4),
-                    FAINT,
-                    CARD2,
-                    false,
-                );
+                let rule = "─".repeat(w as usize - 4);
+                p.text(x + 2, row - 1, &rule, FAINT, CARD2, false);
             }
             let sel = i == selected;
             let bg = if sel { SEL } else { CARD2 };
@@ -523,7 +549,9 @@ impl Launcher {
                 p.text(x + 1, row, &" ".repeat(w as usize - 2), TXT, bg, false);
             }
             p.clip(x + 3, row, a.label(l), w - 6 - width(keys[i]), TXT, bg, sel);
-            p.text(x + w - 3 - width(keys[i]), row, keys[i], BG, ACC, true);
+            let key = keys[i];
+            let fg = if sel { ACC } else { DIM };
+            p.text(x + w - 3 - width(key), row, key, fg, bg, true);
         }
         if h >= 14 {
             p.clip(

@@ -106,17 +106,28 @@ impl Layout {
     }
     fn thumb(&self, p: &mut Paint, r: Rect) {
         let g = &self.spec;
-        p.wallpaper(r);
+        p.fill(r, mix_color(BG, BLACK, 0.1));
         for i in self.layers() {
             let s = &g.slots[i];
             let c = color(s, i);
             let dx = |n: u8| (n as f32 * r.width as f32 / g.cols as f32).round_ties_even() as u16;
             let dy = |n: u8| (n as f32 * r.height as f32 / g.rows as f32).round_ties_even() as u16;
+            // The main/stack thumbnail uses a 7:5 split, independent of desktop sizing.
+            let (left, width) = if g.id == "main-vertical" {
+                let split = (r.width as f32 * 7.0 / 12.0).round_ties_even() as u16;
+                if s.col == 0 {
+                    (0, split)
+                } else {
+                    (split, r.width - split)
+                }
+            } else {
+                (dx(s.col), dx(s.col_span))
+            };
             p.outline(
                 Rect::new(
-                    r.x + dx(s.col),
+                    r.x + left,
                     r.y + dy(s.row),
-                    dx(s.col_span).max(2),
+                    width.max(2),
                     dy(s.row_span).max(2),
                 ),
                 c,
@@ -163,7 +174,12 @@ impl Layout {
                 .flatten()
                 .collect::<Vec<_>>()
                 .join(" · ");
-            p.text(102, y, &clip(&info, 16), DIM, CARD);
+            let summary = if info.chars().count() > 16 {
+                s.start_cmd.as_deref().unwrap_or(&info)
+            } else {
+                &info
+            };
+            p.text(102, y, &clip(summary, 16), DIM, CARD);
         }
         for (i, (key, label)) in [
             ("Enter", format!("Применить к столу {desk}").as_str()),

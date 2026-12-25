@@ -13,7 +13,7 @@ use ratatui_core::{
 };
 use vibe_mux::protocol::WindowId;
 use vibe_tui_kit::{
-    UiLang, UiTier, UiTokens,
+    UiLang, UiTier,
     theme::{mix_color, palette::*},
 };
 
@@ -25,17 +25,19 @@ pub enum Scope {
     Desktops,
     Commands,
     Grids,
+    Text,
     Settings,
     Launch,
 }
-const SCOPES: [Scope; 7] = [
+const SCOPES: [Scope; 8] = [
     Scope::All,
+    Scope::Launch,
     Scope::Windows,
     Scope::Desktops,
     Scope::Commands,
     Scope::Grids,
+    Scope::Text,
     Scope::Settings,
-    Scope::Launch,
 ];
 impl Scope {
     fn name(self, l: UiLang) -> &'static str {
@@ -45,6 +47,7 @@ impl Scope {
             Self::Desktops => l.tr("Desktops", "Столы"),
             Self::Commands => l.tr("Commands", "Команды"),
             Self::Grids => l.tr("Grids", "Сетки"),
+            Self::Text => l.tr("Text", "Текст"),
             Self::Settings => l.tr("Settings", "Настройки"),
             Self::Launch => l.tr("Launch", "Запуск"),
         }
@@ -74,7 +77,7 @@ impl Intent {
 }
 
 pub struct Item {
-    /// Display name, optionally followed by a tab and a right-aligned annotation.
+    /// Display name, optional annotation and command working directory, tab-separated.
     pub name: String,
     pub preview: String,
     pub intent: Intent,
@@ -118,23 +121,39 @@ impl Search {
             self.launcher
                 .append(&mut self.hits, l, &needle, needle.is_empty());
         }
-        for scope in &SCOPES[1..6] {
+        for scope in &[
+            Scope::Windows,
+            Scope::Text,
+            Scope::Desktops,
+            Scope::Commands,
+            Scope::Grids,
+            Scope::Settings,
+        ] {
             let related =
                 launch && !needle.is_empty() && matches!(scope, Scope::Windows | Scope::Grids);
             if !related && self.scope != Scope::All && self.scope != *scope {
                 continue;
             }
-            for item in items.iter().filter(|i| i.intent.scope() == *scope) {
+            for item in items.iter().filter(|i| {
+                let window_text = i.intent.scope() == Scope::Windows
+                    && i.name.contains('\t')
+                    && !needle.is_empty()
+                    && i.name.to_lowercase().contains(&needle)
+                    && !launch;
+                if self.scope == Scope::Text {
+                    return i.intent.scope() == Scope::Windows;
+                }
+                if window_text && self.scope == Scope::All {
+                    *scope == Scope::Text
+                } else {
+                    i.intent.scope() == *scope
+                }
+            }) {
                 if item.name.to_lowercase().contains(&needle)
                     || item.preview.to_lowercase().contains(&needle)
                 {
                     self.hits.push(Hit {
-                        group: if *scope == Scope::Windows
-                            && !needle.is_empty()
-                            && item.name.to_lowercase().contains(&needle)
-                            && item.name.contains("\t")
-                            && !launch
-                        {
+                        group: if *scope == Scope::Text {
                             l.tr("Window text", "Текст в окнах")
                         } else {
                             scope.name(l)
@@ -187,7 +206,6 @@ impl Search {
     pub fn compose(&self, desktop: Buffer, tier: UiTier, l: UiLang) -> Buffer {
         let rect = desktop.area;
         let overlay = self.surface(rect.width, rect.height, tier, l);
-        let modal = overlay.rect;
         let base = LayerSurface {
             id: 0,
             rect,
@@ -196,16 +214,12 @@ impl Search {
             exclusive_zone: Default::default(),
             opacity_dim: false,
         };
-        let mut frame = crate::compositor::Compositor::new(tier).compose(
+        crate::compositor::Compositor::new(tier).compose(
             rect.width,
             rect.height,
             &[],
             &[base, overlay],
-        );
-        if tier == UiTier::T3 {
-            shadow(&mut frame, modal);
-        }
-        frame
+        )
     }
 
     pub fn surface(&self, width: u16, height: u16, tier: UiTier, l: UiLang) -> LayerSurface {
@@ -275,12 +289,8 @@ impl Search {
         if h < 8 {
             return;
         }
-        let mut scopes = SCOPES;
-        if launch {
-            scopes[1..].rotate_right(1);
-        }
         let mut x = 3;
-        for s in scopes {
+        for s in SCOPES {
             x = if self.scope == s {
                 p.text(x, 5, &format!(" {} ", s.name(l)), BG, ACC, true) + 2
             } else {
@@ -309,18 +319,6 @@ impl Search {
             )
         };
         p.text(3, h - 2, hints, DIM, CARD, false);
-        let mut x = 3;
-        for word in hints.split(' ') {
-            let key = matches!(
-                word,
-                "←→↑↓" | "↑↓" | "Enter" | "Tab" | "Esc" | "Ctrl+B" | "a" | "«:»"
-            );
-            x = if key {
-                p.text(x, h - 2, word, BG, ACC, true)
-            } else {
-                p.text(x, h - 2, word, DIM, CARD, false)
-            } + 1;
-        }
         if let (Some(i), Some(hit)) = (self.action, self.hits.get(self.selected)) {
             self.launcher.actions(p, hit, i);
         }
@@ -355,9 +353,6 @@ impl Search {
                 break;
             }
             if r.group != last {
-                if launch && last == Scope::Launch.name(l) && self.hits.len() + 12 < p.h as usize {
-                    y += 3;
-                }
                 last = r.group;
                 p.clip(3, y, &last.to_uppercase(), lw - 1, FAINT, CARD, true);
                 y += 1;
@@ -374,6 +369,7 @@ impl Search {
             let plain = r.group == l.tr("Window text", "Текст в окнах")
                 || matches!(r.intent, Intent::Command(_));
             let icon = match r.intent {
+                Intent::Window(_) if hit_path(r).is_some() => "▸",
                 Intent::Window(_) => "≡",
                 Intent::Grid(_) => "◳",
                 Intent::Desktop(_) => "◫",
@@ -382,14 +378,35 @@ impl Search {
                 Intent::Launch(..) if r.local => "◆",
                 _ => "▸",
             };
-            p.text(4, y, icon, if r.local { ACC } else { DIM }, bg, true);
+            p.text(
+                4,
+                y,
+                icon,
+                if !launch {
+                    TXT
+                } else if r.local {
+                    ACC
+                } else {
+                    DIM
+                },
+                bg,
+                true,
+            );
             let mut end = lw + 1;
-            if !r.badge.is_empty() && width(&r.badge) < lw / 2 {
-                end -= width(&r.badge);
-                p.text(end, y, &r.badge, DIM, bg, false);
+            let badge = r.badge.split('\t').next().unwrap_or_default();
+            if !badge.is_empty() && width(badge) < lw / 2 {
+                end -= width(badge);
+                p.text(end, y, badge, DIM, bg, false);
             }
             if !r.kind.is_empty() && end > 29 {
-                p.text(24, y, r.kind, TEAL, bg, false);
+                p.text(
+                    24,
+                    y,
+                    r.kind,
+                    if r.kind == "tui" { TEAL } else { DIM },
+                    bg,
+                    false,
+                );
                 end = 24;
             }
             let left = if plain { 4 } else { 6 };
@@ -414,22 +431,49 @@ impl Search {
         if !hit.kind.is_empty() {
             self.launcher.preview(p, x, hit);
         } else {
-            p.text(x, 7, &hit.label, DIM, CARD, false);
+            let end = p.text(x, 7, &hit.label, DIM, CARD, false);
+            if let Some(path) = hit_path(hit) {
+                p.text(end, 7, &format!(" · {path}"), DIM, CARD, false);
+            }
             for (y, line) in (9..p.h - 2).zip(hit.preview.lines()) {
-                p.text(x, y, line, TXT, CARD, false);
+                let (body, status) = line
+                    .split_once("FAILED")
+                    .map_or((line, ""), |(s, _)| (s, &line[s.len()..]));
+                let bg = if !self.query.is_empty()
+                    && body.to_lowercase().contains(&self.query.to_lowercase())
+                {
+                    SEL
+                } else {
+                    CARD
+                };
+                let fg = if body.starts_with("failures:") {
+                    RED
+                } else {
+                    TXT
+                };
+                let end = p.text(x, y, body, fg, bg, false);
+                if let Some(prefix) = body.strip_suffix(" ok") {
+                    p.text(x + width(prefix) + 1, y, "ok", GREEN, bg, false);
+                }
+                if !status.is_empty() {
+                    let end = p.text(end, y, "FAILED", RED, CARD, false);
+                    p.text(end, y, &status[6..], TXT, CARD, false);
+                }
             }
         }
-        if !self.query.is_empty() {
+        if !launch && !self.query.is_empty() {
             highlight(
                 p.b,
                 Rect::new(x, 7, p.w - x - 1, p.h.saturating_sub(9)),
-                p.tier,
                 &self.query.to_lowercase(),
             );
         }
     }
 }
 
+fn hit_path(hit: &Hit) -> Option<&str> {
+    hit.badge.split_once('\t').map(|(_, path)| path)
+}
 pub(super) fn width(s: &str) -> u16 {
     Span::raw(s).width().min(u16::MAX as usize) as u16
 }
@@ -440,9 +484,7 @@ pub(super) fn shadow(b: &mut Buffer, r: Rect) {
         .chain((r.y + 1..r.bottom()).map(|y| (r.right(), y)))
     {
         if let Some(c) = b.cell_mut((x, y)) {
-            if c.bg == CARD || y != r.bottom() || x > r.right().saturating_sub(12) {
-                c.bg = mix_color(c.bg, BG, 0.65);
-            }
+            c.bg = mix_color(c.bg, BLACK, 0.38);
         }
     }
 }
@@ -507,10 +549,8 @@ impl Paint<'_> {
 
 // Match rendered cells, not byte offsets: wide glyphs and clipped lines
 // must not spill the accent into the list or frame.
-fn highlight(b: &mut Buffer, a: Rect, tier: UiTier, needle: &str) {
-    let style = UiTokens::for_tier(tier)
-        .key_tip
-        .add_modifier(Modifier::BOLD);
+fn highlight(b: &mut Buffer, a: Rect, needle: &str) {
+    let style = Style::default().add_modifier(Modifier::BOLD);
     for y in a.y..a.bottom() {
         let mut text = String::new();
         let mut columns = Vec::new();
