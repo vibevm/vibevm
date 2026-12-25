@@ -109,6 +109,8 @@ pub(crate) struct Inbox {
     opened: BTreeSet<(EventId, u64)>,
     acknowledged: BTreeMap<AgentId, u64>,
     collapsed: usize,
+    undo_clear: Option<(EventId, u64)>,
+    answer: Option<(EventId, u8, bool)>,
 }
 
 /// Heads get first claim on the budget. Overflow is still browsable.
@@ -189,6 +191,7 @@ impl Inbox {
         scope: Option<&SetScope>,
         now: u64,
     ) {
+        self.expire_undo(now);
         let selected = self.selected().map(|i| i.event_id.clone());
         let f = &self.filter;
         let q = fold(f.query.get(..2048.min(f.query.len())).unwrap_or_default());
@@ -307,6 +310,14 @@ impl Inbox {
             .position(|r| Some(&r.item.event_id) == selected.as_ref())
             .unwrap_or(self.cursor.min(rows.len().saturating_sub(1)));
         self.rows = rows;
+        if self.answer.as_ref().is_some_and(|(id, _, _)| {
+            !self
+                .rows
+                .iter()
+                .any(|r| r.asking() && &r.item.event_id == id)
+        }) {
+            self.answer = None;
+        }
     }
     /// Called by the viewport only after the selected detail is available.
     pub fn preview_ready(&mut self, marks: &mut ActivityMarksStore, now: u64) -> bool {

@@ -460,30 +460,35 @@ fn unknown_group_visibility_navigation_and_collapse() {
     r[0].attention_state = Working;
     r[1].attention_state = Unknown;
     r[2].attention_state = Exited;
-    let mut s = Pult::default();
-    for (lang, work, unk, fin) in [
-        (UiLang::Ru, "РАБОТАЮТ 1", "НЕИЗВЕСТНО 1", "ЗАВЕРШЕНЫ 1"),
-        (UiLang::En, "WORKING 1", "UNKNOWN 1", "FINISHED 1"),
+    for (lang, work, unk, fin, toggle) in [
+        (UiLang::Ru, "РАБОТАЮТ 1", "НЕИЗВЕСТНО 1", "ЗАВЕРШЕНЫ 1", 'г'),
+        (UiLang::En, "WORKING 1", "UNKNOWN 1", "FINISHED 1", 'u'),
     ] {
+        let mut s = Pult::default();
+        assert!(!s.unknown_collapsed);
         let f = frame(&mut s, &r, 120, Tier::T3, lang);
         let (_, rest) = f.split_once(work).unwrap();
         let (_, rest) = rest.split_once(unk).unwrap();
-        assert!(rest.contains(fin), "{f}");
+        assert!(rest.split_once("? item1").unwrap().1.contains(fin), "{f}");
+        assert_eq!(s.selected(), Some(&SetMember::agent(&r[0])));
+        key(&mut s, &r, K::Char('j'));
+        assert_eq!(s.selected(), Some(&SetMember::agent(&r[1])));
+        key(&mut s, &r, K::Char(toggle));
+        let f = frame(&mut s, &r, 120, Tier::T3, lang);
+        assert!(
+            f.contains(&format!("▸ {unk}")) && !f.contains("? item1"),
+            "{f}"
+        );
+        assert_eq!(s.selected(), Some(&SetMember::agent(&r[0])));
+        key(&mut s, &r, K::Char(toggle));
+        assert!(frame(&mut s, &r, 120, Tier::T3, lang).contains("? item1"));
+        assert_eq!(s.selected(), Some(&SetMember::agent(&r[0])));
+        key(&mut s, &r, K::Char('j'));
+        assert_eq!(s.selected(), Some(&SetMember::agent(&r[1])));
+        key(&mut s, &r, K::Char('k'));
+        assert_eq!(s.selected(), Some(&SetMember::agent(&r[0])));
     }
-    // j/k navigate from Working into Unknown; u collapses Unknown and hides its rows.
-    assert_eq!(s.selected(), Some(&SetMember::agent(&r[0])));
-    key(&mut s, &r, K::Char('j'));
-    assert_eq!(s.selected(), Some(&SetMember::agent(&r[1])));
-    key(&mut s, &r, K::Char('k'));
-    assert_eq!(s.selected(), Some(&SetMember::agent(&r[0])));
-    key(&mut s, &r, K::Char('u'));
-    let f = frame(&mut s, &r, 120, Tier::T3, UiLang::Ru);
-    assert!(
-        f.contains("▸ НЕИЗВЕСТНО 1") && !f.contains("? item1"),
-        "{f}"
-    );
-    key(&mut s, &r, K::Char('u'));
-    assert!(frame(&mut s, &r, 120, Tier::T3, UiLang::Ru).contains("? item1"));
+    let mut s = Pult::default();
     // When count of Unknown is 0, group header is completely hidden.
     r[1].attention_state = Working;
     for lang in [UiLang::Ru, UiLang::En] {

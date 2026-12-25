@@ -318,15 +318,30 @@ pub(crate) fn draw(
             put(px + 2, py + 1 + n as u16, pw, &s, theme.text())
         }
         if r.asking() {
-            put(
-                px + 2,
-                height - 1,
-                pw,
-                l.tr("1 2 3  Answer here", "1 2 3  Ответить на месте"),
-                theme.warning(),
-            )
+            let hint = match &inbox.answer {
+                Some((id, choice, true)) if id == &i.event_id => {
+                    if l == UiLang::En {
+                        format!("Sent answer {choice}")
+                    } else {
+                        format!("Ответ {choice} отправлен")
+                    }
+                }
+                Some((id, _, false)) if id == &i.event_id => l
+                    .tr("Answer not sent", "Не удалось отправить ответ")
+                    .to_owned(),
+                _ => l
+                    .tr("1 2 3  Answer here", "1 2 3  Ответить на месте")
+                    .to_owned(),
+            };
+            put(px + 2, height - 1, pw, &hint, theme.warning())
         }
     }
+    let undo = inbox.undo_clear.as_ref().map(|_| {
+        l.tr(
+            "Mark cleared · Ctrl+Z — undo",
+            "Метка снята · Ctrl+Z — вернуть",
+        )
+    });
     if let Some(card) = card {
         let options = card
             .options
@@ -340,7 +355,7 @@ pub(crate) fn draw(
             0,
             height + 1,
             area.width,
-            l.tr("J/K Move", "↑/↓ Выбор"),
+            undo.unwrap_or(l.tr("J/K Move", "↑/↓ Выбор")),
             iris,
         );
         return;
@@ -363,14 +378,14 @@ pub(crate) fn draw(
         0,
         height + 1,
         area.width,
-        l.tr(
+        undo.unwrap_or(l.tr(
             "Z Snooze 15m  Shift+U Read visible  Right/Left History",
             if ascii {
                 "Я Отложить 15 мин  Shift+Г Прочитать все  Вправо/Влево История"
             } else {
                 "Я Отложить 15 мин  Shift+Г Прочитать все  →/← История"
             },
-        ),
+        )),
         iris,
     );
 }

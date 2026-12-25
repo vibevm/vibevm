@@ -101,8 +101,17 @@ impl WorkspaceApp {
                 }
                 return Some(Control::Changed);
             }
+            if self.roster.inbox_active && self.roster.inbox.undo_key(k, self.roster.pult.now_ms) {
+                return self.roster_key(k);
+            }
             if self.roster.inbox_active
-                && self.roster.inbox.suggestion_focused()
+                && (self.roster.inbox.suggestion_focused()
+                    || self
+                        .roster
+                        .inbox
+                        .selected()
+                        .is_some_and(|i| i.attention_state == vibe_agents::AttentionState::Asking)
+                        && matches!(k.code, K::Enter | K::Char('1'..='3')))
                 && k.modifiers.is_empty()
                 && matches!(k.code, K::Enter | K::Char(' ' | '0'..='9'))
             {
@@ -177,6 +186,14 @@ impl WorkspaceApp {
             let persist = !r.fixture;
             #[cfg(not(test))]
             let persist = true;
+            if let I::AnswerInPlace { agent_id, choice } = result {
+                let sent = !persist || crate::commands::agents::runtime::request(
+                    "pty.send",
+                    serde_json::json!({"id": agent_id.0, "text": format!("{choice}\r"), "en": self.lang == UiLang::En}),
+                ).is_ok_and(|reply| reply["written"] == 2);
+                r.inbox.record_answer(choice, sent);
+                return Some(Control::Changed);
+            }
             if persist
                 && state_dir()
                     .and_then(|d| Ok(r.marks.save(&d.join("marks.json"))?))
@@ -186,9 +203,8 @@ impl WorkspaceApp {
             }
             return Some(match result {
                 I::Open(id) => self.focus_agent(id, false),
-                I::AnswerInPlace { agent_id, .. } => self.focus_agent(agent_id, true),
                 I::SuggestionOption { .. } | I::Changed => Control::Changed,
-                I::Ignored => unreachable!(),
+                I::Ignored | I::AnswerInPlace { .. } => unreachable!(),
             });
         }
         match r.pult.key(k, &r.snapshot.rows) {

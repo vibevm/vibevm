@@ -286,6 +286,12 @@ impl ActivityMarksStore {
             }
         })
     }
+    pub fn undo_clear(&mut self, id: &EventId) -> bool {
+        self.edit(id, |i| {
+            i.cleared = false;
+            i.cleared_at_ms = None;
+        })
+    }
     pub fn snooze_item(&mut self, id: &EventId, duration_ms: u64, now: u64) -> bool {
         self.edit(id, |i| {
             if !i.cleared {

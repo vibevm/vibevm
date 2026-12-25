@@ -341,7 +341,7 @@ impl Pult {
                 self.finished = !self.finished;
                 self.sync(rows);
             }
-            K::Char('u') if k.modifiers.is_empty() => {
+            K::Char('u' | 'г') if k.modifiers.is_empty() => {
                 self.unknown_collapsed = !self.unknown_collapsed;
                 self.sync(rows);
             }

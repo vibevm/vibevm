@@ -567,3 +567,33 @@ fn agents_search_two_phase_activation() {
         }
     }
 }
+
+pub(super) fn export_frame(buf: &Buffer, name: &str) {
+    use ratatui_core::style::Color;
+    use std::fmt::Write;
+    let Some(dir) = std::env::var_os("FOLD21_C1_FRAMES_DIR") else {
+        return;
+    };
+    let mut ansi = String::new();
+    for row in buf.content.chunks(120) {
+        let mut last = None;
+        for cell in row {
+            if last != Some((cell.fg, cell.bg)) {
+                ansi.push_str("\x1b[0m");
+                for (code, color) in [(38, cell.fg), (48, cell.bg)] {
+                    if let Color::Rgb(r, g, b) = color {
+                        write!(ansi, "\x1b[{code};2;{r};{g};{b}m").unwrap();
+                    }
+                }
+                last = Some((cell.fg, cell.bg));
+            }
+            ansi.push_str(cell.symbol());
+        }
+        ansi.push_str("\x1b[0m\n");
+    }
+    std::fs::write(
+        std::path::PathBuf::from(dir).join(format!("{name}-ru-T3.ansi")),
+        ansi,
+    )
+    .unwrap();
+}
