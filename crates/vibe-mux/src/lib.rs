@@ -1,10 +1,13 @@
 #![deny(unsafe_code)]
+pub mod bus;
 pub mod clipboard;
 pub mod daemon;
 pub mod ipc;
 pub mod layout;
 pub mod links;
+pub mod model;
 pub mod panes;
+pub mod protocol;
 pub mod search;
 pub mod term;
 pub mod wm;
