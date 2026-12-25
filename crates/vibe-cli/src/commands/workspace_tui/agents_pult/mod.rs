@@ -43,6 +43,7 @@ pub struct Pult {
     pub now_ms: u64,
     search: bool,
     finished: bool,
+    unknown_collapsed: bool,
     selection: Option<SetMember>,
     cursor: usize,
     pub new_dialog: Option<new_dialog::NewDialog>,
@@ -137,21 +138,31 @@ impl Pult {
     }
     fn sync(&mut self, rows: &[AgentStatusRecord]) -> Vec<SetMember> {
         let v = self.project(rows);
-        let items: Vec<_> = v
+        let (working, unknown) = split_working_unknown(
+            v.groups.get(&RailGroup::Working).map_or(&[], Vec::as_slice),
+            rows,
+        );
+        let mut items: Vec<_> = v
             .bands
             .iter()
             .filter(|b| !b.set.collapsed)
             .flat_map(|b| b.rows.iter())
-            .chain(
-                v.groups
-                    .iter()
-                    .filter(|(g, _)| {
-                        **g != RailGroup::Finished || self.finished || !self.query.is_empty()
-                    })
-                    .flat_map(|(_, m)| m),
-            )
             .cloned()
             .collect();
+        for g in [RailGroup::WaitingForYou, RailGroup::ReadyForReview] {
+            if let Some(m) = v.groups.get(&g) {
+                items.extend(m.iter().cloned());
+            }
+        }
+        items.extend(working);
+        if !self.unknown_collapsed || !self.query.is_empty() {
+            items.extend(unknown);
+        }
+        if (self.finished || !self.query.is_empty())
+            && let Some(m) = v.groups.get(&RailGroup::Finished)
+        {
+            items.extend(m.iter().cloned());
+        }
         if self.selection.as_ref() != items.get(self.cursor) {
             self.cursor = self
                 .selection
@@ -330,7 +341,14 @@ impl Pult {
                 self.query.clear();
                 return A::ViewChanged;
             }
-            K::Char('f') => self.finished = !self.finished,
+            K::Char('f') => {
+                self.finished = !self.finished;
+                self.sync(rows);
+            }
+            K::Char('u') if k.modifiers.is_empty() => {
+                self.unknown_collapsed = !self.unknown_collapsed;
+                self.sync(rows);
+            }
             K::Char('s') | K::F(10) if k.code == K::Char('s') || k.modifiers.contains(M::SHIFT) => {
                 self.manager = Some(sets_ui::Manager::new(self))
             }
@@ -354,6 +372,18 @@ impl Pult {
                     self.stage.acknowledge(id);
                 }
             }
+            K::Char('j' | 'k') if k.modifiers.is_empty() => {
+                let last = items.len().saturating_sub(1);
+                self.cursor = if k.code == K::Char('k') {
+                    self.cursor.saturating_sub(1)
+                } else {
+                    (self.cursor + 1).min(last)
+                };
+                self.selection = items.get(self.cursor).cloned();
+                if let Some(id) = &self.selection {
+                    self.stage.acknowledge(id);
+                }
+            }
             K::Enter | K::Char('п' | 'П' | 'p') => {
                 if let Some(SetMember::Agent(m)) = &self.selection {
                     let id = AgentId(m.id.clone());
@@ -368,6 +398,58 @@ impl Pult {
         }
         A::None
     }
+}
+
+pub(super) fn split_working_unknown(
+    working: &[SetMember],
+    rows: &[AgentStatusRecord],
+) -> (Vec<SetMember>, Vec<SetMember>) {
+    let unknown_ids: std::collections::BTreeSet<_> = rows
+        .iter()
+        .filter(|r| r.attention_state == AttentionState::Unknown)
+        .map(SetMember::agent)
+        .collect();
+    let mut active = Vec::new();
+    let mut unknown = Vec::new();
+    for m in working {
+        if unknown_ids.contains(m) {
+            unknown.push(m.clone());
+        } else {
+            active.push(m.clone());
+        }
+    }
+    (active, unknown)
+}
+
+pub(super) fn is_vibe_cmd(s: &str) -> bool {
+    s.split_whitespace()
+        .next()
+        .and_then(|tok| tok.rsplit(['/', '\\']).next())
+        .map(|name| name.strip_suffix(".exe").unwrap_or(name))
+        .is_some_and(|name| name.eq_ignore_ascii_case("vibe"))
+}
+
+pub(super) fn session_runs_vibe(session: &super::agents_stage::Session) -> bool {
+    if is_vibe_cmd(&session.title) || session.running.as_deref().is_some_and(is_vibe_cmd) {
+        return true;
+    }
+    session
+        .terminal
+        .as_ref()
+        .and_then(|t| t.lock().ok())
+        .is_some_and(|t| {
+            if !t.alternate() {
+                return false;
+            }
+            let copy = t.grid().clean_copy();
+            (copy.contains("F1 Search") && copy.contains("? Help"))
+                || (copy.contains("F1 Поиск") && copy.contains("? Справка"))
+                || (copy.contains("1 Agents") && copy.contains("4 Log"))
+                || (copy.contains("1 Агенты") && copy.contains("4 Журнал"))
+                || copy.contains("1 |2 3 4 5 |")
+                || copy.contains("1 │2 3 4 5 │")
+                || copy.contains("[1] |2 3 4 5 |")
+        })
 }
 
 #[cfg(test)]

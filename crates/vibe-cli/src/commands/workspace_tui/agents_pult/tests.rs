@@ -84,6 +84,7 @@ fn group_order_interrupt_and_density() {
                         "прерван",
                         "ГОТОВ К ПРОВЕРКЕ",
                         "РАБОТАЮТ",
+                        "НЕИЗВЕСТНО 1",
                         "? item3",
                         if t == Tier::T0 {
                             "+ ЗАВЕРШЕНЫ 1"
@@ -98,6 +99,7 @@ fn group_order_interrupt_and_density() {
                         "interrupted",
                         "READY FOR REVIEW",
                         "WORKING",
+                        "UNKNOWN 1",
                         "? item3",
                         if t == Tier::T0 {
                             "+ FINISHED 1"
@@ -355,5 +357,134 @@ fn selection_and_placement_clear_new() {
             1,
             "{route}"
         );
+    }
+}
+
+#[test]
+fn rail_deduplicates_name_and_launched_vibe_or_shell() {
+    let mut r = rows(3);
+    for (i, id) in ["local:0195uuid", "local:0195vibe", "local:0195nested"]
+        .into_iter()
+        .enumerate()
+    {
+        r[i].owner.id = id.into();
+        r[i].owner.provider = Some(Tier1Agent::Claude);
+        r[i].attention_state = Working;
+    }
+    let mut s = Pult::default();
+    s.stage.sync(&r);
+    let m0 = SetMember::agent(&r[0]);
+    let m1 = SetMember::agent(&r[1]);
+    let m2 = SetMember::agent(&r[2]);
+    s.stage.sessions.get_mut(&m0).unwrap().hosted = true;
+    s.stage.sessions.get_mut(&m0).unwrap().title = "claude".into();
+    s.stage.sessions.get_mut(&m1).unwrap().hosted = true;
+    s.stage.sessions.get_mut(&m1).unwrap().title = "vibe".into();
+    let mut inner = vibe_agents::term::Terminal::new(80, 22, 10);
+    inner.feed(
+        b"\x1b[?1049h project   OFFLINE o - F1 Search - ? Help\r\n1 |2 3 4 5 |6 Tree 7 8 |9 |0",
+    );
+    let s2 = s.stage.sessions.get_mut(&m2).unwrap();
+    s2.hosted = true;
+    s2.title = "nested".into();
+    s2.terminal = Some(std::sync::Arc::new(std::sync::Mutex::new(inner)));
+    let f = frame(&mut s, &r, 120, Tier::T3, UiLang::En);
+    assert!(
+        f.contains("claude 0:00") && !f.contains("claude claude"),
+        "{f}"
+    );
+    assert!(f.contains("vibe 0:00") && !f.contains("vibe claude"), "{f}");
+    assert!(
+        f.contains("nested 0:00") && !f.contains("nested claude"),
+        "{f}"
+    );
+}
+
+#[test]
+fn narrow_rail_preserves_timers_and_shortens_kind_then_name() {
+    let mut r = rows(2);
+    for (i, (provider, started)) in [(Tier1Agent::OpenCode, 2000), (Tier1Agent::OpenCode, 0)]
+        .into_iter()
+        .enumerate()
+    {
+        r[i].owner.provider = Some(provider);
+        r[i].attention_state = Working;
+        r[i].unseen = true;
+        r[i].state_started_ms = started;
+    }
+    let mut s = Pult::default();
+    s.now_ms = 724_000;
+    s.stage.sync(&r);
+    let m0 = SetMember::agent(&r[0]);
+    let m1 = SetMember::agent(&r[1]);
+    s.stage.sessions.get_mut(&m0).unwrap().hosted = true;
+    s.stage.sessions.get_mut(&m0).unwrap().title = "Search".into();
+    s.stage.sessions.get_mut(&m1).unwrap().hosted = true;
+    s.stage.sessions.get_mut(&m1).unwrap().title = "authentication-flow-worker".into();
+    // 724s - 2s = 722s -> 12:02; 724s -> 12:04; also check 1:28 (88s).
+    for (now, t0, t1) in [(90_000, "1:28", "1:30"), (724_000, "12:02", "12:04")] {
+        s.now_ms = now;
+        for tier in [Tier::T0, Tier::T3] {
+            let f = frame(&mut s, &r, 64, tier, UiLang::En);
+            assert!(f.contains(t0) && f.contains(t1), "cut timer in:\n{f}");
+            // Search keeps full name while opencode is shortened/dropped before timer.
+            assert!(f.contains("Search"), "{f}");
+            assert!(!f.contains("opencode"), "kind must shorten first:\n{f}");
+        }
+    }
+}
+
+#[test]
+fn unknown_group_visibility_navigation_and_collapse() {
+    let mut r = rows(3);
+    r[0].attention_state = Working;
+    r[1].attention_state = Unknown;
+    r[2].attention_state = Exited;
+    let mut s = Pult::default();
+    for (lang, work, unk, fin) in [
+        (UiLang::Ru, "РАБОТАЮТ 1", "НЕИЗВЕСТНО 1", "ЗАВЕРШЕНЫ 1"),
+        (UiLang::En, "WORKING 1", "UNKNOWN 1", "FINISHED 1"),
+    ] {
+        let f = frame(&mut s, &r, 120, Tier::T3, lang);
+        let (_, rest) = f.split_once(work).unwrap();
+        let (_, rest) = rest.split_once(unk).unwrap();
+        assert!(rest.contains(fin), "{f}");
+    }
+    // j/k navigate from Working into Unknown; u collapses Unknown and hides its rows.
+    assert_eq!(s.selected(), Some(&SetMember::agent(&r[0])));
+    key(&mut s, &r, K::Char('j'));
+    assert_eq!(s.selected(), Some(&SetMember::agent(&r[1])));
+    key(&mut s, &r, K::Char('k'));
+    assert_eq!(s.selected(), Some(&SetMember::agent(&r[0])));
+    key(&mut s, &r, K::Char('u'));
+    let f = frame(&mut s, &r, 120, Tier::T3, UiLang::Ru);
+    assert!(
+        f.contains("▸ НЕИЗВЕСТНО 1") && !f.contains("? item1"),
+        "{f}"
+    );
+    key(&mut s, &r, K::Char('u'));
+    assert!(frame(&mut s, &r, 120, Tier::T3, UiLang::Ru).contains("? item1"));
+    // When count of Unknown is 0, group header is completely hidden.
+    r[1].attention_state = Working;
+    for lang in [UiLang::Ru, UiLang::En] {
+        let f = frame(&mut s, &r, 120, Tier::T3, lang);
+        assert!(
+            !f.contains("НЕИЗВЕСТНО") && !f.contains("UNKNOWN"),
+            "empty unknown group must stay hidden:\n{f}"
+        );
+    }
+}
+
+#[test]
+fn t0_spinner_cycles_without_double_star() {
+    let mut r = rows(1);
+    r[0].attention_state = Working;
+    r[0].unseen = true;
+    let mut s = Pult::default();
+    for (step, expected) in [(0, "-* "), (250, "\\* "), (500, "|* "), (750, "/* ")] {
+        s.now_ms = step;
+        let f = frame(&mut s, &r, 120, Tier::T0, UiLang::En);
+        assert!(f.contains(expected), "missing {expected:?} at {step}:\n{f}");
+        assert!(!f.contains("**"), "double star at {step}:\n{f}");
     }
 }

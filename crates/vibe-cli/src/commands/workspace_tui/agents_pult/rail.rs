@@ -13,6 +13,7 @@ fn color(g: RailGroup) -> Role {
 }
 struct Line {
     text: String,
+    timed: Option<(String, String, String, String)>,
     role: Role,
     header: bool,
     selected: bool,
@@ -90,22 +91,63 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
             b.rows.as_slice(),
         ))
     }
+    let (working_items, unknown_items) =
+        split_working_unknown(v.groups.get(&Working).map_or(&[], Vec::as_slice), rows);
     if s.view == View::All {
-        for (g, title) in [
-            (WaitingForYou, p.tr("WAITING FOR YOU", "ЖДУТ ВАС")),
-            (ReadyForReview, p.tr("READY FOR REVIEW", "ГОТОВ К ПРОВЕРКЕ")),
-            (Working, p.tr("WORKING", "РАБОТАЮТ")),
-            (Finished, p.tr("FINISHED", "ЗАВЕРШЕНЫ")),
+        for (title, role, folded, items) in [
+            (
+                p.tr("WAITING FOR YOU", "ЖДУТ ВАС"),
+                color(WaitingForYou),
+                false,
+                v.groups.get(&WaitingForYou).map_or(&[][..], Vec::as_slice),
+            ),
+            (
+                p.tr("READY FOR REVIEW", "ГОТОВ К ПРОВЕРКЕ"),
+                color(ReadyForReview),
+                false,
+                v.groups.get(&ReadyForReview).map_or(&[][..], Vec::as_slice),
+            ),
+            (
+                p.tr("WORKING", "РАБОТАЮТ"),
+                color(Working),
+                false,
+                working_items.as_slice(),
+            ),
         ] {
-            let items = v.groups.get(&g).map(Vec::as_slice).unwrap_or_default();
-            let folded = g == Finished && !s.finished && s.query.is_empty();
             sections.push((
                 format!("{} {title} {}", marker(folded), items.len()),
-                color(g),
+                role,
                 folded,
                 items,
-            ))
+            ));
         }
+        if !unknown_items.is_empty() {
+            let folded = s.unknown_collapsed && s.query.is_empty();
+            sections.push((
+                format!(
+                    "{} {} {}",
+                    marker(folded),
+                    p.tr("UNKNOWN", "НЕИЗВЕСТНО"),
+                    unknown_items.len()
+                ),
+                Role::Muted,
+                folded,
+                unknown_items.as_slice(),
+            ));
+        }
+        let fin = v.groups.get(&Finished).map_or(&[][..], Vec::as_slice);
+        let folded = !s.finished && s.query.is_empty();
+        sections.push((
+            format!(
+                "{} {} {}",
+                marker(folded),
+                p.tr("FINISHED", "ЗАВЕРШЕНЫ"),
+                fin.len()
+            ),
+            color(Finished),
+            folded,
+            fin,
+        ));
     }
     let index: BTreeMap<_, _> = rows.iter().map(|r| (SetMember::agent(r), r)).collect();
     let mut lines = vec![];
@@ -114,6 +156,7 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
     for (text, role, collapsed, items) in sections {
         lines.push(Line {
             text,
+            timed: None,
             role,
             header: true,
             selected: false,
@@ -140,12 +183,27 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
             } else {
                 format!("@{} ", m.key().host.0)
             };
-            let mut text = format!("{host}{name}");
-            if let Some(session) = s.stage.sessions.get(m) {
-                if session.hosted {
-                    text = session.title.clone();
-                }
-                if session.shell {
+            let session = s.stage.sessions.get(m);
+            let runs_vibe = session.is_some_and(session_runs_vibe);
+            let raw_base = session
+                .filter(|s| s.hosted && !s.title.is_empty())
+                .map(|s| s.title.as_str())
+                .unwrap_or(name);
+            let base_name = if runs_vibe && (raw_base == "—" || raw_base == m.key().id) {
+                "vibe"
+            } else {
+                raw_base
+            };
+            let mut text = if session.is_some_and(|s| s.hosted) && m.key().host.0 == "local" {
+                base_name.to_owned()
+            } else {
+                format!("{host}{base_name}")
+            };
+            if let Some(session) = session {
+                if session.shell
+                    && !base_name.eq_ignore_ascii_case("shell")
+                    && base_name != "оболочка"
+                {
                     text.push_str(p.tr(" · shell", " · оболочка"));
                 }
                 if session.sleeping {
@@ -159,6 +217,7 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
             let mut detail = String::new();
             let mut wait = None;
             let mut tick = false;
+            let mut timed = None;
             if let Some(r) = index.get(m) {
                 let label = r.label();
                 role = color(label.group);
@@ -174,13 +233,14 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
                     WaitingForYou => p.glyph("!", "◆"),
                     ReadyForReview => p.glyph("+", "✓"),
                     Working if r.attention_state == AttentionState::Unknown => "?",
-                    Working => p.glyph(["*", "=", ".", ":"][(s.now_ms / 250) as usize % 4], "⠹"),
+                    Working => p.glyph(["-", "\\", "|", "/"][(s.now_ms / 250) as usize % 4], "⠹"),
                     Finished => "-",
                 };
                 let d = &r.lead.details;
                 let state = p.tr(&label.en, &label.ru);
                 let secs = s.now_ms.saturating_sub(r.state_started_ms) / 1000;
-                let cli = if s.stage.sessions.get(m).is_some_and(|s| s.shell) {
+                let runs_vibe = runs_vibe || is_vibe_cmd(base_name) || is_vibe_cmd(name);
+                let cli = if runs_vibe || session.is_some_and(|s| s.shell) {
                     ""
                 } else {
                     r.owner.provider.map_or("", Tier1Agent::slug)
@@ -189,22 +249,39 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
                 let failed = r.attention_state == AttentionState::Failed;
                 let suffix = if failed && !wide {
                     state
-                } else if cli.eq_ignore_ascii_case(name) {
+                } else if cli.is_empty()
+                    || cli.eq_ignore_ascii_case(base_name)
+                    || cli.eq_ignore_ascii_case(name)
+                    || cli.eq_ignore_ascii_case(&text)
+                {
                     ""
                 } else {
                     cli
                 };
-                if !suffix.is_empty() {
-                    text.push(' ');
-                    text.push_str(suffix);
-                }
-                text = if failed && !wide {
-                    format!("{glyph}{mark} {text}")
+                let is_new = session.is_some_and(|s| s.new);
+                let new_badge = if is_new {
+                    p.tr(" new", " новый")
                 } else {
-                    format!("{glyph}{mark} {text} {}:{:02}", secs / 60, secs % 60)
+                    ""
                 };
-                if s.stage.sessions.get(m).is_some_and(|s| s.new) {
-                    text.push_str(p.tr(" new", " новый"));
+                if failed && !wide {
+                    if !suffix.is_empty() {
+                        text.push(' ');
+                        text.push_str(suffix);
+                    }
+                    text = format!("{glyph}{mark} {text}{new_badge}");
+                } else {
+                    let lead = format!("{glyph}{mark} ");
+                    let tail = format!(" {}:{:02}{new_badge}", secs / 60, secs % 60);
+                    let title_part = text.clone();
+                    if !suffix.is_empty() {
+                        text.push(' ');
+                        text.push_str(suffix);
+                    }
+                    text = format!("{lead}{text}{tail}");
+                    timed = Some((lead, title_part, suffix.to_owned(), tail));
+                }
+                if is_new {
                     detail = p.tr("started outside vibevm", "запущен вне vibevm").into();
                 } else {
                     detail = if failed {
@@ -232,6 +309,7 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
             }
             lines.push(Line {
                 text,
+                timed,
                 role,
                 header: false,
                 selected,
@@ -242,6 +320,7 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
             if wide && !detail.is_empty() {
                 lines.push(Line {
                     text: format!("  {detail}"),
+                    timed: None,
                     role,
                     header: false,
                     selected,
@@ -315,6 +394,8 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
         p.line(a, y, &l.text, p.style(l.role));
         y += 1
     }
+    let has_bar = overflow && cap > 0;
+    let row_budget = (a.width as usize).saturating_sub(2 + usize::from(has_bar));
     for (i, l) in lines
         .iter()
         .skip(start)
@@ -332,7 +413,13 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
         if l.header {
             p.line(a, y + i, &l.text, stripe)
         } else {
-            p.line(a, y + i, format!("  {}", l.text), style);
+            let row_text = match &l.timed {
+                Some((lead, title, kind, tail)) => {
+                    fit_timed_row(lead, title, kind, tail, row_budget, p.ascii, p.lang)
+                }
+                None => l.text.clone(),
+            };
+            p.line(a, y + i, format!("  {row_text}"), style);
             p.line(
                 a,
                 y + i,
@@ -389,4 +476,70 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord],
         )
     };
     p.line(a, h - 1, foot, iris)
+}
+
+fn disp_width(s: &str, ascii: bool, lang: UiLang) -> usize {
+    use unicode_width::UnicodeWidthStr;
+    super::super::agents_bridge::display_text(s, ascii, lang).width()
+}
+
+fn truncate_to(s: &str, max_w: usize, ascii: bool, lang: UiLang) -> String {
+    use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+    let clean = super::super::agents_bridge::display_text(s, ascii, lang);
+    if clean.width() <= max_w {
+        return clean;
+    }
+    let end = if ascii { "..." } else { "…" };
+    let end_w = end.width();
+    if max_w <= end_w {
+        return end.chars().take(max_w).collect();
+    }
+    let mut left = max_w - end_w;
+    let mut out = clean;
+    if let Some((i, _)) = out.char_indices().find(|(_, c)| {
+        let n = c.width().unwrap_or(0);
+        if n > left {
+            true
+        } else {
+            left -= n;
+            false
+        }
+    }) {
+        out.truncate(i);
+    }
+    out.push_str(end);
+    out
+}
+
+fn fit_timed_row(
+    lead: &str,
+    title: &str,
+    kind: &str,
+    tail: &str,
+    budget: usize,
+    ascii: bool,
+    lang: UiLang,
+) -> String {
+    let (lead_w, tail_w) = (disp_width(lead, ascii, lang), disp_width(tail, ascii, lang));
+    if lead_w + tail_w >= budget {
+        let trimmed = tail.trim_start();
+        return if lead_w + disp_width(trimmed, ascii, lang) <= budget {
+            format!("{lead}{trimmed}")
+        } else {
+            trimmed.to_owned()
+        };
+    }
+    let (mid, title_w) = (budget - lead_w - tail_w, disp_width(title, ascii, lang));
+    let end_w = if ascii { 3 } else { 1 };
+    let middle = if !kind.is_empty() && title_w + 1 + disp_width(kind, ascii, lang) <= mid {
+        format!("{title} {kind}")
+    } else if !kind.is_empty() && title_w + 2 + end_w <= mid {
+        format!(
+            "{title} {}",
+            truncate_to(kind, mid - title_w - 1, ascii, lang)
+        )
+    } else {
+        truncate_to(title, mid, ascii, lang)
+    };
+    format!("{lead}{middle}{tail}")
 }
