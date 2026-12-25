@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-7697f484cc46f74a2abb069d57d30ac1"
+selected_node = "."
+slug = "sync-w10-s1-agent-status-across-prop-a09-a52"
+title = "Sync W10-S1 agent status across PROP-A09..A52"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true
