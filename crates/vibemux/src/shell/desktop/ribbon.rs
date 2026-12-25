@@ -173,7 +173,7 @@ pub fn shortcut_for_lang(action: &str, leader: LeaderKey, lang: UiLang) -> Optio
         "grid-picker" => "G",
         "scroll" => "[",
         "sessions" => "s",
-        "settings" => lang.tr("T a", "Н"),
+        "settings" => lang.tr("T", "Н"),
         "help" => "?",
         _ => return None,
     };
@@ -542,7 +542,7 @@ fn shortcuts_cover_all_tabs() {
     }
     assert_eq!(
         shortcut_for("settings", LeaderKey::CtrlB).as_deref(),
-        Some("Ctrl+B T a")
+        Some("Ctrl+B T")
     );
     assert_eq!(shortcut_for("missing", LeaderKey::CtrlB), None);
 }

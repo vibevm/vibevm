@@ -329,10 +329,28 @@ fn c7_search_and_quick_settings() {
             );
         }
     }
-    let mut l = Live::new(false);
-    l.tick(b"\x02");
-    l.tick("Н".as_bytes());
-    assert!(l.rows.join("").contains("Все настройки…"));
+    for (lang, expected) in [
+        (vibe_tui_kit::UiLang::Ru, "Все настройки…"),
+        (vibe_tui_kit::UiLang::En, "All settings…"),
+    ] {
+        let hint = crate::shell::desktop::ribbon::shortcut_for_lang(
+            "settings",
+            crate::input::LeaderKey::CtrlB,
+            lang,
+        )
+        .unwrap();
+        let suffix = hint.strip_prefix("Ctrl+B ").unwrap();
+        let mut l = Live::new_lang(false, lang);
+        l.tick(b"\x02");
+        for token in suffix.split_whitespace() {
+            l.tick(token.as_bytes());
+        }
+        let screen = l.rows.join("\n");
+        assert!(
+            screen.contains(expected) && !screen.contains("Appearance"),
+            "{hint} -> {screen}"
+        );
+    }
 }
 
 fn tiled_geometry(l: &Live) -> vibe_mux::wm::split::Geometry<u64> {

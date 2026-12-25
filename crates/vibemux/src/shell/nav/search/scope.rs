@@ -277,7 +277,7 @@ fn localized_setting_previews_and_quick_command() {
             }
             assert_eq!(count, 8);
             if on {
-                let name = l.tr("Quick settings\tCtrl+B T a", "Быстрые настройки\tCtrl+B Н");
+                let name = l.tr("Quick settings\tCtrl+B T", "Быстрые настройки\tCtrl+B Н");
                 assert!(items.iter().any(|i| i.name == name));
             }
         }
