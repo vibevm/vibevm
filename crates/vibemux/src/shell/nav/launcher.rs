@@ -1,8 +1,13 @@
 //! Launch is a provider for Search Everywhere, not a second modal.
-use super::search::{Hit, Intent};
+use super::search::{Hit, Intent, Paint, shadow, width};
 use crate::services::launcher::{Entry, LauncherService, Target};
+use ratatui_core::layout::Rect;
 use std::{collections::HashMap, sync::Arc};
 use vibe_tui_kit::UiLang;
+use vibe_tui_kit::{
+    UiTier,
+    theme::{mix_color, palette::*},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LaunchAction {
@@ -36,10 +41,10 @@ impl LaunchAction {
         match self {
             NewWindow => l.tr("Open in new window", "Открыть в новом окне"),
             NewDesktop => l.tr("Open on new desktop", "Открыть на новом столе"),
-            GridSlot => l.tr("Open in grid slot", "Открыть в ячейке сетки"),
-            Floating => l.tr("Open floating", "Открыть поверх окон"),
-            WithArguments => l.tr("Open with arguments", "Открыть с аргументами"),
-            Favorite(true) => l.tr("Pin to favorites", "В избранное"),
+            GridSlot => l.tr("Open in grid slot", "В слот сетки…"),
+            Floating => l.tr("Open floating", "Открыть плавающим окном"),
+            WithArguments => l.tr("Open with arguments", "С аргументами…"),
+            Favorite(true) => l.tr("Pin to favorites", "Закрепить"),
             Favorite(false) => l.tr("Unpin from favorites", "Убрать из избранного"),
             Hide => l.tr("Hide", "Скрыть"),
             OpenFiles => l.tr("Open folder", "Открыть папку"),
@@ -60,6 +65,12 @@ pub struct Details {
 pub struct Launcher {
     entries: Arc<[Entry]>,
     pub details: HashMap<String, Details>,
+    /// Optional provider labels and usage summaries from an offline catalog.
+    pub path_commands: Option<String>,
+    pub providers: HashMap<String, String>,
+    pub usage: HashMap<String, String>,
+    pub recent_labels: HashMap<String, String>,
+    pub alternate_versions: HashMap<String, String>,
     show_all: bool,
 }
 
@@ -115,8 +126,15 @@ impl Launcher {
             {
                 continue;
             }
-            let local = matches!(entry.target, Target::Installed);
-            let source = if local { "vibe" } else { "system" };
+            let local = matches!(entry.target, Target::Installed)
+                && !self.providers.contains_key(&entry.key);
+            let source = if local {
+                "vibe"
+            } else {
+                self.providers
+                    .get(&entry.key)
+                    .map_or("system", String::as_str)
+            };
             let kind = if !entry.terminal {
                 "GUI"
             } else if info.is_some_and(|d| d.tui) {
@@ -125,22 +143,26 @@ impl Launcher {
                 "CLI"
             };
             let version = info.and_then(|d| d.version.as_deref()).unwrap_or("");
-            let label = format!("  {} {version}  [{kind}] [{source}]", entry.name);
-            let group = if !gallery {
-                l.tr("Launchers", "Программы")
-            } else if local {
-                l.tr("Installed with vibe", "Установлено с vibe")
+            let version = if gallery {
+                version.to_owned()
             } else {
-                l.tr("Found on system", "Найдено в системе")
+                version.split('.').take(2).collect::<Vec<_>>().join(".")
+            };
+            let label = entry.name.clone();
+            let group = if !gallery {
+                l.tr("Launch", "Запуск")
+            } else if local {
+                l.tr("Installed with vibe", "Установлено через vibe")
+            } else {
+                l.tr("Found on system", "В системе")
             };
             let hit = Hit {
                 group,
                 label,
-                preview: format!(
-                    "  {}\n  {kind}  /  {source}  {version}\n\n  {description}\n\n  Tab  {}",
-                    entry.name,
-                    l.tr("Actions", "Действия")
-                ),
+                kind,
+                local,
+                badge: format!("{source} {version}").trim_end().into(),
+                preview: description.into(),
                 intent: Intent::Launch(entry.key.clone(), LaunchAction::NewWindow),
                 pinned: entry.favorite,
             };
@@ -155,9 +177,16 @@ impl Launcher {
                     time,
                     Hit {
                         group: l.tr("Recent", "Недавние"),
+                        badge: self.recent_labels.get(&entry.key).unwrap_or(time).clone(),
                         ..hit.clone()
                     },
                 ));
+            }
+            if gallery
+                && (entry.favorite
+                    || (!local && (entry.last_started.is_some() || source.ends_with("PATH"))))
+            {
+                continue;
             }
             if local {
                 installed.push(hit);
@@ -166,8 +195,349 @@ impl Launcher {
             }
         }
         recent.sort_by(|a, b| b.0.cmp(a.0));
-        hits.extend(recent.into_iter().take(5).map(|(_, hit)| hit));
+        hits.extend(recent.into_iter().map(|(_, hit)| hit));
         hits.extend(installed);
         hits.extend(system);
+    }
+
+    pub(super) fn filter(&self, l: UiLang) -> &'static str {
+        if self.show_all {
+            l.tr(" All apps ▾ ", " Все приложения ▾ ")
+        } else {
+            l.tr(" Terminal ▾ ", " Терминальные ▾ ")
+        }
+    }
+
+    pub(super) fn gallery(&self, p: &mut Paint, hits: &[Hit], selected: usize) {
+        let l = p.l;
+        let sections = [
+            (7, l.tr("Favorites", "Избранное")),
+            (14, l.tr("Recent", "Недавние")),
+            (18, l.tr("Installed with vibe", "Установлено через vibe")),
+            (25, l.tr("Found on system", "В системе")),
+        ];
+        for (y, group) in sections {
+            let rows: Vec<_> = hits
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| r.group == group)
+                .collect();
+            let x = p.text(3, y, &group.to_uppercase(), FAINT, CARD, true);
+            if y >= 18 {
+                p.text(x + 2, y, &format!("· {}", rows.len()), DIM, CARD, false);
+            }
+            let cols = usize::from((p.w - 4) / 13);
+            let pos = rows
+                .iter()
+                .position(|(idx, _)| *idx == selected)
+                .unwrap_or_default();
+            if y == 25 {
+                if let Some(paths) = &self.path_commands {
+                    let summary = format!(
+                        "· {} {} · {} {}",
+                        rows.len(),
+                        l.tr("terminal apps", "терминальных программ"),
+                        paths,
+                        l.tr(
+                            "PATH commands — use search",
+                            "команд в PATH — находятся поиском"
+                        )
+                    );
+                    p.text(x + 2, y, &summary, DIM, CARD, false);
+                }
+                let mut x = 3;
+                let size = |r: &Hit| width(&r.label).min(24) + 3;
+                let mut start = pos;
+                let mut used = rows.get(pos).map_or(0, |(_, r)| size(r));
+                while start > 0 && used + size(rows[start - 1].1) < p.w - 4 {
+                    start -= 1;
+                    used += size(rows[start].1);
+                }
+                for &(idx, r) in &rows[start..] {
+                    if x + size(r) > p.w {
+                        break;
+                    }
+                    let bg = if idx == selected { SEL } else { CARD2 };
+                    x = p.clip(
+                        x,
+                        y + 1,
+                        &format!(" {} ", r.label),
+                        size(r) - 1,
+                        TXT,
+                        bg,
+                        idx == selected,
+                    ) + 1;
+                }
+                continue;
+            }
+            let cols = if y == 14 {
+                4
+            } else if y == 18 && rows.len() > cols {
+                cols - 1
+            } else {
+                cols
+            };
+            let start = pos / cols * cols;
+            if y == 18 && rows.len() > start + cols {
+                let x = 3 + cols as u16 * 13;
+                p.panel(
+                    Rect::new(x, y + 1, 12, 5),
+                    mix_color(CARD2, FAINT, 0.6),
+                    CARD2,
+                );
+                p.text(x + 4, y + 2, " … ", BG, FAINT, true);
+                let more = format!("{} {}", l.tr("more", "ещё"), rows.len() - start - cols);
+                p.clip(
+                    x + 1 + 10u16.saturating_sub(width(&more)) / 2,
+                    y + 3,
+                    &more,
+                    10,
+                    TXT,
+                    CARD2,
+                    false,
+                );
+            }
+            if y == 7 && rows.len() - start < cols {
+                let x = 3 + (rows.len() - start) as u16 * 13;
+                p.panel(
+                    Rect::new(x, y + 1, 12, 5),
+                    mix_color(CARD2, FAINT, 0.6),
+                    CARD2,
+                );
+                p.text(x + 4, y + 2, " + ", BG, FAINT, true);
+                let add = l.tr("add", "добавить");
+                p.text(x + 1 + (10 - width(add)) / 2, y + 3, add, TXT, CARD2, false);
+            }
+            for (i, &(idx, r)) in rows.iter().skip(start).take(cols).enumerate() {
+                let sel = idx == selected;
+                let i = i as u16;
+                if y == 14 {
+                    let x = 3 + i % 2 * ((p.w - 4) / 2);
+                    let y = y + 1 + i / 2;
+                    let bg = if sel { SEL } else { CARD };
+                    p.text(
+                        x,
+                        y,
+                        if r.local { "◆" } else { "▸" },
+                        if r.local { ACC } else { DIM },
+                        bg,
+                        false,
+                    );
+                    p.clip(x + 2, y, &r.label, 25, TXT, bg, sel);
+                    {
+                        let time = &r.badge;
+                        p.text(
+                            x + (p.w - 4) / 2 - 3 - width(time).min(21),
+                            y,
+                            time,
+                            DIM,
+                            bg,
+                            false,
+                        );
+                    }
+                    continue;
+                }
+                let x = 3 + i * 13;
+                let bg = if sel { SEL } else { CARD2 };
+                let edge = if sel {
+                    ACC
+                } else {
+                    mix_color(CARD2, FAINT, 0.6)
+                };
+                p.panel(Rect::new(x, y + 1, 12, 5), edge, bg);
+                let colors = if y == 7 {
+                    [GREEN, ORANGE, BLUE, TEAL, AMBER, BLUE, PINK, RED]
+                } else {
+                    [GREEN, ORANGE, AMBER, BLUE, PINK, TEAL, RED, FAINT]
+                };
+                let glyph = r.label.chars().next().unwrap_or('·');
+                p.text(
+                    x + 4,
+                    y + 2,
+                    &format!(" {glyph} "),
+                    BG,
+                    colors[i as usize],
+                    true,
+                );
+                let sub = if sel && r.local && r.badge.starts_with("vibe ") {
+                    &r.badge[5..]
+                } else if r.kind == "GUI" {
+                    "GUI"
+                } else if y == 7 && r.local {
+                    "◆ vibe"
+                } else if y == 7 {
+                    l.tr("system", "система")
+                } else {
+                    r.badge.strip_prefix("vibe ").unwrap_or(r.kind)
+                };
+                for (line, s, col, bold) in [
+                    (y + 3, r.label.as_str(), TXT, sel),
+                    (y + 4, sub, if y == 7 && r.local { ACC } else { DIM }, false),
+                ] {
+                    p.clip(
+                        x + 1 + 10u16.saturating_sub(width(s)) / 2,
+                        line,
+                        s,
+                        10,
+                        col,
+                        bg,
+                        bold,
+                    );
+                }
+            }
+        }
+        let msg = if self.show_all {
+            l.tr("All applications · ", "Все приложения · ")
+        } else {
+            l.tr(
+                "Graphical applications hidden · ",
+                "Графические приложения скрыты · ",
+            )
+        };
+        let x = p.text(3, 28, msg, FAINT, CARD, false);
+        let x = p.text(x, 28, self.toggle_label(l), TEAL, CARD, false);
+        p.text(x + 1, 28, "F2", BG, ACC, true);
+    }
+
+    pub(super) fn preview(&self, p: &mut Paint, x: u16, r: &Hit) {
+        let l = p.l;
+        let glyph = r.label.chars().next().unwrap_or('·');
+        p.text(x, 7, &format!(" {glyph} "), BG, ORANGE, true);
+        let end = p.clip(x + 4, 7, &r.label, 16, TXT, CARD, true);
+        let end = p.text(end + 1, 7, &format!(" {} ", r.kind), BG, TEAL, true);
+        p.text(
+            end + 1,
+            7,
+            if r.local {
+                l.tr(" ◆ via vibe ", " ◆ через vibe ")
+            } else {
+                " system "
+            },
+            ACC,
+            SEL,
+            true,
+        );
+        for (y, line) in (9..p.h - 2).zip(r.preview.lines()) {
+            p.text(x, y, line, DIM, CARD, false);
+        }
+        let Intent::Launch(key, _) = &r.intent else {
+            return;
+        };
+        let slot = format!("{} · {}", r.label, l.tr("default", "по умолчанию"));
+        let rows = [
+            (
+                l.tr("Version", "Версия"),
+                self.details
+                    .get(key)
+                    .and_then(|d| d.version.as_deref())
+                    .unwrap_or(""),
+            ),
+            ("", ""),
+            (
+                l.tr("Slot", "Слот"),
+                if r.local { slot.as_str() } else { "" },
+            ),
+            (l.tr("Command", "Команда"), &r.label),
+            (
+                l.tr("Launches", "Запусков"),
+                self.usage.get(key).map_or("", String::as_str),
+            ),
+            (
+                l.tr("Opens", "Откроется"),
+                l.tr("in a new window here", "в новом окне на этом столе"),
+            ),
+        ];
+        if p.h > 23
+            && let Some(other) = self.alternate_versions.get(key)
+        {
+            p.text(
+                x,
+                19,
+                l.tr("Also installed", "Также установлено"),
+                FAINT,
+                CARD,
+                true,
+            );
+            p.text(x, 20, other, DIM, CARD, false);
+        }
+        for (y, (k, v)) in (12..p.h - 2).zip(rows) {
+            if !v.is_empty() {
+                p.text(x, y, k, FAINT, CARD, false);
+                p.text(x + 11, y, v, TXT, CARD, false);
+            }
+        }
+    }
+
+    pub(super) fn actions(&self, p: &mut Paint, r: &Hit, selected: usize) {
+        let l = p.l;
+        if p.w < 16 || p.h < 12 {
+            return;
+        }
+        let w = 44.min(p.w - 4);
+        let h = 17.min(p.h - 2);
+        let x = p.w - w - 2;
+        let y = 11.min(p.h - h - 1);
+        let rect = Rect::new(x, y, w, h);
+        if p.tier == UiTier::T3 {
+            shadow(p.b, rect);
+        }
+        p.panel(rect, ACC, CARD2);
+        let title = format!(" {} · {} ", l.tr("Actions", "Действия"), r.label);
+        p.clip(x + 2, y, &title, w - 4, ACC, CARD2, true);
+        let keys = ["Enter", "S", "G", "F", ":", "P", "H", "O"];
+        for (i, a) in LaunchAction::choices(r.pinned).iter().enumerate() {
+            let row = y
+                + i as u16
+                + if h < 14 {
+                    1
+                } else if i < 5 {
+                    2
+                } else if h == 17 {
+                    if i == 5 { 6 } else { 7 }
+                } else {
+                    3
+                };
+            if i == 5 && h == 17 {
+                p.text(
+                    x + 2,
+                    y + 7,
+                    &"─".repeat(w as usize - 4),
+                    FAINT,
+                    CARD2,
+                    false,
+                );
+            }
+            if i == 5 && h >= 14 {
+                p.text(
+                    x + 2,
+                    row - 1,
+                    &"─".repeat(w as usize - 4),
+                    FAINT,
+                    CARD2,
+                    false,
+                );
+            }
+            let sel = i == selected;
+            let bg = if sel { SEL } else { CARD2 };
+            if sel {
+                p.text(x + 1, row, &" ".repeat(w as usize - 2), TXT, bg, false);
+            }
+            p.clip(x + 3, row, a.label(l), w - 6 - width(keys[i]), TXT, bg, sel);
+            p.text(x + w - 3 - width(keys[i]), row, keys[i], BG, ACC, true);
+        }
+        if h >= 14 {
+            p.clip(
+                x + 2,
+                y + h - 2,
+                l.tr(
+                    "letters — select · Esc — back",
+                    "буквы — сразу · Esc — назад",
+                ),
+                w - 4,
+                FAINT,
+                CARD2,
+                false,
+            );
+        }
     }
 }

@@ -1,18 +1,332 @@
-use ratatui_core::style::{Color, Modifier};
+use ratatui_core::{
+    buffer::Buffer,
+    layout::Rect,
+    style::{Color, Modifier, Style},
+};
 use std::{
     path::PathBuf,
     time::{Duration, Instant},
 };
 use vibe_mux::protocol::WindowId;
 use vibe_tui_kit::{UiLang, UiTier};
+use vibe_tui_kit::{
+    theme::{mix_color, palette::*},
+    widgets::WindowFrame,
+};
 use vibemux::{
-    compositor::{Compositor, CompositorLayer, encode_frame},
+    compositor::{CompositorLayer, encode_frame},
     services::launcher::{Entry, LauncherService, Target},
     shell::nav::{
         launcher::{Details, LaunchAction, Launcher},
         search::{Intent, Item, Scope, Search},
     },
 };
+
+const TESTS: &str = "running 124 tests\ntest api::login ... ok\ntest api::logout ... ok\ntest db::pool ... ok\ntest db::retry ... FAILED\ntest router::match ... ok\n\nfailures: db::retry\ntest result: FAILED. 123 passed; 1 failed";
+
+fn desktop(t: UiTier) -> Buffer {
+    let mut b = Buffer::empty(Rect::new(0, 0, 120, 36));
+    let paint = |fg, bg| {
+        if t == UiTier::T3 {
+            Style::default().fg(fg).bg(bg)
+        } else {
+            Style::default()
+        }
+    };
+    b.set_style(Rect::new(0, 0, 120, 1), paint(TXT, BAR));
+    for (x, s, c, bold) in [
+        (1, "≡", ACC, true),
+        (3, "Ctrl+B — меню", DIM, false),
+        (38, "◉", ACC, false),
+        (40, "1 editor", TXT, true),
+        (51, "○ 2 tests", DIM, false),
+        (61, "●", AMBER, false),
+        (65, "○ 3 logs", DIM, false),
+        (76, "○ 4 notes", DIM, false),
+        (86, "!", RED, true),
+        (90, "+", DIM, false),
+        (96, "app · 2 клиента · 14:32", DIM, false),
+    ] {
+        let mut style = paint(c, BAR);
+        if bold && t == UiTier::T3 {
+            style = style.add_modifier(Modifier::BOLD);
+        }
+        b.set_string(x, 0, s, style);
+    }
+    let code = "use std::net::TcpListener;\n\npub fn main() -> Result<()> {\n    let cfg = Config::load(\"app.toml\")?;\n    let listener = TcpListener::bind(cfg.addr)?;\n    // accept loop, one task per client\n    for stream in listener.incoming() {\n        spawn(handle(stream?));\n    }\n    Ok(())\n}\n\nfn handle(s: TcpStream) -> Task {\n    Task::new(async move {\n        let req = read_request(&s).await?;\n        route(req).await\n    })\n}";
+    let tests = format!(
+        "$ cargo test\n   Compiling app v0.4.0\n    Finished test profile in 6.12s\n{TESTS}"
+    );
+    let logs = "14:32:01 GET  /health      200\n14:32:02 GET  /users       200\n14:32:04 POST /login       401\n14:32:04 POST /login       200\n14:32:07 GET  /orders?p=2  200\n14:32:09 GET  /orders?p=3  200\n14:32:11 PUT  /orders/77   204\n14:32:15 GET  /health      200";
+    for (r, title, badge, lines) in [
+        (
+            Rect::new(0, 1, 72, 35),
+            "◆ nvim ~/src/app/main.rs",
+            None,
+            code,
+        ),
+        (
+            Rect::new(72, 1, 48, 18),
+            "▸ cargo test ~/src/app",
+            Some("✕ 1"),
+            tests.as_str(),
+        ),
+        (
+            Rect::new(72, 19, 48, 17),
+            "≡ tail -f logs/api.log",
+            Some("●"),
+            logs,
+        ),
+    ] {
+        let active = r.x == 0;
+        b.set_style(r, paint(TXT, PANEL));
+        WindowFrame {
+            tier: t,
+            active,
+            title,
+            lock_badge: badge,
+        }
+        .render_with_hits(r, &mut b);
+        for (y, line) in (r.y + 1..r.bottom() - 1).zip(lines.lines()) {
+            let fg = if active {
+                TXT
+            } else {
+                mix_color(TXT, PANEL, 0.25)
+            };
+            b.set_string(r.x + 2, y, line, paint(fg, PANEL));
+        }
+    }
+    if t == UiTier::T3 {
+        for y in 1..36 {
+            for x in 0..72 {
+                if y == 1 || y == 35 || x == 0 || x == 71 {
+                    b[(x, y)].modifier.remove(Modifier::BOLD);
+                }
+            }
+        }
+        for (x, y, title, path, active) in [
+            (0, 1, "◆ nvim ", "~/src/app/main.rs ", true),
+            (72, 1, "▸ cargo test ", "~/src/app ", false),
+            (72, 19, "≡ tail -f ", "logs/api.log ", false),
+        ] {
+            for i in [1, 3, 5, 7] {
+                b[(x + i, y)].set_fg(TXT);
+            }
+            let mut style = paint(if active { ACC } else { DIM }, PANEL);
+            if active {
+                style = style.add_modifier(Modifier::BOLD);
+            }
+            let (xx, _) = b.set_stringn(x + 8, y, title, 32, style);
+            b.set_string(xx, y, path, paint(if active { DIM } else { FAINT }, PANEL));
+        }
+        for (x, y, n, c) in [
+            (2, 2, 4, PINK),
+            (2, 4, 7, PINK),
+            (9, 4, 4, BLUE),
+            (2, 5, 8, PINK),
+            (2, 6, 8, PINK),
+            (6, 7, 35, DIM),
+            (2, 8, 8, PINK),
+            (2, 14, 3, PINK),
+            (5, 14, 6, BLUE),
+            (2, 16, 12, PINK),
+            (74, 3, 13, mix_color(GREEN, PANEL, 0.25)),
+        ] {
+            b.set_style(Rect::new(x, y, n, 1), paint(c, PANEL));
+        }
+    }
+    b
+}
+
+#[test]
+fn replay_mockups() {
+    let l = UiLang::Ru;
+    let t = UiTier::T3;
+    let capture = |s: &Search, name: &str| {
+        let b = s.compose(desktop(t), t, l);
+        assert_eq!(b[(1, 0)].symbol(), "≡");
+        assert_eq!(b[(1, 0)].fg, mix_color(ACC, BAR, 0.65));
+        assert!(b.content.iter().any(|c| c.symbol() == "E"
+            && c.fg == BG
+            && c.bg == ACC
+            && c.modifier.contains(Modifier::BOLD)));
+        if let Some(dir) = std::env::var_os("VIBEMUX_EARLY_FRAMES_DIR") {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                PathBuf::from(dir).join(format!("{name}-ru-T3.ansi")),
+                encode_frame(None, &b, t),
+            )
+            .unwrap();
+        }
+    };
+    let mut s = Search::default();
+    let window = |id, name: &str, preview: &str| Item {
+        name: name.into(),
+        preview: preview.into(),
+        intent: Intent::Window(WindowId(id)),
+    };
+    let items = [
+        window(2, "cargo test\tСтол 2 · tests", TESTS),
+        window(3, "tail -f\tСтол 3 · logs", "retry"),
+        window(2, "test db::retry ... FAILED\tcargo test · стр. 412", TESTS),
+        window(1, "fn retry_with_backoff(\tnvim · db.rs:88", "retry"),
+    ];
+    let mut items = Vec::from(items);
+    items.push(Item {
+        name: "Перезапустить окно\tCtrl+B R".into(),
+        preview: "retry".into(),
+        intent: Intent::Command(vibemux::input::ShellAction::RibbonAction("restart")),
+    });
+    s.set(Scope::All, "retry", &items, l);
+    capture(&s, "06-search");
+    let mut entries = vec![];
+    let mut recents = std::collections::HashMap::new();
+    for (i, name) in [
+        "nvim",
+        "lazygit",
+        "htop",
+        "k9s",
+        "mc",
+        "psql",
+        "python3",
+        "btop",
+        "gitui",
+        "yazi",
+        "zellij",
+        "helix",
+        "lazydocker",
+        "ripgrep",
+        "bat",
+        "fd",
+        "fzf",
+        "delta",
+        "exa",
+        "jq",
+        "zoxide",
+        "tig",
+        "ncdu",
+        "ranger",
+        "tmux",
+        "mutt",
+        "vim",
+        "less",
+        "top",
+        "w3m",
+        "git",
+        "gh",
+        "cargo watch -x test",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let last = match name {
+            "lazygit" => Some("стол 1 · 10 мин назад"),
+            "cargo watch -x test" => Some("стол 2 · 1 ч назад"),
+            "htop" => Some("стол 3 · вчера"),
+            "k9s" => Some("стол 4 · вчера"),
+            _ => None,
+        };
+        if let Some(v) = last {
+            recents.insert(name.to_owned(), v.to_owned());
+        }
+        entries.push(Entry {
+            key: name.into(),
+            name: name.into(),
+            terminal: true,
+            favorite: i < 7,
+            last_started: last.map(|_| {
+                match name {
+                    "lazygit" => "2026-12-25T14:22",
+                    "cargo watch -x test" => "2026-12-25T13:32",
+                    "htop" => "2026-12-24T11:00",
+                    _ => "2026-12-24T10:00",
+                }
+                .into()
+            }),
+            target: Target::Installed,
+        });
+    }
+    s.launcher = Launcher::from_snapshot(entries.into());
+    for name in [
+        "htop",
+        "mc",
+        "psql",
+        "python3",
+        "tig",
+        "ncdu",
+        "ranger",
+        "tmux",
+        "mutt",
+        "vim",
+        "less",
+        "top",
+        "w3m",
+        "git",
+        "gh",
+        "cargo watch -x test",
+    ] {
+        s.launcher.providers.insert(
+            name.into(),
+            match name {
+                "tig" => "система · apt",
+                "git" | "gh" => "система · PATH",
+                _ => "system",
+            }
+            .into(),
+        );
+    }
+    s.launcher
+        .usage
+        .insert("lazygit".into(), "23 · последний вчера".into());
+    s.launcher
+        .alternate_versions
+        .insert("lazygit".into(), "0.43.0 · слот lazygit@0.43".into());
+    s.launcher.recent_labels = recents;
+    s.launcher.path_commands = Some("2 314".into());
+    for (name, version) in [
+        ("lazygit", "0.44.1"),
+        ("btop", "1.4.0"),
+        ("gitui", "0.26.3"),
+        ("yazi", "0.4.2"),
+        ("zellij", "0.41"),
+        ("helix", "24.07"),
+        ("lazydocker", "0.23 ↑"),
+        ("ripgrep", "команда"),
+        ("tig", ""),
+        ("gh", ""),
+    ] {
+        let description = match name {
+            "lazygit" => {
+                "Терминальный интерфейс для Git: коммиты,\nветки, rebase и stash в одном окне."
+            }
+            "tig" | "gh" => "git",
+            _ => "",
+        };
+        s.launcher.details.insert(
+            name.into(),
+            Details {
+                version: Some(version.into()),
+                tui: name != "gh",
+                description: description.into(),
+            },
+        );
+    }
+    s.set(Scope::Launch, "", &[], l);
+    s.step(1);
+    capture(&s, "17-launcher-home");
+    let related = [
+        window(2, "git log --graph\tстол 2 · tests", ""),
+        Item {
+            name: "Git и тесты\t3 слота".into(),
+            preview: String::new(),
+            intent: Intent::Grid("tests".into()),
+        },
+    ];
+    s.set(Scope::Launch, "git", &related, l);
+    capture(&s, "18-launcher-search");
+    s.tab();
+    capture(&s, "19-launcher-actions");
+}
 
 fn fixture() -> (Search, Vec<Item>) {
     let mut search = Search::default();
@@ -61,17 +375,11 @@ fn frame(search: &Search, l: UiLang, t: UiTier, name: &str) -> String {
             );
         }
     }
-    let b = Compositor::new(t).compose(120, 36, &[], &[layer]);
+    assert!(layer.opacity_dim);
+    let b = search.compose(desktop(t), t, l);
     let ansi = encode_frame(None, &b, t);
     if t == UiTier::T0 {
         assert!(!String::from_utf8_lossy(&ansi).contains("8;2;"));
-    }
-    if l == UiLang::Ru
-        && t == UiTier::T3
-        && let Some(dir) = std::env::var_os("VIBEMUX_EARLY_FRAMES_DIR")
-    {
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(PathBuf::from(dir).join(format!("{name}-ru-T3.ansi")), ansi).unwrap();
     }
     if name == "06-search" {
         assert!(b.content.chunks(120).any(|line| {
@@ -90,19 +398,25 @@ fn localized_overlays() {
             let (mut s, items) = fixture();
             s.set(Scope::All, "git", &items, l);
             let text = frame(&s, l, t, "06-search");
-            assert!(text.contains(l.tr(
-                "All Windows Desktops Commands Grids Settings Launch",
-                "Всё Окна Столы Команды Сетки Настройки Запуск"
-            )));
+            assert!(
+                text.split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .contains(l.tr(
+                        "All Windows Desktops Commands Grids Settings Launch",
+                        "Всё Окна Столы Команды Сетки Настройки Запуск"
+                    ))
+            );
             assert_eq!(s.surface(84, 26, t, l).rect.width, 84);
             s.step(1);
             assert_eq!(s.activate(), Some(Intent::Grid("review".into())));
             s.set(Scope::Launch, "", &items, l);
             let text = frame(&s, l, t, "17-launcher-home");
             for label in [
-                "GitUI 0.27",
-                l.tr("Favorites", "Избранное"),
-                l.tr("Recent", "Недавние"),
+                "GitUI",
+                "0.27",
+                l.tr("FAVORITES", "ИЗБРАННОЕ"),
+                l.tr("RECENT", "НЕДАВНИЕ"),
                 l.tr("show all", "показать все"),
             ] {
                 assert!(text.contains(label));
@@ -110,7 +424,7 @@ fn localized_overlays() {
             assert!(!text.contains("Git Desktop"));
             s.set(Scope::Launch, "GIT", &items, l);
             let text = frame(&s, l, t, "18-launcher-search");
-            for label in ["[TUI] [vibe]", "[CLI] [vibe]", "Git log", "Git review"] {
+            for label in ["TUI", "CLI", "vibe 0.27", "Git log", "Git review"] {
                 assert!(text.contains(label));
             }
             s.tab();
@@ -139,7 +453,7 @@ fn toggle_graphical_apps() {
         s.set(Scope::Launch, "", &items, UiLang::En);
         let layer = s.surface(120, 36, UiTier::T3, UiLang::En);
         let text: String = layer.cells.content.iter().map(|c| c.symbol()).collect();
-        assert_eq!(text.contains("[GUI]"), visible);
+        assert_eq!(text.contains("GUI"), visible);
         s.launcher.toggle(None);
     }
 }
