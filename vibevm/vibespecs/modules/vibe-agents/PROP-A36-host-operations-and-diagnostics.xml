@@ -1,0 +1,422 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">PROP-A36 — Managed Agent CLIs, Runtimes, Resource Monitoring, Diagnostics, and Status Bar</title>
+  <status stage="impl" state="work"/>
+  <W6-OPS-CLIU-SEC title="Managed fallback agent CLIs and consented CLI updates">
+    <p><W6-OPS-CLIU-SEC-RULE fact="true" status="spec/plan">Building on vibevm's app package manager (the packaged Claude Code app, outdated checks, and update commands), vibevm maintains a managed fallback registry for agent CLIs, coalesced release checks, priority-gated verified updater execution, durable receipt history, crash reconciliation, and structured failure diagnostics.</W6-OPS-CLIU-SEC-RULE></p>
+    <W6-OPS-CLIU-001 title="Managed fallback agent CLI registry, consented install, and user-installation precedence" kind="req" key="W6-OPS-CLIU-001">
+      <p><W6-OPS-CLIU-001-RULE fact="true" status="spec/plan">Extending vibevm's packaged agent CLI support (`vibe app`), the host MUST maintain a managed fallback registry covering the seven-agent roster (`claude`, `codex`, `opencode`, `qwen`, `hermes`, `pi`, `agy`, plus any agent added later) for hosts lacking a user-installed binary. A managed copy MUST be installed ONLY when the person explicitly accepts the install offer; vibevm never installs a managed CLI silently in the background. Resolution MUST always prefer the user's own installation on `PATH` when present and fall back to the vibevm-managed copy only when absent. When launching child shells or sign-in commands through vibevm's shell wrappers, managed fallback directories MUST be appended at the tail of `PATH` (deduplicated case-insensitively on Windows) and exported via a dedicated vibevm managed-agent path environment variable so startup profile rebuilds inside vibevm's shell wrappers can re-append them without shadowing user binaries; this `PATH` re-append exists ONLY inside vibevm's shell wrappers and never modifies user shell profile files. Managed CLI update eligibility MUST track real usage triggered when a launch resolves to a managed copy rather than polling unused fallbacks.</W6-OPS-CLIU-001-RULE></p>
+      <W6-OPS-CLIU-001-S1 title="Append managed fallback directories to tail of child PATH without shadowing user binary" kind="scenario" key="W6-OPS-CLIU-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Child environment has `PATH=/usr/local/bin:/usr/bin` where `/usr/local/bin/claude` exists, and the host holds managed fallback directories for `claude` and `codex`.</item>
+          <item>**THEN** Child `PATH` keeps `/usr/local/bin:/usr/bin` first and appends the managed directories at the tail; the dedicated vibevm managed-agent path environment variable lists the managed fallback directories, and launch resolves to `/usr/local/bin/claude`.</item>
+        </list>
+      </W6-OPS-CLIU-001-S1>
+      <W6-OPS-CLIU-001-S2 title="Resolve managed fallback copy when user binary is absent and record usage" kind="scenario" key="W6-OPS-CLIU-001-S2">
+        <list ordered="false">
+          <item>**WHEN** Host has no user-installed `codex` on `PATH` and has a verified managed `codex` release folder recorded from launch reclaim.</item>
+          <item>**THEN** Launch resolves to the managed `codex` executable and invokes the managed-use listener for `codex`.</item>
+        </list>
+      </W6-OPS-CLIU-001-S2>
+    </W6-OPS-CLIU-001>
+    <W6-OPS-CLIU-002 title="Coalesced CLI release checks, managed-prefix verified updater priority, and release-age diagnostics" kind="req" key="W6-OPS-CLIU-002">
+      <p><W6-OPS-CLIU-002-RULE fact="true" status="spec/plan">Extending `vibe app outdated` and `vibe update -g`, concurrent version checks for the same agent across clients MUST coalesce into one shared probe and re-read any agent whose update completed while a check was in flight. CLI updaters MUST run ONLY against the vibevm-managed prefix under vibevm state and ONLY through vibevm's verified installer with a digest check; the person's own installation on `PATH` is never updated automatically (surfacing `off` | `remind` with the agent's own update command and "Copy command" / «Скопировать команду», or routing an explicit user-requested update through "Write to other programs' files" / «Запись в файлы других программ»). Running managed CLI updaters MUST share a host concurrency semaphore where user-initiated manual updates acquire higher priority (`0`) than background automatic updates (`1`); if a user triggers a manual update while an unstarted automatic update for that managed agent is queued, the host MUST promote the queued run to manual rather than spawning a duplicate updater. When an update fails because of package-manager release-age policies (`notarget ... with a date before ...`), the host MUST inspect only the single policy keys (`min-release-age`, `before`) under a `5000` ms read timeout without invoking full config dumps that could leak registry tokens, and MUST surface whether an update plan is runnable automatically or requires a manual command.</W6-OPS-CLIU-002-RULE></p>
+      <W6-OPS-CLIU-002-S1 title="Promote queued unstarted automatic managed update to manual through verified installer and coalesce concurrent checks" kind="scenario" key="W6-OPS-CLIU-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Two clients request release checks for a vibevm-managed `claude` copy simultaneously while an unstarted automatic update targeting the vibevm-managed prefix is waiting on the installer semaphore, and the user triggers manual Update.</item>
+          <item>**THEN** Both check callers share one probe; the queued automatic update promotes to manual priority without starting a second updater process and executes against the vibevm-managed prefix through vibevm's verified installer with digest verification.</item>
+        </list>
+      </W6-OPS-CLIU-002-S1>
+      <W6-OPS-CLIU-002-S2 title="Diagnose release-age refusal within 5 s timeout without leaking registry tokens" kind="scenario" key="W6-OPS-CLIU-002-S2">
+        <list ordered="false">
+          <item>**WHEN** Package-manager updater exits with `notarget No matching version found for @scope/agent-cli@2.1.0 with a date before 2026-12-18T00:00:00Z` while `min-release-age` is set to 7 days.</item>
+          <item>**THEN** The failure diagnostic identifies `@scope/agent-cli` and the active `min-release-age` policy within `5000` ms and never invokes a full configuration dump.</item>
+        </list>
+      </W6-OPS-CLIU-002-S2>
+    </W6-OPS-CLIU-002>
+    <W6-OPS-CLIU-003 title="Managed-only automatic CLI update admission gates, checksum confirmation, receipt ledger, and restart reconciliation" kind="req" key="W6-OPS-CLIU-003">
+      <p><W6-OPS-CLIU-003-RULE fact="true" status="spec/plan">Automatic CLI updates MUST act ONLY on vibevm-managed copies under vibevm state; the person's own installation on `PATH` is NEVER updated automatically, and any user-requested update of an own install goes through "Write to other programs' files" / «Запись в файлы других программ». All managed CLI downloads and installs MUST route through vibevm's verified installer with digest verification and explicit user consent; unattended silent installs without consent are forbidden, and a catalog entry without a checksum installs ONLY after the person explicitly confirms "no checksum in catalog" / «нет контрольной суммы в каталоге». Before reserving an attempt on a managed copy, automatic updates MUST pass strict admission checks: agent enabled, target is a vibevm-managed copy, no custom launch command override, fresh semver release strictly newer than the installed semver, native executable header verified, owner-writable launcher/target paths without group/world write bits, no opt-out environment flags (`DISABLE_AUTOUPDATER`, `DISABLE_UPDATES`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`), and no blocking policy files. Concurrent or repeated automatic update calls carrying the same request ID MUST coalesce and return the stored receipt; reusing a request ID with mismatched agent, target version, or retried-request link MUST fail with a conflict error. The durable attempt ledger MUST cap entries at `64` installs (without evicting prior retry budgets), cap retained receipts at `128`, enforce a `24`-hour (`86400000` ms) failure cooldown for the same install unless explicitly retried, reconcile any interrupted pending attempts to failed on startup, and re-verify the installed version post-update (reporting verification failure if below the target version).</W6-OPS-CLIU-003-RULE></p>
+      <W6-OPS-CLIU-003-S1 title="Restrict automatic updates to managed copies, confirm missing checksum, coalesce request ID, and enforce 24-hour cooldown" kind="scenario" key="W6-OPS-CLIU-003-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) An automatic update is requested for a user's own `PATH` install of `claude`; (b) a managed `claude` catalog entry lacks a checksum; (c) on a consented managed `claude` copy with verified checksum, automatic update is invoked twice with request ID `"req-1"`, agent `"claude"`, target version `"2.5.0"`, a third call reuses request ID `"req-1"` with target version `"2.6.0"`, and after a failed attempt a new automatic attempt targets `2.6.0` within 1 hour.</item>
+          <item>**THEN** (a) Automatic update refuses without modifying the user's own install; (b) install proceeds only after explicit person confirmation of "no checksum in catalog" / «нет контрольной суммы в каталоге»; (c) the first two calls return the same receipt, the mismatched third call fails with a request-ID conflict error, and the follow-up automatic attempt within `86400000` ms is blocked by the failure cooldown.</item>
+        </list>
+      </W6-OPS-CLIU-003-S1>
+      <W6-OPS-CLIU-003-S2 title="Reconcile interrupted pending attempt on restart and verify post-update version" kind="scenario" key="W6-OPS-CLIU-003-S2">
+        <list ordered="false">
+          <item>**WHEN** Persisted attempt ledger contains an entry with a pending outcome left by an abrupt crash; on restart reconciliation runs, and a subsequent verified update reports installed version `2.4.9` when the target version was `2.5.0`.</item>
+          <item>**THEN** Reconciliation transitions the interrupted pending entry to failed before new attempts evaluate, and the under-target install records a verification failure.</item>
+        </list>
+      </W6-OPS-CLIU-003-S2>
+    </W6-OPS-CLIU-003>
+    <W6-OPS-CLIU-004 title="Model-requirement minimum CLI version warnings, vibe-package refresh, and Inbox failure routing" kind="req" key="W6-OPS-CLIU-004">
+      <p><W6-OPS-CLIU-004-RULE fact="true" status="spec/plan">When checking agent CLI versions, the host MUST compare the installed version and latest channel release against a schema-validated minimum-version model requirement list that ships bundled locally and refreshes as a vibe package (never via an automatic HTTP poll), skipping unknown agent IDs cleanly and partitioning blocked models into reachable (satisfied by updating on the current channel) and channel-lagged (latest release on the user's channel is still below the model's minimum required version). Multi-host update receipt synchronization (when paired remote hosts are active, bounded to `4` concurrent host refresh slots with host-alias deduplication) delivers structured failure details into `⇧2 Inbox` / `⇧2 Входящие` rather than creating a second receipt inbox, preserving unseen failure notices until acknowledged. In vibevm TUI, CLI update offers appear in their own status-line segment "update: &lt;agent&gt;" / «обновление: &lt;агент&gt;» (spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A36-host-operations-and-diagnostics.xml#W6-OPS-SBR-003) and in `0 Settings ▸ Agents` / `0 Настройки ▸ Агенты` or `vibe app outdated`, while update failures route to `⇧2 Inbox` / `⇧2 Входящие` without floating GUI modals or a second inbox.</W6-OPS-CLIU-004-RULE></p>
+      <W6-OPS-CLIU-004-S1 title="Split models needing CLI update into reachable vs channel-lagged sets" kind="scenario" key="W6-OPS-CLIU-004-S1">
+        <list ordered="false">
+          <item>**WHEN** Installed `claude` is `2.1.0`, channel latest is `2.3.0`, Model A requires minimum CLI version `"2.2.0"`, and Model B requires minimum CLI version `"2.4.0"`.</item>
+          <item>**THEN** Model A is classified as reachable and Model B is classified as channel-lagged.</item>
+        </list>
+      </W6-OPS-CLIU-004-S1>
+      <W6-OPS-CLIU-004-S2 title="Deduplicate multi-host aliases, cap concurrent remote refresh slots, and route failures to Inbox" kind="scenario" key="W6-OPS-CLIU-004-S2">
+        <list ordered="false">
+          <item>**WHEN** Five paired remote environments connect with two aliases pointing to the same host ID carrying failed CLI update receipts.</item>
+          <item>**THEN** At most `4` refresh calls execute concurrently, the shared host ID keeps one deduplicated machine record, and unseen failure notices route into `⇧2 Inbox` / `⇧2 Входящие` (not a separate receipt inbox).</item>
+        </list>
+      </W6-OPS-CLIU-004-S2>
+    </W6-OPS-CLIU-004>
+  </W6-OPS-CLIU-SEC>
+  <W6-OPS-AOT-SEC title="Agent CLI update consent mode and live update-state broadcasts">
+    <p><W6-OPS-AOT-SEC-RULE fact="true" status="spec/plan">Building on vibevm's CLI update and outdated commands, vibevm persists a per-host user consent mode for managed agent CLI updates and broadcasts live update state transitions to attached clients; vibevm itself is natively compiled and updated through the user's package manager or explicit release workflow without remote compiled-helper rollout flags.</W6-OPS-AOT-SEC-RULE></p>
+    <W6-OPS-AOT-001 title="Agent CLI update mode setting, managed-only auto scope, strict consent validation, and live state broadcasts" kind="req" key="W6-OPS-AOT-001">
+      <p><W6-OPS-AOT-001-RULE fact="true" status="spec/plan">Extending vibevm's `update` and `outdated` commands, `SET-AGENTS-CLI-UPDATE-MODE` (enum `off` | `remind` | `auto`, per-host, stored in vibevm's TOML settings under `0 Settings ▸ Agents` / `0 Настройки ▸ Агенты`) governs CLI update checks with explicit user consent (`remind` default; never silently promoted to `auto`). Mode `auto` applies ONLY to vibevm-managed copies under vibevm state; the person's own installation on `PATH` gets ONLY `off` | `remind`, where "Remind" / «Напомнить» (`remind`) displays the agent's own update command with "Copy command" / «Скопировать команду», and any user-requested update of an own install goes through "Write to other programs' files" / «Запись в файлы других программ». When the host has no vibevm-managed copy, the `auto` option MUST be hidden in `0 Settings ▸ Agents` / `0 Настройки ▸ Агенты`. Answering a CLI update consent prompt MUST accept only `auto` (only when a managed copy exists) or `remind` and MUST reject any other value with an explicit validation error, while live update state transitions (idle, running, succeeded, or failed) broadcast to all attached clients and can be queried on demand. Cloud enterprise team-policy locks on CLI update mode (deferred until after the MVP) are not active in the MVP.</W6-OPS-AOT-001-RULE></p>
+      <W6-OPS-AOT-001-S1 title="Hide auto without managed copy, reject invalid consent choice, and broadcast live state changes" kind="scenario" key="W6-OPS-AOT-001-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Host has only the user's own `claude` binary on `PATH` (no vibevm-managed copy) and user opens `0 Settings ▸ Agents` / `0 Настройки ▸ Агенты`; (b) client answers the CLI update consent prompt with mode `"always"`, then with mode `"remind"`, and a subsequent managed CLI update transitions from running to succeeded.</item>
+          <item>**THEN** (a) Only `off` and `remind` appear (`auto` is hidden), and `remind` offers the agent's own update command with "Copy command" / «Скопировать команду»; (b) `"always"` is rejected with an invalid-choice error without mutating settings, `"remind"` persists explicitly, and all attached clients receive live state-change notifications for running and succeeded.</item>
+        </list>
+      </W6-OPS-AOT-001-S1>
+    </W6-OPS-AOT-001>
+  </W6-OPS-AOT-SEC>
+  <W6-OPS-PET-SEC title="Custom companion pet bundle import safety and activity-state API (deferred until the GUI client exists)">
+    <p><W6-OPS-PET-SEC-RULE fact="true" status="spec/plan">Data, schema, import-safety, and activity-state rules for optional GUI companion sprites (deferred until the GUI client exists); pixel rendering, floating overlays, and bundle import UI (deferred until the GUI client exists) are omitted in the TUI.</W6-OPS-PET-SEC-RULE></p>
+    <W6-OPS-PET-001 title="Symlink-safe custom pet bundle manifest validation, spritesheet bounds, and atomic UUID staging" kind="req" key="W6-OPS-PET-001">
+      <p><W6-OPS-PET-001-RULE fact="true" status="spec/plan">Importing a custom animated companion bundle (deferred until the GUI client exists) accepts either a bundle directory or its manifest JSON file (using the parent directory). The importer MUST verify that the manifest JSON file is a regular non-symlink file not exceeding `65536` bytes (rechecked in UTF-8 bytes after read, stripping any UTF-8 BOM), parse its schema (bundle ID `&lt;= 128` chars, display name `&lt;= 120` chars, relative spritesheet path `&lt;= 255` chars forbidding NUL, leading slashes or backslashes, and `..`, frame width and height integer `1..1024`, frame rate in `(0, 60]`, animation rows `0..256`, frames `1..512`, per-frame duration milliseconds positive `&lt;= 60000` with length equal to the animation's frame count, and default animation existing in the animations table), and reject unsafe or invalid manifests with coded errors. Spritesheet resolution MUST normalize Windows/POSIX separators, reject absolute/drive-prefixed paths, reject symlinks and SVG files, canonicalize both bundle root and spritesheet path to guarantee containment inside the bundle root, verify a regular file `&lt;= 67108864` bytes (64 MiB, rechecked after read), verify raster dimensions divide evenly by frame width and height, and verify each animation's row lies within the sheet and its frame count fits within the sheet's columns. To prevent collisions and path injection, the importer MUST ignore any bundle id in the manifest, generate a fresh UUID target folder, copy both files with `O_NOFOLLOW` semantics into a sibling `.tmp` directory, atomically rename into place (removing `.tmp` on any failure), and cap the display label to `40` characters without splitting grapheme clusters or UTF-8 scalar boundaries.</W6-OPS-PET-001-RULE></p>
+      <W6-OPS-PET-001-S1 title="Import valid bundle into fresh UUID directory with validated grid metadata" kind="scenario" key="W6-OPS-PET-001-S1">
+        <list ordered="false">
+          <item>**WHEN** (deferred until the GUI client exists) User imports a bundle containing a 1024-byte manifest JSON file (ID `"../evil"`, display name "Buddy", spritesheet path `"sheet.png"`, frame width 64, height 64, frame rate 12, idle animation at row 0 with 4 frames) and a 256x128 PNG spritesheet.</item>
+          <item>**THEN** Import ignores `"../evil"`, creates a new UUID directory via sibling `.tmp` atomic rename with the copied spritesheet and manifest, and returns bundle metadata of 4 columns, 2 rows, 12 frames per second, and label "Buddy".</item>
+        </list>
+      </W6-OPS-PET-001-S1>
+      <W6-OPS-PET-001-S2 title="Reject symlinked manifest, escaping spritesheet path, SVG sheet, or dimension mismatch" kind="scenario" key="W6-OPS-PET-001-S2">
+        <list ordered="false">
+          <item>**WHEN** (deferred until the GUI client exists) Bundles where (a) the manifest file is a symlink, (b) the spritesheet path traverses outside the bundle via symlinked ancestor or `..`, (c) spritesheet is `.svg` or exceeds 64 MiB, or (d) 250x128 raster does not divide evenly by 64x64 frames.</item>
+          <item>**THEN** Each case fails with a distinct typed rejection reason (symlinked manifest, escaping spritesheet path, unsupported sheet type or oversized sheet, frame-dimension mismatch) and leaves no partial directory on disk.</item>
+        </list>
+      </W6-OPS-PET-001-S2>
+    </W6-OPS-PET-001>
+    <W6-OPS-PET-002 title="Companion pet activity-state precedence from attention_state, size bounds, and TUI hidden-setting rule" kind="req" key="W6-OPS-PET-002">
+      <p><W6-OPS-PET-002-RULE fact="true" status="spec/plan">Settings schema (deferred until the GUI client exists) retains `SET-EXPERIMENTAL-PET` (`boolean`, default `false`, global) and sprite display size bounds (`60` to `360`, default `180`) for GUI clients; pixel rendering, floating window placement, and drag gestures (deferred until the GUI client exists) are omitted in the TUI. The companion base animation state MUST derive strictly from fresh (non-stale) canonical `attention_state` with precedence: waiting (any agent in `asking` or `failed` `attention_state`) &gt; running (any actively working agent) &gt; review (any unacknowledged `review` `attention_state`) &gt; idle. Interaction overlays select running right on horizontal drag delta `&gt;= 4` or running left on `&lt;= -4`, retain base animation during stationary drag, and select jumping on plain hover. There is no floating pixel pet overlay in the TUI, and `SET-EXPERIMENTAL-PET` MUST NOT be shown in TUI settings.</W6-OPS-PET-002-RULE></p>
+      <W6-OPS-PET-002-S1 title="Derive pet waiting &gt; running &gt; unacknowledged review &gt; idle precedence from attention_state" kind="scenario" key="W6-OPS-PET-002-S1">
+        <list ordered="false">
+          <item>**WHEN** (deferred until the GUI client exists) Fresh canonical `attention_state` entries include one idle agent, one acknowledged `review`, and one stale `asking`; then a fresh unacknowledged `review` arrives; then a fresh actively working agent arrives; then a fresh `asking` (or `failed`) arrives.</item>
+          <item>**THEN** Base animation transitions sequentially from idle to review, then to running, and finally to waiting.</item>
+        </list>
+      </W6-OPS-PET-002-S1>
+      <W6-OPS-PET-002-S2 title="Apply horizontal drag threshold and hide pet setting in TUI" kind="scenario" key="W6-OPS-PET-002-S2">
+        <list ordered="false">
+          <item>**WHEN** (a) (deferred until the GUI client exists) Companion base state is running; pointer drag moves `+3` units horizontally, then `+5` units horizontally; (b) separately, user opens `0 Settings ▸ Agents` / `0 Настройки ▸ Агенты` in the TUI.</item>
+          <item>**THEN** (a) (deferred until the GUI client exists) `+3` keeps running and `+5` selects running right; (b) `SET-EXPERIMENTAL-PET` does not appear in TUI settings.</item>
+        </list>
+      </W6-OPS-PET-002-S2>
+    </W6-OPS-PET-002>
+  </W6-OPS-PET-SEC>
+  <W6-OPS-UNI-SEC title="Clean uninstall preview, launch fencing, and owned-artifact cleanup">
+    <p><W6-OPS-UNI-SEC-RULE fact="true" status="spec/plan">Complementing vibevm's package removal command, agent-mode uninstall provides a read-only cleanup plan preview, live-session refusal, a 10-second launch drain with daemon identity reconfirmation, and isolated per-step removal strictly bounded to vibevm-owned artifacts.</W6-OPS-UNI-SEC-RULE></p>
+    <W6-OPS-UNI-001 title="Read-only uninstall preview enumerating vibevm-owned artifacts, account homes, and verified daemon targets" kind="req" key="W6-OPS-UNI-001">
+      <p><W6-OPS-UNI-001-RULE fact="true" status="spec/plan">Exposed as `vibe agents uninstall [--dry-run]`, initiating uninstall MUST first build a read-only preview plan covering five ordered cleanup steps (agent hooks, background service, hook scripts, SSH host records, and terminal daemon) and listing vibevm-owned account homes separately, tagging each entry with its status (present, removed, kept because shared with another build, needs user action, or error) plus concise detail text. CLI shims are NOT part of `vibe agents uninstall`: `vibe` shims are removed ONLY by `vibe self remove`. Agent hooks cover ONLY vibevm-owned per-launch files; SSH host records cover ONLY vibevm's own host records and NEVER touch `~/.ssh/config`. Any ledger-recorded entry (from "Write to other programs' files" / «Запись в файлы других программ») MUST be removed ONLY while the target still matches the recorded ledger entry byte-for-byte; anything modified or drifted MUST be left untouched and reported to the person. Interactive execution MUST ask `y/N` confirmation on a TTY (default `N`), without a TTY MUST print the plan and require `--apply &lt;plan-hash&gt;`, and MUST refuse a blanket `--yes` flag with a typed error without mutating disk. The preview MUST capture live terminal-daemon target identities in the same observation; if daemon PID verification fails, the terminal-daemon step MUST be marked as needing user action with manual stop guidance rather than guessing a PID. If another build channel of vibevm still relies on shared per-launch hooks or scripts, those entries MUST be preserved as kept-shared. Uninstall MUST remove ONLY vibevm-owned directories, services, account homes, and exact-matching ledger entries—NEVER user repositories, worktree source files, `~/.ssh/config`, `vibe` shims, or foreign agent configurations.</W6-OPS-UNI-001-RULE></p>
+      <W6-OPS-UNI-001-S1 title="Preview owned artifacts, account homes, exact-match ledger check, and confirmation discipline" kind="scenario" key="W6-OPS-UNI-001-S1">
+        <list ordered="false">
+          <item>**WHEN** User runs `vibe agents uninstall --dry-run` on a host with vibevm-owned per-launch agent hooks, hook scripts, vibevm-owned account homes, vibevm SSH host records (alongside `~/.ssh/config`), one modified ledger entry, and a running daemon whose PID verification fails; then invokes `vibe agents uninstall` (a) on an interactive TTY pressing Enter at the `y/N` prompt, (b) without a TTY with no apply flag, (c) without a TTY passing `--yes`, and (d) without a TTY passing `--apply a1b2c3d4` matching the printed plan hash.</item>
+          <item>**THEN** Preview lists the present owned steps without mutating disk, lists vibevm-owned account homes separately, omits `vibe` CLI shims, excludes `~/.ssh/config` and user repositories, reports the modified ledger entry without scheduling its removal, and marks the terminal-daemon step as needing user action with manual-stop detail; (a) TTY `y/N` defaults to `N` and writes nothing; (b) non-TTY prints the plan with hash `a1b2c3d4` and requires `--apply a1b2c3d4`; (c) blanket `--yes` is refused with a typed error and zero writes; (d) matching `--apply a1b2c3d4` executes the approved owned-artifact plan.</item>
+        </list>
+      </W6-OPS-UNI-001-S1>
+      <W6-OPS-UNI-001-S2 title="Preserve shared per-launch hooks as kept-shared and leave vibe shims untouched" kind="scenario" key="W6-OPS-UNI-001-S2">
+        <list ordered="false">
+          <item>**WHEN** Confirmed `vibe agents uninstall` (confirmed via `y/N` on TTY or `--apply a1b2c3d4` off TTY; blanket `--yes` refused) runs while another vibevm release channel is installed on the same machine alongside the system `vibe` binary shim.</item>
+          <item>**THEN** Shared vibevm-owned per-launch hook entries are preserved as kept-shared naming the other build instead of removing shared files, and `vibe` shims remain completely untouched (reserved for `vibe self remove`).</item>
+        </list>
+      </W6-OPS-UNI-001-S2>
+    </W6-OPS-UNI-001>
+    <W6-OPS-UNI-002 title="Refusal while agents or shells run, launch fencing, 10-second drain, daemon reconfirmation, and isolated step execution" kind="req" key="W6-OPS-UNI-002">
+      <p><W6-OPS-UNI-002-RULE fact="true" status="spec/plan">Uninstall MUST refuse to proceed whenever any agents or shells are currently running, listing every running session explicitly (e.g. "Running: `claude-1`, `codex-2`, shell `shell-3` — stop them and retry" / «Работают: `claude-1`, `codex-2`, оболочка `shell-3` — остановите их и повторите») and NEVER stopping running agents or shells itself. Once no agents or shells are running and confirmation succeeds (TTY `y/N` default `N` or non-TTY `--apply &lt;plan-hash&gt;`, never blanket `--yes`), before modifying any artifact during uninstall commit, the host MUST acquire host validation and deferred-daemon admission fences, cancel and drain pending local PTY spawns and host launches under a `10000` ms timeout (aborting cleanly with a retryable error if drain times out or daemon initialization is still draining), and re-probe live terminal daemon targets against the approved preview. If daemon presence, target count, or verified target identities changed since preview, commit MUST require reconfirmation with the refreshed preview without stopping any process or deleting any file. Once verified, uninstall fences deferred daemon startup, executes present non-daemon owned steps in declared order (verifying background-service unit directories have not drifted since planning, and recording an error per failed step without aborting subsequent steps), and executes the terminal-daemon step strictly last—confirming post-stop that no idle daemon remains live.</W6-OPS-UNI-002-RULE></p>
+      <W6-OPS-UNI-002-S1 title="Require reconfirmation when a new terminal daemon target appears after preview" kind="scenario" key="W6-OPS-UNI-002-S1">
+        <list ordered="false">
+          <item>**WHEN** User approves an uninstall preview showing daemon target `pid-100`; before commit finishes launch drain, target `pid-200` starts.</item>
+          <item>**THEN** Commit requires reconfirmation with updated targets and performs zero deletions or process kills.</item>
+        </list>
+      </W6-OPS-UNI-002-S1>
+      <W6-OPS-UNI-002-S2 title="Refuse while agents or shells run, then isolate background-service drift after they stop" kind="scenario" key="W6-OPS-UNI-002-S2">
+        <list ordered="false">
+          <item>**WHEN** (a) User invokes `vibe agents uninstall` while `claude-1`, `codex-2`, and shell `shell-3` are running; (b) after the user stops them and confirms uninstall (via `y/N` on TTY or `--apply a1b2c3d4` off TTY, with blanket `--yes` refused), the background-service unit directory drifted between preview and execution while hook-scripts removal succeeds and the idle terminal daemon stops cleanly.</item>
+          <item>**THEN** (a) Uninstall refuses without stopping any agent or shell and displays "Running: `claude-1`, `codex-2`, shell `shell-3` — stop them and retry" / «Работают: `claude-1`, `codex-2`, оболочка `shell-3` — остановите их и повторите»; (b) background-service records an error naming expected vs actual directory without deleting units in the drifted path, hook scripts record removed, and the terminal-daemon step runs last and verifies termination.</item>
+        </list>
+      </W6-OPS-UNI-002-S2>
+    </W6-OPS-UNI-002>
+  </W6-OPS-UNI-SEC>
+  <W6-OPS-RT-SEC title="Managed JavaScript runtime materialization, verification, reclaim, and mirror configuration">
+    <p><W6-OPS-RT-SEC-RULE fact="true" status="spec/plan">Building on vibevm's verified installer, managed JavaScript runtime support provides a serialized per-runtime installation lifecycle, SHA-256/512 archive and member verification, atomic publication, liveness-fenced release reclaim, bounded automatic update attempts, Linux C-library probing, and local distribution mirror configuration.</W6-OPS-RT-SEC-RULE></p>
+    <W6-OPS-RT-001 title="Pinned managed runtime verified download, atomic publication, and serialized operation lifecycle" kind="req" key="W6-OPS-RT-001">
+      <p><W6-OPS-RT-001-RULE fact="true" status="spec/plan">Extending vibevm's verified installer (`install` / `fetch_verified`), materializing a pinned managed JavaScript runtime MUST serialize install and removal mutations per runtime under a `45`-minute (`2700000` ms) install deadline and `10`-minute (`600000` ms) archive extraction timeout. Before downloading, the installer MUST verify free disk space (archive size for single-file releases, `4` times archive size for whole archives, or archive size plus the sum of pinned zip member sizes, plus a `256 MiB` safety margin), verify archive SHA-256 or SHA-512 checksums and exact max byte cap, extract and verify member hashes, run runtime startup validation inside a sibling staging directory, write a release receipt, and atomically rename into place before cleanup. Concurrent install requests MUST join the active operation; install during removal or removal during install MUST return a typed busy refusal; cancelling a removal MUST be rejected; cancelling an install that already committed its atomic rename MUST still settle as succeeded. Progress updates publish revisioned snapshots (downloading, extracting, verifying, removing, succeeded, cancelled, or failed) throttled to `250` ms, and hosts without a matching platform/architecture build MUST fail with an explicit unavailability error.</W6-OPS-RT-001-RULE></p>
+      <W6-OPS-RT-001-S1 title="Verify checksums before atomic publish and preserve already-committed install on late cancel" kind="scenario" key="W6-OPS-RT-001-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Downloaded archive matches expected byte size but fails SHA-256 verification; (b) valid release completes atomic rename publication and receives a cancel call during staging cleanup.</item>
+          <item>**THEN** (a) Staging is deleted and install fails with a terminal checksum mismatch; (b) install settles as succeeded and retains the published release.</item>
+        </list>
+      </W6-OPS-RT-001-S1>
+      <W6-OPS-RT-001-S2 title="Join concurrent install calls and serialize against removal" kind="scenario" key="W6-OPS-RT-001-S2">
+        <list ordered="false">
+          <item>**WHEN** Client A starts installing the pinned managed runtime; Client B calls install while A is downloading; Client C calls remove while A is downloading.</item>
+          <item>**THEN** Client B receives Client A's active operation ID; Client C is rejected with a busy error until installation settles.</item>
+        </list>
+      </W6-OPS-RT-001-S2>
+    </W6-OPS-RT-001>
+    <W6-OPS-RT-002 title="Liveness-fenced obsolete release reclaim and bounded automatic runtime update attempts" kind="req" key="W6-OPS-RT-002">
+      <p><W6-OPS-RT-002-RULE fact="true" status="spec/plan">On startup and inside an exclusive host ownership fence, the host MUST reclaim obsolete managed runtime releases only when the release root is host-local, the release is not kept by current launch resolution or pre-recording grace markers, and neither settled user-record liveness checks nor live process scans report any running process from that release. Deletion MUST use a two-phase rename—first to `.retired-&lt;uuid&gt;` followed by a second liveness check, restoring the version directory if a process is still active or on crash recovery, and only then renaming to `.deleting-&lt;uuid&gt;` for recursive removal. Automatic updates of an already-installed managed runtime to a newer pinned release (never first-install and never downgrade) MUST persist a bounded record (max `4096` bytes) beside the release root capping attempts at `3` with exponential retry delays (`1` hour after attempt 1, `2` hours after attempt 2), ending retries immediately on permanent checksum/probe failures, clamping future clock skew, and marking the pin declined if the user cancels until a newer pin ships.</W6-OPS-RT-002-RULE></p>
+      <W6-OPS-RT-002-S1 title="Restore retired release when live process is detected during two-phase reclaim" kind="scenario" key="W6-OPS-RT-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Release `24.20.0` is obsolete, renamed to `.retired-9f8e7d6c-5b4a-4321-8765-fedcba987654`, and the post-rename process scan detects a live child binary running from it.</item>
+          <item>**THEN** Reclaim aborts deletion and renames `.retired-9f8e7d6c-5b4a-4321-8765-fedcba987654` back to `24.20.0`.</item>
+        </list>
+      </W6-OPS-RT-002-S1>
+      <W6-OPS-RT-002-S2 title="Enforce 3-attempt automatic update cap, 1 h / 2 h backoff, and user-cancel decline" kind="scenario" key="W6-OPS-RT-002-S2">
+        <list ordered="false">
+          <item>**WHEN** Installed runtime is `24.20.0` and pin advances to `24.22.3`; attempt 1 fails transiently, attempt 2 retries at +30 min then +60 min, attempt 3 retries at +120 min; separately, user cancels an automatic install of `24.23.0`.</item>
+          <item>**THEN** Attempt 2 is refused at +30 min and allowed at +60 min; attempt 3 is allowed at +120 min; attempt 4 is refused automatically; cancelling `24.23.0` marks the pin declined and prevents further automatic retries for `24.23.0`.</item>
+        </list>
+      </W6-OPS-RT-002-S2>
+    </W6-OPS-RT-002>
+    <W6-OPS-RT-003 title="Local distribution mirror URL setting validation, precedence, and digest enforcement" kind="req" key="W6-OPS-RT-003">
+      <p><W6-OPS-RT-003-RULE fact="true" status="spec/plan">`SET-ADVANCED-NODE-DIST-MIRROR-URL` (local/global, default `""`), stored in vibevm's TOML settings under `0 Settings ▸ Agents` / `0 Настройки ▸ Агенты`, overrides the download base URL for managed local JavaScript runtime archives; it is a mirror address the person configures, never an update service of vibevm's own. Non-empty mirror URLs MUST validate as `http:` or `https:` with length `&lt;= 2048`, reject embedded username/password credentials, query strings, and fragments with typed refusal reasons (too long, invalid URL, unsupported protocol, embedded credentials, or query/fragment), and strip trailing slashes. Local mirror resolution MUST check the configured setting first, then conventional environment variables (`NODEJS_ORG_MIRROR`, `NVM_NODEJS_ORG_MIRROR`), falling back to the official distribution mirror when empty. Mirror selection changes only the download source; pinned archive and executable SHA-256 checksums MUST still decide acceptance.</W6-OPS-RT-003-RULE></p>
+      <W6-OPS-RT-003-S1 title="Normalize valid HTTPS mirror URL and prioritize explicit setting over environment variable" kind="scenario" key="W6-OPS-RT-003-S1">
+        <list ordered="false">
+          <item>**WHEN** `SET-ADVANCED-NODE-DIST-MIRROR-URL` is `"https://mirror.example.test/dist///"` while `NODEJS_ORG_MIRROR` is `"https://other.example.test"`.</item>
+          <item>**THEN** Mirror resolves to `"https://mirror.example.test/dist"`, constructing the pinned archive download URL under `"https://mirror.example.test/dist/v24.22.3/"` and verifying against the pinned SHA-256 digest.</item>
+        </list>
+      </W6-OPS-RT-003-S1>
+      <W6-OPS-RT-003-S2 title="Reject mirror URLs containing credentials, query strings, unsupported schemes, or excessive length" kind="scenario" key="W6-OPS-RT-003-S2">
+        <list ordered="false">
+          <item>**WHEN** Values `"https://user:pass@mirror.example.test"`, `"https://mirror.example.test?token=1"`, `"ftp://mirror.example.test"`, and a 2049-character HTTPS URL.</item>
+          <item>**THEN** Validation rejects them with typed refusal reasons for embedded credentials, query string, unsupported protocol, and excessive length respectively.</item>
+        </list>
+      </W6-OPS-RT-003-S2>
+    </W6-OPS-RT-003>
+    <W6-OPS-RT-004 title="Linux C-library target probing and host target mapping" kind="req" key="W6-OPS-RT-004">
+      <p><W6-OPS-RT-004-RULE fact="true" status="spec/plan">On Linux hosts, managed runtime selection MUST distinguish `glibc` (extracting major/minor version from `ldd`, `getconf GNU_LIBC_VERSION`, or loader/library banners) from `musl` (`ldd` or `/lib/ld-musl-*.so.1` output) and return a typed unidentified-libc error when no probe yields recognizable evidence, mapping supported host targets across macOS (arm64, x64), Linux glibc (arm64, x64, and opt-in glibc 2.17 on x64), Linux musl (arm64, x64), and Windows (arm64, x64). Any unsupported OS or architecture combination MUST be refused with a clear error message naming the unsupported platform. vibevm does NOT ship or extract bundled runtimes from a packaged application bundle.</W6-OPS-RT-004-RULE></p>
+      <W6-OPS-RT-004-S1 title="Identify glibc version and musl hosts across ordered fallback probes" kind="scenario" key="W6-OPS-RT-004-S1">
+        <list ordered="false">
+          <item>**WHEN** Probe output is (a) `ldd (Debian GLIBC 2.36-9) 2.36`, (b) `musl libc (x86_64)`, and (c) empty output from all five probes.</item>
+          <item>**THEN** (a) Identifies glibc major 2, minor 36, (b) identifies musl with no glibc version, and (c) returns a typed unidentified host C-library error.</item>
+        </list>
+      </W6-OPS-RT-004-S1>
+      <W6-OPS-RT-004-S2 title="Map probed Linux C-library and architecture to supported target keys without packaged bundle extraction" kind="scenario" key="W6-OPS-RT-004-S2">
+        <list ordered="false">
+          <item>**WHEN** Target selection runs on (a) Linux x86_64 with `glibc` 2.36, (b) Linux aarch64 with `musl`, (c) Linux x86_64 with `glibc` 2.17 with opt-in enabled, and (d) an unsupported OS/arch combination.</item>
+          <item>**THEN** Selection resolves to the Linux x64 glibc, Linux arm64 musl, and opt-in Linux x64 glibc 2.17 targets respectively, refuses the unsupported platform with a clear error message, and never invokes a packaged-bundle runtime extraction path.</item>
+        </list>
+      </W6-OPS-RT-004-S2>
+    </W6-OPS-RT-004>
+  </W6-OPS-RT-SEC>
+  <W6-OPS-MEM-SEC title="Host process-tree CPU, memory, and pressure monitoring">
+    <p><W6-OPS-MEM-SEC-RULE fact="true" status="spec/plan">Coalesced process-tree CPU and memory snapshotting without double-counting, PID-reuse guards, cross-platform physical footprint and memory-pressure probes, and host-process memory spike diagnostics.</W6-OPS-MEM-SEC-RULE></p>
+    <W6-OPS-MEM-001 title="Coalesced process-tree CPU and memory snapshot with non-overlapping attribution and PID-reuse protection" kind="req" key="W6-OPS-MEM-001">
+      <p><W6-OPS-MEM-001-RULE fact="true" status="spec/plan">On demand or on periodic ticks, the memory monitor MUST enumerate the host process table and attribute CPU, RSS, and private memory across app buckets, browser processes, registered owner PTYs, registered agent process trees, teammate terminals/chats, and an unattributed-terminals orphan bucket using a single shared claimed-PID set so shared descendant processes are never double-counted. Concurrent snapshot requests MUST coalesce into one in-flight sweep. An empty host process table MUST reject as unavailable rather than returning synthetic zeros. Agent process subtrees MUST validate descendant start order against the parent process so recycled OS PIDs are never misattributed. The collector MUST maintain `60`-sample ring buffers for app and workspace memory history (retaining separate terminal-only vs chat-inclusive series when chats exist) and evict series untouched for more than `10` minutes (`600000` ms).</W6-OPS-MEM-001-RULE></p>
+      <W6-OPS-MEM-001-S1 title="Coalesce concurrent snapshot requests and reject empty host process table" kind="scenario" key="W6-OPS-MEM-001-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Two callers request a memory snapshot simultaneously; (b) the OS process enumeration returns 0 processes.</item>
+          <item>**THEN** (a) Both callers receive the same resolved snapshot from one sweep; (b) the request rejects as unavailable instead of returning zeroed totals.</item>
+        </list>
+      </W6-OPS-MEM-001-S1>
+      <W6-OPS-MEM-001-S2 title="Prevent double-counting shared descendants and exclude recycled PIDs failing start-order check" kind="scenario" key="W6-OPS-MEM-001-S2">
+        <list ordered="false">
+          <item>**WHEN** Owner PTY (PID 100) spawns child PID 101; a teammate registration also points to PID 101; an agent root PID 200 started at `t = 500` has a table row with `ppid = 200` whose start time is `t = 100` (recycled PID).</item>
+          <item>**THEN** PID 101 is counted once under the owner PTY and omitted from teammate totals; the recycled child with earlier start time is excluded from PID 200's agent subtree.</item>
+        </list>
+      </W6-OPS-MEM-001-S2>
+    </W6-OPS-MEM-001>
+    <W6-OPS-MEM-002 title="Cross-platform physical footprint, available-memory probes, and system memory pressure levels" kind="req" key="W6-OPS-MEM-002">
+      <p><W6-OPS-MEM-002-RULE fact="true" status="spec/plan">Host available memory MUST be read from `/proc/meminfo` (`MemAvailable`) on Linux, `/usr/bin/memory_pressure -Q` (`1000` ms timeout, `64 KiB` output cap, exponential backoff from `30000` ms to `300000` ms on timeout/signal) on macOS, and OS free memory otherwise, clamping `available = min(total, max(free, preferred))`. On macOS, per-PID physical footprint MUST prefer in-process macOS physical-footprint inspection, falling back to `/usr/bin/top -l 1 -stats pid,mem` (cached `10000` ms, `5000` ms timeout, `60000` ms retry window after failure) and finally to RSS when unavailable. System memory pressure MUST classify into no, moderate, or critical pressure using platform thresholds: Linux and Windows `1000 MiB` (moderate) / `400 MiB` (critical), with Windows taking `min(physical free memory, pagefile commit headroom)` so virtual commit exhaustion triggers pressure even with free RAM; macOS `1200 MiB` / `800 MiB` over free plus file-backed memory; unknown platforms or unreadable metrics MUST fail open to no pressure.</W6-OPS-MEM-002-RULE></p>
+      <W6-OPS-MEM-002-S1 title="Parse Linux MemAvailable and macOS memory_pressure and back off after probe timeout" kind="scenario" key="W6-OPS-MEM-002-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) Linux `/proc/meminfo` contains `MemAvailable: 4194304 kB`; (b) macOS `/usr/bin/memory_pressure -Q` prints `System-wide memory free percentage: 25%` on a `16 GiB` host, then times out on the next poll.</item>
+          <item>**THEN** (a) reports `4 GiB` sourced from `/proc/meminfo`; (b) reports `4 GiB` sourced from macOS `memory_pressure`, then backs off for `30000` ms after timeout without marking the probe permanently unsupported.</item>
+        </list>
+      </W6-OPS-MEM-002-S1>
+      <W6-OPS-MEM-002-S2 title="Classify Windows virtual commit exhaustion as critical memory pressure" kind="scenario" key="W6-OPS-MEM-002-S2">
+        <list ordered="false">
+          <item>**WHEN** Windows host reports `8 GiB` free physical RAM (`8388608 KiB`) and `300 MiB` remaining commit headroom (`307200 KiB` free of `16777216 KiB` total commit).</item>
+          <item>**THEN** Effective available memory resolves to `300 MiB`, classifying system pressure as critical (`&lt;= 400 MiB`).</item>
+        </list>
+      </W6-OPS-MEM-002-S2>
+    </W6-OPS-MEM-002>
+    <W6-OPS-MEM-003 title="Host-process memory spike capture and periodic heap heartbeat" kind="req" key="W6-OPS-MEM-003">
+      <p><W6-OPS-MEM-003-RULE fact="true" status="spec/plan">Riding the `10`-second host memory tick (arming only after a `2`-minute startup ramp of `120000` ms), the monitor MUST emit a low-rate heap-statistics heartbeat every `10` minutes (`600000` ms) to the active local trace sink and record a diagnostic memory-spike breakdown whenever the host process OS footprint increases by `&gt;= 300 MiB` within a `2`-minute short window or shows `&gt;= 300 MiB` retained growth above the post-launch session minimum and prior retained capture. Spike captures MUST be rate-limited to at most once every `60` minutes (`3600000` ms), skip sampling when tracing is inactive or a previous read has been pending for `&lt; 60000` ms, and emit strictly numeric counts and heap metrics with zero user names or file paths.</W6-OPS-MEM-003-RULE></p>
+      <W6-OPS-MEM-003-S1 title="Capture short-window 300 MiB spike and rate-limit subsequent captures for 60 minutes" kind="scenario" key="W6-OPS-MEM-003-S1">
+        <list ordered="false">
+          <item>**WHEN** After the 2-minute startup ramp, baseline OS footprint is `200 MiB`; 60 seconds later it jumps to `520 MiB`; 10 minutes later it jumps to `850 MiB`.</item>
+          <item>**THEN** The first jump emits one short-window spike breakdown record to the local trace sink; the second jump within `3600000` ms is suppressed by the capture rate limit.</item>
+        </list>
+      </W6-OPS-MEM-003-S1>
+      <W6-OPS-MEM-003-S2 title="Emit retained-growth capture on slow leak above session minimum" kind="scenario" key="W6-OPS-MEM-003-S2">
+        <list ordered="false">
+          <item>**WHEN** Post-ramp session minimum is `180 MiB`; over 30 minutes footprint climbs gradually by `20 MiB` per 2-minute window until reaching `490 MiB`.</item>
+          <item>**THEN** No short-window spike trigger fires, and at `490 MiB` (`+310 MiB` above session minimum) one retained-growth breakdown is recorded.</item>
+        </list>
+      </W6-OPS-MEM-003-S2>
+    </W6-OPS-MEM-003>
+  </W6-OPS-MEM-SEC>
+  <W6-OPS-OBS-SEC title="Local rotated redacted trace logs and bounded diagnostic bundle export">
+    <p><W6-OPS-OBS-SEC-RULE fact="true" status="spec/plan">Building on vibevm's tracing initialization, host observability provides a bounded non-blocking rotated local trace sink, slow-RPC and git span sampling, idempotent recursive secret and path redaction, and bounded local readable-before-sharing diagnostic bundle export with no remote telemetry or bundle upload.</W6-OPS-OBS-SEC-RULE></p>
+    <W6-OPS-OBS-001 title="Non-blocking rotated local trace sink, slow-RPC detection, and sampled git execution spans" kind="req" key="W6-OPS-OBS-001">
+      <p><W6-OPS-OBS-001-RULE fact="true" status="spec/plan">Extending `init_tracing`, local runtime tracing MUST write NDJSON records off the main event path in `200` ms batches into owner-only (`0o700` directory, `0o600` files) rotated log files (default `10 MiB` per file, `10` files). In-memory queues MUST cap at `1048576` characters, evicting oldest entries and inserting a dropped-record marker (distinguishing queue-full vs oversize with truncated span name and trace ID) so stalled disks never freeze the app, while crash/exit handlers flush synchronously. Tracked RPC calls MUST emit a slow-RPC diagnostic span when elapsed time exceeds `2000` ms beyond any caller-requested wait or timeout (skipping open-ended wait calls), rate-limited per `(scope, method)` to once per `15000` ms across at most `64` entries with a suppressed-repeat count. Fast git commands (`&lt; 250` ms) MUST sample within a `60`-per-`60000` ms budget across at most `512` buckets while recording argv shapes without option values. The host environment opt-out `SET-PRIVACY-DISABLE-LOCAL-TRACES` (host-scoped, default unset; values `1` or `true`; view-only on a paired phone (deferred until the phone client exists)) MUST disable local diagnostic trace files, daemon log file output, and diagnostic bundle capture when set.</W6-OPS-OBS-001-RULE></p>
+      <W6-OPS-OBS-001-S1 title="Emit slow-RPC span past requested wait, rate-limit repeats, and skip open-ended waits" kind="scenario" key="W6-OPS-OBS-001-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) A tracked listing RPC runs `2300` ms twice within `5000` ms, then runs `2300` ms again `16000` ms later; (b) an open-ended terminal-wait RPC runs `5000` ms with no timeout; (c) a call with a caller-requested `5000` ms wait finishes in `6500` ms.</item>
+          <item>**THEN** (a) first emits a slow-RPC span, second is suppressed, third emits with suppressed count `1`; (b) and (c) emit no slow-RPC span.</item>
+        </list>
+      </W6-OPS-OBS-001-S1>
+      <W6-OPS-OBS-001-S2 title="Evict oldest queued trace lines with dropped-record marker under backpressure" kind="scenario" key="W6-OPS-OBS-001-S2">
+        <list ordered="false">
+          <item>**WHEN** Disk appends stall while writers push records exceeding `1048576` characters, plus one single record larger than the per-record byte cap.</item>
+          <item>**THEN** Oldest queued records evict with a queue-full dropped-record marker so the newest records survive, and the oversize record emits an oversize dropped-record marker without crashing.</item>
+        </list>
+      </W6-OPS-OBS-001-S2>
+    </W6-OPS-OBS-001>
+    <W6-OPS-OBS-002 title="Idempotent recursive secret, credential, JWT, environment-line, and filesystem-path redaction" kind="req" key="W6-OPS-OBS-002">
+      <p><W6-OPS-OBS-002-RULE fact="true" status="spec/plan">Local trace writes and exported diagnostic bundles MUST pass every string and nested object through an idempotent recursive redactor. It MUST drop blocklisted secret and authentication attribute keys (case-insensitive environment maps, API keys, authorization and bearer headers, cookies including `set-cookie` and `proxy-authorization`, passwords, secrets, tokens, and private keys, plus machine and install identifiers in export mode), replace provider secrets with typed redaction markers (covering Anthropic, OpenAI, GitHub, AWS access and secret keys, JWTs, Slack tokens, and PEM keys), scrub `Bearer` values, URL userinfo (`https://[redacted]@...`), credential assignments, and uppercase `.env` value lines (redacting the value), and in export mode redact embedded local POSIX, macOS, Windows, UNC, WSL (`//wsl...`), `file://`, `~/`, and `%USERPROFILE%`/`%APPDATA%` paths and path-suffixed keys to a redacted-path marker.</W6-OPS-OBS-002-RULE></p>
+      <W6-OPS-OBS-002-S1 title="Redact nested credentials, provider tokens, JWTs, and .env lines idempotently" kind="scenario" key="W6-OPS-OBS-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Nested trace record with an Anthropic key (`sk-ant-testkey0123456789abcdef`), a 3-segment JWT (`eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.sig000000`), `https://alice:secret@host/repo`, `SECRET_KEY=topsecret`, and a nested `authorization` header attribute.</item>
+          <item>**THEN** First pass drops the `authorization` header attribute and replaces all secrets with typed `[redacted:*]` markers; running the redactor a second time yields byte-identical output.</item>
+        </list>
+      </W6-OPS-OBS-002-S1>
+      <W6-OPS-OBS-002-S2 title="Strip local filesystem paths and install identity keys in export mode" kind="scenario" key="W6-OPS-OBS-002-S2">
+        <list ordered="false">
+          <item>**WHEN** Export-mode redaction runs on an object containing an install identifier (`"abc"`), a repository root path (`"/home/alice/code"`), and message text mentioning `\\wsl$\Ubuntu\home\alice` and `C:\Users\alice\proj`.</item>
+          <item>**THEN** The install identifier is removed, the repository root path is redacted, and all local, WSL, and Windows paths are replaced with the redacted-path marker.</item>
+        </list>
+      </W6-OPS-OBS-002-S2>
+    </W6-OPS-OBS-002>
+    <W6-OPS-OBS-003 title="Bounded local diagnostic bundle assembly, readable-before-sharing review, and daemon-log reservation" kind="req" key="W6-OPS-OBS-003">
+      <p><W6-OPS-OBS-003-RULE fact="true" status="spec/plan">Assembling a diagnostic bundle (default `30`-minute lookback) MUST read rotated trace and daemon log files newest-first, ignore any file exceeding `50 MiB` (`52428800` bytes) and skip malformed trailing crash lines, filter records to the lookback window by end timestamp (keeping unclassifiable timestamps), re-redact every record in export mode (spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A36-host-operations-and-diagnostics.xml#W6-OPS-OBS-002), skip individual records exceeding the per-record cap without discarding smaller older records, and enforce a strict `4 MiB` (`4194304` bytes) total bundle cap while reserving a `1 MiB` (`1048576` bytes) floor for daemon logs (returning unused daemon budget to traces, and reserving up to `256 KiB` for traces when a freeze record is attached). Each bundle header MUST carry a fresh unpersisted 128-bit URL-safe random bundle submission id decoupled from machine/install identity. vibevm exports assembled diagnostic bundles locally (via `vibe agents doctor`, spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A24-projects-and-repos.xml#W4-DOC-01, or `0 Settings ▸ Agents ▸ Diagnostics` / `0 Настройки ▸ Агенты ▸ Проверка`) in a plain readable form so the person can inspect and read the ENTIRE bundle before deciding to share it, and NEVER uploads bundles to a remote telemetry service. When persistent host relay history (from the W9 relay specification) is present, bundle assembly MUST re-redact it in export mode (spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A36-host-operations-and-diagnostics.xml#W6-OPS-OBS-002) and include it as a fixed record alongside any freeze record inside the `4 MiB` total bundle cap (applying the `256 KiB` trace reservation ONLY when a freeze record is attached).</W6-OPS-OBS-003-RULE></p>
+      <W6-OPS-OBS-003-S1 title="Enforce 4 MiB total cap, 1 MiB daemon floor, 50 MiB file guard, and malformed tail tolerance" kind="scenario" key="W6-OPS-OBS-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Trace logs total `6 MiB`, daemon logs total `2 MiB`, one tampered file is `55 MiB`, and the newest trace file ends in a truncated JSON crash line.</item>
+          <item>**THEN** Tampered `55 MiB` file and malformed tail line are skipped; assembled bundle is `&lt;= 4194304` bytes and includes at least `1 MiB` of newest daemon log lines alongside newest trace lines.</item>
+        </list>
+      </W6-OPS-OBS-003-S1>
+      <W6-OPS-OBS-003-S2 title="Mint fresh random bundle submission id on each export without leaking install identity" kind="scenario" key="W6-OPS-OBS-003-S2">
+        <list ordered="false">
+          <item>**WHEN** User exports two diagnostic bundles sequentially on the same host.</item>
+          <item>**THEN** Each bundle carries a distinct 128-bit random bundle submission id and contains zero install identity fields or unredacted local paths.</item>
+        </list>
+      </W6-OPS-OBS-003-S2>
+      <W6-OPS-OBS-003-S3 title="Include redacted host relay-history record as a fixed record under the 4 MiB diagnostic bundle cap" kind="scenario" key="W6-OPS-OBS-003-S3">
+        <list ordered="false">
+          <item>**WHEN** Assemble a local diagnostic bundle on a serving host that has persisted host relay history (from the W9 relay specification) and no freeze record.</item>
+          <item>**THEN** The bundle contains the export-redacted host relay-history record right after the header within the `4 MiB` (`4194304` bytes) total cap, without triggering the `256 KiB` freeze-only trace reservation and without leaking unredacted credentials or local paths.</item>
+        </list>
+      </W6-OPS-OBS-003-S3>
+    </W6-OPS-OBS-003>
+  </W6-OPS-OBS-SEC>
+  <W6-OPS-PRF-SEC title="Actionable performance notices, cooldown ledger, and opt-out settings">
+    <p><W6-OPS-PRF-SEC-RULE fact="true" status="spec/plan">Lazy detection of low workspace disk space, excessive hidden browser tabs, and large chat history, governed by quiet-time and cooldown gating, opt-out settings in `[agents.perf_notices]`, and one-key remediation actions.</W6-OPS-PRF-SEC-RULE></p>
+    <W6-OPS-PRF-001 title="Low workspace disk-space, hidden browser tabs, and large chat-history signal probes with one-key fix" kind="req" key="W6-OPS-PRF-001">
+      <p><W6-OPS-PRF-001-RULE fact="true" status="spec/plan">Performance probes MUST run lazily only when the corresponding notice is eligible to display (neither opted out in `[agents.perf_notices]` nor in cooldown), and each surfaced notice MUST offer "One-key fix" / «Исправление одной клавишей» from the non-overlapping status strip or banner: (a) **Low disk space** stats local workspace roots cached for `10` minutes (`600000` ms) per root-set topology under a `15`-second (`15000` ms) deadline (sharing one in-flight scan across callers), triggering when free volume space is below `min(10 GiB, 0.05 * total volume bytes)` and silently skipping missing roots, unplugged volumes, or workspaces removed mid-scan; (b) **Hidden browser tabs** checks only once embedded browser tabs are active and browser idle-tab discard retention is disabled, rechecking at most every `10` minutes and counting only discardable hidden pages (honoring idle-tab discard protection rules so protected tabs are never counted), triggering at `&gt;= 10` tabs; and (c) **Large chat history** checks eligible profiles whose automatic workspace chat-deletion switch is off, triggering when stored chat history and old-chat preview reach `&gt;= 5 GiB` (`5368709120` bytes) under `10000` ms / `60000` ms timeouts and a `24`-hour re-measurement floor.</W6-OPS-PRF-001-RULE></p>
+      <W6-OPS-PRF-001-S1 title="Trigger low-disk-space notice below min(10 GiB, 5%) and skip unplugged or removed roots" kind="scenario" key="W6-OPS-PRF-001-S1">
+        <list ordered="false">
+          <item>**WHEN** (a) `500 GiB` volume has `8 GiB` free (`&lt; 10 GiB`); (b) `100 GiB` volume has `6 GiB` free (`&gt;= 5%`); (c) workspace root is on an unplugged volume or removed while scan awaits.</item>
+          <item>**THEN** (a) triggers the low-disk-space notice; (b) and (c) produce no alarm.</item>
+        </list>
+      </W6-OPS-PRF-001-S1>
+      <W6-OPS-PRF-001-S2 title="Count only discardable hidden tabs at threshold 10 and large chat history at 5 GiB" kind="scenario" key="W6-OPS-PRF-001-S2">
+        <list ordered="false">
+          <item>**WHEN** (a) 12 hidden browser tabs exist of which 3 are memory-protected; (b) 10 discardable hidden tabs exist; (c) eligible profile has `5.2 GiB` old chat history.</item>
+          <item>**THEN** (a) counts `9` and does not trigger; (b) triggers the hidden-browser-tabs notice; (c) triggers the large chat-history notice.</item>
+        </list>
+      </W6-OPS-PRF-001-S2>
+    </W6-OPS-PRF-001>
+    <W6-OPS-PRF-002 title="Quiet-time gating, per-notice cooldown ledger, and resilient in-session fallback" kind="req" key="W6-OPS-PRF-002">
+      <p><W6-OPS-PRF-002-RULE fact="true" status="spec/plan">Performance notice evaluation MUST hold off unless the active terminal is focused (or a GUI window is focused (deferred until the GUI client exists)), user presence is confirmed, at least `5000` ms have elapsed since the last keypress, and no dialog, settings page, or resource manager is open—rechecking after every async probe before showing. A persisted cooldown ledger MUST enforce: (a) a `10`-minute (`600000` ms) post-launch quiet period for non-urgent notices (bypassed by urgent low-disk-space notices); (b) a `24`-hour (`86400000` ms) global spacing between any two performance notices; (c) `24`-hour repeat and snooze intervals for urgent low-disk-space notices; (d) `7`-day (`604800000` ms) repeat and snooze intervals for hidden-browser-tabs notices; and (e) strictly one-shot delivery for the large chat-history tip. If persistent storage writes fail, the client MUST fall back to its in-session ledger so cooldowns and snoozes remain enforced without overwriting newer state with stale disk contents.</W6-OPS-PRF-002-RULE></p>
+      <W6-OPS-PRF-002-S1 title="Enforce launch quiet period, urgent bypass, 24 h global cap, 7-day snooze, and one-shot rule" kind="scenario" key="W6-OPS-PRF-002-S1">
+        <list ordered="false">
+          <item>**WHEN** At `t = 2` min post-launch, the hidden-browser-tabs and low-disk-space notices are checked; the low-disk-space notice shows and is snoozed; the hidden-browser-tabs notice is checked at `t = 12` min then after 24 h and snoozed; the large chat-history tip shows once and is checked 14 days later.</item>
+          <item>**THEN** The hidden-browser-tabs notice is suppressed at 2 min (launch quiet) and at 12 min (24 h global cap); the low-disk-space notice bypasses launch quiet and snoozes for 24 h; the hidden-browser-tabs notice snoozes for 7 days; large chat-history never repeats.</item>
+        </list>
+      </W6-OPS-PRF-002-S1>
+      <W6-OPS-PRF-002-S2 title="Preserve in-session snoozes and global cap when storage write fails" kind="scenario" key="W6-OPS-PRF-002-S2">
+        <list ordered="false">
+          <item>**WHEN** Persisting the cooldown ledger fails with a storage quota error when the low-disk-space notice is shown and snoozed.</item>
+          <item>**THEN** Subsequent checks in the same session read the in-session ledger and suppress repeats for 24 hours rather than reloading stale pre-failure storage.</item>
+        </list>
+      </W6-OPS-PRF-002-S2>
+    </W6-OPS-PRF-002>
+    <W6-OPS-PRF-003 title="Performance notice opt-out settings in [agents.perf_notices], one-key remediation, and confirmed transcript deletion" kind="req" key="W6-OPS-PRF-003">
+      <p><W6-OPS-PRF-003-RULE fact="true" status="spec/plan">Three boolean settings (all default `true`, stored in vibevm's `[agents.perf_notices]` TOML table under `0 Settings ▸ Agents ▸ Attention` / `0 Настройки ▸ Агенты ▸ Внимание`, preserving unknown future opt-out IDs across downgrades) control performance notices: `SET-NOTIFICATIONS-PERF-DISK-ALMOST-FULL`, `SET-NOTIFICATIONS-PERF-HIDDEN-BROWSER-TABS` (active when embedded browser tabs are available), and `SET-NOTIFICATIONS-PERF-LARGE-CHAT-HISTORY`. Choosing to permanently suppress a notice records the opt-out notice ID in `[agents.perf_notices]`, and enabling the suggested remediation (e.g., turning on browser idle-tab discard or workspace chat deletion) immediately cancels any pending notice for that condition. Each notice offers "One-key fix" / «Исправление одной клавишей» from the non-overlapping status strip or banner (never floating toasts): opening workspace disk-space cleanup (reusing spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A23-workspaces.xml#W4-DISK-01 and spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A23-workspaces.xml#W4-DISK-02), enabling browser idle-tab discard, or launching bounded old-transcript deletion. Deleting old transcripts MUST first ask explicit confirmation showing the transcript count and total size, naming the exact folders affected, and MUST be logged in vibevm's own log. `SET-NOTIFICATIONS-PERF-HIDDEN-BROWSER-TABS` is omitted in TUI settings until embedded browser tabs are active.</W6-OPS-PRF-003-RULE></p>
+      <W6-OPS-PRF-003-S1 title="Persist opt-out IDs while preserving unknown future IDs across downgrades" kind="scenario" key="W6-OPS-PRF-003-S1">
+        <list ordered="false">
+          <item>**WHEN** `[agents.perf_notices]` opt-out list contains an unknown future opt-out identifier (`"future-notice-id"`); user disables `SET-NOTIFICATIONS-PERF-DISK-ALMOST-FULL`, then re-enables it.</item>
+          <item>**THEN** The opt-out list adds and then removes the low-disk-space opt-out while keeping `"future-notice-id"` intact without stripping it.</item>
+        </list>
+      </W6-OPS-PRF-003-S1>
+      <W6-OPS-PRF-003-S2 title="Cancel pending notice once user enables its remediation setting" kind="scenario" key="W6-OPS-PRF-003-S2">
+        <list ordered="false">
+          <item>**WHEN** A hidden-browser-tabs probe is in flight while the user enables browser idle-tab discard retention.</item>
+          <item>**THEN** Post-await recheck sees the remediation is already enabled and suppresses the notice.</item>
+        </list>
+      </W6-OPS-PRF-003-S2>
+    </W6-OPS-PRF-003>
+  </W6-OPS-PRF-SEC>
+  <W6-OPS-SBR-SEC title="Bottom status bar indicators, usage collapse, attention pill, and resource inventory">
+    <p><W6-OPS-SBR-SEC-RULE fact="true" status="impl/work">Customizable bottom status bar segments, progressive usage collapse, canonical attention summary pill, separate CLI-update segment, and resource-usage session inventory, reusing workspace disk-space inspection (spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A23-workspaces.xml#W4-DISK-01 and spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A23-workspaces.xml#W4-DISK-02). Today, canonical attention counts drive the CLI status report and the TUI Agents tab, Inbox subtab, and Desk rail badges, while customizable bottom status-bar segments, provider usage collapse, the separate CLI-update segment, compact resource formatting, and the resource session inventory are not built.</W6-OPS-SBR-SEC-RULE></p>
+    <W6-OPS-SBR-001 title="Status bar segment visibility defaults, account-backed provider polling, and paired-client filtering" kind="req" key="W6-OPS-SBR-001">
+      <p><W6-OPS-SBR-001-RULE fact="true" status="spec/plan">A single-line bottom status bar (shown or hidden by `SET-APPEARANCE-STATUS-BAR-VISIBLE`, boolean, default `true`, global) displays configurable segments persisted in vibevm's TOML or state (`SET-APPEARANCE-STATUS-BAR-ITEMS`; no migration of retired IDs and no one-time default-on migration flags exist, agreeing with spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A17-settings.xml#W6-SET-APP-007). The default enabled segments are ONLY the attention pill plus the quota of providers that have an account configured on this host; ONLY providers with an account are polled for quota. Optional segments (resource usage, ports, SSH, and git blame) are opt-in under `0 Settings ▸ Agents ▸ Appearance` / `0 Настройки ▸ Агенты ▸ Вид`, which lists ONLY indicators that actually work on this host (omitting local-GUI-only and companion-pet segments (deferred until the GUI client exists) and plugin segments (deferred until after the MVP) in the TUI). Usage mode (`SET-APPEARANCE-STATUS-BAR-USAGE-MODE`, enum `compact` | `verbose`, default `compact`, global) and usage format configuration (`SET-APPEARANCE-STATUS-BAR-USAGE-FORMAT`) are owned by spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A17-settings.xml#W6-SET-APP-007 and used here without duplication. Paired remote hosts and paired web clients (deferred until after the MVP) MUST hide local-only segments (local plugins and keep-awake). Nested interactive elements marked exempt keep their own local menus, workspace disk-space inspection reuses spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A23-workspaces.xml#W4-DISK-01 and spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A23-workspaces.xml#W4-DISK-02, and vibevm TUI extends its existing bottom status line configured from `0 Settings ▸ Agents ▸ Appearance` / `0 Настройки ▸ Агенты ▸ Вид` or a docked ribbon menu without cursor-anchored floating popovers.</W6-OPS-SBR-001-RULE></p>
+      <W6-OPS-SBR-001-S1 title="Default to attention pill plus account-backed provider quota and poll only active accounts" kind="scenario" key="W6-OPS-SBR-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Fresh host has an account configured only for `claude` (none for `codex` or `qwen`), and user opens `0 Settings ▸ Agents ▸ Appearance` / `0 Настройки ▸ Агенты ▸ Вид`.</item>
+          <item>**THEN** Default status line enables only the attention pill and `claude` quota, polls only `claude`, leaves resource usage, ports, SSH, and git blame opt-in, "Appearance" / «Вид» lists only indicators working on this host, and no retired-ID migration or dedup runs.</item>
+        </list>
+      </W6-OPS-SBR-001-S1>
+      <W6-OPS-SBR-001-S2 title="Hide local-only segments on paired remote and web clients" kind="scenario" key="W6-OPS-SBR-001-S2">
+        <list ordered="false">
+          <item>**WHEN** Status bar renders inside a paired remote client or paired web client (deferred until after the MVP).</item>
+          <item>**THEN** Local plugin status items (deferred until after the MVP) and keep-awake (`caffeinate`) controls are omitted while cross-host attention, account-backed provider quotas, and opted-in resource indicators remain available.</item>
+        </list>
+      </W6-OPS-SBR-001-S2>
+    </W6-OPS-SBR-001>
+    <W6-OPS-SBR-002 title="Usage indicator formatting and progressive cell-width collapse preserving urgent providers" kind="req" key="W6-OPS-SBR-002">
+      <p><W6-OPS-SBR-002-RULE fact="true" status="spec/plan">Status-bar provider usage formatting (`SET-APPEARANCE-STATUS-BAR-USAGE-FORMAT`—including `compact`/`verbose` modes, custom `template`, per-provider overrides, invalid-value coercion/fallback rules, template tokens, and live preview) is defined solely by spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A17-settings.xml#W6-SET-APP-007 and applied here without redefinition. When horizontal width narrows, the usage row MUST step down through three progressive levels—level `0` (full chips), level `1` (compact chips), level `2` (tightest single-percentage chips)—measuring collapse slack in terminal character cells in the TUI (while the `8`-pixel live-countdown slack margin applies only in GUI clients (deferred until the GUI client exists)) before folding overflow chips into a `+N` summary chip. Chip folding MUST collapse non-urgent providers from the end of the roster first and collapse urgent providers only after all calm providers are folded, while workspace cleanup progress and the attention pill remain permanently outside the scrolling/collapsing region so they are never clipped.</W6-OPS-SBR-002-RULE></p>
+      <W6-OPS-SBR-002-S1 title="Apply usage format template tokens and per-provider overrides while dropping invalid persisted keys" kind="scenario" key="W6-OPS-SBR-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Under spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A17-settings.xml#W6-SET-APP-007 formatting rules, `SET-APPEARANCE-STATUS-BAR-USAGE-FORMAT` sets global template `"{provider} {5h}"` and per-provider overrides giving `"C:{5h}[ ({5h.reset})]"` for `claude`, `"bad"` for an unknown provider key, and `"   "` (blank whitespace) for `codex`.</item>
+          <item>**THEN** The unknown provider override is dropped; `claude` renders with `"C:{5h}[ ({5h.reset})]"` using the spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A17-settings.xml#W6-SET-APP-007 tokens; `codex` falls back to `"{provider} {5h}"`; when both are blank, built-in compact/verbose rendering from spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A17-settings.xml#W6-SET-APP-007 is used.</item>
+        </list>
+      </W6-OPS-SBR-002-S1>
+      <W6-OPS-SBR-002-S2 title="Collapse calm trailing provider chips into +N before folding urgent providers" kind="scenario" key="W6-OPS-SBR-002-S2">
+        <list ordered="false">
+          <item>**WHEN** Usage row has three chips `[claude (urgent), codex (calm), qwen (calm)]` and available width fits only level 2 with one chip plus `+N`.</item>
+          <item>**THEN** Layout selects level 2 and collapses `qwen` and `codex` into `+2`, keeping urgent `claude` visible.</item>
+        </list>
+      </W6-OPS-SBR-002-S2>
+    </W6-OPS-SBR-002>
+    <W6-OPS-SBR-003 title="Attention pill from canonical attention_state, separate CLI-update segment, and compact CPU/memory formatting" kind="req" key="W6-OPS-SBR-003">
+      <p><W6-OPS-SBR-003-RULE fact="true" status="impl/work">The status-line attention pill MUST count canonical core `attention_state` ONLY—deduplicating any session appearing in both resume offers and failures so it is counted once as `failed` (never re-offered for blind resume, and without a separate pending-check state)—and opening `⇧2 Inbox` / `⇧2 Входящие` (never a floating popover). The "Board" / «Доска» view projects the same canonical `attention_state` as the status-line attention pill, while custom workflow statuses remain a separate optional grouping under "View" / «Вид» (spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A23-workspaces.xml#W4-META-02, spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A23-workspaces.xml#W4-CAT-03) without overwriting `attention_state`. CLI-update notices MUST NOT increment or merge into the attention pill; they render as their own separate status-line segment, e.g. "update: `claude`" / «обновление: `claude`». The quota segment opens `⇧5 History ▸ Usage` / `⇧5 История ▸ Расход`. Compact resource formatting MUST round memory to whole `MB` below `1023.5 MB`, one decimal `GB` from `1.0 GB` to `99.9 GB`, and whole `GB` at `&gt;= 100 GB`; CPU MUST format `&lt;= 0` as `0%`, `(0, 0.5)` as `&lt;1%`, `&gt;= 0.5` as rounded whole percent, and unavailable readings as `—`; bare `~` project groups MUST display a localized home-folder label. Today, canonical attention counting computes unique waiting and unread counts for the CLI status report and the TUI Agents tab, Inbox subtab, and Desk rail, while the bottom status-line attention pill, separate CLI-update status segment, quota shortcut to history, compact CPU and memory formatting, and Board view are not built.</W6-OPS-SBR-003-RULE></p>
+      <W6-OPS-SBR-003-S1 title="Count canonical attention_state once in pill and show CLI update in its own status segment" kind="scenario" key="W6-OPS-SBR-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Host A has session `s1` in both the resume offers and the failed `attention_state`, plus an available CLI update for `claude`.</item>
+          <item>**THEN** `s1` is counted once as a failure (removed from pending resume offers) with the attention pill reporting failed (count `1`, with no separate pending-check label), while the CLI update renders separately in its own status-line segment "update: `claude`" / «обновление: `claude`» rather than inside the attention pill.</item>
+        </list>
+      </W6-OPS-SBR-003-S1>
+      <W6-OPS-SBR-003-S2 title="Format memory and CPU metrics across boundary values" kind="scenario" key="W6-OPS-SBR-003-S2">
+        <list ordered="false">
+          <item>**WHEN** Memory byte values `[1, 380 MiB, 1023.4 MiB, 1023.6 MiB, 99.96 GiB]` and CPU percents `[0, -0.2, 0.01, 0.49, 0.5, 304.1]` plus one unavailable reading.</item>
+          <item>**THEN** Memory formats as `["0 MB", "380 MB", "1023 MB", "1.0 GB", "100 GB"]` and CPU formats as `["0%", "0%", "&lt;1%", "&lt;1%", "1%", "304%", "—"]`.</item>
+        </list>
+      </W6-OPS-SBR-003-S2>
+    </W6-OPS-SBR-003>
+    <W6-OPS-SBR-004 title="Resource-usage session inventory grouping, keyboard navigation, and named confirmed termination" kind="req" key="W6-OPS-SBR-004">
+      <p><W6-OPS-SBR-004-RULE fact="true" status="spec/plan">The resource-usage view MUST group local PTYs and structured chats by workspace and project group (keeping unbound PTYs in a dedicated unbound group and disambiguating duplicate workspace names), cache daemon session inventory with invalidation on session lifecycle events, and allow keyboard (`Enter` or Space) or pointer navigation from a PTY or chat row directly to its owning workspace, tab, and exact split leaf (falling back cleanly to tab activation when a restored leaf no longer exists, and routing paired remote chat rows strictly to their sampled runtime host without cross-host misrouting). In the TUI every window is a client of one daemon, so no terminal is held by another window (spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A14-runtime.xml#W2-LCK-003); on a GUI client (deferred until the GUI client exists), PTY sessions held by another window MUST be marked read-only in the resource-usage inventory with their reason shown and MUST omit the End action rather than rendering a disabled control. Terminating an endable PTY or workspace group from the resource view MUST require confirmation when running work is detected (consistent with spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A16-pane-interaction.xml#W2-PANE-12 close guard); group termination MUST explicitly name the running agents and shells in the confirmation prompt and MUST default the focused choice to "Cancel" / «Отмена». vibevm TUI hosts the resource-usage inventory in a docked pane or page rather than a floating status-bar popover.</W6-OPS-SBR-004-RULE></p>
+      <W6-OPS-SBR-004-S1 title="Navigate from resource row to exact split leaf or fall back to owning tab when leaf is gone" kind="scenario" key="W6-OPS-SBR-004-S1">
+        <list ordered="false">
+          <item>**WHEN** User presses `Enter` on a PTY row bound to tab `"t1"` and pane `"t1:leaf-a"` when (a) `leaf-a` exists in `t1`'s layout, and (b) `leaf-a` was closed leaving `leaf-b`.</item>
+          <item>**THEN** (a) Activates workspace, switches view, and focuses `leaf-a` with scroll-to-bottom; (b) activates `t1` with no specific leaf focused without error.</item>
+        </list>
+      </W6-OPS-SBR-004-S1>
+      <W6-OPS-SBR-004-S2 title="Group unbound PTYs separately and disambiguate duplicate workspace names" kind="scenario" key="W6-OPS-SBR-004-S2">
+        <list ordered="false">
+          <item>**WHEN** Inventory lists one unbound PTY owned by this daemon, two PTYs in identically named `main` worktrees belonging to different repositories, and on a GUI client (deferred until the GUI client exists) one PTY held by another window.</item>
+          <item>**THEN** In the TUI every window shares one daemon so no terminal is held by another window; the unbound PTY appears in the unbound group and remains endable, the two `main` workspace groups receive qualified labels distinguishing their parent repositories, and on a GUI client (deferred until the GUI client exists) the another-window PTY row shows its read-only reason and omits the End action with no disabled control.</item>
+        </list>
+      </W6-OPS-SBR-004-S2>
+    </W6-OPS-SBR-004>
+  </W6-OPS-SBR-SEC>
+</spec>
