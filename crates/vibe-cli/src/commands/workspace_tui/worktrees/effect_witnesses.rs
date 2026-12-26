@@ -120,7 +120,7 @@ fn sort_by() {
 // effect-witness: SET-WORKSPACES-GROUP-BY
 fn group_by() {
     assert_eq!(card("group_by='none'"), "Title");
-    assert_eq!(card("group_by='project'"), "repo · Title");
+    assert_eq!(card("group_by='project'"), "Title · repo");
 }
 
 #[test]

@@ -148,7 +148,7 @@ impl Sidebar {
         }
         match self.group {
             Group::PrStatus => prefix.push_str(&format!("{} · ", self.pr(n))),
-            Group::Project => prefix.push_str(&format!("{} · ", self.project(n))),
+            Group::Project => (),
             Group::Host => prefix.push_str("local · "),
             Group::Attention | Group::Status => (),
             Group::None => (),
@@ -159,11 +159,11 @@ impl Sidebar {
                 serde_json::json!({"title":title,"branch":n.branch,"project":self.project(n)}),
             )
         });
-        super::super::agents_bridge::display_text(
-            &(prefix + custom.as_deref().unwrap_or(&title)),
-            false,
-            l,
-        )
+        prefix.push_str(custom.as_deref().unwrap_or(&title));
+        if self.group == Group::Project {
+            prefix.push_str(&format!(" · {}", self.project(n)));
+        }
+        super::super::agents_bridge::display_text(&prefix, false, l)
     }
     fn task(&self, n: &inventory::Node) -> Option<&str> {
         n.key
