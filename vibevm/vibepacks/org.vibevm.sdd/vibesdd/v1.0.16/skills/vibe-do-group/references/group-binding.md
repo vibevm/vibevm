@@ -5,6 +5,8 @@ Resolve `flow:org.vibevm.sdd/bounded@1.0.16` in the consumer's `vibe.lock`. Matc
 ```text
 rules/do-group.md
 rules/do-group.templates.md
+rules/do-group-topology.md
+rules/do-group-flow.md
 rules/routing/DRIVER-CONTRACT.md
 ```
 
@@ -12,7 +14,7 @@ For `routing=<driver-id>`, resolve the selected driver under the contract: an ex
 
 ## Entry Point A — new cross-repo wave
 
-1. Identify the hub and all participants (N >= 2; support N >= 3 directly). Bind each repo, branch, revision, role, dialect and boundary to the same wave. Audit each checkout read-only. Collect conflicting expectations from every member into a single list for the hub owner.
+1. Identify the hub and all participants (N >= 2; support N >= 3 directly). On direct pairing, resolve the hub and choose `pair` or `star`; for the owner's own network, map it and check the invariants. Show the link table with the roster. Bind each repo, branch, revision, role, dialect and boundary to the same wave. Audit each checkout read-only. Collect conflicting expectations from every member into a single list for the hub owner.
 2. At the unified product gate, obtain decisions and freeze the shared `CONTRACT.md` revision. In Mode 2 each native member runs `vibe change new`, records intent and acceptance, and pins its local delta (`vibe change op add-doc` for a new document, then `vibe change op add` for its first unit, each with `--pin`). A foreign member uses its own dialect. Bind every member's change identity and revision to the frozen contract.
 3. Follow the locked protocol for packet review, member implementation, compatibility vectors and the joint end-to-end witness. Retain the tested revisions and outcomes for every participating boundary, not just the hub.
 
