@@ -58,22 +58,17 @@ pub(crate) fn update(
     )?;
     Ok(root)
 }
-fn put_apps(root: &mut Table, apps: &BTreeMap<String, bool>) -> io::Result<()> {
-    // The native string list represents hides only; explicit exceptions to
-    // built-in hides (e.g. password managers) must also survive a restart.
-    let names = |hide| {
-        Toml::Array(
-            apps.iter()
-                .filter(|(_, v)| **v == hide)
-                .map(|(name, _)| Toml::from(name.clone()))
-                .collect(),
-        )
-    };
-    section(section(root, "agents")?, "browser")?.insert("hidden_apps".into(), names(true));
-    section(section(root, "vibe")?, "computer")?.insert("visible_apps".into(), names(false));
-    Ok(())
+const EXCEPTIONS: &str = "browser.visible-apps.json";
+fn put_apps(dir: &Path, root: &mut Table, apps: &BTreeMap<String, bool>) -> io::Result<()> {
+    let (hidden, visible): (Vec<_>, Vec<_>) = apps.keys().partition(|k| apps[*k]);
+    section(section(root, "agents")?, "browser")?.insert(
+        "hidden_apps".into(),
+        Toml::Array(hidden.into_iter().cloned().map(Toml::from).collect()),
+    );
+    // Exceptions to built-in hides are private browser state, not host settings.
+    store(dir, EXCEPTIONS, &serde_json::to_vec(&visible)?)
 }
-fn migrate(root: &mut Table, legacy: Table) -> io::Result<()> {
+fn migrate(dir: &Path, root: &mut Table, legacy: Table) -> io::Result<()> {
     let Some(agents) = legacy.get("agents") else {
         return Ok(());
     };
@@ -89,7 +84,11 @@ fn migrate(root: &mut Table, legacy: Table) -> io::Result<()> {
     if !browser.contains_key("hidden_apps")
         && let Some(apps) = agents.get("computer").and_then(|v| v.get("hidden_apps"))
     {
-        put_apps(root, &apps.clone().try_into().map_err(io::Error::other)?)?;
+        put_apps(
+            dir,
+            root,
+            &apps.clone().try_into().map_err(io::Error::other)?,
+        )?;
     }
     Ok(())
 }
@@ -97,7 +96,7 @@ pub(super) fn settings(dir: &Path, path: &Path) -> io::Result<Settings> {
     let old = dir.join("browser.toml");
     let root = if old.try_exists()? {
         let legacy = load(&old)?;
-        let root = update(path, |root| migrate(root, legacy))?;
+        let root = update(path, |root| migrate(dir, root, legacy))?;
         fs::remove_file(old)?;
         root
     } else {
@@ -111,27 +110,29 @@ pub(super) fn settings(dir: &Path, path: &Path) -> io::Result<Settings> {
         None => Ok(default),
     };
     let mut hidden_apps = BTreeMap::new();
-    for (hide, list) in [
-        (
-            false,
-            root.get("vibe")
-                .and_then(|v| v.get("computer"))
-                .and_then(|v| v.get("visible_apps")),
-        ),
-        (true, browser.and_then(|v| v.get("hidden_apps"))),
-    ] {
-        if let Some(list) = list {
-            let names: Vec<String> = list.clone().try_into().map_err(io::Error::other)?;
-            hidden_apps.extend(names.into_iter().map(|name| (name, hide)));
+    match fs::read(dir.join(EXCEPTIONS)) {
+        Ok(data) => {
+            let names: Vec<String> = serde_json::from_slice(&data)?;
+            hidden_apps.extend(names.into_iter().map(|name| (name, false)));
         }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+        Err(e) => return Err(e),
     }
-    Ok(Settings {
-        agents_enabled: flag("agent_browser_use", true)?,
-        computer_enabled: flag("computer_use", false)?,
+    if let Some(list) = browser.and_then(|b| b.get("hidden_apps")) {
+        let names: Vec<String> = list.clone().try_into().map_err(io::Error::other)?;
+        hidden_apps.extend(names.into_iter().map(|name| (name, true)));
+    }
+    let mut settings = Settings {
         hidden_apps,
-    })
+        ..Default::default()
+    };
+    settings.apply_preferences(&serde_json::json!({"browser":{
+        "agent_browser_use":flag("agent_browser_use",true)?,
+        "computer_use":flag("computer_use",false)?,
+    }}));
+    Ok(settings)
 }
-pub(super) fn save(path: &Path, old: &Settings, new: &Settings) -> io::Result<()> {
+pub(super) fn save(dir: &Path, path: &Path, old: &Settings, new: &Settings) -> io::Result<()> {
     update(path, |root| {
         let browser = section(section(root, "agents")?, "browser")?;
         if old.agents_enabled != new.agents_enabled {
@@ -141,7 +142,7 @@ pub(super) fn save(path: &Path, old: &Settings, new: &Settings) -> io::Result<()
             browser.insert("computer_use".into(), new.computer_enabled.into());
         }
         if old.hidden_apps != new.hidden_apps {
-            put_apps(root, &new.hidden_apps)?;
+            put_apps(dir, root, &new.hidden_apps)?;
         }
         Ok(())
     })?;
@@ -192,4 +193,18 @@ fn browser_host_gate() {
         .unwrap();
         assert_eq!(allowed, enabled);
     }
+}
+
+#[test]
+fn explicit_visibility_stays_in_session_state() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let path = dir.join("settings.toml");
+    let old = settings(dir, &path).unwrap();
+    let mut new = old.clone();
+    new.hidden_apps.insert("shown".into(), false);
+    new.hidden_apps.insert("hidden".into(), true);
+    save(dir, &path, &old, &new).unwrap();
+    assert!(load(&path).unwrap().get("vibe").is_none());
+    assert_eq!(settings(dir, &path).unwrap().hidden_apps, new.hidden_apps);
 }

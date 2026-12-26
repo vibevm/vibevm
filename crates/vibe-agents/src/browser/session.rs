@@ -25,6 +25,9 @@ impl Settings {
         if let Some(on) = prefs["browser"]["agent_browser_use"].as_bool() {
             self.agents_enabled = on;
         }
+        if let Some(on) = prefs["browser"]["computer_use"].as_bool() {
+            self.computer_enabled = on;
+        }
     }
     pub fn desktop(&self) -> Result<Policy, crate::desktop_auto::Error> {
         let mut policy = Policy::default();
@@ -208,7 +211,7 @@ pub fn transaction_at<T>(
     }
     store(dir, "browser.sessions", &serde_json::to_vec(&trees)?)?;
     if original != policy {
-        policy::save(path, &original, &policy)?;
+        policy::save(dir, path, &original, &policy)?;
     }
     Ok(result)
 }
