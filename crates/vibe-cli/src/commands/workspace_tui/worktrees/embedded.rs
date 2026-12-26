@@ -61,17 +61,7 @@ impl WorkspaceApp {
             // Enrich the display snapshot only, never the clean-leaf removal probe.
             let w = &mut self.worktrees;
             if let Some(report) = w.preview_cache.as_mut().and_then(|c| c.report.as_mut()) {
-                let lines = w.sidebar.preview_lines(report, self.lang);
-                if !lines.is_empty() {
-                    let mut summary = report.diffstat_summary.take().unwrap_or_default();
-                    for line in lines {
-                        if !summary.is_empty() {
-                            summary.push('\n')
-                        }
-                        summary.push_str(&repos::safe_text(&line));
-                    }
-                    report.diffstat_summary = Some(summary);
-                }
+                w.sidebar.enrich_snapshot(report, self.lang);
             }
         }
     }

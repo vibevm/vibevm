@@ -123,11 +123,24 @@ impl Sidebar {
 
 impl Sidebar {
     /// Supplemental display only: comparison preferences must never alter removal evidence.
-    pub(in crate::commands::workspace_tui::worktrees) fn preview_lines(
+    pub(in crate::commands::workspace_tui::worktrees) fn enrich_snapshot(
         &self,
-        p: &vibe_wt::PlaceQuickPreview,
+        report: &mut vibe_wt::PlaceQuickPreview,
         l: UiLang,
-    ) -> Vec<String> {
+    ) {
+        let details = self.supplemental_details(report, l);
+        if details.is_empty() {
+            return;
+        }
+        let summary = report.diffstat_summary.get_or_insert_with(String::new);
+        for item in details {
+            if !summary.is_empty() {
+                summary.push('\n')
+            }
+            summary.push_str(&repos::safe_text(&item));
+        }
+    }
+    fn supplemental_details(&self, p: &vibe_wt::PlaceQuickPreview, l: UiLang) -> Vec<String> {
         let mut lines = vec![];
         let path = &p.worktree_path;
         let Ok(repo) = vibe_wt::RepoContext::discover(path) else {
