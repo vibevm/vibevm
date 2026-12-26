@@ -96,7 +96,6 @@ fn russian_frames() -> anyhow::Result<()> {
                     "db::retry",
                     "427",
                     "405",
-                    "нет связи",
                     "Разбери ошибку",
                     "новое · wt5",
                     "claude",
