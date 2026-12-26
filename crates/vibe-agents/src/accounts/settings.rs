@@ -13,7 +13,7 @@ pub fn reset_decision(settings: &Value, request: &Value, remaining: u32, ru: boo
         true,
         request["kinds"].as_u64().unwrap_or(1) as usize,
         remaining,
-        request[key].as_bool().unwrap_or(settings[key] == true),
+        settings[key].as_bool().unwrap_or(request[key] == true),
         request["confirmed"] == true,
         ru,
     )

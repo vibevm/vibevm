@@ -270,6 +270,15 @@ fn bridge_work_roundtrip() {
         )
         .unwrap();
     }
+    for (skip, decision) in [(false, "confirm"), (true, "spend")] {
+        std::fs::write(
+            &settings,
+            format!("agents.accounts.skip_claude_reset_confirm={skip}"),
+        )
+        .unwrap();
+        let reset=b.dispatch(serde_json::from_value(json!({"id":"reset","authToken":"owner","method":"accounts.reset_grant","params":{"request":format!("reset-{skip}"),"remaining":1}})).unwrap());
+        assert_eq!(reset["result"]["decision"], decision, "{reset}");
+    }
     let mut call = |method: &str, mut params: Value| {
         params["request"] = json!(method);
         let result = b.dispatch(
