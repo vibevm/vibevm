@@ -15,19 +15,19 @@ fn agent() -> Agent {
 fn dev_addresses() {
     for (input, url) in [
         ("my_service:3000/path", "http://my_service:3000/path"),
+        ("my_app.local:3000", "http://my_app.local:3000/"),
+        ("my_app.local/x", "https://my_app.local/x"),
+        (
+            "example@my-app.local:443/x?y=z#h",
+            "https://example@my-app.local/x?y=z#h",
+        ),
         ("localhost:443", "https://localhost"),
         ("[::1]:8080", "http://[::1]:8080"),
         ("intranet/path", "https://intranet/path"),
     ] {
         assert_eq!(normalize(input, true).unwrap(), url)
     }
-    for invalid in [
-        "",
-        "javascript:alert(1)",
-        "file:///etc",
-        "my_app.local/x",
-        "-bad.example",
-    ] {
+    for invalid in ["", "javascript:alert(1)", "file:///etc", "-bad.example"] {
         assert!(normalize(invalid, true).is_err())
     }
     assert!(normalize("my_service:3000", false).is_err());
@@ -117,8 +117,8 @@ fn connected() -> Gate {
             agent(),
             "wt",
             "p",
-            "https://example.com?token=private",
-            "title?token=private",
+            "https://example.com?x=1&token=private&y=2#frag",
+            "title?token=private&z=3#end",
         )
         .unwrap();
     let (host, token) = url[5..].split_once('/').unwrap();
@@ -141,6 +141,25 @@ fn connected() -> Gate {
         panic!()
     };
     assert!(!v.to_string().contains("private"));
+    assert_eq!(
+        v[0]["url"],
+        "https://example.com?x=1&token=[redacted]&y=2#frag"
+    );
+    assert_eq!(v[0]["title"], "title?token=[redacted]&z=3#end");
+    let local = host.replace("127.0.0.1", "localhost");
+    for (h, allowed) in [
+        (local.as_str(), true),
+        ("localhost:0", false),
+        ("other", false),
+    ] {
+        assert_eq!(
+            matches!(
+                p.request(&[("Host", h)], &format!("{path}/json"), false, true),
+                Http::Json(_)
+            ),
+            allowed
+        );
+    }
     g
 }
 #[test]
@@ -240,7 +259,28 @@ fn computer_policy() {
     assert_eq!(p.discover(|| panic!()), Err(Error::Disabled));
     p.interactive_enable(true);
     assert!(p.blocked("/usr/bin/firefox"));
-    assert!(p.configure_hidden("Keychain Access", false, true).is_err());
+    for app in [
+        "1Password",
+        "Bitwarden",
+        "Dashlane",
+        "LastPass",
+        "NordPass",
+        "Proton Pass",
+        "KeePassXC",
+        "Keeper",
+        "Enpass",
+        "Apple Passwords",
+        "Keychain Access",
+        "Windows Credential Manager",
+        "GNOME Passwords and Keys",
+        "KWallet",
+    ] {
+        assert!(p.blocked(app));
+        assert!(p.configure_hidden(app, false, false).is_err());
+        p.configure_hidden(app, false, true).unwrap();
+        assert!(!p.blocked(app));
+    }
+    assert!(p.configure_hidden("Keychain prompt", false, true).is_err());
     let r = Request {
         agent: "a",
         app: "editor",
@@ -288,14 +328,25 @@ fn loopback_discovery_and_screened_websocket() {
     let mut gate = Gate::default();
     gate.enable(true);
     let endpoint = gate
-        .issue(agent(), "wt", "p", "http://example.test?private", "Page")
+        .issue(
+            agent(),
+            "wt",
+            "p",
+            "http://example.test?keep&token=private#section",
+            "Page",
+        )
         .unwrap();
     let (host, token) = endpoint[5..].split_once("/").unwrap();
+    let localhost = host.replace("127.0.0.1", "localhost");
     let connect = |path: &str, headers: &str| {
         let mut s = TcpStream::connect(host).unwrap();
         s.set_read_timeout(Some(std::time::Duration::from_secs(3)))
             .unwrap();
-        write!(s, "GET {path} HTTP/1.1\r\nHost: {host}\r\n{headers}\r\n").unwrap();
+        write!(
+            s,
+            "GET {path} HTTP/1.1\r\nHost: {localhost}\r\n{headers}\r\n"
+        )
+        .unwrap();
         s
     };
     let auth = format!("Authorization: Bearer {token}\r\n");
@@ -319,6 +370,10 @@ fn loopback_discovery_and_screened_websocket() {
                 serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
             assert_eq!(targets.as_array().unwrap().len(), 1);
             assert_eq!(targets[0]["type"], "page");
+            assert_eq!(
+                targets[0]["url"],
+                "http://example.test?keep&token=[redacted]#section"
+            );
         }
     }
     let mut s = connect(
@@ -359,4 +414,13 @@ fn loopback_discovery_and_screened_websocket() {
     }
     gate.enable(false);
     assert_eq!(s.read(&mut [0]).unwrap(), 0);
+}
+
+#[test]
+fn forwarded_targets_and_har_headers_are_scrubbed() {
+    let row = json!({"targetInfo":{"url":"https://example.test/?x=1&token=private#frag","title":"page?token=private"},"headers":[{"name":"Cookie","value":"private"},{"name":"Accept","value":"text/plain"}]});
+    let wire = String::from_utf8(event(row).unwrap()).unwrap();
+    assert!(!wire.contains("private"));
+    assert!(wire.contains("x=1&token=[redacted]#frag"));
+    assert!(wire.contains("text/plain"));
 }

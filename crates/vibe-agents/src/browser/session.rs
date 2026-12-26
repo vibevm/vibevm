@@ -14,7 +14,7 @@ use std::{
     path::Path,
 };
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Settings {
     pub agents_enabled: bool,
     pub computer_enabled: bool,
@@ -45,18 +45,63 @@ pub struct Page {
     pub network: Vec<Value>,
 }
 #[derive(Default, Serialize, Deserialize)]
-struct Local {
-    settings: Settings,
-    trees: BTreeMap<String, Session>,
+#[serde(default)]
+struct Browser {
+    agents_enabled: bool,
+}
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Computer {
+    agents_enabled: bool,
+    hidden_apps: BTreeMap<String, bool>,
+}
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Agents {
+    browser: Browser,
+    computer: Computer,
+}
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Config {
+    agents: Agents,
 }
 
-pub fn read(dir: &Path, tree: &str) -> io::Result<Session> {
-    let mut local: Local = match fs::read(dir.join("browser.json")) {
-        Ok(bytes) => serde_json::from_slice(&bytes)?,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Local::default(),
+fn settings(dir: &Path) -> io::Result<Settings> {
+    let config: Config = match fs::read_to_string(dir.join("browser.toml")) {
+        Ok(text) => toml::from_str(&text).map_err(io::Error::other)?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Config::default(),
         Err(e) => return Err(e),
     };
-    Ok(local.trees.remove(tree).unwrap_or_default())
+    Ok(Settings {
+        agents_enabled: config.agents.browser.agents_enabled,
+        computer_enabled: config.agents.computer.agents_enabled,
+        hidden_apps: config.agents.computer.hidden_apps,
+    })
+}
+fn sessions(dir: &Path) -> io::Result<BTreeMap<String, Session>> {
+    match fs::read(dir.join("browser.sessions")) {
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Default::default()),
+        Err(e) => Err(e),
+    }
+}
+pub fn read(dir: &Path, tree: &str) -> io::Result<Session> {
+    let mut session = sessions(dir)?.remove(tree).unwrap_or_default();
+    session.gate.enable(settings(dir)?.agents_enabled);
+    for page in session.pages.values_mut() {
+        for row in &mut page.network {
+            super::gate::redact(row);
+        }
+    }
+    Ok(session)
+}
+fn store(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    tmp.write_all(bytes)?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(dir.join(name))?;
+    Ok(())
 }
 pub fn transaction<T>(
     dir: &Path,
@@ -73,18 +118,15 @@ pub fn transaction<T>(
     }
     let lock = options.open(dir.join("browser.lock"))?;
     lock.lock()?;
-    let path = dir.join("browser.json");
-    let mut local: Local = match fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice(&bytes)?,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Local::default(),
-        Err(e) => return Err(e),
-    };
-    let session = local.trees.entry(tree.into()).or_default();
-    session.gate.enable(local.settings.agents_enabled);
-    let result = apply(&mut local.settings, session);
-    for session in local.trees.values_mut() {
-        session.gate.enable(local.settings.agents_enabled);
-        if !local.settings.agents_enabled {
+    let mut trees = sessions(dir)?;
+    let mut policy = settings(dir)?;
+    let original = policy.clone();
+    let session = trees.entry(tree.into()).or_default();
+    session.gate.enable(policy.agents_enabled);
+    let result = apply(&mut policy, session);
+    for session in trees.values_mut() {
+        session.gate.enable(policy.agents_enabled);
+        if !policy.agents_enabled {
             session.controlling = None;
             session.pending = None;
         }
@@ -99,22 +141,33 @@ pub fn transaction<T>(
                 .ok()
                 .and_then(|v| v["nodes"].as_array().cloned())
                 .unwrap_or_default();
-            for row in page.network.iter_mut().chain(&mut page.console) {
+            for row in &mut page.console {
                 super::gate::redact(row);
             }
         }
     }
-    let tmp = dir.join(format!("browser.{}.tmp", std::process::id()));
-    let mut out = options.create_new(true).open(&tmp)?;
-    let write = || -> io::Result<()> {
-        out.write_all(&serde_json::to_vec(&local)?)?;
-        out.sync_all()?;
-        drop(out);
-        fs::rename(&tmp, path)
-    };
-    if let Err(e) = write() {
-        let _ = fs::remove_file(tmp);
-        return Err(e);
+    // Store private runtime data separately; only the admitted Secrets path
+    // may return original network headers. Never persist the gate switch here.
+    store(dir, "browser.sessions", &serde_json::to_vec(&trees)?)?;
+    if original != policy {
+        let config = Config {
+            agents: Agents {
+                browser: Browser {
+                    agents_enabled: policy.agents_enabled,
+                },
+                computer: Computer {
+                    agents_enabled: policy.computer_enabled,
+                    hidden_apps: policy.hidden_apps,
+                },
+            },
+        };
+        store(
+            dir,
+            "browser.toml",
+            toml::to_string(&config)
+                .map_err(io::Error::other)?
+                .as_bytes(),
+        )?;
     }
     Ok(result)
 }

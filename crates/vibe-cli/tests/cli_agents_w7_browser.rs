@@ -68,7 +68,7 @@ fn policy_requires_interactive_consent() {
     }
     assert_eq!(
         call(root, &["network", "--include-headers"], false)["code"],
-        "browser_disabled"
+        "browser_tab_not_found"
     );
     assert_eq!(
         call(root, &["open", "file:///etc/passwd"], false)["code"],
@@ -89,4 +89,33 @@ fn invalid_session_cannot_claim_viewer() {
     assert!(!out.status.success());
     assert!(!String::from_utf8_lossy(&out.stdout).contains("dummy-secret"));
     assert!(!String::from_utf8_lossy(&out.stderr).contains("dummy-secret"));
+}
+
+#[test]
+fn viewer_headers_and_toml_policy() {
+    use vibe_agents::browser::session;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let state = root.join("state");
+    let opened = call(root, &["open", "my_app.local:3000"], true);
+    assert_eq!(opened["url"], "https://my_app.local:3000/");
+    let url = "https://me@my_app.local/x?a=1#frag";
+    assert_eq!(call(root, &["navigate", url], true)["url"], url);
+    let tree = root.canonicalize().unwrap();
+    session::transaction(&state,tree.to_str().unwrap(),|settings,s|{
+ settings.computer_enabled=true;settings.hidden_apps.insert("1Password".into(),false);
+ s.pages.get_mut(&1).unwrap().network.push(serde_json::json!({"headers":{"Cookie":"private","Authorization":"secret","Accept":"text/html"}}));
+ }).unwrap();
+    let policy = call(root, &["policy", "--check-app", "1Password"], true);
+    assert_eq!(policy["blocked"], false);
+    assert_eq!(policy["computer_enabled"], true);
+    let text = std::fs::read_to_string(state.join("browser.toml")).unwrap();
+    assert!(text.contains("[agents.browser]") && text.contains("[agents.computer]"));
+    assert!(!state.join("browser.json").exists());
+    let logs = call(root, &["network"], true);
+    assert_eq!(logs["entries"][0]["headers"]["Accept"], "text/html");
+    assert_eq!(logs["entries"][0]["headers"]["Authorization"], "[redacted]");
+    let full = call(root, &["network", "--include-headers"], true);
+    assert_eq!(full["entries"][0]["headers"]["Cookie"], "private");
+    assert_eq!(call(root, &["network"], true), logs);
 }

@@ -145,12 +145,8 @@ fn execute(
         s.controlling = agent.cloned();
     }
     let current = s.tabs.current();
-    let url = |input: String| -> Result<String, Error> {
-        if input.contains('@') || input.contains(['?', '#']) {
-            return Err(Error::InvalidAddress);
-        }
-        vibe_agents::browser::normalize(&input, false)
-    };
+    let url =
+        |input: String| -> Result<String, Error> { vibe_agents::browser::normalize(&input, false) };
     match cmd {
         Tabs => {
             return Ok(
@@ -191,7 +187,15 @@ fn execute(
         Console { .. } | Network { .. } => {
             let mut result =
                 json!({"id":id,"entries":if kind=="console"{&page.console}else{&page.network}});
-            redact(&mut result);
+            if !matches!(
+                cmd,
+                Network {
+                    include_headers: true,
+                    ..
+                }
+            ) {
+                redact(&mut result);
+            }
             Ok(result)
         }
         Devtools { .. } => {

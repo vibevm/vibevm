@@ -123,8 +123,13 @@ impl Gate {
 fn version() -> Value {
     json!({"Browser":"Chromium","Protocol-Version":"1.3","protocolVersion":"1.3","product":"Chromium"})
 }
-fn clean(s: &str) -> &str {
-    s.split(['?', '#']).next().unwrap_or_default()
+pub(super) fn clean(s: &str) -> String {
+    static TOKEN: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)([?&]token=)[^&#\s]*").unwrap());
+    TOKEN.replace_all(s, "${1}[redacted]").into_owned()
+}
+fn valid_host(host: &str, addr: std::net::SocketAddr) -> bool {
+    host == addr.to_string() || host == format!("localhost:{}", addr.port())
 }
 impl Proxy {
     /// Verify the *client* socket owner, not the accepted socket's owner.
@@ -175,7 +180,7 @@ impl Proxy {
                 .iter()
                 .any(|(k, _)| k.eq_ignore_ascii_case("origin"))
             || hosts.len() != 1
-            || hosts[0] != addr.to_string()
+            || !valid_host(hosts[0], addr)
         {
             return Http::Forbidden;
         }
@@ -261,7 +266,7 @@ fn screen(cmd: &mut Value, depth: u8) -> Result<(Class, String), Error> {
                 let (scheme, rest) = url.split_once("://").ok_or(Error::Denied)?;
                 p[field] = format!(
                     "{scheme}://{}",
-                    clean(rest).split('/').next().unwrap_or_default()
+                    rest.split(['/', '?', '#']).next().unwrap_or_default()
                 )
                 .into()
             }

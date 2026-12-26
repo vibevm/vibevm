@@ -30,6 +30,7 @@ pub enum Approval {
 struct Grant(String, String, Class, String, Option<u64>);
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Gate {
+    #[serde(skip)]
     enabled: bool,
     #[serde(default)]
     grants: HashSet<Grant>,
@@ -81,11 +82,7 @@ impl Gate {
         answer: Option<Approval>,
     ) -> Result<(), Error> {
         let Caller::Automation(a) = caller else {
-            return if class == Class::Secrets && !self.enabled {
-                Err(Error::Disabled)
-            } else {
-                Ok(())
-            };
+            return Ok(());
         };
         self.history.push((a.name.clone(), kind.into(), class));
         if !self.enabled {
@@ -181,20 +178,31 @@ pub fn confined(
     }
     Ok(resolved)
 }
+fn sensitive(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "cookie"
+            | "set-cookie"
+            | "authorization"
+            | "proxy-authorization"
+            | "headerstext"
+            | "requestheaderstext"
+    )
+}
 pub fn redact(headers: &mut serde_json::Value) {
     match headers {
         serde_json::Value::Object(o) => {
+            let secret_pair = o
+                .get("name")
+                .and_then(|v| v.as_str())
+                .is_some_and(sensitive);
             for (k, v) in o {
-                if matches!(
-                    k.to_ascii_lowercase().as_str(),
-                    "cookie"
-                        | "set-cookie"
-                        | "authorization"
-                        | "proxy-authorization"
-                        | "headerstext"
-                        | "requestheaderstext"
-                ) {
+                if sensitive(k) || secret_pair && k == "value" {
                     *v = "[redacted]".into()
+                } else if matches!(k.as_str(), "url" | "title")
+                    && let Some(s) = v.as_str()
+                {
+                    *v = super::cdp::clean(s).into();
                 } else {
                     redact(v)
                 }

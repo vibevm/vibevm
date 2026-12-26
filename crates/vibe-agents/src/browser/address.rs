@@ -104,7 +104,7 @@ pub fn normalize(input: &str, typed: bool) -> Result<String, Error> {
         {
             return Err(InvalidAddress);
         }
-        let underscore = typed && scheme.is_none() && port.is_some() && (single || local);
+        let underscore = local || (typed || scheme.is_some()) && port.is_some() && single;
         for label in host.split('.') {
             if label.is_empty()
                 || label.len() > 63
@@ -120,7 +120,8 @@ pub fn normalize(input: &str, typed: bool) -> Result<String, Error> {
         if typed && scheme.is_none() && single && !local && port.is_none() && end == rest.len() {
             return Ok(search(input));
         }
-        local || loopback || single && port.is_some()
+        (local || loopback || single && port.is_some())
+            && (!host.contains('_') || typed && port.is_some())
     };
     let scheme = scheme.unwrap_or(if dev && port != Some(443) {
         "http"
@@ -131,5 +132,10 @@ pub fn normalize(input: &str, typed: bool) -> Result<String, Error> {
         ("http", Some(80)) | ("https", Some(443)) | (_, None) => String::new(),
         (_, Some(p)) => format!(":{p}"),
     };
-    Ok(format!("{scheme}://{user}{host}{p}{}", &rest[end..]))
+    let suffix = if host.contains('_') && end == rest.len() {
+        "/"
+    } else {
+        &rest[end..]
+    };
+    Ok(format!("{scheme}://{user}{host}{p}{suffix}"))
 }

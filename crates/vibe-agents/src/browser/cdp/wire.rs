@@ -123,7 +123,7 @@ impl Gate {
             }
         }
         let get = |k: &str| headers.get(k).copied().unwrap_or_default();
-        if hidden || headers.contains_key("origin") || get("host") != address.to_string() {
+        if hidden || headers.contains_key("origin") || !super::valid_host(get("host"), address) {
             return respond(s, "403 Forbidden", "");
         }
         let route = if headers.contains_key("authorization") {
