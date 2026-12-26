@@ -159,8 +159,10 @@ impl WritePlan {
         if private && let Some(v) = pair.workspace {
             merge(v, workspace.clone())?;
         }
-        let proposed =
-            toml::to_string(&workspace).map_err(|_| invalid("cannot encode workspace"))?;
+        let proposed = match old.as_deref() {
+            Some(raw) if !private => super::export::preserve(raw, &workspace)?,
+            _ => toml::to_string(&workspace).map_err(|_| invalid("cannot encode workspace"))?,
+        };
         RecipePair::parse(wt.as_deref(), Some(&proposed))?;
         let ignored = !private
             && repo
@@ -188,10 +190,56 @@ impl WritePlan {
                 .expect("UTF-8 plan"),
         )
     }
+    /// Explicit repository save. Hold the overlay lock while comparing and retiring entries.
+    pub fn save_to_repository(self, env: &WtEnv, hash: &str) -> WtResult<Option<&'static str>> {
+        if self.private {
+            return Err(invalid("not a repository export"));
+        }
+        let path = local(env, &RepoContext::discover(&self.root)?)?;
+        let _lock = storage::lock(&path)?;
+        let raw = storage::read(&path, LIMIT)?;
+        let exported: Workspace =
+            toml::from_str(&self.proposed).map_err(|_| invalid("invalid export"))?;
+        let mut overlay = raw
+            .as_deref()
+            .map(toml::from_str::<Workspace>)
+            .transpose()
+            .map_err(|_| invalid("invalid overlay"))?;
+        let warning = self
+            .ignored
+            .then_some(".vibe/agents/workspace.toml is ignored by Git");
+        self.apply(hash)?;
+        if let Some(w) = overlay.as_mut() {
+            for (local, shared) in [
+                (&mut w.lifecycle.setup, &exported.lifecycle.setup),
+                (&mut w.lifecycle.init, &exported.lifecycle.init),
+                (&mut w.lifecycle.refresh, &exported.lifecycle.refresh),
+                (&mut w.lifecycle.archive, &exported.lifecycle.archive),
+            ] {
+                if local == shared {
+                    local.clear()
+                }
+            }
+            if w.default_tabs == exported.default_tabs {
+                w.default_tabs.clear()
+            }
+            w.companions.retain(|c| !exported.companions.contains(c));
+            let next = toml::to_string(w).map_err(|_| invalid("invalid overlay"))?;
+            storage::atomic(&path, &next, true, raw.as_deref(), LIMIT)?;
+        }
+        Ok(warning)
+    }
     pub fn apply(self, hash: &str) -> WtResult<()> {
+        let _lock = if self.private {
+            Some(storage::lock(&self.destination)?)
+        } else {
+            None
+        };
         if hash != self.plan_hash() || RecipePair::load(&self.root)?.snapshot != self.snapshot {
             return Err(invalid("stale or unconfirmed write plan"));
         }
+        let wt = storage::read(&self.root.join(".vwt.toml"), LIMIT)?;
+        RecipePair::parse(wt.as_deref(), Some(&self.proposed))?;
         storage::atomic(
             &self.destination,
             &self.proposed,

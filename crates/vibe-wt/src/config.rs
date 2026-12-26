@@ -201,6 +201,8 @@ pub struct CliConfigOverrides {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct ResolvedConfig {
+    /// Runtime-only selection; never read from repository configuration.
+    pub approved_files: Option<std::collections::BTreeSet<PathBuf>>,
     pub recipe_snapshot: String,
     /// Active worktree path template.
     pub worktree_path_template: String,
@@ -235,6 +237,7 @@ impl ResolvedConfig {
     )]
     pub fn defaults_for(is_hidden_bare: bool) -> Self {
         Self {
+            approved_files: None,
             recipe_snapshot: String::new(),
             worktree_path_template: if is_hidden_bare {
                 DEFAULT_TEMPLATE_HIDDEN_BARE.to_owned()

@@ -189,3 +189,6 @@ pub fn create(
         manual_cleanup: host.rollback(new_branch).err().map(|_| path.to_owned()),
     })
 }
+
+mod checkout;
+pub use checkout::create_git;

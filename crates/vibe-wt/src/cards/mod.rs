@@ -143,6 +143,45 @@ impl Template {
         }
         Some(())
     }
+    /// Compact text projection for single-line hosts; unknown elements fall back to the built-in row.
+    pub fn render_text(&self, facts: Value) -> Option<String> {
+        fn visit(t: &Template, n: &Node, f: &Value, out: &mut String) -> Option<()> {
+            if let Some(sub) = t.definitions.get(&n.element) {
+                visit(t, sub, f, out)?
+            } else {
+                match n.element.as_str() {
+                    "Text" | "Badge" => {
+                        let s = n.props.get("text")?.as_str()?;
+                        let value = if let Some(e) = s.strip_prefix('=') {
+                            Expression::compile(e)
+                                .ok()?
+                                .evaluate(f)
+                                .as_str()?
+                                .to_owned()
+                        } else {
+                            s.into()
+                        };
+                        if !out.is_empty() {
+                            out.push(' ')
+                        }
+                        out.push_str(&value);
+                        if out.len() > 4096 {
+                            return None;
+                        }
+                    }
+                    "Row" | "Card" => (),
+                    _ => return None,
+                }
+            }
+            for child in &n.children {
+                visit(t, child, f, out)?
+            }
+            Some(())
+        }
+        let mut out = String::new();
+        visit(self, &self.root, &self.facts(facts)?, &mut out)?;
+        (!out.trim().is_empty()).then_some(out)
+    }
     pub fn facts(&self, mut facts: Value) -> Option<Value> {
         for v in &self.variables {
             let expr = Expression::compile(v.value.strip_prefix('=').unwrap_or(&v.value)).ok()?;

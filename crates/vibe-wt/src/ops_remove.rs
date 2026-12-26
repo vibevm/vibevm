@@ -21,6 +21,7 @@ pub use unmerged::{RemovedNodeSummary, ReparentMissingNotice, UnmergedBranchNoti
 pub(crate) mod gates;
 mod prune;
 mod prune_branches;
+pub mod prune_policy;
 pub use prune_branches::*;
 pub(crate) mod prune_lifecycle;
 

@@ -334,3 +334,6 @@ pub fn parse_status(root: &Path, bytes: &[u8]) -> WtResult<Status> {
         token: format!("{:x}", hash.finalize()),
     })
 }
+
+mod teardown;
+pub use teardown::link_loose;

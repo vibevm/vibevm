@@ -4,6 +4,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
+mod approved;
 pub(crate) mod filter;
 mod hints;
 mod protected;
@@ -363,6 +364,8 @@ pub(crate) fn hydrate_protected_with_force(
 ) -> WtResult<HydrateReport> {
     let (candidates, nested) =
         filter::discover_hydration_candidates(repo, source_root, dst, config, trees, paths)?;
+    let candidates = approved::select(repo, source_root, dst, config, paths, &nested, candidates)?;
+    let force = force && config.approved_files.is_none();
     let mut report = HydrateReport::default();
     let result = (|| -> WtResult<()> {
         for rel in candidates {

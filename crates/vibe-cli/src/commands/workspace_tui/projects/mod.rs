@@ -51,6 +51,14 @@ impl Projects {
             return format!("{} · {path}", p.host);
         }
         let env = WtEnv::from_process();
+        if let Err(e) = vibe_wt::recipe::RecipePair::load(&p.root) {
+            let label = if e.to_string().contains("RECIPE_KEY_COLLISION") {
+                l.tr("Recipe key collision", "Конфликт ключей рецепта")
+            } else {
+                l.tr("Invalid recipe", "Ошибка рецепта")
+            };
+            return format!("{label} · {path}");
+        }
         let count = (|| -> Option<(usize, usize)> {
             let recipe = effective(&p.root, &env).ok()??;
             let repo = vibe_wt::git::RepoContext::discover(&p.root).ok()?;
@@ -82,6 +90,8 @@ impl Projects {
         match k.code {
             KeyCode::Up => self.cursor = self.cursor.saturating_sub(1),
             KeyCode::Down => self.cursor = (self.cursor + 1).min(last),
+            KeyCode::PageUp => self.cursor = self.cursor.saturating_sub(10),
+            KeyCode::PageDown => self.cursor = (self.cursor + 10).min(last),
             KeyCode::Home => self.cursor = 0,
             KeyCode::End => self.cursor = last,
             KeyCode::F(5) => {
@@ -112,7 +122,7 @@ impl Projects {
                     self.cursor = 0
                 }
             }
-            KeyCode::Enter => {
+            KeyCode::Enter | KeyCode::F(3) => {
                 if let Some(p) = self.list().get(self.cursor).cloned() {
                     if let Some(src) = self.moving.take() {
                         let result = Catalog::update(&WtEnv::from_process(), |c| {
@@ -175,7 +185,7 @@ impl Projects {
                 Kind::Git => "Git",
                 Kind::Group => l.tr("Group", "Группа"),
                 Kind::Folder => l.tr("Folder", "Папка"),
-                Kind::Task => l.tr("Task", "Задача"),
+                Kind::Task => l.tr("Task folder", "Папка задачи"),
             };
             let role = if i == self.cursor {
                 Role::Iris
@@ -192,7 +202,15 @@ impl Projects {
                     ),
                     t.role_fg_bold(Role::Foam),
                 ),
-                Span::styled(format!("{name} · {kind}"), t.role_fg(role)),
+                Span::styled(format!("{name:28} {kind:18}"), t.role_fg(role)),
+                Span::styled(
+                    super::agents_bridge::display_text(
+                        &format!("{} · {}", p.host, p.root.display()),
+                        false,
+                        l,
+                    ),
+                    t.role_fg(Role::Subtext),
+                ),
             ]);
             b.set_line(inner.x, inner.y + (i - start) as u16, &line, inner.width);
         }
@@ -221,6 +239,7 @@ impl Projects {
                 ..a
             },
             &[
+                ("F3", l.tr("Recipe", "Рецепт")),
                 ("F5", l.tr("Refresh", "Обновить")),
                 ("F6", l.tr("Move to group", "В группу")),
             ],
@@ -243,3 +262,6 @@ fn projects_navigation() {
     assert!(state.handle(&Event::Key(KeyCode::Enter.into()), UiLang::En));
     assert!(state.details.unwrap().contains("/b"));
 }
+
+#[cfg(test)]
+pub(super) mod captures;

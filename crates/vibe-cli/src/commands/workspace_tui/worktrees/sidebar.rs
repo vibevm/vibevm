@@ -4,8 +4,28 @@ use crate::commands::tg_i18n::UiLang;
 use vibe_agents::AttentionState as State;
 use vibe_wt::cards::{Agent, Rank, representative};
 use vibe_wt::lifetime::cleanup::{Hold, Picker, picker};
+#[derive(Default, Clone, Copy, PartialEq)]
+enum Sort {
+    #[default]
+    Smart,
+    Recent,
+    Name,
+    Project,
+    Manual,
+}
+#[derive(Default, Clone, Copy, PartialEq)]
+enum Group {
+    #[default]
+    None,
+    Project,
+    Status,
+}
 #[derive(Default)]
 pub(super) struct Sidebar {
+    sort: Sort,
+    group: Group,
+    tasks: HashMap<PathBuf, String>,
+    template: Option<vibe_wt::cards::Template>,
     live: bool,
     hide_sleeping: bool,
     cleanup: bool,
@@ -29,6 +49,24 @@ impl Sidebar {
             *self = Default::default();
         }
         let Some(common) = &model.common else { return };
+        let env = vibe_wt::WtEnv::from_process();
+        self.tasks = vibe_wt::recipe::catalog::Catalog::load(&env)
+            .unwrap_or_default()
+            .rows
+            .into_iter()
+            .filter(|p| {
+                !p.hidden && p.host == "local" && p.kind == vibe_wt::recipe::catalog::Kind::Task
+            })
+            .map(|p| (p.root, p.name))
+            .collect();
+        self.template = env.vwt_config_dir().and_then(|d| {
+            let path = d.join("workspace-card.json");
+            let m = path.symlink_metadata().ok()?;
+            if !m.is_file() || m.len() > 65536 {
+                return None;
+            }
+            vibe_wt::cards::Template::parse(&std::fs::read(path).ok()?)
+        });
         if let Ok(rows) = vibe_wt::ops_sleep::read_sleep_records_readonly(common) {
             self.sleeping = rows.into_iter().map(|r| r.worktree_path).collect();
         }
@@ -78,7 +116,56 @@ impl Sidebar {
                 _ => (),
             }
         }
-        prefix + &title
+        if let Some(task) = self.task(n) {
+            prefix.push_str(&format!("{}: {} · ", l.tr("Task", "Задача"), task));
+        }
+        match self.group {
+            Group::Project => prefix.push_str(&format!("{} · ", self.project(n))),
+            Group::Status => prefix.push_str(self.status(n, l)),
+            Group::None => (),
+        }
+        let custom = self.template.as_ref().and_then(|t| {
+            t.render_text(
+                serde_json::json!({"title":title,"branch":n.branch,"project":self.project(n)}),
+            )
+        });
+        super::super::agents_bridge::display_text(
+            &(prefix + custom.as_deref().unwrap_or(&title)),
+            false,
+            l,
+        )
+    }
+    fn task(&self, n: &inventory::Node) -> Option<&str> {
+        n.key
+            .path
+            .ancestors()
+            .find_map(|p| self.tasks.get(p).map(String::as_str))
+    }
+    fn project(&self, n: &inventory::Node) -> String {
+        self.task(n).map(str::to_owned).unwrap_or_else(|| {
+            n.key
+                .common
+                .as_deref()
+                .and_then(|p| p.parent())
+                .and_then(|p| p.file_name())
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+        })
+    }
+    fn status(&self, n: &inventory::Node, l: UiLang) -> &'static str {
+        match self
+            .marks
+            .get(&n.key.path)
+            .map(|a| a.rank)
+            .unwrap_or_default()
+        {
+            Rank::Attention | Rank::WaitingPage => l.tr("Waiting · ", "Ожидание · "),
+            Rank::Working => l.tr("Working · ", "В работе · "),
+            Rank::Review => l.tr("Review · ", "Проверка · "),
+            Rank::Unknown => l.tr("Unknown · ", "Неизвестно · "),
+            Rank::Idle => l.tr("Idle · ", "Свободно · "),
+        }
     }
     pub(super) fn ordered(&self, m: &WorktreeModel, set: &[usize]) -> Vec<usize> {
         let mut ids = set.to_vec();
@@ -100,7 +187,7 @@ impl Sidebar {
             return;
         }
         let mut rows = m.nodes.iter().collect::<Vec<_>>();
-        if self.live {
+        if self.sort == Sort::Smart && self.live {
             rows.sort_by_key(|n| {
                 let agent = self.marks.get(&n.key.path);
                 let rank = agent.map_or(Rank::Idle, |a| a.rank);
@@ -113,6 +200,34 @@ impl Sidebar {
                 };
                 (std::cmp::Reverse((rank, activity)), n.key.path.clone())
             });
+        }
+        match self.sort {
+            Sort::Recent => rows.sort_by_key(|n| {
+                let a = self.marks.get(&n.key.path);
+                (
+                    std::cmp::Reverse(recent(
+                        *self.created.get(&n.key.path).unwrap_or(&0),
+                        a.map_or(0, |a| a.finished.unwrap_or(a.started)),
+                        now,
+                    )),
+                    n.key.clone(),
+                )
+            }),
+            Sort::Name => rows.sort_by_key(|n| (n.label.to_lowercase(), n.key.clone())),
+            Sort::Project => rows.sort_by_key(|n| (self.project(n), n.key.clone())),
+            _ => (),
+        }
+        match self.group {
+            Group::None => (),
+            Group::Project => rows.sort_by_key(|n| self.project(n)),
+            Group::Status => rows.sort_by_key(|n| {
+                std::cmp::Reverse(
+                    self.marks
+                        .get(&n.key.path)
+                        .map(|a| a.rank)
+                        .unwrap_or_default(),
+                )
+            }),
         }
         self.order = rows
             .into_iter()
@@ -174,6 +289,41 @@ impl WorkspaceApp {
         let w = &mut self.worktrees;
         let l = self.lang;
         match code {
+            K::Char('o') | K::Char('g') => {
+                let msg = if code == K::Char('o') {
+                    w.sidebar.sort = match w.sidebar.sort {
+                        Sort::Smart => Sort::Recent,
+                        Sort::Recent => Sort::Name,
+                        Sort::Name => Sort::Project,
+                        Sort::Project => Sort::Manual,
+                        Sort::Manual => Sort::Smart,
+                    };
+                    match w.sidebar.sort {
+                        Sort::Smart => l.tr("Smart", "Умная сортировка"),
+                        Sort::Recent => l.tr("Recent", "По активности"),
+                        Sort::Name => l.tr("Name", "По имени"),
+                        Sort::Project => l.tr("Project", "По проекту"),
+                        Sort::Manual => l.tr("Manual", "Ручной порядок"),
+                    }
+                } else {
+                    w.sidebar.group = match w.sidebar.group {
+                        Group::None => Group::Project,
+                        Group::Project => Group::Status,
+                        Group::Status => Group::None,
+                    };
+                    match w.sidebar.group {
+                        Group::None => l.tr("Ungrouped", "Без групп"),
+                        Group::Project => l.tr("By project", "Группы по проекту"),
+                        Group::Status => l.tr("By status", "Группы по статусу"),
+                    }
+                };
+                w.sidebar.rank(
+                    &w.model,
+                    false,
+                    vibe_wt::lifetime::now_epoch_secs().saturating_mul(1000),
+                );
+                self.worktree_notice(msg);
+            }
             K::Char('b') => {
                 w.sidebar.hide_sleeping = !w.sidebar.hide_sleeping;
                 let msg = l.tr("Show sleeping", "Показывать спящие");
@@ -221,6 +371,47 @@ impl WorkspaceApp {
     }
 }
 #[cfg(test)]
+#[test]
+fn worktrees_sidebar_capture() {
+    use super::super::projects::captures::{ansi, save};
+    use crate::commands::tree::tui::theme::{PaletteName, Tier};
+    let mut app = tests_views::app(9, false);
+    app.lang = UiLang::Ru;
+    app.theme = Theme::new(PaletteName::RosePine, Tier::T3);
+    app.worktree_prefs.default_view = View::List;
+    for (n, title) in app.worktrees.model.nodes.iter_mut().zip([
+        "main",
+        "feat/поиск",
+        "fix/импорт [locked]",
+        "docs/примеры",
+        "release/2.4",
+        "test/сеть",
+        "fix/меню",
+        "perf/запуск",
+        "docs/справка",
+    ]) {
+        n.label = title.into();
+    }
+    let s = &mut app.worktrees.sidebar;
+    s.stopped.insert("repo/tree-003".into());
+    s.sleeping.insert("repo/tree-005".into());
+    s.tasks.insert("repo/tree-004".into(), "Выпуск".into());
+    s.marks.insert(
+        "repo/tree-001".into(),
+        Agent {
+            mark: "A".into(),
+            rank: Rank::Working,
+            ..Default::default()
+        },
+    );
+    app.sidebar_key(K::Char('g'));
+    app.sidebar_key(K::Char('g'));
+    app.sidebar_key(K::Char('x'));
+    let frame = ansi(&tests_views::draw(&mut app, 120, 36));
+    assert!(frame.contains("Блокировка Git"));
+    assert!(frame.contains("WSL остановлена"));
+    save("08-worktrees-sidebar-cleanup", &frame);
+}
 #[test]
 fn grace_expires_at_five_minutes() {
     assert_eq!(recent(100, 200, 300099), 300100);

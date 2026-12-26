@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Integrated-branch worktree pruning (`vwt prune`) with `--min-age` guard and
 //! orphaned `VWT_SLOT` reclamation.
 
@@ -38,11 +39,9 @@ pub const DEFAULT_PRUNE_MIN_AGE_SECS: u64 = 86_400;
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct PruneOptions {
-    /// Report candidates without deleting worktrees or reclaiming slots.
     pub dry_run: bool,
     /// Minimum age in seconds before an integrated worktree becomes eligible for pruning.
     pub min_age_secs: u64,
-    /// Drain staged trash synchronously in the foreground.
     pub foreground: bool,
     /// Ephemeral one-shot hook approval (`--yes`).
     pub yes: bool,
@@ -487,6 +486,13 @@ pub(crate) fn prune(
                 }));
             continue;
         };
+        if !vanished
+            && let Some(reason) =
+                life::cleanup_hold(&repo, wt, &effective_target, now_secs, opts.min_age_secs)
+        {
+            report.skipped.push(skipped(reason));
+            continue;
+        }
         let mut undo_id = None;
         let planned_resources = if vanished {
             vec![]

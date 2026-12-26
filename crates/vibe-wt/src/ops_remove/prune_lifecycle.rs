@@ -216,7 +216,8 @@ pub(super) fn still_eligible(
     };
     let time = lifetime::now_epoch_secs();
     let eval = evaluate(repo, env, wt, target, time)?;
-    Ok(eligible(&eval)
+    Ok(cleanup_hold(repo, wt, target, time, min).is_none()
+        && eligible(&eval)
         && (!age_applies(&eval) || worktree_age_secs(repo, &wt.path, b, time) >= min)
         && family::merge_target::omitted(repo, &wt.path, default).is_ok_and(|v| v == target)
         && crate::git::integration::check_branch_integration(repo, b, target)?
@@ -340,6 +341,48 @@ pub(crate) fn auto(cwd: &Path, env: &WtEnv, exclude: &[PathBuf]) -> WtResult<()>
     Ok(())
 }
 use std::{fs, time::UNIX_EPOCH};
+pub(super) fn cleanup_hold(
+    repo: &RepoContext,
+    wt: &WorktreeInfo,
+    target: &str,
+    time: u64,
+    min: u64,
+) -> Option<String> {
+    use lifetime::cleanup::*;
+    // A recorded creation time takes precedence over Git marker rewrites.
+    let stored = match lifetime::get_worktree_lifetime_readonly(&repo.git_common_dir, &wt.path) {
+        Ok(v) => v,
+        Err(_) => return Some("cannot verify creation time".into()),
+    };
+    let created_ms = if min == 0 {
+        0
+    } else if let Some(record) = stored {
+        record.created_at_epoch_secs.saturating_mul(1000)
+    } else {
+        fs::metadata(wt.path.join(".git"))
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map_or(time * 1000, |t| t.as_millis() as u64)
+    };
+    let c = super::prune_policy::WorkspaceEvidence {
+        id: wt.path.to_string_lossy().into_owned(),
+        created_ms,
+        active_ms: 0,
+        repo,
+        tree: wt,
+        target,
+        holds: Default::default(),
+    };
+    let mut policy = Policy::default();
+    policy.global.merged = true;
+    c.preview(&policy, time * 1000)
+        .0
+        .decision
+        .as_ref()
+        .err()
+        .map(|h| format!("cleanup: {h:?}"))
+}
 pub(super) fn worktree_age_secs(
     repo: &RepoContext,
     wt_path: &Path,

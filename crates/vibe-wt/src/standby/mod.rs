@@ -240,3 +240,6 @@ impl Owner {
         Ok(true)
     }
 }
+
+mod git;
+pub use git::Prepared;
