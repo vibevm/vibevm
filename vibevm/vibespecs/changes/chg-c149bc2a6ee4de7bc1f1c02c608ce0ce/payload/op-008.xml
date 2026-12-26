@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <VMX-DCK-SEC title="Minimize and the Dock">
+    <p><VMX-DCK-SEC-RULE fact="true" status="impl/work">Defines shared server window minimization to the bottom Dock (closing the layout gap and remaining reachable by tmux commands), responsive Dock visibility (1-row bottom zone on tiled desktops vs centered pill on floating desktops, settings-only visibility), badges on minimized chips, restoration via `Ctrl+B H` / click / `Enter`, overflow counters, and `#{vibemux_pane_minimized}`. Today, shared server minimize/restore commands (resolving M4), Dock rendering under Always, AutoHide (with bottom-edge pointer reveal), and Off visibility settings with simultaneous activity, bell, and exit-code badges, +K overflow counter, click and Enter restoration on focused Dock chips, bottom exclusive-zone reservation, Compact icon-only collapse, Tiny hiding, and #{vibemux_pane_minimized} run in production, while auto-restoring on tmux select-pane and Dock pill rendering on floating desktops are not yet wired.</VMX-DCK-SEC-RULE></p>
+    <VMX-DCK-001 title="Shared server-authoritative minimize state keeping child processes alive and tmux-reachable" kind="req" key="VMX-DCK-001">
+      <p><VMX-DCK-001-RULE fact="true" status="impl/work">Minimizing a window (`Ctrl+B h`, amber button, or `minimize-window`) MUST remove its tile from the active desktop layout so remaining windows close the gap, place it in the minimized list on the authoritative server model so every attached client of that session sees the same Dock chips, keep its child PTY running continuously, and set `#{vibemux_pane_minimized}` to `1`. As a documented `vibemux` parity extension over tmux, standard tmux commands MUST still reach a minimized window by target (`select-pane`, `send-keys`, `capture-pane`), and selecting a minimized window via tmux MUST restore it automatically. Today, minimizing a window updates shared server state visible on all attached clients, closes the tiled gap, keeps the PTY running, and sets #{vibemux_pane_minimized} to 1 (resolving M4), while selecting a minimized pane via tmux select-pane does not yet auto-restore it.</VMX-DCK-001-RULE></p>
+      <VMX-DCK-001-S1 title="Minimized window stays running, closes layout gap across clients, and restores on tmux select-pane" kind="scenario" key="VMX-DCK-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Pane `%2` runs a background counter on desktop 1; client A minimizes `%2` (`Ctrl+B h`), then a script runs `select-pane -t %2`.</item>
+          <item>**THEN** After minimize, `%2` keeps running, `#{vibemux_pane_minimized}` equals `1`, `%1` fills the gap, and both client A and client B show `%2` in the Dock; `select-pane -t %2` restores `%2` to the desktop.</item>
+        </list>
+      </VMX-DCK-001-S1>
+    </VMX-DCK-001>
+    <VMX-DCK-002 title="Dock bar on tiled vs pill on floating desktops, settings-only visibility, and badges" kind="req" key="VMX-DCK-002">
+      <p><VMX-DCK-002-RULE fact="true" status="impl/work">The Dock MUST display a chip per minimized window of the current desktop showing its icon, title, and live badges (activity `●`, bell `!`, exit code) with hint "click to restore · Ctrl+B H" / «клик — вернуть · Ctrl+B H», appearing ONLY while the desktop has minimized windows. On a tiled desktop, the Dock MUST take a 1-row `Bottom` exclusive zone (`bottom = 1`) from the layout; on a floating desktop, it MUST render as a centered pill floating over the desktop wallpaper (`bottom = 0`). Only user settings (`vibemux.dock_visibility`: `always`, `auto-hide`, or `off`) MUST control Dock visibility — never ad-hoc window or layout state. In `Compact` class the Dock MUST collapse to icons only; in `Tiny` class it MUST hide (`bottom = 0`). Today, the bottom Dock bar with Always, AutoHide (revealing on bottom-edge pointer movement), and Off visibility settings, simultaneous live chip activity, bell, and exit-code badges, Compact icon-only collapse, Tiny hiding, and bottom exclusive-zone reservation run in production, while floating desktops are never constructed so the centered floating-desktop Dock pill is not rendered.</VMX-DCK-002-RULE></p>
+      <VMX-DCK-002-S1 title="Dock reserves 1 row on tiled Regular, renders centered pill on floating, collapses in Compact, and hides in Tiny" kind="scenario" key="VMX-DCK-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Desktop 1 has 2 minimized windows (`cargo check` with bell !, `tail -f`); render Dock at (a) tiled 120×36, (b) floating 120×36, (c) tiled 66×20, and (d) 40×11.</item>
+          <item>**THEN** (a) 1-row `Bottom` surface with `exclusive_zone.bottom = 1`, chip titles, bell !, and hint "click to restore · Ctrl+B H" / «клик — вернуть · Ctrl+B H»; (b) centered pill over wallpaper (`bottom = 0`); (c) icon-only chips; (d) hidden (`bottom = 0`).</item>
+        </list>
+      </VMX-DCK-002-S1>
+    </VMX-DCK-002>
+    <VMX-DCK-003 title="Restoring minimized windows via Ctrl+B H, Dock click/Enter, or overviews at saved anchor" kind="req" key="VMX-DCK-003">
+      <p><VMX-DCK-003-RULE fact="true" status="impl/work">Pressing `Ctrl+B H` (Gate 1 override #4) MUST restore the most recently minimized window at its remembered split position, grid slot, or saved floating anchor and focus it; clicking or pressing `Enter` on a Dock chip, or activating a `[Dock]` card under "Minimized" / «Свёрнутые» in "All windows" / «Все окна», "Switcher" / «Переключатель», or "Search everywhere" / «Поиск везде» MUST restore that specific window. In T3, minimize and restore MUST animate over 150 ms with ease-out (instant in T0 and with "Reduce motion" / «Меньше движения»). Today, Ctrl+B H, clicking a Dock chip, pressing Enter on a hovered Dock chip, and activating minimized Dock cards in All windows and Switcher dispatch server-side restore-window across all attached clients (resolving M4), while keyboard-only Dock chip focusing, restoring minimized windows from Search everywhere, restoring saved floating anchors on restore, and 150 ms scale animation stepping are not yet wired.</VMX-DCK-003-RULE></p>
+      <VMX-DCK-003-S1 title="Ctrl+B H restores the most recently minimized window to its saved anchor" kind="scenario" key="VMX-DCK-003-S1">
+        <list ordered="false">
+          <item>**WHEN** User minimizes `%2` then minimizes `%3`, then presses `Ctrl+B H`.</item>
+          <item>**THEN** `%3` restores to its exact prior layout slot or saved floating anchor and gains focus across all clients while `%2` stays in the Dock.</item>
+        </list>
+      </VMX-DCK-003-S1>
+    </VMX-DCK-003>
+    <VMX-DCK-004 title="Dock chip overflow indicator when minimized count exceeds width" kind="req" key="VMX-DCK-004">
+      <p><VMX-DCK-004-RULE fact="true" status="impl/done">When minimized window chips exceed the available width of the Dock bar, the Dock MUST truncate cleanly without wrapping or overflowing the terminal width and display a compact `+K` overflow indicator (for example `+3`) so the user knows additional minimized windows remain reachable via "All windows" / «Все окна» or `Ctrl+B H`.</VMX-DCK-004-RULE></p>
+      <VMX-DCK-004-S1 title="Eight minimized windows on a 66-column Compact terminal show an overflow counter" kind="scenario" key="VMX-DCK-004-S1">
+        <list ordered="false">
+          <item>**WHEN** Desktop 1 has 8 minimized windows at width 66.</item>
+          <item>**THEN** The Dock fits strictly within 66 columns and prints a trailing `+K` count for chips that do not fit.</item>
+        </list>
+      </VMX-DCK-004-S1>
+    </VMX-DCK-004>
+  </VMX-DCK-SEC>
+</spec>
