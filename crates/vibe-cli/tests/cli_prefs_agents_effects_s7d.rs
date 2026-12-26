@@ -6,7 +6,6 @@ use vibe_agents::{daemon::admission::Limit, runtime::bridge::Bridge};
 fn save(key: &str, value: &str) {
     let out = Command::new(env!("CARGO_BIN_EXE_vibe"))
         .args(["prefs", "set", &format!("agents.{key}"), value])
-        .args(["--layer", "L1"])
         .output()
         .unwrap();
     assert!(out.status.success(), "{key}: {out:?}");
@@ -62,20 +61,35 @@ fn emulator_picker() {
         return;
     };
     let method = "remote.emulator.plan";
-    let params = json!({"avds":"phone\ntablet\n", "recent":"tablet"});
-    let sdk = env::current_dir().unwrap().join("sdk");
-    for bin in ["emulator/emulator", "platform-tools/adb"] {
-        let path = sdk.join(format!("{bin}{}", env::consts::EXE_SUFFIX));
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, []).unwrap();
+    let workspace = env::current_dir().unwrap();
+    let params = json!({"workspace":workspace,"avds":"phone\ntablet\n", "recent":"tablet"});
+    let sdk = workspace.join("sdk");
+    let other = workspace.join("other");
+    for root in [&sdk, &other] {
+        for bin in ["emulator/emulator", "platform-tools/adb"] {
+            let path = root.join(format!("{bin}{}", env::consts::EXE_SUFFIX));
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, []).unwrap();
+        }
     }
     save("mobile.emulator_android_sdk_path", sdk.to_str().unwrap());
-    save("mobile.emulator_enabled", "false");
-    assert_eq!(
-        request(&mut b, "owner", method, params.clone())["error"]["code"],
-        "disabled"
-    );
-    save("mobile.emulator_enabled", "true");
+    fs::create_dir_all(".vibe").unwrap();
+    for (file, device) in [
+        ("settings.toml", "tablet"),
+        ("settings.local.toml", "phone"),
+    ] {
+        fs::write(workspace.join(".vibe").join(file),format!("[agents.mobile]\nemulator_enabled=true\nemulator_android_sdk_path={}\nemulator_device_picker='specific'\nemulator_default_device='{device}'\n",json!(other))).unwrap();
+        save("mobile.emulator_enabled", "false");
+        assert_eq!(
+            request(&mut b, "owner", method, params.clone())["error"]["code"],
+            "disabled"
+        );
+        save("mobile.emulator_enabled", "true");
+        let plan = call(&mut b, method, params.clone());
+        assert_eq!(plan["selected"], device);
+        assert!(std::path::Path::new(plan["program"].as_str().unwrap()).starts_with(&sdk));
+    }
+    fs::remove_file(".vibe/settings.local.toml").unwrap();
     save("mobile.emulator_default_device", "phone");
     assert_eq!(
         request(&mut b, "wrong", method, params.clone())["ok"],
@@ -87,6 +101,18 @@ fn emulator_picker() {
         ("last-used", json!("tablet")),
     ] {
         save("mobile.emulator_device_picker", picker);
+        let local = vibe_agents::sessions::history::agents_at(std::path::Path::new(
+            ".vibe/settings.local.toml",
+        ))
+        .unwrap();
+        assert_eq!(
+            local["mobile"]["emulator_device_picker"].as_str(),
+            Some(picker)
+        );
+        assert_eq!(
+            local["mobile"]["emulator_default_device"].as_str(),
+            Some("phone")
+        );
         let plan = call(&mut b, method, params.clone());
         assert_eq!(plan["args"], json!(["-list-avds"]));
         assert_eq!(
