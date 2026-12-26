@@ -27,6 +27,9 @@ impl Chat {
     pub fn load() -> Self {
         Self::resolved(global_agents().unwrap_or_default())
     }
+    pub fn for_workspace(root: &Path) -> Self {
+        Self::resolved(crate::sessions::history::layered_agents(Some(root)))
+    }
     pub fn resolved(mut agents: Table) -> Self {
         let chat = match agents.remove("chat") {
             Some(Value::Table(t)) => t,

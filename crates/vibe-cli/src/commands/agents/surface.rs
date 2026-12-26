@@ -428,7 +428,7 @@ pub fn execute(
         match group {
             "orchestration" => orchestration_cmd::run(&cmd, p),
             "agent" => agent_cmd::run(&cmd, p),
-            "chat" => chat_cmd::rename(p),
+            "chat" => chat_cmd::run(&cmd, p),
             "terminal" | "terminal-daemon" => terminal_cmd::run(group, &cmd, p),
             "link" => link_cmd::run(&cmd, p),
             _ => worktree_cmd::run(group, &cmd, p),

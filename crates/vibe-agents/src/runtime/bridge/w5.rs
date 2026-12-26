@@ -137,10 +137,11 @@ impl State {
                 self.codex_home(&prefs, &mut BTreeMap::new())?;
                 crate::accounts::reset_ledger::grant(&self.dir, target, &prefs["accounts"], p)
             }
-            "sessions.create" => {
-                let kind = match text(p, "kind")? {
-                    "in_terminal" => Kind::Terminal,
-                    "in_chat" => Kind::Chat,
+            "sessions.create" | "chat.create" => {
+                let kind = match method {
+                    "chat.create" => Kind::default(),
+                    _ if p["kind"] == "in_terminal" => Kind::Terminal,
+                    _ if p["kind"] == "in_chat" => Kind::Chat,
                     _ => return Err("invalid_argument"),
                 };
                 let s = Saved {
@@ -155,20 +156,91 @@ impl State {
                     },
                     staged: None,
                 };
-                let l = self.journal.create(&s, WRITER, None, false).map_err(code)?;
-                let reply = json!({"id":l.id,"fence":l.fence,"kind":p["kind"]});
+                let (s, l) = if method == "chat.create" {
+                    let root = Path::new(&s.workspace);
+                    if !root.is_absolute() || !root.is_dir() {
+                        return Err("invalid_argument");
+                    }
+                    let chat = crate::chat::preferences::Chat::for_workspace(root);
+                    let l = chat
+                        .create(&self.journal, s, WRITER, None, false)
+                        .map_err(code)?;
+                    (self.journal.inspect(&l.id).map_err(code)?, l)
+                } else {
+                    let l = self.journal.create(&s, WRITER, None, false).map_err(code)?;
+                    (s, l)
+                };
+                let surface = if s.kind == Kind::Chat {
+                    "in_chat"
+                } else {
+                    "in_terminal"
+                };
+                let reply = json!({"id":l.id,"fence":l.fence,"kind":surface});
                 self.track(&s, l);
                 Ok(reply)
             }
-            "sessions.append" => {
+            "sessions.append" | "chat.after_reset" | "chat.maintenance" => {
                 let id = text(p, "id")?;
                 let a = self.attached.get_mut(id).ok_or("not_attached")?;
                 if p["fence"].as_i64() != Some(a.lease.fence) {
                     return Err("stale_writer");
                 }
-                let event: Event =
-                    serde_json::from_value(p["event"].clone()).map_err(|_| "invalid_argument")?;
-                if p["event"].to_string().len() > 256 * 1024 {
+                let event: Event = if method == "sessions.append" {
+                    serde_json::from_value(p["event"].clone()).map_err(|_| "invalid_argument")?
+                } else {
+                    use crate::sessions::journal::{Block, Prompt};
+                    if !a.chat {
+                        return Err("invalid_argument");
+                    }
+                    let saved = self.journal.inspect(id).map_err(code)?;
+                    let prefs =
+                        crate::chat::preferences::Chat::for_workspace(Path::new(&saved.workspace));
+                    if method == "chat.after_reset" {
+                        let mut resume = false;
+                        prefs.after_reset(|| resume = true);
+                        if !resume {
+                            return Ok(json!({"action":"none"}));
+                        }
+                        Event::Send {
+                            prompt: Prompt {
+                                role: "user".into(),
+                                blocks: vec![Block::Text {
+                                    text: "Continue".into(),
+                                }],
+                                skills: None,
+                            },
+                            target: None,
+                        }
+                    } else {
+                        let number = |v: &Value| {
+                            v.as_u64()
+                                .and_then(|n| usize::try_from(n).ok())
+                                .ok_or("invalid_argument")
+                        };
+                        let idle = p.get("idle_minutes").map(number).transpose()?;
+                        let (mut stop, mut compact) = (false, false);
+                        prefs.maintenance(
+                            &a.provider,
+                            idle,
+                            number(&p["tokens"])?,
+                            || stop = true,
+                            || compact = true,
+                        );
+                        if stop {
+                            if a.turning || a.pane.is_some() {
+                                return Err("busy");
+                            }
+                            self.journal.release(&a.lease).map_err(code)?;
+                            self.attached.remove(id);
+                            return Ok(json!({"action":"detached"}));
+                        }
+                        if !compact {
+                            return Ok(json!({"action":"none"}));
+                        }
+                        Event::Compact(text(p, "summary")?.into())
+                    }
+                };
+                if serde_json::to_vec(&event).map_err(|_| "encoding")?.len() > 256 * 1024 {
                     return Err("invalid_argument");
                 }
                 let mut m: Metrics =

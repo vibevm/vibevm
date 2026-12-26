@@ -2,8 +2,11 @@
 use super::*;
 use crate::{orchestration::Engine, trust::Profile};
 
+const CHAT: [&str; 3] = ["chat.create", "chat.after_reset", "chat.maintenance"];
+
 pub(super) fn handles(method: &str) -> bool {
-    method == "chat.history.delete"
+    CHAT.contains(&method)
+        || method == "chat.history.delete"
         || ["orch.", "teams.", "trust."]
             .iter()
             .any(|prefix| method.starts_with(prefix))
@@ -22,11 +25,30 @@ impl Bridge {
         // Engine owns the database basename, WAL and recovery siblings as a unit.
         let mut work = WorkApi::new(Engine::open(dir).map_err(io::Error::other)?, profile);
         work.register(&mut self.rpc).map_err(io::Error::other)?;
+        for method in CHAT {
+            self.rpc
+                .register(
+                    method,
+                    Method {
+                        scope: Scope::HostAdmin,
+                        mobile: false,
+                        streaming: false,
+                        phases: vec![Phase::UnshownPlacement],
+                    },
+                )
+                .map_err(io::Error::other)?;
+        }
         work.bind(owner, "owner", true);
         self.work = Some(work);
         Ok(())
     }
     pub(super) fn work_request(&mut self, r: &Request, caller: Caller) -> Result<Value, Code> {
+        if CHAT.contains(&r.method.as_str()) {
+            if caller != Caller::Owner {
+                return Err("forbidden");
+            }
+            return self.w5_call(r);
+        }
         if r.method == "chat.history.delete" {
             if caller != Caller::Owner {
                 return Err("forbidden");
