@@ -134,7 +134,10 @@ pub struct Home {
 }
 impl Home {
     pub fn send(&mut self, time: &str) -> Checked<()> {
-        preferences::Bots::check_host()?;
+        self.send_with(time, &preferences::Bots::load())
+    }
+    pub fn send_with(&mut self, time: &str, settings: &preferences::Bots) -> Checked<()> {
+        settings.enabled()?;
         if self.thread.draft.trim().is_empty() {
             return Err("empty draft");
         }

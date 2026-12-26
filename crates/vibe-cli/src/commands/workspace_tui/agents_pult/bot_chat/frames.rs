@@ -3,6 +3,66 @@ use super::super::super::{Screen, WorkspaceApp, agents_bridge::automations::fram
 use super::*;
 use crate::commands::tree::tui::theme::PaletteName;
 #[test]
+fn checkout_switch_precedes_host_and_legacy() {
+    let mut raw = vibe_settings::loader::LayeredRaw::default();
+    assert!(layered(&raw).enabled().is_ok());
+    raw.l1 = toml::from_str("agents.bots_enabled=false").unwrap();
+    assert!(layered(&raw).enabled().is_err());
+    raw.l2 = toml::from_str("agents.bots.enabled=true").unwrap();
+    assert!(layered(&raw).enabled().is_ok());
+    raw.l3 = toml::from_str("agents.bots.enabled=false").unwrap();
+    assert!(layered(&raw).enabled().is_err());
+}
+
+// witness: SET-BOTS-ENABLED
+#[test]
+fn visible_disabled_gate() {
+    crate::commands::workspace_tui::prefs_effects_tests::World::run(|w| {
+        let dir = w.0.join(".vibe/agents/bots");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("demo.md"),
+            "+++\nname='demo'\nagent='claude'\n+++\nHelp",
+        )
+        .unwrap();
+        for lang in [UiLang::En, UiLang::Ru] {
+            let mut app = WorkspaceApp::new(Screen::Agents, None, w.0.clone(), None, true);
+            app.lang = lang;
+            app.roster.fixture = true;
+            app.offline = false;
+            app.theme = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+            for enabled in [false, true] {
+                w.set("bots.enabled", enabled);
+                app.roster.pult.bot = Some(Chat::open(&w.0, &w.0).unwrap());
+                let buf = export(&mut app, "bot-gate", Tier::T3).unwrap();
+                let text: String = buf.content.iter().map(|c| c.symbol()).collect();
+                assert_eq!(
+                    text.contains(lang.tr("Bots disabled", "Боты отключены")),
+                    !enabled,
+                    "{text}"
+                );
+                assert_eq!(
+                    text.contains(lang.tr("send to bot", "отправить боту")),
+                    enabled,
+                    "{text}"
+                );
+                let chat = app.roster.pult.bot.as_mut().unwrap();
+                assert!(chat.key(KeyEvent::new(K::Char('N'), M::NONE)));
+                assert_eq!(chat.pending, enabled);
+                chat.pending = false;
+                chat.home.thread.draft = "test".into();
+                let before = chat.home.thread.messages.len();
+                assert!(chat.key(KeyEvent::new(K::Enter, M::NONE)));
+                assert_eq!(
+                    chat.home.thread.messages.len(),
+                    before + usize::from(enabled)
+                );
+                assert!(!chat.key(KeyEvent::new(K::Esc, M::NONE)));
+            }
+        }
+    });
+}
+#[test]
 fn bot_home_frame() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     for l in [UiLang::Ru, UiLang::En] {

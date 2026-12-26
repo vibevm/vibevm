@@ -8,7 +8,7 @@ use ratatui_core::text::Line;
 use std::path::{Path, PathBuf};
 use vibe_agents::{
     automations::Caller,
-    bots::{Bot, Home},
+    bots::{Bot, Home, preferences::Bots},
 };
 #[derive(Default)]
 pub(in super::super) struct Chat {
@@ -21,19 +21,37 @@ pub(in super::super) struct Chat {
     pub path: Option<PathBuf>,
     pub failed: bool,
     pub disabled: bool,
+    pub root: Option<PathBuf>,
+}
+fn settings(root: &Path) -> Bots {
+    crate::commands::prefs::load(root)
+        .map(|p| layered(&p.raw))
+        .unwrap_or_else(|_| Bots::load())
+}
+fn layered(raw: &vibe_settings::loader::LayeredRaw) -> Bots {
+    // Check presence before register defaults can mask the legacy switch.
+    let layers = [&raw.l3, &raw.l2, &raw.l1];
+    let enabled = layers
+        .iter()
+        .find_map(|t| t.get("agents")?.get("bots")?.get("enabled")?.as_bool())
+        .or_else(|| {
+            layers
+                .iter()
+                .find_map(|t| t.get("agents")?.get("bots_enabled")?.as_bool())
+        })
+        .unwrap_or(true);
+    let mut agents = toml::Table::new();
+    agents.insert("bots_enabled".into(), enabled.into());
+    Bots::resolved(agents)
 }
 impl Chat {
     pub(in super::super) fn open(root: &Path, state: &Path) -> Option<Self> {
-        if crate::commands::prefs::load(root)
-            .ok()
-            .and_then(|p| vibe_settings::agents::AgentSettings::resolve(&p.raw).ok())
-            .is_some_and(|s| {
-                vibe_agents::bots::preferences::Bots::resolved(s.values)
-                    .enabled()
-                    .is_err()
-            })
-        {
-            return None;
+        if settings(root).enabled().is_err() {
+            return Some(Self {
+                disabled: true,
+                root: Some(root.into()),
+                ..Default::default()
+            });
         }
         let mut defs = std::fs::read_dir(root.join(".vibe/agents/bots"))
             .ok()?
@@ -60,6 +78,7 @@ impl Chat {
             }
         };
         Some(Self {
+            root: Some(root.into()),
             name: d.name.clone(),
             agent: d.agent.clone(),
             home,
@@ -68,9 +87,23 @@ impl Chat {
         })
     }
     pub(super) fn key(&mut self, k: KeyEvent) -> bool {
-        if self.disabled {
+        if k.code == K::Esc && (self.disabled || !self.pending) {
             return false;
         }
+        if self.disabled {
+            return true;
+        }
+        let prefs = self
+            .root
+            .as_deref()
+            .map(settings)
+            .unwrap_or_else(Bots::load);
+        if prefs.enabled().is_err() {
+            self.disabled = true;
+            self.pending = false;
+            return true;
+        }
+
         if self.pending {
             if k.code == K::Char('1') {
                 let _ = self.home.reset(Caller::Owner, true);
@@ -83,7 +116,7 @@ impl Chat {
                 K::Enter => {
                     if let Err("bots disabled") = self
                         .home
-                        .send(&chrono::Local::now().format("%H:%M").to_string())
+                        .send_with(&chrono::Local::now().format("%H:%M").to_string(), &prefs)
                     {
                         self.disabled = true;
                         return true;
@@ -201,6 +234,18 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, full: Rect, rows: &[AgentStatusR
     }
     let t = p.theme;
     let l = p.lang;
+    if s.bot.as_ref().is_some_and(|c| c.disabled) {
+        p.clear(full);
+        p.line(
+            full,
+            1,
+            l.tr("Bots disabled", "Боты отключены"),
+            t.role_fg_bold(Role::Gold),
+        );
+        p.line(full, 3, "agents.bots.enabled", t.text());
+        p.line(full, 5, l.tr("Esc — Back", "Esc — Назад"), t.key_desc());
+        return;
+    }
     let body = if desk::active(s, full) && !desk::grid(s) {
         desk::chrome(s, p, full, rows)
     } else {
@@ -358,9 +403,7 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, full: Rect, rows: &[AgentStatusR
         p.line(content, y + 1 + i, format!("   ✉ {text}"), t.text());
     }
     if h >= 4 {
-        let header = if chat.disabled {
-            l.tr("Bots disabled", "Боты отключены")
-        } else if chat.failed {
+        let header = if chat.failed {
             l.tr("Save failed", "Ошибка записи")
         } else if chat.pending {
             l.tr(
