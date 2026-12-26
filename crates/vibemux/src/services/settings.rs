@@ -62,10 +62,14 @@ impl VibemuxSettings {
                 .as_table_mut()
                 .ok_or("invalid settings table")?;
         }
-        table.insert(
-            (*key).into(),
-            serde_json::from_value(value).map_err(|e| e.to_string())?,
-        );
+        if value.is_null() {
+            table.remove(*key);
+        } else {
+            table.insert(
+                (*key).into(),
+                serde_json::from_value(value).map_err(|e| e.to_string())?,
+            );
+        }
         let user = resolve(
             LayeredRaw {
                 l1: raw.l1.clone(),
@@ -95,5 +99,66 @@ impl VibemuxSettings {
     pub fn save(&self, path: &Path) -> Result<(), String> {
         vibe_settings::persist::write_layer(path, &self.raw.l1, vibe_settings::loader::Layer::L1)
             .map_err(|e| e.to_string())
+    }
+}
+
+impl VibemuxSettings {
+    pub(crate) fn has_local(&self, key: &str) -> bool {
+        key.split('.')
+            .try_fold(self.raw.l1.get("vibemux"), |v, k| Some(v?.get(k)))
+            .flatten()
+            .is_some()
+    }
+    // Save the catalogue first. A retry after an interrupted migration never replaces a newer kind.
+    pub(crate) fn migrate(&mut self, path: &Path) -> Result<bool, String> {
+        let Some(t) = self
+            .raw
+            .l1
+            .get_mut("vibemux")
+            .and_then(|v| v.as_table_mut())
+        else {
+            return Ok(false);
+        };
+        let Some(legacy) = t.get_mut("launcher").and_then(|v| v.as_table_mut()) else {
+            return Ok(false);
+        };
+        let show = legacy.remove("show");
+        let kinds = legacy.remove("kind_override");
+        if show.is_none() && kinds.is_none() {
+            return Ok(false);
+        }
+        if legacy.is_empty() {
+            t.remove("launcher");
+        }
+        if let Some(show) = show {
+            t.entry("launch_show").or_insert(show);
+        }
+        if let Some(kinds) = kinds {
+            use vibe_app::{EventKind, HomeEvent, SettingsRoot, UserLauncher, UserLaunchers};
+            let home = SettingsRoot::new(path.parent().ok_or("missing home")?);
+            let _lock = home.lock().map_err(|e| e.to_string())?;
+            let mut layer = UserLaunchers::load(&home).map_err(|e| e.to_string())?;
+            for (key, value) in kinds.as_table().ok_or("invalid kind overrides")? {
+                let kind = value
+                    .as_str()
+                    .filter(|v| matches!(*v, "gui" | "tui" | "command"))
+                    .ok_or("invalid kind")?;
+                if let Some(row) = layer.launchers.iter_mut().find(|r| r.key == *key) {
+                    row.kind.get_or_insert_with(|| kind.into());
+                } else {
+                    layer.launchers.push(UserLauncher {
+                        key: key.clone(),
+                        kind: Some(kind.into()),
+                        ..Default::default()
+                    });
+                }
+            }
+            layer
+                .save(&home, &HomeEvent::new(EventKind::LaunchersChanged))
+                .map_err(|e| e.to_string())?;
+        }
+        self.effective = resolve(self.raw.clone(), "")?;
+        self.user = self.effective.clone();
+        Ok(true)
     }
 }

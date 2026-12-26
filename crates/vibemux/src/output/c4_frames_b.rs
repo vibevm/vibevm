@@ -199,7 +199,7 @@ fn command_footer() {
     assert!(
         l.rows
             .join("")
-            .contains("Код выхода 101 · R — перезапустить · Enter — убрать")
+            .contains("Код выхода 101 · R — перезапустить · Enter — закрыть")
     );
     l.save("02-command-exit-footer");
     for k in ["R", "r", "К", "к"] {

@@ -124,8 +124,8 @@ pub(crate) fn exit_footer(b: &mut Buffer, tier: UiTier, lang: UiLang, code: i32)
         " {} {code} · {}",
         lang.tr("Exit code", "Код выхода"),
         lang.tr(
-            "R — restart · Enter — dismiss",
-            "R — перезапустить · Enter — убрать"
+            "R — restart · Enter — close",
+            "R — перезапустить · Enter — закрыть"
         )
     );
     let style = if tier == UiTier::T3 {

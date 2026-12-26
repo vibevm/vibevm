@@ -12,10 +12,11 @@ use vibe_settings::{
 };
 
 pub const GROUP_VIBEMUX: &str = "vibe.prefs.vibemux";
-pub(crate) const PAGES: [(&str, &str, &str); 3] = [
+pub(crate) const PAGES: [(&str, &str, &str); 4] = [
     ("keys", "Keys & leader", "Клавиши и вход"),
     ("appearance", "Appearance & behavior", "Вид и поведение"),
     ("grids", "Desktop grids", "Сетки столов"),
+    ("restore", "Restore", "Восстановление"),
 ];
 pub(crate) fn index(id: &str) -> Option<usize> {
     if id == GROUP_VIBEMUX {
@@ -26,7 +27,7 @@ pub(crate) fn index(id: &str) -> Option<usize> {
         .position(|p| id.strip_prefix("vibe.prefs.vibemux.") == Some(p.0))
 }
 pub(crate) fn title(page: usize, l: UiLang) -> &'static str {
-    let (_, en, ru) = PAGES[page.min(2)];
+    let (_, en, ru) = PAGES[page.min(3)];
     l.tr(en, ru)
 }
 pub(crate) fn pages(l: UiLang) -> Vec<PageDecl> {
@@ -48,6 +49,8 @@ pub(crate) struct Draft {
     pub mouse: bool,
     pub slim: bool,
     pub broadcast: bool,
+    pub program: String,
+    pub direct: bool,
 }
 impl Default for Draft {
     fn default() -> Self {
@@ -57,6 +60,8 @@ impl Default for Draft {
             mouse: true,
             slim: true,
             broadcast: false,
+            program: String::new(),
+            direct: false,
         }
     }
 }
@@ -65,6 +70,16 @@ impl Draft {
     pub(super) fn load(raw: LayeredRaw, repo: &str) -> Result<Self, String> {
         let mut d = Self::default();
         if let Some(t) = raw.l1.get("vibemux") {
+            d.program = t
+                .get("restore")
+                .and_then(|v| v.get("program"))
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .into();
+            d.direct = t
+                .get("direct_keys")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             if let Some(theme) = t.get("theme").and_then(toml::Value::as_str)
                 && let Some(i) = THEMES.iter().position(|v| *v == theme)
             {
@@ -105,7 +120,10 @@ fn embedded_controls_survive_reopen() -> anyhow::Result<()> {
     for field in [Theme, Mouse, Slim, Broadcast] {
         field.step(&mut state.draft, false);
     }
-    assert_eq!(state.dirty(), 4);
+    for k in [K::Enter, K::Char('v'), K::Char('i'), K::Enter] {
+        state.key(3, KeyEvent::from(k));
+    }
+    assert_eq!(state.dirty(), 5);
     state.persist(&path)?;
     state.saved();
     let mut fresh = VibemuxPagesState::default();
@@ -124,6 +142,7 @@ fn embedded_controls_survive_reopen() -> anyhow::Result<()> {
         ),
         (0, false, false, true)
     );
+    assert_eq!(fresh.draft.program, "vi");
     assert_eq!(fresh.dirty(), 0);
     Ok(())
 }
@@ -143,12 +162,14 @@ pub(crate) enum Field {
     Slim,
     Broadcast,
     Grids,
+    Program,
 }
 use Field::*;
 pub(crate) fn fields(page: usize) -> &'static [Field] {
     match page {
         0 => &[Leader, Backup, Repeat, ShowRibbon, Direct, KeySet],
         1 => &[Theme, Ribbon, Dock, Motion, Mouse, Slim, Broadcast],
+        3 => &[Program],
         _ => &[Grids],
     }
 }
@@ -168,6 +189,7 @@ impl Field {
             Mouse => l.tr("Mouse", "Мышь"),
             Slim => l.tr("Slim bar", "Тонкая строка"),
             Broadcast => l.tr("Broadcast", "Ввод во все окна"),
+            Program => "restore.program",
             Grids => l.tr("Desktop grids", "Сетки столов"),
         }
     }
@@ -191,7 +213,8 @@ impl Field {
             .into(),
             Repeat => l.tr("0.5 s", "0,5 с").into(),
             ShowRibbon => yes(true).into(),
-            Direct => yes(false).into(),
+            Program => d.program.clone(),
+            Direct => yes(d.direct).into(),
             KeySet => "vibemux (tmux)".into(),
             Theme => [
                 l.tr("Dark", "Тёмная"),
@@ -221,6 +244,7 @@ impl Field {
     fn reset(self, d: &mut Draft) {
         let defaults = Draft::default();
         match self {
+            Program => d.program.clear(),
             Leader => d.prefs.leader = defaults.prefs.leader,
             Ribbon => d.prefs.ribbon_mode = defaults.prefs.ribbon_mode,
             Dock => d.prefs.dock_visibility = defaults.prefs.dock_visibility,
@@ -269,7 +293,8 @@ impl Field {
 pub(crate) struct VibemuxPagesState {
     pub draft: Draft,
     saved: Draft,
-    pub selected: [usize; 3],
+    pub selected: [usize; 4],
+    pub editing: Option<String>,
     pub confirm_reset: Option<(Field, DangerModalState)>,
     pub received: bool,
 }
@@ -324,7 +349,25 @@ impl VibemuxPagesState {
                     .insert(key.into(), after[key].clone());
             }
         }
-        if before != after {
+        let changed = self.saved.program != self.draft.program;
+        if changed {
+            let mux = table
+                .entry("vibemux")
+                .or_insert_with(|| toml::Value::Table(Default::default()))
+                .as_table_mut()
+                .ok_or_else(|| anyhow::anyhow!("invalid vibemux"))?;
+            let restore = mux
+                .entry("restore")
+                .or_insert_with(|| toml::Value::Table(Default::default()))
+                .as_table_mut()
+                .ok_or_else(|| anyhow::anyhow!("invalid restore"))?;
+            if self.draft.program.is_empty() {
+                restore.remove("program");
+            } else {
+                restore.insert("program".into(), self.draft.program.clone().into());
+            }
+        }
+        if before != after || changed {
             write_layer(path, &table, Layer::L1)?;
         }
         Ok(())
@@ -336,6 +379,7 @@ impl VibemuxPagesState {
         fields(0)
             .iter()
             .chain(fields(1))
+            .chain(fields(3))
             .filter(|f| {
                 f.value(&self.draft, UiLang::En) != f.value(&self.saved, UiLang::En) && f.editable()
             })
@@ -344,6 +388,27 @@ impl VibemuxPagesState {
     pub(crate) fn key(&mut self, page: usize, key: KeyEvent) -> Option<Intent> {
         if key.kind != KeyEventKind::Press {
             return None;
+        }
+        if page == 3
+            && let Some(text) = &mut self.editing
+        {
+            match key.code {
+                K::Esc => self.editing = None,
+                K::Enter => self.draft.program = self.editing.take().unwrap(),
+                K::Backspace => {
+                    text.pop();
+                }
+                K::Char(c)
+                    if key.modifiers.is_empty()
+                        && (c.is_ascii_alphanumeric()
+                            || "_+".contains(c)
+                            || c == '-' && !text.is_empty()) =>
+                {
+                    text.push(c)
+                }
+                _ => (),
+            }
+            return Some(Intent::Changed);
         }
         if let Some((field, modal)) = &mut self.confirm_reset {
             match modal.handle_key(key) {
@@ -368,7 +433,7 @@ impl VibemuxPagesState {
             return Some(Intent::Changed);
         }
         let rows = fields(page);
-        let selected = &mut self.selected[page.min(2)];
+        let selected = &mut self.selected[page.min(3)];
         *selected = (*selected).min(rows.len() - 1);
         let field = rows[*selected];
         match key.code {
@@ -379,6 +444,7 @@ impl VibemuxPagesState {
             K::Delete | K::F(3) if field.editable() => {
                 self.confirm_reset = Some((field, DangerModalState::new()))
             }
+            K::Enter if field == Program => self.editing = Some(self.draft.program.clone()),
             K::Enter if field == Grids => return Some(Intent::OpenGridEditor),
             K::Enter | K::Right | K::Left | K::Char(' ') if field.editable() => {
                 field.step(&mut self.draft, key.code == K::Left);
@@ -433,7 +499,7 @@ mod tests {
     #[test]
     fn pages_and_host_contract() {
         let p = pages(UiLang::Ru);
-        assert_eq!(p.len(), 4);
+        assert_eq!(p.len(), 5);
         assert_eq!(index(GROUP_VIBEMUX), Some(0));
         for (i, p) in p[1..].iter().enumerate() {
             assert_eq!(index(&p.id), Some(i));

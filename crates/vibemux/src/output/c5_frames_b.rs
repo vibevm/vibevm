@@ -252,7 +252,7 @@ fn command_footer_after_tui_exit() {
     assert!(
         l.rows
             .join("")
-            .contains("Код выхода 101 · R — перезапустить · Enter — убрать")
+            .contains("Код выхода 101 · R — перезапустить · Enter — закрыть")
     );
     save(&l, "03-command-footer-vs-tui-closed");
 }

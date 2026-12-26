@@ -1,10 +1,5 @@
 #![deny(unsafe_code)]
-use vibe_mux::{
-    model::{OptionStore, Window, options::WindowSize::*},
-    panes::Action,
-    protocol::{ClientCapabilities, ClientId, PaneId, Size, TermSize},
-    wm::{ArrangementIntention, DesktopIntention, split::SplitNode},
-};
+use vibe_mux::{protocol::*, server::*};
 use vibemux::services::settings::VibemuxSettings;
 // effect-witness: vibemux.*
 #[test]
@@ -32,38 +27,54 @@ fn layered_user_edit_never_promotes_repository_commands() {
 // effect-witness: window-size
 #[test]
 fn desktop_geometry_uses_all_four_window_policies() {
-    for (policy, expected) in [(Latest, 100), (Largest, 120), (Smallest, 60), (Manual, 80)] {
-        let mut opts = OptionStore::default();
-        opts.window_size = policy;
-        opts.default_size = Size { cols: 80, rows: 24 };
-        let mut w = Window::new(
-            "desk".into(),
-            ArrangementIntention::new(DesktopIntention::Tiled(SplitNode::Leaf(1))),
-            PaneId(1),
-            &opts,
-        );
-        for (i, cols) in [120, 60, 100].into_iter().enumerate() {
-            let caps = ClientCapabilities {
-                size: TermSize {
-                    cols,
-                    rows: 24,
-                    xpixel: 0,
-                    ypixel: 0,
-                },
-                read_only: false,
-                ignore_size: false,
-                tier_t3: true,
-                is_ui_client: true,
-                label: String::new(),
-            };
-            w.update_size(
-                ClientId(i as u64 + 1),
-                &caps,
-                Action::Take,
-                std::time::Instant::now(),
-            );
+    struct Host;
+    impl ClientHostFactory for Host {
+        fn create(&mut self, _: ClientId) -> Box<dyn ClientHost> {
+            Box::new(Host)
         }
-        assert_eq!(w.sizing().size().cols, expected, "{policy:?}");
+    }
+    impl ClientHost for Host {
+        fn render(&mut self, _: std::sync::Arc<ModelSnapshot>, _: Surfaces) -> Effects {
+            Default::default()
+        }
+    }
+    for (policy, expected) in [
+        ("latest", 100),
+        ("largest", 120),
+        ("smallest", 60),
+        ("manual", 80),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let server =
+            Server::start_with_config(&tmp.path().join("ipc"), vec![], Box::new(Host), None)
+                .unwrap();
+        let mut ctl = Client::connect(&server.endpoint).unwrap();
+        ctl.execute("new-session -s desk").unwrap();
+        let attach = |cols| {
+            Client::attach(
+                &server.endpoint,
+                SessionId(0),
+                ClientCapabilities {
+                    size: TermSize::cells(cols, 24),
+                    read_only: false,
+                    ignore_size: false,
+                    tier_t3: true,
+                    is_ui_client: true,
+                    label: String::new(),
+                },
+            )
+            .unwrap()
+            .0
+        };
+        let mut a = attach(80);
+        a.execute(&format!("set-option -g window-size {policy}"))
+            .unwrap();
+        a.resize(TermSize::cells(120, 24)).unwrap();
+        let _b = attach(60);
+        let mut c = attach(100);
+        c.input(b"\x02r").unwrap();
+        let width = c.execute("display-message -p '#{window_width}'").unwrap();
+        assert_eq!(width.trim(), expected.to_string(), "{policy}");
     }
 }
 
@@ -78,6 +89,52 @@ mod live {
         time::{Duration, Instant},
     };
     use vibe_mux::{ipc::Framing, term::Terminal};
+    #[test]
+    fn real_child_exit_101_renders_surface_and_overlay() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut d = Display::start(tmp.path());
+        d.set("remain-on-exit", "on");
+        d.tick(b"exit 101\r");
+        let start = Instant::now();
+        loop {
+            d.tick(b"");
+            let text = d.text();
+            if text.contains("× 101")
+                && text.contains("Exit code 101 · R — restart · Enter — close")
+            {
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(5), "{text}");
+            std::thread::sleep(Duration::from_millis(15));
+        }
+    }
+    #[test]
+    fn live_keys_and_option_sources() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join(".vibe");
+        std::fs::create_dir(&home).unwrap();
+        std::fs::write(home.join("settings.toml"), "vibemux.direct_keys=true").unwrap();
+        let mut d = Display::start(tmp.path());
+        d.set("repeat-time", "800");
+        d.prefix(b"T");
+        d.tick(b"a");
+        d.tick(b"");
+        let keys = d.text();
+        assert!(keys.contains("0.8 s") && keys.contains("enabled"), "{keys}");
+        d.tick(b"\x1b[A");
+        d.tick(b"\r");
+        d.tick(b"");
+        for k in b"/repeat-time" {
+            d.tick(&[*k]);
+        }
+        let text = d.text();
+        assert!(
+            text.contains("-s repeat-time")
+                && text.contains("vibemux.conf:")
+                && text.contains("/ filter"),
+            "{text}"
+        );
+    }
     struct Display {
         process: Child,
         stream: UnixStream,

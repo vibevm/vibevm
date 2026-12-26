@@ -483,7 +483,7 @@ impl Views {
             "settings" | "quick" => {
                 self.settings_page(d, key, b);
                 if self.page == "options" {
-                    out.script = Some("show-options".into());
+                    out.script = Some("show-options -H".into());
                 }
             }
             _ => self.grids(d, b, key, out, &w.name),

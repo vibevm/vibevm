@@ -184,7 +184,10 @@ fn paint_panes(
                 t,
                 d.tier,
                 d.lang,
-                |id| &m.panes[&PaneId(id.0)].title,
+                |id| {
+                    let title = &m.panes[&PaneId(id.0)].title;
+                    if title.is_empty() { &w.name } else { title }
+                },
                 &content,
             );
             for y in 0..r.height {

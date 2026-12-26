@@ -97,6 +97,10 @@ fn border_and_exit_101() {
         let rows = &live.rows;
         let row = rows.iter().position(|r| r.contains("%1"));
         assert!(rows.join("\n").contains("× 101"), "{}", rows.join("\n"));
+        assert!(
+            rows.join("\n")
+                .contains("Код выхода 101 · R — перезапустить · Enter — закрыть")
+        );
         match mode {
             Off => assert_eq!(row, None),
             Top => assert!(row.unwrap() < 10),
@@ -143,7 +147,7 @@ fn option_page_reads_and_emits_commands() {
     let mut live = Live::new(false);
     live.views.page = "settings";
     live.views.settings.as_mut().unwrap().selected = All;
-    assert_eq!(live.tick(b"\r").script.as_deref(), Some("show-options"));
+    assert_eq!(live.tick(b"\r").script.as_deref(), Some("show-options -H"));
     live.views.config.options.load("mouse on\n");
     live.tick(b"\r");
     assert!(live.rows[1].contains("on"));
@@ -169,32 +173,38 @@ fn optional_shortcut_and_child_path() {
         ..Default::default()
     };
     v.child_path(&mut out);
-    assert_eq!(out.script.as_deref(), Some("split-window -h"));
-    for k in ["direct_keys", "tmux_shim"] {
-        v.save_extra(k, "true").unwrap();
-    }
+    assert!(out.script.unwrap().contains("vibemux-shim"));
+    v.save_extra("direct_keys", "true").unwrap();
+    v.save_extra("tmux_shim", "false").unwrap();
     let mut v = fresh(&p);
     assert_eq!(v.direct(chord).as_deref(), Some("previous-window"));
+    out.script = Some("split-window -h".into());
     v.child_path(&mut out);
-    assert!(out.script.unwrap().contains("vibemux-shim"));
+    assert_eq!(out.script.unwrap(), "split-window -h");
 }
-
 // effect-witness: vibemux.restore.allow_list
 #[test]
 fn restore_only_explicit_local_target() {
     let tmp = tempfile::tempdir().unwrap();
     let p = tmp.path().join("settings.toml");
-    fs::write(&p, "vibemux.restore.program='nvim'").unwrap();
     let mut v = fresh(&p);
-    assert_eq!(v.fresh_session(), "new-session");
+    v.save_extra("tmux_shim", "false").unwrap();
+    fs::create_dir(tmp.path().join("vibemux")).unwrap();
+    let snapshot = tmp.path().join("vibemux/session.json");
+    fs::write(&snapshot, r#"{"program":"nvim"}"#).unwrap();
+    assert_eq!(fresh(&p).fresh_session(), "new-session");
     v.save_extra("restore.allow_list", r#"["nvim"]"#).unwrap();
     assert_eq!(fresh(&p).fresh_session(), "new-session nvim");
-    fs::write(
-        &p,
-        "[vibemux.restore]\nprogram='nvim; ls'\nallow_list=['nvim; ls']",
-    )
-    .unwrap();
+    fs::write(&snapshot, r#"{"program":"other"}"#).unwrap();
     assert_eq!(fresh(&p).fresh_session(), "new-session");
+    v.page = "settings";
+    v.settings.as_mut().unwrap().selected = Restore;
+    let mut b = Buffer::empty(Area::new(0, 0, 120, 36));
+    v.settings_page(DISPLAY, Some(KeyEvent::from(K::Enter)), &mut b);
+    for k in [K::Enter, K::Char('v'), K::Char('i'), K::Enter] {
+        v.option_page(DISPLAY, Some(k), &mut b, &mut Pending::default());
+    }
+    assert_eq!(fresh(&p).fresh_session(), "new-session vi");
 }
 // effect-witness: vibemux.reduced_motion
 #[test]
@@ -254,4 +264,93 @@ fn localized_leader_receipt_and_dock_reset() {
     }
     let text = edit(&mut v, Dock, &[K::Delete]);
     assert!(text.contains("Dock") && !text.contains("Док"));
+}
+
+#[test]
+fn stack_uses_window_when_title_is_empty() {
+    let mut live = Live::new(false);
+    live.state.panes.get_mut(&PaneId(1)).unwrap().title.clear();
+    let m = live.state.snapshot();
+    let w = &m.windows[&WindowId(1)];
+    let mut p = wm::project(
+        &w.intention,
+        wm::Size {
+            cols: 120,
+            rows: 36,
+        },
+        Default::default(),
+        1,
+        wm::Size { cols: 80, rows: 10 },
+    );
+    p.tiles = vec![ProjectedTile::Stack {
+        rect: p.work_area,
+        tabs: vec![1, 2],
+        active: 1,
+    }];
+    let scene = live.views.live_panes(
+        DISPLAY,
+        &m,
+        w,
+        &live.surfaces,
+        &p,
+        &Compositor::new(DISPLAY.tier),
+        &[],
+        None,
+        live.views
+            .local
+            .viewport(PaneId(1), &m.sessions[&SessionId(1)].options),
+    );
+    let text: String = scene.content.iter().map(|c| c.symbol()).collect();
+    assert!(text.contains("Код") && text.contains("Dock · tests"));
+}
+#[test]
+fn light_and_dark_settings_chrome() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("settings.toml");
+    let frame = |theme: &str| {
+        fs::write(&path, format!("vibemux.theme=\"{theme}\"")).unwrap();
+        let mut v = fresh(&path);
+        v.page = "settings";
+        let mut b = Buffer::empty(Area::new(0, 0, 120, 36));
+        v.settings_page(DISPLAY, None, &mut b);
+        v.appearance(&mut b, DISPLAY);
+        b
+    };
+    let dark = frame("dark");
+    let light = frame("light");
+    for xy in [(0, 0), (0, 1), (90, 3)] {
+        assert_ne!(dark[xy].bg, light[xy].bg);
+        assert!(matches!(light[xy].bg, ratatui_core::style::Color::Rgb(..)));
+    }
+}
+#[test]
+fn filter_metadata_and_reset_persist() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("settings.toml");
+    let mut live = Live::new(false);
+    live.views = fresh(&path);
+    live.views.save_extra("direct_keys", "true").unwrap();
+    live.views.page = "options";
+    live.views.config.options.load("-s\tvibemux.conf:8\tmouse on\n-w\tdefault\twindow-size latest\n-p\tdefault\tremain-on-exit off");
+    live.tick(b"");
+    let text = live.rows.join("\n");
+    assert!(
+        text.contains("-s mouse") && text.contains("vibemux.conf:8") && text.contains("/ фильтр"),
+        "{text}"
+    );
+    for (query, expected) in [
+        ("window-size", "-w window-size"),
+        ("remain-on-exit", "-p remain-on-exit"),
+        ("direct", "settings.toml"),
+    ] {
+        for byte in format!("/{query}").bytes() {
+            live.tick(&[byte]);
+        }
+        assert!(live.rows.join("\n").contains(expected), "{:?}", live.rows);
+        if query != "direct" {
+            live.tick(b"\x1b");
+        }
+    }
+    live.tick(b"\x1b[3~");
+    assert!(!fresh(&path).config.extra.direct_keys);
 }

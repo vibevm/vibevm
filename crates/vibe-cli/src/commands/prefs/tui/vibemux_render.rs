@@ -65,7 +65,7 @@ pub(crate) fn body(
     }
     let rows = pages::fields(page);
     let step = if r.height >= 23 { 2 } else { 1 };
-    let selected = state.selected[page.min(2)].min(rows.len() - 1);
+    let selected = state.selected[page.min(3)].min(rows.len() - 1);
     let visible = ((r.height.saturating_sub(3)) / step).max(1) as usize;
     let start = (selected + 1).saturating_sub(visible);
     for (i, field) in rows.iter().enumerate().skip(start).take(visible) {
@@ -73,7 +73,13 @@ pub(crate) fn body(
         let active = i == selected;
         let marker = if active { "▸ " } else { "  " };
         let value = field.value(&state.draft, l);
-        let control = if *field == Field::Grids {
+        let control = if *field == Field::Program {
+            state
+                .editing
+                .as_ref()
+                .map(|text| format!("{text}▏"))
+                .unwrap_or_else(|| format!("[ {value} ]"))
+        } else if *field == Field::Grids {
             format!("[ {value} ]")
         } else if field.editable() {
             format!(" {value} ▾ ")

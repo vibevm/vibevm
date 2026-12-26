@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! CLI adapter for installed applications: `vibe app installers`,
 //! `launchers`, `icon`, `import-desktop`, `run`, `start`, `running`,
 //! `stop`, `watch`, `list`, `use`, `alternatives`, `export` and `import`
@@ -519,13 +520,17 @@ pub fn run(
         }
         AppCommand::Launcher {
             key,
+            kind,
             hide,
             show,
             name,
             icon,
             reset,
         } => {
-            let change = catalog::launcher_change(hide, show, name, icon, reset)?;
+            let change = match kind {
+                Some(kind) => vibe_app::LauncherChange::Kind(kind),
+                None => catalog::launcher_change(hide, show, name, icon, reset)?,
+            };
             catalog::launcher(ctx, &app_home, &key, change)?;
             Ok(None)
         }

@@ -43,6 +43,7 @@ pub enum Setting {
     Motion,
     Theme,
     Grids,
+    Restore,
     All,
     Mouse,
     Slim,
@@ -67,6 +68,9 @@ pub enum SettingsIntent {
 }
 
 pub struct Settings {
+    pub repeat_ms: u64,
+    pub direct: bool,
+    pub program: String,
     pub draft: Preview,
     pub selected: Setting,
     pub terminal: Terminal,
@@ -126,7 +130,7 @@ impl Preview {
             Mouse => self.mouse,
             Slim => self.slim,
             Broadcast => self.broadcast,
-            All | Grids => return "",
+            All | Grids | Restore => return "",
         };
         if on {
             l.tr("On", "Вкл.")
@@ -156,7 +160,7 @@ impl Settings {
             return None;
         }
         let Some(setting) = self.confirm_reset else {
-            if key.code == K::Delete && !matches!(self.selected, All | Grids) {
+            if key.code == K::Delete && !matches!(self.selected, All | Grids | Restore) {
                 self.confirm_reset = Some(self.selected);
                 self.confirm_yes = false;
             }
@@ -189,7 +193,7 @@ impl Settings {
             Mouse => self.draft.mouse = true,
             Slim => self.draft.slim = true,
             Broadcast => self.draft.broadcast = false,
-            All | Grids => (),
+            All | Grids | Restore => (),
         }
     }
     #[rustfmt::skip]
@@ -227,6 +231,9 @@ impl Settings {
     pub fn new(draft: Preview, terminal: Terminal) -> Self {
         Self {
             draft,
+            repeat_ms: 500,
+            direct: false,
+            program: String::new(),
             terminal,
             selected: Leader,
             received: false,
@@ -271,7 +278,7 @@ impl Settings {
             Slim => d.slim = !d.slim,
             Broadcast => d.broadcast = !d.broadcast,
             Grids => return SettingsIntent::OpenGridEditor,
-            All => return SettingsIntent::OpenPage,
+            All | Restore => return SettingsIntent::OpenPage,
         }
         SettingsIntent::Preview(option, *d)
     }
@@ -437,12 +444,13 @@ impl Settings {
             ("⚑", l.tr("Hooks", "Хуки")),
             ("≡", l.tr("Config file", "Файл настроек")),
             ("✦", l.tr("Plugins", "Плагины")),
+            ("↻", l.tr("Restore","Восстановление")),
             ("⋯", l.tr("All tmux options", "Все параметры tmux")),
         ];
         let category = GROUPS
             .iter()
             .position(|g| g.contains(&self.selected))
-            .unwrap_or(11);
+            .unwrap_or(if self.selected==Restore {11}else{12});
         let title = if category == 1 {
             l.tr("Leader", "Вход")
         } else {
@@ -494,9 +502,9 @@ impl Settings {
             let set = l.tr("vibemux (based on tmux)", "vibemux (на основе tmux)");
             row(0, l.tr("Leader key", "Клавиша входа"), self.draft.leader(), true);
             row(1, l.tr("Backup key", "Запасной вход"), backup, false);
-            row(2, l.tr("Repeat window", "Окно для повтора"), l.tr("0.5 s", "0,5 с"), false);
+            row(2, l.tr("Repeat window", "Окно для повтора"), &format!("{} {}",(self.repeat_ms as f64/1000.).to_string().replace(".",l.tr(".",",")),l.tr("s","с")), false);
             row(3, show, l.tr("yes", "да"), false);
-            row(4, l.tr("Direct keys", "Прямые клавиши"), l.tr("disabled", "выключены"), false);
+            row(4, l.tr("Direct keys", "Прямые клавиши"), if self.direct {l.tr("enabled","включены")} else {l.tr("disabled", "выключены")}, false);
             row(5, l.tr("Key set", "Набор клавиш"), set, false);
             c.text(x + 1, 7, l.tr("The key that starts all vibemux commands.", "Клавиша, после которой работают все команды vibemux."), DIM, PANEL, false);
             self.inspector(&mut c, x, l, extra);
@@ -509,7 +517,8 @@ impl Settings {
             };
             c.fill(Rect::new(0, h - 3, w, 1), BAR);
             c.text(2, h - 3, &format!("tmux: prefix · {}: {} · {source}", l.tr("current", "сейчас"), self.draft.leader()), DIM, BAR, false);
-        } else if category==11 {row(0,cats[11].1,"Enter",true);
+        } else if category==11 { row(0,"restore.program",&self.program,true);
+        } else if category==12 {row(0,cats[12].1,"Enter",true);
         } else if category == 2 {
             row(0, l.tr("Desktop grids", "Сетки столов"), l.tr("Grid Editor", "Редактор сеток"), true);
         } else {

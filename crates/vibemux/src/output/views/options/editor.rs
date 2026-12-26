@@ -1,0 +1,344 @@
+#![deny(unsafe_code)]
+use super::*;
+const LOCAL: [&str; 5] = [
+    "direct_keys",
+    "tmux_shim",
+    "launch_show",
+    "restore.program",
+    "restore.allow_list",
+];
+#[derive(Default)]
+pub(crate) struct Editor {
+    origins: BTreeMap<String, (String, String)>,
+    values: BTreeMap<String, String>,
+    index: usize,
+    edit: Option<String>,
+    error: String,
+    filter: String,
+    filtering: bool,
+}
+impl Editor {
+    // Older relays do not return an option table for the annotated request.
+    pub(super) fn seed(&mut self, opts: &vibe_mux::model::OptionStore) {
+        for (k, _) in vibe_mux::model::options::list_all() {
+            self.values
+                .entry(k.into())
+                .or_insert_with(|| opts.value(k).into());
+        }
+    }
+    pub(in crate::output::views) fn restore(&mut self) {
+        self.filter = "restore.program".into();
+        self.index = 0;
+        self.filtering = false;
+        self.edit = None;
+    }
+    pub fn load(&mut self, text: &str) {
+        if text.starts_with("Error:") {
+            self.error = text.into();
+            return;
+        }
+        self.origins.clear();
+        self.values = text
+            .lines()
+            .filter_map(|line| {
+                let mut fields = line.splitn(3, '\t');
+                if let (Some(scope), Some(source), Some(rest)) =
+                    (fields.next(), fields.next(), fields.next())
+                    && matches!(scope, "-s" | "-w" | "-p")
+                {
+                    let (key, value) = rest.split_once(' ')?;
+                    self.origins
+                        .insert(key.into(), (scope.into(), source.into()));
+                    Some((key, value))
+                } else {
+                    line.split_once(' ')
+                }
+            })
+            .map(|(k, v)| (k.into(), v.into()))
+            .collect();
+        self.error.clear();
+    }
+}
+impl Views {
+    pub(in crate::output::views) fn save_extra(
+        &mut self,
+        key: &str,
+        text: &str,
+    ) -> Result<(), String> {
+        use serde_json::json;
+        let value = match key {
+            "direct_keys" | "tmux_shim" => json!(text.parse::<bool>().map_err(|_| "true / false")?),
+            "launch_show" if matches!(text, "terminal" | "all") => json!(text),
+            "restore.program"
+                if !text.starts_with('-')
+                    && text
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"_+-".contains(&c)) =>
+            {
+                json!(text)
+            }
+            "restore.program" => return Err("Invalid program".into()),
+            "restore.allow_list" => {
+                json!(serde_json::from_str::<Vec<String>>(text).map_err(|e| e.to_string())?)
+            }
+            _ => return Err("terminal / all".into()),
+        };
+        self.update_local(key, value)
+    }
+    fn update_local(&mut self, key: &str, value: serde_json::Value) -> Result<(), String> {
+        let prefs = self.preferences.as_mut().ok_or("missing settings")?;
+        prefs.set_local(&key.split('.').collect::<Vec<_>>(), value)?;
+        let mut extra: Extra = serde_json::from_value(
+            serde_json::to_value(prefs.effective()).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
+        self.persist_preferences()?;
+        extra.kinds = std::mem::take(&mut self.config.extra.kinds);
+        self.config.extra = extra;
+        Ok(())
+    }
+    pub(in crate::output::views) fn option_page(
+        &mut self,
+        d: Display,
+        code: Option<K>,
+        b: &mut Buffer,
+        out: &mut Pending,
+    ) {
+        let mut entries: Vec<_> = vibe_mux::model::options::list_all()
+            .map(|(k, v)| {
+                (
+                    if k == "status-format[]" {
+                        "status-format[0]"
+                    } else {
+                        k
+                    },
+                    v,
+                )
+            })
+            .collect();
+        // Indexed rows and legacy server options also returned by show-options.
+        entries.extend([
+            ("status-format[1]", ""),
+            ("status-format[2]", ""),
+            ("status-format[3]", ""),
+            ("status-format[4]", ""),
+            ("base-index", "0"),
+            ("remain-on-exit", "off"),
+            ("window-size", "latest"),
+            ("allow-passthrough", "off"),
+            ("prefix", "C-b"),
+        ]);
+        entries.extend(
+            LOCAL
+                .into_iter()
+                .zip(["false", "true", "terminal", "", "[]"]),
+        );
+        let e = &mut self.config.options;
+        let extra = &self.config.extra;
+        for (k, v) in LOCAL.into_iter().zip([
+            extra.direct_keys.to_string(),
+            extra.tmux_shim.to_string(),
+            if extra.launch_show == "all" {
+                "all"
+            } else {
+                "terminal"
+            }
+            .into(),
+            extra.restore.program.clone().unwrap_or_default(),
+            serde_json::json!(extra.restore.allow_list).to_string(),
+        ]) {
+            e.values.insert(k.into(), v);
+        }
+        let mut code = code;
+        if e.edit.is_none() {
+            match code {
+                Some(K::Esc) if e.filtering || !e.filter.is_empty() => {
+                    e.filter.clear();
+                    e.filtering = false;
+                    e.index = 0;
+                    code = None;
+                }
+                Some(K::Char('/')) if !e.filtering => {
+                    e.filtering = true;
+                    e.filter.clear();
+                    e.index = 0;
+                    code = None;
+                }
+                Some(K::Char(c)) if e.filtering && !c.is_control() => {
+                    e.filter.push(c);
+                    e.index = 0;
+                    code = None;
+                }
+                Some(K::Backspace) if e.filtering => {
+                    e.filter.pop();
+                    e.index = 0;
+                    code = None;
+                }
+                Some(K::Enter | K::Down | K::Up | K::Delete) => e.filtering = false,
+                _ => (),
+            }
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        entries.retain(|(k, _)| seen.insert(*k) && label(k).contains(&e.filter.to_lowercase()));
+        e.index = e.index.min(entries.len().saturating_sub(1));
+        if let Some(&(key, default)) = entries.get(e.index) {
+            match (code, e.edit.as_mut()) {
+                (Some(K::Esc), Some(_)) => e.edit = None,
+                (Some(K::Esc), None) => {
+                    self.page = "settings";
+                    return;
+                }
+                (Some(K::Char(c)), Some(v)) if !c.is_control() => v.push(c),
+                (Some(K::Backspace), Some(v)) => {
+                    v.pop();
+                }
+                (Some(K::Enter), Some(v)) => {
+                    let value = v.clone();
+                    if LOCAL.contains(&key) {
+                        match self.save_extra(key, &value) {
+                            Ok(()) => {
+                                self.config.options.edit = None;
+                                self.config.options.error.clear()
+                            }
+                            Err(msg) => self.config.options.error = msg,
+                        }
+                        return;
+                    }
+                    let script = format!("set-option -g {key} '{}'", value.replace('\'', "'\\''"));
+                    if !vibe_mux::bus::parser::parse(&script).is_ok_and(|inv| {
+                        inv.commands.len() == 1 && inv.commands[0].args == [key, &value]
+                    }) {
+                        e.error = "Invalid value".into()
+                    } else {
+                        out.script = Some(script);
+                        e.edit = None;
+                    }
+                }
+                (Some(K::Enter), None) => {
+                    e.edit = Some(e.values.get(key).cloned().unwrap_or_else(|| default.into()))
+                }
+                (Some(K::Delete), None) if LOCAL.contains(&key) => {
+                    self.config.options.error = self
+                        .update_local(key, serde_json::Value::Null)
+                        .err()
+                        .unwrap_or_default();
+                    return;
+                }
+                (Some(K::Delete), None) => out.script = Some(format!("set-option -gu {key}")),
+                (Some(K::Down), None) => e.index = (e.index + 1) % entries.len(),
+                (Some(K::Up), None) => e.index = (e.index + entries.len() - 1) % entries.len(),
+                _ => (),
+            }
+        }
+        b.reset();
+        if d.height < 3 || d.width == 0 {
+            return;
+        }
+        let t = vibe_tui_kit::UiTokens::for_tier(d.tier);
+        b.set_stringn(
+            0,
+            0,
+            format!(
+                "{}  /{}",
+                d.lang.tr("All tmux options", "Все параметры tmux"),
+                e.filter
+            ),
+            d.width as usize,
+            t.ribbon,
+        );
+        let conf = vibe_mux::model::options::config_path()
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .unwrap_or_default();
+        let count = d.height as usize - 2;
+        for (i, (k, default)) in entries
+            .iter()
+            .enumerate()
+            .skip(e.index / count * count)
+            .take(count)
+        {
+            let sel = i == e.index;
+            let value = e.values.get(*k).map_or(*default, String::as_str);
+            let v = if sel {
+                e.edit.as_deref().unwrap_or(value)
+            } else {
+                value
+            };
+            let origin = if LOCAL.contains(k) {
+                self.preferences
+                    .as_ref()
+                    .filter(|p| p.has_local(k))
+                    .map(|_| "settings.toml".into())
+            } else {
+                source(&conf, k, value)
+            }
+            .unwrap_or_else(|| d.lang.tr("default", "по умолчанию").into());
+            let (badge, origin) = e
+                .origins
+                .get(*k)
+                .map(|(s, o)| (s.as_str(), o.as_str()))
+                .unwrap_or((scope(k), &origin));
+            b.set_stringn(
+                0,
+                (i % count + 1) as u16,
+                format!(
+                    "{} {:28} {v:16} {origin} · {} {default:?}",
+                    badge,
+                    label(k),
+                    d.lang.tr("default:", "по умолчанию:")
+                ),
+                d.width as usize,
+                if sel { t.key_tip } else { t.ribbon },
+            );
+        }
+        let hint = if !e.error.is_empty() {
+            &e.error
+        } else if e.edit.is_some() {
+            d.lang.tr(
+                "Enter — save · Esc — cancel",
+                "Enter — сохранить · Esc — отменить",
+            )
+        } else {
+            d.lang.tr(
+                "↑↓ · / filter · Enter — edit · Del — reset · Esc — back",
+                "↑↓ · / фильтр · Enter — изменить · Del — сбросить · Esc — назад",
+            )
+        };
+        b.set_stringn(0, d.height - 1, hint, d.width as usize, t.ribbon);
+    }
+}
+
+fn label(key: &str) -> String {
+    if LOCAL.contains(&key) {
+        format!("vibemux.{key}")
+    } else {
+        key.into()
+    }
+}
+fn scope(key: &str) -> &'static str {
+    match key {
+        "remain-on-exit" | "allow-passthrough" | "synchronize-panes" => "-p",
+        "window-size" | "mode-keys" | "monitor-activity" | "monitor-silence"
+        | "aggressive-resize" | "automatic-rename" | "main-pane-width" | "main-pane-height"
+        | "pane-border-status" => "-w",
+        _ => "-s",
+    }
+}
+fn source(conf: &str, key: &str, value: &str) -> Option<String> {
+    let mut origin = None;
+    for (i, line) in conf.lines().enumerate() {
+        let Ok(inv) = vibe_mux::bus::parser::parse(line) else {
+            continue;
+        };
+        let [cmd] = inv.commands.as_slice() else {
+            continue;
+        };
+        if cmd.spec.name == "set-option" && cmd.args.first().is_some_and(|k| k == key) {
+            if cmd.has('u') {
+                origin = None;
+            } else if cmd.args.get(1).is_some_and(|v| v == value) {
+                origin = Some(format!("vibemux.conf:{}", i + 1));
+            }
+        }
+    }
+    origin
+}

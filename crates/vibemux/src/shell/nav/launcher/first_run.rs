@@ -1,6 +1,5 @@
 #![deny(unsafe_code)]
 use super::{Hit, Launcher, Paint, gallery, width};
-use ratatui_core::layout::Rect;
 use vibe_tui_kit::theme::palette::*;
 
 pub(in crate::shell::nav::launcher) fn draw(
@@ -10,40 +9,8 @@ pub(in crate::shell::nav::launcher) fn draw(
     selected: usize,
 ) {
     let l = p.l;
-    p.text(3, 7, l.tr("START WITH", "НАЧНИТЕ С"), FAINT, CARD, true);
-    let bg = if selected == 0 { SEL } else { CARD2 };
-    p.panel(
-        Rect::new(3, 8, 50, 4),
-        if selected == 0 { ACC } else { FAINT },
-        bg,
-    );
-    p.text(5, 9, " $ ", BG, TEAL, true);
-    p.text(
-        9,
-        9,
-        l.tr("New terminal window", "Новое окно терминала"),
-        TXT,
-        bg,
-        true,
-    );
-    p.text(44, 9, " Enter ", BG, ACC, true);
-    let shell = std::env::var_os("SHELL")
-        .or_else(|| std::env::var_os("COMSPEC"))
-        .map(std::path::PathBuf::from);
-    let name = shell
-        .as_deref()
-        .and_then(|s| s.file_name()?.to_str())
-        .unwrap_or("shell");
-    let folder = if app.folder.is_empty() {
-        "~"
-    } else {
-        &app.folder
-    };
-    let line = format!(
-        "{name} · {folder} · {}",
-        l.tr("on this desktop", "на этом столе")
-    );
-    p.clip(9, 10, &line, 42, DIM, bg, false);
+    p.text(3, 7, l.tr("Favorites", "Избранное"), FAINT, CARD, true);
+    p.text(3, 11, l.tr("Recent", "Недавние"), FAINT, CARD, true);
     p.text(
         57,
         8,
@@ -90,7 +57,6 @@ pub(in crate::shell::nav::launcher) fn draw(
         let rows: Vec<_> = hits
             .iter()
             .enumerate()
-            .skip(1)
             .filter(|(_, r)| r.local == local && r.intent != super::Intent::AddFavorite)
             .collect();
         let x = p.text(3, y, title, FAINT, CARD, true);
@@ -105,7 +71,11 @@ pub(in crate::shell::nav::launcher) fn draw(
                 " терминальных программ",
             )
         } else {
-            " terminal apps"
+            if n == 1 {
+                " terminal app"
+            } else {
+                " terminal apps"
+            }
         };
         p.text(
             x + if local { 2 } else { 1 },
@@ -227,7 +197,8 @@ fn first_launch_in_both_languages() {
         let layer = search.surface(120, 36, UiTier::T3, l);
         let text: String = layer.cells.content.iter().map(|c| c.symbol()).collect();
         for label in [
-            l.tr("START WITH", "НАЧНИТЕ С"),
+            l.tr("Favorites", "Избранное"),
+            l.tr("Recent", "Недавние"),
             l.tr("Found on system", "В системе"),
             l.tr("Installed with vibe", "Установлено через vibe"),
             "vibe add",

@@ -37,6 +37,7 @@ pub(crate) struct Config {
     pub extra: super::options::Extra,
     pub options: super::options::Editor,
     pub error: bool,
+    pub last_mouse: Option<bool>,
     pub hits: Vec<(RibbonTarget, Rect)>,
 }
 impl Views {
@@ -58,13 +59,38 @@ impl Views {
                 Err(_) => self.config.error = true,
             }
         }
-        let prefs = VibemuxSettings::load(&self.config.source, "", "", "").unwrap_or_else(|_| {
-            self.config.error = true;
-            VibemuxSettings::load("", "", "", "").unwrap()
-        });
+        let mut prefs =
+            VibemuxSettings::load(&self.config.source, "", "", "").unwrap_or_else(|_| {
+                self.config.error = true;
+                VibemuxSettings::load("", "", "", "").unwrap()
+            });
+        if let Some(path) = &self.config.path {
+            match prefs.migrate(path) {
+                Ok(true)
+                    if fs::read_to_string(path).ok().as_ref() == Some(&self.config.source)
+                        && prefs.save(path).is_ok() =>
+                {
+                    match fs::read_to_string(path) {
+                        Ok(text) => self.config.source = text,
+                        Err(_) => self.config.error = true,
+                    }
+                }
+                Ok(false) => (),
+                _ => self.config.error = true,
+            }
+        }
         let p = prefs.effective();
         let values = serde_json::to_value(p).unwrap_or_default();
         self.config.extra = serde_json::from_value(values.clone()).unwrap_or_default();
+        if let Some(root) = self.config.path.as_deref().and_then(|p| p.parent())
+            && let Ok(layer) = vibe_app::UserLaunchers::load(&vibe_app::SettingsRoot::new(root))
+        {
+            self.config.extra.kinds = layer
+                .launchers
+                .into_iter()
+                .filter_map(|row| Some((row.key, row.kind?)))
+                .collect();
+        }
         self.settings = Some(settings::Settings::new(
             settings::Preview {
                 ribbon: match p.ribbon_mode {
@@ -199,7 +225,7 @@ impl Views {
         let quick = self.page == "quick";
         let page = self.settings.as_mut().unwrap();
         let options = [
-            Leader, Ribbon, Dock, Motion, Theme, Mouse, Slim, Broadcast, Grids, All,
+            Leader, Ribbon, Dock, Motion, Theme, Mouse, Slim, Broadcast, Grids, Restore, All,
         ];
         let i = options.iter().position(|v| *v == page.selected).unwrap();
         if let Some(k) = key {
@@ -213,6 +239,10 @@ impl Views {
                     K::Up => page.selected = options[(i + options.len() - 1) % options.len()],
                     K::Char('a') if quick => self.page = "settings",
                     K::Char('h') if quick => self.page = "search",
+                    K::Enter | K::Right if page.selected == Restore => {
+                        self.config.options.restore();
+                        self.page = "options";
+                    }
                     K::Enter | K::Char(' ') | K::Right => {
                         let intent = page.activate(page.selected);
                         self.apply_setting(intent);
@@ -221,7 +251,15 @@ impl Views {
                 }
             }
         }
-        let page = self.settings.as_ref().unwrap();
+        let page = self.settings.as_mut().unwrap();
+        page.direct = self.config.extra.direct_keys;
+        page.program = self
+            .config
+            .extra
+            .restore
+            .program
+            .clone()
+            .unwrap_or_default();
         if self.page == "quick" {
             self.config.hits = page.ribbon(d.lang, b.area, b);
         } else if self.page == "settings" {
