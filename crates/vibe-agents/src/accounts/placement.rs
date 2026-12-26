@@ -7,26 +7,83 @@ use std::{
 };
 use toml::{Table, Value};
 
-/// Snapshot of the local host's settings, never request or project overrides.
+/// Host preferences plus an allowlisted personal checkout overlay.
 pub struct Placement(Table);
 impl Placement {
     pub fn read(path: &Path) -> Self {
         Self(agents_at(path).unwrap_or_default())
     }
+    pub fn for_workspace(cwd: &Path) -> Self {
+        let mut prefs = crate::sessions::history::host_dir()
+            .map(|dir| Self::read(&dir.join("settings.toml")))
+            .unwrap_or_else(|| Self(Table::new()));
+        for root in cwd.ancestors() {
+            for name in [".vibe", ".vibevm"] {
+                let dir = root.join(name);
+                match dir.symlink_metadata() {
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                    Ok(m) if m.is_dir() => (),
+                    _ => return prefs,
+                }
+                let file = dir.join("settings.local.toml");
+                if file.symlink_metadata().is_ok_and(|m| m.is_file())
+                    && let Some(local) = agents_at(&file)
+                {
+                    prefs.overlay(local);
+                }
+                return prefs;
+            }
+            if root.join(".git").exists() {
+                break;
+            }
+        }
+        prefs
+    }
+    fn overlay(&mut self, local: Table) {
+        for key in ["windows_runtime_default", "codex_session_source_home"] {
+            if let Some(value) = local.get(key).filter(|v| v.is_table()) {
+                self.0.insert(key.into(), value.clone());
+            }
+        }
+        if let Some(accounts) = local.get("accounts").and_then(Value::as_table)
+            && let Some(target) = self
+                .0
+                .entry("accounts")
+                .or_insert_with(|| Value::Table(Table::new()))
+                .as_table_mut()
+        {
+            for key in [
+                "windows_location",
+                "windows_wsl_distro",
+                "antigravity_switch_running_sessions",
+                "claude_switch_running_sessions",
+            ] {
+                if let Some(value) = accounts.get(key).filter(|v| v.is_str()) {
+                    target.insert(key.into(), value.clone());
+                }
+            }
+        }
+    }
+    pub(crate) fn current() -> Self {
+        Self::for_workspace(&std::env::current_dir().unwrap_or_default())
+    }
     fn account(&self, key: &str) -> Option<&str> {
         self.0.get("accounts")?.get(key)?.as_str()
     }
     pub fn switch(&self, provider: &str) -> TerminalPolicy {
+        self.configured_switch(provider).unwrap_or_default()
+    }
+    pub(crate) fn configured_switch(&self, provider: &str) -> Option<TerminalPolicy> {
         let key = match provider {
             "claude" => "claude_switch_running_sessions",
             "antigravity" | "agy" => "antigravity_switch_running_sessions",
-            _ => return TerminalPolicy::Ask,
+            _ => return None,
         };
-        match self.account(key) {
-            Some("restart") => TerminalPolicy::Restart,
-            Some("keep") => TerminalPolicy::Keep,
+        Some(match self.account(key)? {
+            "restart" => TerminalPolicy::Restart,
+            "keep" => TerminalPolicy::Keep,
             _ => TerminalPolicy::Ask,
-        }
+        })
     }
     /// Resolve against discovery, not an arbitrary UNC hostname. First entry is the default distro.
     pub fn windows<'a>(
@@ -68,16 +125,28 @@ impl Placement {
                 .map_err(|_| io::ErrorKind::InvalidInput.into()),
         }
     }
-    /// Resolve session sources only from the host, never from request overrides.
+    pub fn host_source(&self, fallback: &Path) -> io::Result<PathBuf> {
+        let host = self
+            .0
+            .get("codex_session_source_home")
+            .and_then(|v| v.get("host"))
+            .map(|v| v.as_str().map(Path::new).ok_or(io::ErrorKind::InvalidInput))
+            .transpose()?
+            .unwrap_or(fallback);
+        if !host.is_absolute()
+            || host
+                .components()
+                .any(|c| c == std::path::Component::ParentDir)
+            || host.ancestors().any(Path::is_symlink)
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        Ok(host.to_owned())
+    }
     pub fn session_source(&self, installed: &[String], host: &Path) -> io::Result<PathBuf> {
         let source = self.0.get("codex_session_source_home");
-        let host = source
-            .and_then(|v| v.get("host"))
-            .and_then(Value::as_str)
-            .map(Path::new)
-            .unwrap_or(host);
         let linux = match self.windows(true, installed)? {
-            None => "",
+            None => return self.host_source(host),
             Some(name) => source
                 .and_then(|v| {
                     v.get("wsl")?
@@ -92,10 +161,10 @@ impl Placement {
         self.account_home(installed, host, linux)
     }
     pub(crate) fn launch_history(managed: &str) -> Result<(), &'static str> {
-        let Some(dir) = crate::sessions::history::host_dir() else {
-            return Ok(());
-        };
-        let placement = Self::read(&dir.join("settings.toml"));
+        Self::current().seed_history(managed)
+    }
+    pub(crate) fn seed_history(&self, managed: &str) -> Result<(), &'static str> {
+        let placement = self;
         let managed = Path::new(managed);
         if placement
             .0
@@ -119,18 +188,8 @@ impl Placement {
                 .map_err(|_| "invalid_home")?
         };
         #[cfg(not(windows))]
-        let source = placement
-            .0
-            .get("codex_session_source_home")
-            .and_then(|v| v.get("host")?.as_str())
-            .map(PathBuf::from)
-            .unwrap_or(home);
-        if !source.is_absolute()
-            || source
-                .components()
-                .any(|c| c == std::path::Component::ParentDir)
-            || source.is_symlink()
-        {
+        let source = placement.host_source(&home).map_err(|_| "invalid_home")?;
+        if source.is_symlink() {
             return Err("invalid_home");
         }
         let shared = source.join("sessions");

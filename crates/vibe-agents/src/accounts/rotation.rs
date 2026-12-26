@@ -206,14 +206,8 @@ impl Registry {
     }
     fn switching_terminals(&mut self) {
         if matches!(self.provider.as_str(), "claude" | "antigravity" | "agy") {
-            self.pending_terminals = Some(
-                crate::sessions::history::host_dir()
-                    .map(|dir| {
-                        super::placement::Placement::read(&dir.join("settings.toml"))
-                            .switch(&self.provider)
-                    })
-                    .unwrap_or_default(),
-            );
+            self.pending_terminals =
+                Some(super::placement::Placement::current().switch(&self.provider));
         }
     }
     pub fn manual(&mut self, id: &str, now: u64) -> bool {
@@ -441,6 +435,10 @@ impl LiveChat<'_> {
             && !self.turning
             && !self.background
             && !self.wake_pending
+            // Explicit reauthentication is not an account rotation. Preserve legacy
+            // chat release when no running-session preference was configured.
+            && (reauth.is_some() || super::placement::Placement::current()
+                .configured_switch(&registry.provider).is_none_or(|policy| policy.restart(false)))
             && reauth.map_or(self.home != registry.active, |home| self.home == home)
     }
 }

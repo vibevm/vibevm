@@ -321,12 +321,15 @@ pub fn environment(
     }
     env
 }
+pub mod platform;
+
 pub fn plan(
     check: &Check,
     cwd: PathBuf,
     r: &Request,
     consented: Option<&Endpoint>,
 ) -> Result<LaunchPlan, &'static str> {
+    let placement = crate::accounts::placement::Placement::for_workspace(&cwd);
     let settings = super::settings::for_workspace(&cwd);
     let r = &r.with_settings(check.agent, &settings)?;
     let hooks = super::settings::hooks(&settings, check.agent);
@@ -338,7 +341,7 @@ pub fn plan(
         let mut selected = BTreeMap::new();
         crate::accounts::codex_home::configured(&settings, &mut selected)?;
         if let Some(home) = selected.get("CODEX_HOME") {
-            crate::accounts::placement::Placement::launch_history(home)?;
+            placement.seed_history(home)?;
         }
         spec.env.extend(selected);
     }
@@ -362,6 +365,7 @@ pub fn plan(
             .notices
             .push("Shared Codex server: status reporting may be inaccurate");
     }
+    platform::prepare(&placement, check.agent, spec)?;
     Ok(launch)
 }
 pub fn plan_with_catalog(
