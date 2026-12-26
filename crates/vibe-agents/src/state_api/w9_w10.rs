@@ -25,6 +25,9 @@ pub(crate) const METHODS: &[&str] = &[
     "remote.hosts.default_set",
     "remote.hosts.test",
     "remote.ssh.plan",
+    "remote.ssh.startup",
+    "remote.wsl.startup",
+    "remote.emulator.plan",
     "remote.ssh.trust",
     "remote.ssh.forget",
     "remote.wsl.list",
@@ -422,8 +425,13 @@ impl Hosts {
                     targets: [(h.into(), target)].into(),
                     reuse: None,
                 };
+                let mode = match p["mode"].as_str() {
+                    Some("sftp") => ssh::Mode::Sftp,
+                    Some("forwards") => ssh::Mode::SavedForwards,
+                    _ => ssh::Mode::Managed,
+                };
                 let plan = client
-                    .plan(h, Person, ssh::Mode::Managed, String::new())
+                    .plan(h, Person, mode, String::new())
                     .map_err(|_| "invalid_host")?;
                 return Ok(json!({"program":plan.program,"args":plan.args}));
             }

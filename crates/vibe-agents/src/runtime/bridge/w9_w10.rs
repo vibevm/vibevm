@@ -1,5 +1,7 @@
 #![deny(unsafe_code)]
 use super::*;
+#[path = "remote_plans.rs"]
+mod plans;
 use crate::{
     automations::{self as auto, Checked, Rule, Wait},
     bots::{Bot, Home, Memory, preferences::Bots},
@@ -139,6 +141,15 @@ impl State {
             }
             "remote.relay.status" => Ok(json!({"connected":self.relay.is_some()})),
             "remote.wsl.list" => Ok(json!({"distributions":distributions()?})),
+            "remote.wsl.startup" => plans::wsl(),
+            "remote.emulator.plan" => plans::emulator(p),
+            "remote.ssh.startup" => {
+                self.hosts.reload()?;
+                let prefs = crate::catalog::settings::global();
+                let delay = crate::remote::ssh::Reconnect::default().startup(&prefs);
+                let hosts: Vec<_> = self.hosts.names().filter(|_| delay.is_some()).collect();
+                Ok(json!({"delay_secs":delay,"hosts":hosts}))
+            }
             _ => self.hosts.call(m, p),
         }
     }
