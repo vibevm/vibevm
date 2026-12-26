@@ -87,19 +87,100 @@ pub struct RuleMeta {
     pub timeout: Option<u32>,
     pub results_to: Option<String>,
     pub bot: Option<String>,
-    #[serde(default)]
+    #[serde(default = "default_enabled")]
     pub enabled: bool,
 }
 #[derive(Debug, Clone)]
 pub struct Rule {
     meta: RuleMeta,
+    details: std::collections::BTreeMap<String, toml::Table>,
     prompt: String,
     hash: String,
     schedule: Option<Schedule>,
 }
+fn default_enabled() -> bool {
+    true
+}
+
+// Keep full host routing records alongside the scheduler’s scalar projection.
+fn normalize(meta: &mut toml::Table) -> Checked<std::collections::BTreeMap<String, toml::Table>> {
+    let mut details = std::collections::BTreeMap::new();
+    for (alias, key, fields) in [
+        (
+            "run_target",
+            "target",
+            &["project_id", "project", "host_id", "host", "id"][..],
+        ),
+        ("bot_target", "bot", &["bot_id", "bot", "id"]),
+        ("tracker_source", "tracker", &["provider", "tracker"]),
+        ("workspace_mode", "workspace", &["mode"]),
+        (
+            "schedule",
+            "schedule",
+            &["cron", "rrule", "cadence", "preset"],
+        ),
+        ("precheck", "precheck", &["command"]),
+        ("setup_decision", "setup", &["decision"]),
+    ] {
+        if alias != key
+            && let Some(v) = meta.remove(alias)
+            && meta.insert(key.into(), v).is_some()
+        {
+            return Err("duplicate rule field");
+        }
+        let Some(toml::Value::Table(record)) = meta.get(key) else {
+            continue;
+        };
+        let record = record.clone();
+        let value = fields
+            .iter()
+            .find_map(|k| record.get(*k)?.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .ok_or("invalid rule object")?;
+        let value = match (key, value) {
+            ("workspace", "new per run" | "new-per-run" | "new_per_run") => "new",
+            _ => value,
+        };
+        meta.insert(key.into(), value.into());
+        if key == "schedule" {
+            for (field, source) in [
+                ("timezone", "timezone"),
+                ("grace_minutes", "grace_minutes"),
+                ("grace_minutes", "missed_run_grace_minutes"),
+            ] {
+                if let Some(v) = record.get(source)
+                    && meta.insert(field.into(), v.clone()).is_some()
+                {
+                    return Err("duplicate schedule field");
+                }
+            }
+            meta.entry("timezone").or_insert_with(|| "UTC".into());
+        }
+        if key == "precheck" {
+            let timeout = record
+                .get("timeout_seconds")
+                .or_else(|| record.get("timeout"))
+                .and_then(toml::Value::as_integer)
+                .filter(|n| *n > 0)
+                .ok_or("positive timeout required")?;
+            if meta.insert("timeout".into(), timeout.into()).is_some() {
+                return Err("duplicate timeout");
+            }
+        }
+        details.insert(key.to_string(), record);
+    }
+    Ok(details)
+}
 impl Rule {
+    pub fn details(&self, key: &str) -> Option<&toml::Table> {
+        self.details.get(key)
+    }
     pub fn parse(text: &str) -> Checked<Self> {
-        let (meta, prompt) = split::<RuleMeta>(text)?;
+        let (mut fields, prompt) = split::<toml::Table>(text)?;
+        let details = normalize(&mut fields)?;
+        let meta: RuleMeta = toml::Value::Table(fields)
+            .try_into()
+            .map_err(|_| "invalid front matter")?;
         if !safe_name(&meta.name)
             || !safe_name(&meta.agent)
             || meta
@@ -109,7 +190,7 @@ impl Rule {
             || meta
                 .setup
                 .as_deref()
-                .is_some_and(|s| !matches!(s, "ask" | "run" | "skip"))
+                .is_some_and(|s| !matches!(s, "inherit" | "ask" | "run" | "skip"))
             || meta.on.len() > 32
             || meta.on.is_empty() && meta.schedule.is_none()
             || meta.on.iter().filter(|v| *v == "webhook").count() > 1
@@ -126,6 +207,7 @@ impl Rule {
             .transpose()?;
         Ok(Self {
             meta,
+            details,
             prompt,
             hash: digest(text),
             schedule,

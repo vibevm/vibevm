@@ -188,7 +188,7 @@ fn delete() {
     )
 }
 fn bots(s: &str) -> Bots {
-    Bots::resolved(toml::from_str(&format!("bots.enabled=true\n{s}")).unwrap())
+    Bots::resolved(toml::from_str(&format!("bots_enabled=true\n{s}")).unwrap())
 }
 fn bot() -> Bot {
     Bot::parse("+++\nname='audit'\nagent='claude'\n+++\nReview", false).unwrap()
@@ -203,7 +203,7 @@ fn home() -> Home {
 fn use_bots() {
     assert_eq!(
         [false, true].map(|b| {
-            let p = Bots::resolved(toml::from_str(&format!("bots.enabled={b}")).unwrap());
+            let p = Bots::resolved(toml::from_str(&format!("bots_enabled={b}")).unwrap());
             let mut h = home();
             let _ = p.submit(&mut h, "now", false, false, &mut Default::default());
             h.thread.messages.len()
@@ -282,8 +282,8 @@ fn imports() {
 // effect-witness: SET-BOTS-BOT-PERMISSIONS
 fn scope() {
     assert_eq!(
-        [false, true].map(|b| {
-            let p = bots(&format!("bots.bot_permissions.audit.edit={b}"));
+        ["ask", "accept-edits"].map(|b| {
+            let p = bots(&format!("bots.bot_permissions='{b}'"));
             assert!(p.admit(&bot(), false, "edit").is_err());
             p.admit(&bot(), true, "edit").is_ok()
         }),
@@ -333,17 +333,17 @@ fn tool_scope() {
     )
 }
 fn templates(s: &str) -> Vec<String> {
-    Bots::resolved(toml::from_str(&format!("[bots]\nenabled=true\n{s}")).unwrap())
+    Bots::resolved(toml::from_str(&format!("[bots]\n{s}")).unwrap())
         .templates(Owner, &bot())
         .unwrap()
 }
-fn next(s: &str) -> i64 {
+fn next(s: &str, after: i64) -> i64 {
     let text = templates(s).pop().unwrap();
     Rule::parse(&text)
         .unwrap()
         .schedule()
         .unwrap()
-        .next(0)
+        .next(after)
         .unwrap()
 }
 #[test]
@@ -351,27 +351,29 @@ fn next(s: &str) -> i64 {
 fn scan() {
     assert_eq!(
         [false, true].map(|b| templates(&format!("bot_proactive_scan_enabled={b}")).len()),
-        [0, 1]
+        [1, 2]
     )
 }
 #[test]
 // effect-witness: SET-BOTS-BOT-PROACTIVE-SCAN-CADENCE
 fn cadence() {
     assert_eq!(
-        [15, 60].map(|v| next(&format!(
-            "bot_proactive_scan_enabled=true\nbot_proactive_scan_cadence={v}"
-        ))),
-        [900, 3600]
+        ["every 4 hours", "twice daily"].map(|v| next(
+            &format!("bot_memory_upkeep_enabled=false\nbot_proactive_scan_cadence='{v}'"),
+            28800
+        )),
+        [43200, 46800]
     )
 }
 #[test]
 // effect-witness: SET-BOTS-BOT-PROACTIVE-SCAN-WEEKDAYS
 fn weekdays() {
     assert_eq!(
-        ["thu", "fri"].map(|v| next(&format!(
-            "bot_proactive_scan_enabled=true\nbot_proactive_scan_weekdays=['{v}']"
-        ))),
-        [3600, 86400]
+        [true, false].map(|v| next(
+            &format!("bot_memory_upkeep_enabled=false\nbot_proactive_scan_weekdays={v}"),
+            172800
+        )),
+        [374400, 201600]
     )
 }
 #[test]
@@ -380,7 +382,7 @@ fn focus() {
     assert_eq!(
         ["tests", "style"].map(|v| {
             let text = templates(&format!(
-                "bot_proactive_scan_enabled=true\nbot_proactive_scan_focus='{v}'"
+                "bot_memory_upkeep_enabled=false\nbot_proactive_scan_focus='{v}'"
             ))
             .pop()
             .unwrap();
@@ -408,20 +410,37 @@ fn focus() {
 fn upkeep() {
     assert_eq!(
         [false, true].map(|b| templates(&format!("bot_memory_upkeep_enabled={b}")).len()),
-        [0, 1]
+        [1, 2]
     )
 }
 #[test]
 // effect-witness: SET-BOTS-BOT-MEMORY-UPKEEP-SCHEDULE
 fn upkeep_clock() {
     assert_eq!(
-        ["hourly", "daily"].map(|v| next(&format!(
-            "bot_memory_upkeep_enabled=true\nbot_memory_upkeep_schedule='{v}'"
-        ))),
-        [3600, 32400]
-    )
+        ["03:00", "09:30"].map(|v| next(
+            &format!("bot_memory_upkeep_schedule={{frequency='daily',time='{v}'}}"),
+            0
+        )),
+        [10800, 34200]
+    );
 }
-
+#[test]
+fn structured_draft() {
+    let source = draft(
+        "schedule={cadence='daily',timezone='UTC',grace_minutes=7}\nprecheck={command='ok',timeout_seconds=5}\nrun_target={project_id='p',host='remote'}\ntracker_source={provider='forge'}\nworkspace_mode={mode='existing'}\nbot_target={bot_id='audit'}\nsetup_decision='inherit'",
+    );
+    let rule = Rule::parse(&source).unwrap();
+    assert!(rule.meta().enabled);
+    assert_eq!(rule.meta().grace_minutes, 7);
+    assert_eq!(rule.meta().timeout, Some(5));
+    assert_eq!(
+        rule.details("target").unwrap()["host"].as_str(),
+        Some("remote")
+    );
+    assert!(rule.local_launch().is_err());
+    assert!(dispatch("setup_decision='inherit'").is_some());
+    assert_eq!(templates("").len(), 2);
+}
 #[test]
 // effect-witness: SET-BOTS-BOT-PAUSED
 fn sleep_holds_delivery() {

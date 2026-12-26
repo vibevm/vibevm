@@ -24,21 +24,21 @@ impl Bots {
         Self { agents, bots }
     }
     fn on(&self, key: &str) -> bool {
-        self.bots.get(key).and_then(Value::as_bool) == Some(true)
+        self.bots.get(key).and_then(Value::as_bool).unwrap_or(true)
     }
     fn text(&self, key: &str) -> Option<&str> {
         self.bots.get(key)?.as_str()
     }
     pub(crate) fn check_host() -> Checked<()> {
-        let agents = global_agents().unwrap_or_default();
-        if agents.get("bots").and_then(|b| b.get("enabled")).is_some() {
-            Self::resolved(agents).enabled()
-        } else {
-            Ok(())
-        }
+        Self::load().enabled()
     }
     fn enabled(&self) -> Checked<()> {
-        self.on("enabled").then_some(()).ok_or("bots disabled")
+        self.agents
+            .get("bots_enabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+            .then_some(())
+            .ok_or("bots disabled")
     }
     /// A change of agent must be reviewed before any new definition is saved.
     pub fn create(
@@ -135,7 +135,7 @@ impl Bots {
         result
     }
     pub fn notify(&self, bot: &str, event: &str, notify: impl FnOnce()) {
-        if !self.on("enabled") {
+        if self.enabled().is_err() {
             return;
         }
         let Some(attention) = self.agents.get("attention") else {
@@ -184,21 +184,35 @@ impl Bots {
         }
         Ok(())
     }
-    /// A host can further restrict a profile. No mode or grants are added to the definition.
-    pub fn admit(&self, bot: &Bot, profile_allows: bool, action: &str) -> Checked<()> {
-        self.enabled()?;
-        if !profile_allows
-            || self
-                .bots
-                .get("bot_permissions")
-                .and_then(|v| v.get(&bot.definition.name))
-                .and_then(|v| v.get(action))
-                .and_then(Value::as_bool)
-                == Some(false)
-        {
-            return Err("not permitted");
+    pub fn permission_mode(&self) -> Checked<&str> {
+        let mode = match self.bots.get("bot_permissions") {
+            None => "inherit",
+            Some(value) => value.as_str().ok_or("invalid permission mode")?,
+        };
+        let mode = if mode == "inherit" {
+            self.agents
+                .get("permission_default")
+                .and_then(Value::as_str)
+                .unwrap_or("own")
+        } else {
+            mode
+        };
+        match mode {
+            "own" | "ask" | "accept-edits" | "auto" | "full-access" => Ok(mode),
+            _ => Err("invalid permission mode"),
         }
-        Ok(())
+    }
+    /// A mode never grants authority beyond the launch profile.
+    pub fn admit(&self, _bot: &Bot, profile_allows: bool, action: &str) -> Checked<()> {
+        self.enabled()?;
+        let allowed = match self.permission_mode()? {
+            "ask" => action == "read",
+            "accept-edits" => matches!(action, "read" | "edit"),
+            _ => true,
+        };
+        (profile_allows && allowed)
+            .then_some(())
+            .ok_or("not permitted")
     }
     /// Materialize reviewable rule templates, not a second scheduler. A scan must be
     /// routed to the host's read-only launch path, never the generic local launcher.
@@ -228,36 +242,19 @@ impl Bots {
             Ok(())
         };
         if self.on("bot_proactive_scan_enabled") {
-            let days = self
-                .bots
-                .get("bot_proactive_scan_weekdays")
-                .and_then(Value::as_array)
-                .map(|a| {
-                    a.iter()
-                        .map(|v| {
-                            v.as_str()
-                                .filter(|s| {
-                                    !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric())
-                                })
-                                .ok_or("invalid weekday")
-                        })
-                        .collect::<Checked<Vec<_>>>()
-                })
-                .transpose()?
-                .unwrap_or_default()
-                .join(",")
-                .to_ascii_uppercase();
-            let days = if days.is_empty() { "*" } else { &days };
-            let cadence = self
-                .bots
-                .get("bot_proactive_scan_cadence")
-                .and_then(Value::as_integer)
-                .unwrap_or(60);
-            let clock = match cadence {
-                1..=59 => format!("*/{cadence} *"),
-                60 => "0 *".into(),
-                1440 => "0 9".into(),
-                n if n > 60 && n < 1440 && n % 60 == 0 => format!("0 */{}", n / 60),
+            let days = if self.on("bot_proactive_scan_weekdays") {
+                "MON-FRI"
+            } else {
+                "*"
+            };
+            let clock = match self
+                .text("bot_proactive_scan_cadence")
+                .unwrap_or("every 4 hours")
+            {
+                "every 4 hours" => "0 8,12,16,20",
+                "every 2 hours" => "0 8,10,12,14,16,18,20",
+                "twice daily" => "0 8,13",
+                "mornings" => "0 8",
                 _ => return Err("unsupported scan cadence"),
             };
             let focus = self.text("bot_proactive_scan_focus").unwrap_or("");
@@ -271,9 +268,27 @@ impl Bots {
             )?;
         }
         if self.on("bot_memory_upkeep_enabled") {
+            let schedule = self.bots.get("bot_memory_upkeep_schedule");
+            let field = |key: &str| schedule.and_then(|v| v.get(key)).and_then(Value::as_str);
+            let day = match field("frequency").unwrap_or("daily") {
+                "daily" => "*",
+                "weekly" => "MON",
+                _ => return Err("invalid frequency"),
+            };
+            let (h, m) = field("time")
+                .unwrap_or("03:00")
+                .split_once(":")
+                .ok_or("invalid time")?;
+            if h.len() != 2
+                || !h.bytes().all(|b| b.is_ascii_digit())
+                || h > "23"
+                || !matches!(m, "00" | "30")
+            {
+                return Err("invalid time");
+            }
             add(
                 "upkeep",
-                self.text("bot_memory_upkeep_schedule").unwrap_or("weekly"),
+                &format!("{m} {h} * * {day}"),
                 "Review memory and propose corrections.",
             )?
         }

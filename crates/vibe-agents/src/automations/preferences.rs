@@ -1,5 +1,5 @@
 #![deny(unsafe_code)]
-//! Personal defaults seed new Markdown rules; never overlay already trusted text.
+//! Only explicit rule drafts supply per-rule values; host settings control deletion UI.
 use super::*;
 use crate::sessions::history::global_agents;
 
@@ -9,14 +9,14 @@ pub struct Defaults {
     name: String,
     prompt: String,
     agent_and_args: Agent,
-    enabled: bool,
+    enabled: Option<bool>,
     event_triggers: Option<Vec<String>>,
-    schedule: Option<String>,
-    precheck: Option<String>,
-    bot_target: Option<String>,
-    run_target: Option<String>,
-    tracker_source: Option<String>,
-    workspace_mode: Option<String>,
+    schedule: Option<toml::Value>,
+    precheck: Option<toml::Value>,
+    bot_target: Option<toml::Value>,
+    run_target: Option<toml::Value>,
+    tracker_source: Option<toml::Value>,
+    workspace_mode: Option<toml::Value>,
     setup_decision: Option<String>,
     reuse_session: bool,
     skip_delete_confirm: bool,
@@ -29,9 +29,12 @@ struct Agent {
 }
 impl Defaults {
     pub fn load() -> Self {
-        global_agents()
-            .and_then(|mut t| t.remove("automations")?.try_into().ok())
-            .unwrap_or_default()
+        Self {
+            skip_delete_confirm: global_agents()
+                .and_then(|t| t.get("automations")?.get("skip_delete_confirm")?.as_bool())
+                .unwrap_or(false),
+            ..Self::default()
+        }
     }
     pub fn initial_name(&self) -> String {
         self.name
@@ -63,8 +66,12 @@ impl Defaults {
                 self.agent_and_args.agent.clone()
             },
             args: self.agent_and_args.args.clone(),
-            schedule: self.schedule.clone(),
-            timezone: self.schedule.as_ref().map(|_| "UTC".into()),
+            schedule: None,
+            timezone: self
+                .schedule
+                .as_ref()
+                .filter(|v| v.is_str())
+                .map(|_| "UTC".into()),
             on: self.event_triggers.clone().unwrap_or_else(|| {
                 if self.schedule.is_none() {
                     vec!["pr.opened".into()]
@@ -72,18 +79,32 @@ impl Defaults {
                     vec![]
                 }
             }),
-            enabled: self.enabled,
-            precheck: self.precheck.clone(),
-            bot: self.bot_target.clone(),
-            target: self.run_target.clone(),
-            tracker: self.tracker_source.clone(),
-            workspace: self.workspace_mode.clone(),
+            enabled: self.enabled.unwrap_or(true),
+            precheck: None,
+            bot: None,
+            target: None,
+            tracker: None,
+            workspace: None,
             setup: self.setup_decision.clone(),
             reuse_session: self.reuse_session,
             timeout: None,
             grace_minutes: 0,
             results_to: None,
         };
+        let mut meta = toml::Table::try_from(meta).map_err(|_| "invalid defaults")?;
+        meta.remove("grace_minutes");
+        for (key, value) in [
+            ("schedule", &self.schedule),
+            ("precheck", &self.precheck),
+            ("run_target", &self.run_target),
+            ("bot_target", &self.bot_target),
+            ("tracker_source", &self.tracker_source),
+            ("workspace_mode", &self.workspace_mode),
+        ] {
+            if let Some(value) = value {
+                meta.insert(key.into(), value.clone());
+            }
+        }
         let prompt = if self.prompt.trim().is_empty() {
             placeholder
         } else {
@@ -102,16 +123,22 @@ impl Rule {
     /// Refuse rather than silently dropping any of these decisions or forwarding raw flags.
     pub fn local_launch(&self) -> Checked<()> {
         let m = self.meta();
-        if m.bot.is_some()
+        if self.details.contains_key("target")
+            || m.bot.is_some()
             || m.results_to.is_some()
             || m.target.as_deref().is_some_and(|s| s != "current")
         {
             return Err("Target requires owner host dispatch");
         }
-        if m.workspace.as_deref().is_some_and(|s| s != "existing") {
+        if self.details.get("workspace").is_some_and(|v| v.len() > 1)
+            || m.workspace.as_deref().is_some_and(|s| s != "existing")
+        {
             return Err("Workspace requires owner host dispatch");
         }
-        if m.setup.as_deref().is_some_and(|s| s != "skip") {
+        if m.setup
+            .as_deref()
+            .is_some_and(|s| !matches!(s, "skip" | "inherit"))
+        {
             return Err("Setup requires owner host dispatch");
         }
         if m.reuse_session {
