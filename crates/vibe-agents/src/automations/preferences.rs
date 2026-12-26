@@ -1,5 +1,5 @@
 #![deny(unsafe_code)]
-//! Only explicit rule drafts supply per-rule values; host settings control deletion UI.
+//! Host settings seed event triggers and deletion UI, never launch authority.
 use super::*;
 use crate::sessions::history::global_agents;
 
@@ -10,7 +10,7 @@ pub struct Defaults {
     prompt: String,
     agent_and_args: Agent,
     enabled: Option<bool>,
-    event_triggers: Option<Vec<String>>,
+    event_triggers: Option<Vec<Trigger>>,
     schedule: Option<toml::Value>,
     precheck: Option<toml::Value>,
     bot_target: Option<toml::Value>,
@@ -27,11 +27,24 @@ struct Agent {
     agent: String,
     args: Vec<String>,
 }
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Trigger {
+    Legacy(String),
+    Record {
+        #[serde(alias = "trigger", alias = "name")]
+        event: String,
+    },
+}
 impl Defaults {
     pub fn load() -> Self {
+        let agents = global_agents().unwrap_or_default();
+        let automation = agents.get("automations");
         Self {
-            skip_delete_confirm: global_agents()
-                .and_then(|t| t.get("automations")?.get("skip_delete_confirm")?.as_bool())
+            event_triggers: automation
+                .and_then(|t| t.get("event_triggers")?.clone().try_into().ok()),
+            skip_delete_confirm: automation
+                .and_then(|t| t.get("skip_delete_confirm")?.as_bool())
                 .unwrap_or(false),
             ..Self::default()
         }
@@ -72,13 +85,23 @@ impl Defaults {
                 .as_ref()
                 .filter(|v| v.is_str())
                 .map(|_| "UTC".into()),
-            on: self.event_triggers.clone().unwrap_or_else(|| {
-                if self.schedule.is_none() {
-                    vec!["pr.opened".into()]
-                } else {
-                    vec![]
-                }
-            }),
+            on: self
+                .event_triggers
+                .as_ref()
+                .map(|list| {
+                    list.iter()
+                        .map(|t| match t {
+                            Trigger::Legacy(event) | Trigger::Record { event } => event.clone(),
+                        })
+                        .collect()
+                })
+                .unwrap_or_else(|| {
+                    if self.schedule.is_none() {
+                        vec!["pr.opened".into()]
+                    } else {
+                        vec![]
+                    }
+                }),
             enabled: self.enabled.unwrap_or(true),
             precheck: None,
             bot: None,

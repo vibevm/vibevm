@@ -27,8 +27,11 @@ impl Chat {
         if crate::commands::prefs::load(root)
             .ok()
             .and_then(|p| vibe_settings::agents::AgentSettings::resolve(&p.raw).ok())
-            .and_then(|s| s.values.get("bots_enabled")?.as_bool())
-            == Some(false)
+            .is_some_and(|s| {
+                vibe_agents::bots::preferences::Bots::resolved(s.values)
+                    .enabled()
+                    .is_err()
+            })
         {
             return None;
         }

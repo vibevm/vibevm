@@ -32,9 +32,10 @@ impl Bots {
     pub(crate) fn check_host() -> Checked<()> {
         Self::load().enabled()
     }
-    fn enabled(&self) -> Checked<()> {
-        self.agents
-            .get("bots_enabled")
+    pub fn enabled(&self) -> Checked<()> {
+        self.bots
+            .get("enabled")
+            .or_else(|| self.agents.get("bots_enabled"))
             .and_then(Value::as_bool)
             .unwrap_or(true)
             .then_some(())
