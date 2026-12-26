@@ -12,9 +12,18 @@ pub fn active_runtime(
     default: &mut Option<String>,
     publish: bool,
 ) -> io::Result<()> {
+    sync_selection(path, hosts, default, publish, !path.try_exists()?)
+}
+
+pub(crate) fn sync_selection(
+    path: &Path,
+    hosts: &BTreeSet<String>,
+    default: &mut Option<String>,
+    publish: bool,
+    legacy: bool,
+) -> io::Result<()> {
     use crate::browser::session::policy::{load, section, update};
     const KEY: &str = "active_runtime_environment";
-    let marker = path.with_file_name("active-runtime.migrated");
     let selected = |root: &toml::Table| -> io::Result<Option<String>> {
         let Some(value) = root.get("agents").and_then(|a| a.get("remote")?.get(KEY)) else {
             return Ok(None);
@@ -25,15 +34,15 @@ pub fn active_runtime(
             .ok_or(io::ErrorKind::InvalidData)?;
         Ok(Some(name.to_owned()))
     };
-    if path.is_symlink() || marker.is_symlink() {
+    if path.is_symlink() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    if !publish && marker.try_exists()? {
+    if !publish && (!legacy || default.is_none()) {
         *default = selected(&load(path)?)?;
         return Ok(());
     }
     let root = update(path, |root| {
-        if !publish && (marker.try_exists()? || selected(root)?.is_some()) {
+        if !publish && selected(root)?.is_some() {
             return Ok(());
         }
         let remote = section(section(root, "agents")?, "remote")?;
@@ -47,11 +56,6 @@ pub fn active_runtime(
         }
         Ok(())
     })?;
-    if let Err(e) = std::fs::File::create_new(marker)
-        && e.kind() != io::ErrorKind::AlreadyExists
-    {
-        return Err(e);
-    }
     *default = selected(&root)?;
     Ok(())
 }

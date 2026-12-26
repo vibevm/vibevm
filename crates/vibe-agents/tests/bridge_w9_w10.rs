@@ -55,8 +55,16 @@ fn active_runtime_migrates_once_and_tracks_host_settings() {
     )
     .unwrap();
     let mut b = open(&tmp);
+    let migrated = || {
+        let doc: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(tmp.path().join("hosts.json")).unwrap()).unwrap();
+        assert!(doc.get("default").is_none());
+        assert!(!path.with_file_name("active-runtime.migrated").exists());
+    };
+    migrated();
     assert_eq!(selected(), "build");
     call(&mut b, "remote.hosts.default_set", json!({"host":"dev"}));
+    migrated();
     assert_eq!(selected(), "dev");
     drop(b);
     std::fs::write(

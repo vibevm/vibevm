@@ -79,17 +79,45 @@ fn valid(host: &str) -> bool {
 #[derive(Default, Serialize, Deserialize)]
 struct Saved {
     hosts: BTreeSet<String>,
+    #[serde(skip_serializing)]
     default: Option<String>,
 }
 impl Saved {
+    fn lock(dir: &Path) -> io::Result<fs::File> {
+        if !dir.exists() {
+            private(dir)?;
+        }
+        let lock = dir.join("hosts.lock");
+        if lock.is_symlink() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let mut options = fs::OpenOptions::new();
+        options.create(true).truncate(false).read(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let guard = options.open(lock)?;
+        guard.lock()?;
+        Ok(guard)
+    }
     fn load(dir: &Path) -> io::Result<Self> {
+        let _guard = Self::lock(dir)?;
+        Self::load_locked(dir)
+    }
+    fn load_locked(dir: &Path) -> io::Result<Self> {
         let path = dir.join("hosts.json");
         if path.is_symlink() {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        let mut data: Self = match fs::read(path) {
-            Ok(bytes) => serde_json::from_slice(&bytes)?,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Self::default(),
+        let (mut data, legacy): (Self, bool) = match fs::read(&path) {
+            Ok(bytes) => {
+                let doc: Value = serde_json::from_slice(&bytes)?;
+                let legacy = doc.get("default").is_some();
+                (serde_json::from_value(doc)?, legacy)
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (Self::default(), false),
             Err(e) => return Err(e),
         };
         if !data.hosts.iter().all(|h| valid(h))
@@ -101,6 +129,9 @@ impl Saved {
             return Err(io::ErrorKind::InvalidData.into());
         }
         data.sync_runtime(dir, false)?;
+        if legacy {
+            atomic(&path, &serde_json::to_string(&data)?, false).map_err(io::Error::other)?;
+        }
         Ok(data)
     }
     fn sync_runtime(&mut self, dir: &Path, publish: bool) -> io::Result<()> {
@@ -111,11 +142,12 @@ impl Saved {
             || dir == root.join("agents/state")
             || std::env::var_os("VIBE_AGENTS_STATE_DIR").as_deref() == Some(dir.as_os_str());
         let settings_path = if configured { &root } else { dir }.join("settings.toml");
-        crate::remote::hosts::active_runtime(
+        crate::remote::hosts::sync_selection(
             &settings_path,
             &self.hosts,
             &mut self.default,
             publish,
+            !publish,
         )
     }
 }
@@ -168,23 +200,8 @@ impl Hosts {
             return Err("invalid_host");
         }
         let save = || -> io::Result<Checked<Saved>> {
-            if !self.dir.exists() {
-                private(&self.dir)?;
-            }
-            let lock = self.dir.join("hosts.lock");
-            if lock.is_symlink() {
-                return Ok(Err("storage"));
-            }
-            let mut options = fs::OpenOptions::new();
-            options.create(true).truncate(false).read(true).write(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.mode(0o600);
-            }
-            let guard = options.open(lock)?;
-            guard.lock()?;
-            let mut next = Saved::load(&self.dir)?;
+            let _guard = Saved::lock(&self.dir)?;
+            let mut next = Saved::load_locked(&self.dir)?;
             let previous = next.default.clone();
             match operation {
                 "add" | "rename" => {
