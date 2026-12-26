@@ -40,11 +40,44 @@ fn settings_path(root: &Path) -> std::path::PathBuf {
     }
     root.join("settings.toml")
 }
+
+#[test]
+fn bridge_opens_before_host_settings_exist() {
+    if std::env::var_os("VIBE_TEST_FRESH_HOST").is_none() {
+        let tmp = tempfile::tempdir().unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "runtime::bridge::transfers::bridge_opens_before_host_settings_exist",
+            ])
+            .env("VIBE_TEST_FRESH_HOST", "1")
+            .env("VIBE_SETTINGS", tmp.path().join("host"))
+            .env("VIBE_AGENTS_STATE_DIR", tmp.path())
+            .current_dir(tmp.path())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert!(tmp.path().join("host").is_dir());
+        return;
+    }
+    let state = std::path::PathBuf::from(std::env::var_os("VIBE_AGENTS_STATE_DIR").unwrap());
+    assert!(!state.join("host").exists());
+    assert_eq!(settings_path(&state), state.join("host/settings.toml"));
+    Bridge::new_with_state(&state, "owner", Limit::resolve(None).unwrap()).unwrap();
+}
+
 fn invalid(_: impl std::fmt::Debug) -> io::Error {
     io::ErrorKind::InvalidData.into()
 }
 fn load(root: &Path) -> io::Result<(std::fs::File, toml::Table, Presets)> {
     let path = settings_path(root);
+    // A separate state directory can exist before the host settings directory.
+    if let Some(parent) = path.parent() {
+        if parent.is_symlink() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        std::fs::create_dir_all(parent)?;
+    }
     let guard = karman::lock(&path)?;
     let mut doc: toml::Table = match path.symlink_metadata() {
         Ok(m) if m.is_file() && m.len() <= 4 * 1024 * 1024 => {
