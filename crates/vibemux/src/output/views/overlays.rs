@@ -352,6 +352,7 @@ impl Views {
         key: Option<KeyEvent>,
         out: &mut Pending,
         name: &str,
+        targets: &[PaneId],
     ) {
         if self.preferences.is_none() {
             self.load_path(d, self.config.path.clone());
@@ -386,6 +387,7 @@ impl Views {
                         out.script = spec
                             .to_vmx1()
                             .map(|s| format!("select-layout '{}'", s.replace('\'', "'\\''")));
+                        launch::grid_commands(prefs, &spec, targets, out);
                         self.close();
                         return;
                     }

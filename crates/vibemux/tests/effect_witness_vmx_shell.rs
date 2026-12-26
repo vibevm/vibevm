@@ -1,47 +1,47 @@
 #![deny(unsafe_code)]
+#[path = "../src/prefs_test.rs"]
+mod prefs_test;
 use vibe_mux::{protocol::*, server::*};
 use vibemux::services::settings::VibemuxSettings;
 // effect-witness: vibemux.*
 #[test]
 fn layered_user_edit_never_promotes_repository_commands() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("settings.toml");
     let repo = dir.path();
-    let nested = repo.join(".vibevm");
+    let home = repo.join("user");
+    let path = home.join("settings.toml");
     std::fs::create_dir(repo.join(".git")).unwrap();
-    std::fs::create_dir(&nested).unwrap();
-    let mut prefs = VibemuxSettings::load_user("").unwrap();
-    for (name, cmd) in [
-        ("settings.toml", "shared"),
-        ("settings.local.toml", "local"),
-    ] {
-        let mut layer = VibemuxSettings::load_user("").unwrap();
-        layer
-            .put_grid(
-                "dev".into(),
-                vibemux::services::settings::Grid {
-                    start_cmd: Some(cmd.into()),
-                    ..Default::default()
-                },
-            )
-            .unwrap();
-        layer.save(&nested.join(name)).unwrap();
-        prefs = VibemuxSettings::load_for_dir(
-            &std::fs::read_to_string(&path).unwrap_or_default(),
-            &nested,
-        )
-        .unwrap();
-        if cmd == "shared" {
-            assert_eq!(prefs.start_cmd("dev"), None);
-            prefs.set_repository_trust(true).unwrap();
-            prefs.save(&path).unwrap();
+    for (layer, cmd) in [("L2", "shared"), ("L3", "local")] {
+        prefs_test::set(
+            repo,
+            &home,
+            "vibemux.grids",
+            &format!(r#"{{dev={{start_cmd="{cmd}"}}}}"#),
+            layer,
+        );
+        if layer == "L2" {
+            assert_eq!(
+                VibemuxSettings::load_for_dir("", repo)
+                    .unwrap()
+                    .start_cmd("dev"),
+                None
+            );
+            prefs_test::set(
+                repo,
+                &home,
+                "vibemux.trusted_repos",
+                &serde_json::json!([repo.canonicalize().unwrap()]).to_string(),
+                "L1",
+            );
         }
-        assert_eq!(prefs.start_cmd("dev"), Some(cmd));
+        assert_eq!(
+            VibemuxSettings::load_for_dir(&std::fs::read_to_string(&path).unwrap(), repo)
+                .unwrap()
+                .start_cmd("dev"),
+            Some(cmd)
+        );
     }
-    prefs
-        .put_grid("personal".into(), Default::default())
-        .unwrap();
-    prefs.save(&path).unwrap();
+    prefs_test::set(repo, &home, "vibemux.grids", "{personal={rows=1}}", "L1");
     let saved = std::fs::read_to_string(path).unwrap();
     let standalone = VibemuxSettings::load_user(&saved).unwrap();
     assert!(standalone.effective().grids.contains_key("personal"));
@@ -202,27 +202,21 @@ mod live {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
         std::fs::create_dir(root.join(".git")).unwrap();
-        let layers = root.join(".vibevm");
-        std::fs::create_dir(&layers).unwrap();
-        for (file, command) in [
-            ("settings.toml", "shared"),
-            ("settings.local.toml", "local"),
-        ] {
-            let mut layer = VibemuxSettings::load_user("").unwrap();
-            layer
-                .put_grid(
-                    "dev".into(),
-                    vibemux::services::settings::Grid {
-                        start_cmd: Some(command.into()),
-                        ..Default::default()
-                    },
-                )
-                .unwrap();
-            layer.save(&layers.join(file)).unwrap();
+        let home = root.join("user");
+        for (layer, command) in [("L2", "shared"), ("L3", "local")] {
+            super::prefs_test::set(
+                root,
+                &home,
+                "vibemux.grids",
+                &format!(
+                    r#"{{dev={{cols=1,rows=1,start_cmd="{command}",slots=[{{col=0,row=0,col_span=1,row_span=1,start_cmd="touch {command} ; cat"}}]}}}}"#
+                ),
+                layer,
+            );
         }
         let read = || {
             VibemuxSettings::load_for_dir(
-                &std::fs::read_to_string(root.join(".vibe/settings.toml")).unwrap_or_default(),
+                &std::fs::read_to_string(root.join("user/settings.toml")).unwrap_or_default(),
                 root,
             )
             .unwrap()
@@ -241,6 +235,23 @@ mod live {
         d.tick(b"");
         assert!(d.text().contains("Revoke trust"), "{}", d.text());
         assert_eq!(read().start_cmd("dev"), Some("local"));
+        d.tick(b"\r");
+        let start = Instant::now();
+        while !root.join("local").exists() {
+            d.tick(b"");
+            assert!(start.elapsed() < Duration::from_secs(3), "{}", d.text());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!root.join("shared").exists());
+        drop(d);
+        let mut d = Display::start(root);
+        d.prefix(b"T");
+        d.tick(b"a");
+        for _ in 0..8 {
+            d.tick(b"\x1b[B");
+        }
+        d.tick(b"\r");
+        d.tick(b"");
         d.tick(b"T");
         d.tick(b"");
         assert_eq!(read().start_cmd("dev"), None);
@@ -262,6 +273,7 @@ mod live {
             let mut process = Command::new(env!("CARGO_BIN_EXE_vibemux"))
                 .env_clear()
                 .env("HOME", root)
+                .env("VIBE_SETTINGS", root.join("user"))
                 .env("SHELL", "/bin/sh")
                 .env("PATH", "/usr/bin:/bin")
                 .current_dir(root)
@@ -352,7 +364,11 @@ mod live {
     fn visible_status_and_pane_cells() {
         let root = tempfile::tempdir().unwrap();
         let mut d = Display::start(root.path());
+        d.set("status-left", "WEST");
+        d.set("status-right", "EAST");
+        assert!(d.row(35).contains("WEST EAST"));
         d.set("status-left", "LEFT");
+        assert!(d.row(35).contains("LEFT EAST"));
         d.set("status-right", "RIGHT");
         assert!(d.row(35).contains("LEFT RIGHT"), "{}", d.text());
         d.set("status", "off");

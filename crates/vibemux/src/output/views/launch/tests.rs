@@ -7,6 +7,27 @@ use std::{
     time::{Duration, Instant},
 };
 
+fn prefs(dir: &std::path::Path, key: &str, value: &str) {
+    crate::prefs_test::set(dir, dir, key, value, "L1");
+}
+fn toggle(v: &mut Views) {
+    let mut live = crate::output::views::s1_acceptance_frames::s2::Live::new(false);
+    if v.settings.is_none() {
+        v.load_path(
+            Display {
+                width: 120,
+                height: 36,
+                tier: vibe_tui_kit::UiTier::T3,
+                lang: UiLang::En,
+            },
+            None,
+        );
+    }
+    live.views = std::mem::take(v);
+    live.views.page = "search";
+    live.tick(b"\x14");
+    *v = live.views;
+}
 fn open(dir: &std::path::Path) -> Views {
     let mut service = LauncherService::with_root(
         Default::default(),
@@ -50,7 +71,7 @@ fn drawer(views: &mut Views, index: isize) {
 fn click_add_tile_opens_picker() {
     use vibe_mux::wm::{self, ArrangementIntention, DesktopIntention, split::SplitNode};
     let tmp = tempfile::tempdir().unwrap();
-    fs::write(tmp.path().join("htop.exe"), []).unwrap();
+    fs::File::create(tmp.path().join("htop.exe")).unwrap();
     let mut v = open(tmp.path());
     v.search.set(Scope::Launch, "htop", &[], UiLang::En);
     drawer(&mut v, 5);
@@ -93,8 +114,8 @@ fn click_add_tile_opens_picker() {
 fn launch_survives_reload_and_add_tile_pins() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    fs::write(dir.join("w3m.exe"), []).unwrap();
-    fs::write(dir.join("htop.exe"), []).unwrap();
+    fs::File::create(dir.join("w3m.exe")).unwrap();
+    fs::File::create(dir.join("htop.exe")).unwrap();
     let mut v = open(dir);
     v.search.set(Scope::Launch, "w3m", &[], UiLang::En);
     let mut out = Pending::default();
@@ -166,16 +187,16 @@ fn launch_survives_reload_and_add_tile_pins() {
 #[test]
 fn catalogue_kind_changes_launch_policy() {
     let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    fs::write(dir.join("git.exe"), []).unwrap();
-    let root = SettingsRoot::new(dir);
-    for (kind, keep) in [("tui", "off"), ("command", "on")] {
-        vibe_app::launcher_override(
-            &root,
-            "system:path:git",
-            vibe_app::LauncherChange::Kind(kind.into()),
-        )
-        .unwrap();
+    for (kind, keep) in [("TUI", "off"), ("command", "on")] {
+        let path = tmp.path().join(kind);
+        fs::create_dir(&path).unwrap();
+        let dir = path.as_path();
+        fs::File::create(dir.join("git.exe")).unwrap();
+        prefs(
+            dir,
+            "vibemux.launcher.kind_override",
+            &format!(r#"{{"system:path:git"="{kind}"}}"#),
+        );
         let mut v = open(dir);
         v.load_path(
             Display {
@@ -189,8 +210,15 @@ fn catalogue_kind_changes_launch_policy() {
         v.launching = true;
         v.query = "git".into();
         let mut out = Pending::default();
-        v.search_input(None, &[], UiLang::En, &mut out);
-        v.search_input(Some(K::Enter), &[], UiLang::En, &mut out);
+        v.search_input(None, &[], UiLang::Ru, &mut out);
+        if kind == "command" {
+            let layer = v
+                .search
+                .surface(120, 36, vibe_tui_kit::UiTier::T3, UiLang::Ru);
+            let text: String = layer.cells.content.iter().map(|c| c.symbol()).collect();
+            assert!(text.contains("команда"), "{text}");
+        }
+        v.search_input(Some(K::Enter), &[], UiLang::Ru, &mut out);
         assert!(
             out.script
                 .unwrap()
@@ -223,20 +251,29 @@ fn persisted_filters_change_fresh_launch_results() {
     };
     let v = fresh();
     assert!(v.search.activate().is_some());
-    VibemuxSettings::load_user(
-        "[vibemux.launcher]\nshow=\"terminal\"\nkind_override={installed=\"gui\"}",
-    )
-    .unwrap()
-    .save(&path)
-    .unwrap();
+    prefs(
+        dir,
+        "vibemux.launcher",
+        r#"{show="terminal",kind_override={installed="gui"}}"#,
+    );
     let mut v = fresh();
     assert!(v.search.activate().is_none());
     let migrated = fs::read_to_string(&path).unwrap();
+    let table = vibe_settings::vibemux::parse(&migrated).unwrap();
     assert!(
-        migrated.contains("[launch]")
-            && !migrated.contains("launch_show")
-            && !migrated.contains("kind_override")
-            && !migrated.contains("[vibemux.launcher]")
+        table.contains_key("agents"),
+        "{migrated} error={}",
+        v.config.error
+    );
+    assert_eq!(
+        table["agents"]["launch"]["show"].as_str(),
+        Some("terminal"),
+        "{migrated}"
+    );
+    assert!(
+        table
+            .get("vibemux")
+            .is_none_or(|v| v.get("launcher").is_none() && v.get("launch_show").is_none())
     );
     assert_eq!(
         vibe_app::UserLaunchers::load(&SettingsRoot::new(dir))
@@ -247,30 +284,34 @@ fn persisted_filters_change_fresh_launch_results() {
             .as_deref(),
         Some("gui")
     );
-    v.toggle_filter(&[], UiLang::En);
+    toggle(&mut v);
     assert!(fresh().search.activate().is_some());
     let read = || vibe_settings::vibemux::parse(&fs::read_to_string(&path).unwrap()).unwrap();
-    assert_eq!(read()["launch"]["show"].as_str(), Some("all"));
-    VibemuxSettings::load_user("vibemux.launch_show=\"all\"")
-        .unwrap()
-        .save(&path)
-        .unwrap();
+    assert_eq!(read()["agents"]["launch"]["show"].as_str(), Some("all"));
+    prefs(dir, "vibemux.launch_show", "terminal");
+    prefs(dir, "launch.show", "terminal");
     assert!(fresh().search.activate().is_some());
-    assert_eq!(read()["launch"]["show"].as_str(), Some("all"));
-    assert!(read()["vibemux"].get("launch_show").is_none());
+    assert_eq!(read()["agents"]["launch"]["show"].as_str(), Some("all"));
+    assert!(
+        read()
+            .get("vibemux")
+            .and_then(|v| v.get("launch_show"))
+            .is_none()
+    );
+    assert!(!read().contains_key("launch"));
 }
 #[test]
 fn live_gallery_discovery_and_drawer_round_trip() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     for name in ["w3m.exe", "git.exe"] {
-        fs::write(dir.join(name), []).unwrap();
+        fs::File::create(dir.join(name)).unwrap();
     }
-    fs::write(
-        dir.join("demo.desktop"),
-        "[Desktop Entry]\nType=Application\nName=Demo\nExec=demo\nTerminal=false\n",
-    )
-    .unwrap();
+    use std::io::Write;
+    fs::File::create(dir.join("demo.desktop"))
+        .unwrap()
+        .write_all(b"[Desktop Entry]\nType=Application\nName=Demo\nExec=demo\nTerminal=false\n")
+        .unwrap();
     let mut v = open(dir);
     assert_eq!(v.search.launcher.path_commands.as_deref(), Some("1"));
     assert_eq!(v.search.launcher.hidden_graphical, 1);
@@ -286,11 +327,14 @@ fn live_gallery_discovery_and_drawer_round_trip() {
         }
         assert!(text.contains(lang.tr("hidden (1)", "скрыты (1)")));
     }
-    v.toggle_filter(&[], UiLang::En);
+    toggle(&mut v);
     assert_eq!(v.search.launcher.hidden_graphical, 0);
+    v.query = "Demo".into();
     v.search.set(Scope::Launch, "Demo", &[], UiLang::En);
     assert!(v.search.activate().is_some());
-    v.toggle_filter(&[], UiLang::En);
+    toggle(&mut v);
+    assert_eq!(v.search.launcher.hidden_graphical, 1);
+    v.search.set(Scope::Launch, "Demo", &[], UiLang::En);
     assert!(v.search.activate().is_none());
     v.search.set(Scope::Launch, "git", &[], UiLang::En);
     assert!(matches!(v.search.activate(), Some(Intent::Launch(key,_)) if key == "system:path:git"));

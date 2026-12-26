@@ -489,6 +489,7 @@ fn editor_save_delete_and_conflict() {
             Some(KeyEvent::new(code, mods)),
             &mut Pending::default(),
             "test",
+            &[],
         )
     };
     let saved = || {

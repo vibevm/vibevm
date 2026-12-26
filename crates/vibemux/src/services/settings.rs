@@ -49,7 +49,7 @@ impl VibemuxSettings {
         };
         // Bind trust to this checkout, never to a path supplied by a gitfile.
         let repo = root.to_str().ok_or("non-UTF8 repository path")?;
-        let read = |file: &str| match std::fs::read_to_string(root.join(".vibevm").join(file)) {
+        let read = |file: &str| match std::fs::read_to_string(root.join(".vibe").join(file)) {
             Ok(text) => Ok(text),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
             Err(e) => Err(e.to_string()),
@@ -71,7 +71,17 @@ impl VibemuxSettings {
                 .get("vibemux")
                 .and_then(|v| v.get("grids"))
                 .and_then(|v| v.as_table())
-                .map(|grids| grids.values().any(|g| g.get("start_cmd").is_some()))
+                .map(|grids| {
+                    grids.values().any(|g| {
+                        g.get("start_cmd").is_some()
+                            || g.get("vmx1").is_some()
+                            || g.get("slots")
+                                .and_then(|s| s.as_array())
+                                .is_some_and(|slots| {
+                                    slots.iter().any(|slot| slot.get("start_cmd").is_some())
+                                })
+                    })
+                })
                 .unwrap_or(false)
         });
         (!self.repo.is_empty() && (commands || trusted)).then_some((&self.repo, trusted))
@@ -88,7 +98,8 @@ impl VibemuxSettings {
     pub fn launch_filter(&self) -> &str {
         self.raw
             .l1
-            .get("launch")
+            .get("agents")
+            .and_then(|v| v.get("launch"))
             .and_then(|v| v.get("show"))
             .and_then(|v| v.as_str())
             .unwrap_or("terminal")
@@ -97,10 +108,14 @@ impl VibemuxSettings {
     pub fn load(user: &str, shared: &str, local: &str, repo: &str) -> Result<Self, String> {
         let mut raw = LayeredRaw::new();
         raw.l1 = parse(user)?;
-        if let Some(show) = raw.l1.get("launch").and_then(|v| v.get("show"))
+        if let Some(show) = raw
+            .l1
+            .get("agents")
+            .and_then(|v| v.get("launch"))
+            .and_then(|v| v.get("show"))
             && !matches!(show.as_str(), Some("terminal" | "all"))
         {
-            return Err("expected terminal or all for launch.show".into());
+            return Err("expected terminal or all for agents.launch.show".into());
         }
         let user = resolve(raw.clone(), "")?;
         raw.l2 = parse(shared)?;
@@ -143,7 +158,11 @@ impl VibemuxSettings {
         let mut raw = self.raw.clone();
         let mut table = &mut raw.l1;
         let (key, parents) = path.split_last().ok_or("empty key")?;
-        let prefix = (path != ["launch", "show"]).then_some(&"vibemux");
+        let prefix = Some(if path == ["launch", "show"] {
+            &"agents"
+        } else {
+            &"vibemux"
+        });
         for part in prefix.into_iter().chain(parents) {
             table = table
                 .entry((*part).to_owned())
@@ -186,8 +205,41 @@ impl VibemuxSettings {
         })
     }
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        vibe_settings::persist::write_layer(path, &self.raw.l1, vibe_settings::loader::Layer::L1)
-            .map_err(|e| e.to_string())
+        use vibe_settings::{
+            agents::{Writer, save_setting},
+            loader::Layer,
+        };
+        let current = match std::fs::read_to_string(path) {
+            Ok(text) => parse(&text)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
+            Err(e) => return Err(e.to_string()),
+        };
+        let previous = current
+            .get("agents")
+            .and_then(|v| v.get("launch"))
+            .and_then(|v| v.get("show"))
+            .and_then(|v| v.as_str());
+        let mut next = self.raw.l1.clone();
+        if (previous.is_some() || self.has_local("launch.show"))
+            && previous != Some(self.launch_filter())
+        {
+            save_setting(
+                path,
+                Layer::L1,
+                Writer::InteractiveTui,
+                "agents.launch.show",
+                self.launch_filter().into(),
+            )
+            .map_err(|e| e.to_string())?;
+            let stored = parse(&std::fs::read_to_string(path).map_err(|e| e.to_string())?)?;
+            if let Some(agents) = stored.get("agents") {
+                next.insert("agents".into(), agents.clone());
+            }
+            if stored == next {
+                return Ok(());
+            }
+        }
+        vibe_settings::persist::write_layer(path, &next, Layer::L1).map_err(|e| e.to_string())
     }
 }
 
@@ -197,7 +249,8 @@ impl VibemuxSettings {
             return self
                 .raw
                 .l1
-                .get("launch")
+                .get("agents")
+                .and_then(|v| v.get("launch"))
                 .and_then(|v| v.get("show"))
                 .is_some();
         }
@@ -208,17 +261,30 @@ impl VibemuxSettings {
     }
     // Save the catalogue first. A retry after an interrupted migration never replaces a newer kind.
     pub(crate) fn migrate(&mut self, path: &Path) -> Result<bool, String> {
-        let Some(t) = self
+        let mut table = self
             .raw
             .l1
             .get_mut("vibemux")
+            .and_then(|v| v.as_table_mut());
+        let legacy = table.as_mut().and_then(|t| t.remove("launcher"));
+        let flat = table.and_then(|t| t.remove("launch_show"));
+        let top = self
+            .raw
+            .l1
+            .get_mut("launch")
             .and_then(|v| v.as_table_mut())
-        else {
-            return Ok(false);
-        };
-        let legacy = t.remove("launcher");
-        let show = t
-            .remove("launch_show")
+            .and_then(|t| t.remove("show"));
+        if self
+            .raw
+            .l1
+            .get("launch")
+            .and_then(|v| v.as_table())
+            .is_some_and(|t| t.is_empty())
+        {
+            self.raw.l1.remove("launch");
+        }
+        let show = top
+            .or(flat)
             .or_else(|| legacy.as_ref()?.get("show").cloned());
         if legacy.is_none() && show.is_none() {
             return Ok(false);
@@ -228,13 +294,17 @@ impl VibemuxSettings {
             let launch = self
                 .raw
                 .l1
+                .entry("agents")
+                .or_insert(parse("")?.into())
+                .as_table_mut()
+                .ok_or("invalid agents table")?
                 .entry("launch")
                 .or_insert(parse("")?.into())
                 .as_table_mut()
                 .ok_or("invalid launch table")?;
             let value = launch.entry("show").or_insert(show);
             if !matches!(value.as_str(), Some("terminal" | "all")) {
-                return Err("expected terminal or all for launch.show".into());
+                return Err("expected terminal or all for agents.launch.show".into());
             }
         }
         if let Some(kinds) = kinds {
@@ -245,7 +315,9 @@ impl VibemuxSettings {
             for (key, value) in kinds.as_table().ok_or("invalid kind overrides")? {
                 let kind = value
                     .as_str()
-                    .filter(|v| matches!(*v, "gui" | "tui" | "command"))
+                    .filter(|v| {
+                        matches!(v.to_ascii_lowercase().as_str(), "gui" | "tui" | "command")
+                    })
                     .ok_or("invalid kind")?;
                 if let Some(row) = layer.launchers.iter_mut().find(|r| r.key == *key) {
                     row.kind.get_or_insert_with(|| kind.into());

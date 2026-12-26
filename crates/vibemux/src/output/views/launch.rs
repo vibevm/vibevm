@@ -76,6 +76,29 @@ fn discovery() -> LauncherService {
 pub(super) fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
+pub(super) fn grid_commands(
+    prefs: &VibemuxSettings,
+    spec: &vibe_mux::wm::grid::GridSpec,
+    targets: &[PaneId],
+    out: &mut Pending,
+) {
+    if prefs.repository_trust().is_some_and(|(_, trusted)| trusted)
+        && let Some(script) = out.script.as_mut()
+    {
+        let mut slots: Vec<_> = spec.slots.iter().collect();
+        slots.sort_by_key(|s| s.fill_order);
+        for (i, (slot, pane)) in slots.into_iter().zip(targets).enumerate() {
+            if let Some(cmd) = slot
+                .start_cmd
+                .as_deref()
+                .or_else(|| (i == 0).then(|| prefs.start_cmd(&spec.id)).flatten())
+                .filter(|cmd| !cmd.trim().is_empty() && !cmd.contains(['\n', '\r', '\0']))
+            {
+                script.push_str(&format!(" ; respawn-pane -k -t {pane} {}", quote(cmd)));
+            }
+        }
+    }
+}
 fn command(entry: &launcher::Entry, action: Action, kind: Option<&str>) -> Option<String> {
     let argv = match &entry.target {
         Target::System(s) => {
@@ -106,7 +129,7 @@ fn command(entry: &launcher::Entry, action: Action, kind: Option<&str>) -> Optio
     } else {
         ""
     };
-    let keep = if kind.map_or_else(|| entry.is_tui(), |k| k == "tui") {
+    let keep = if kind.map_or_else(|| entry.is_tui(), |k| k.eq_ignore_ascii_case("tui")) {
         "off"
     } else {
         "on"

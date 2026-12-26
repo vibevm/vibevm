@@ -486,7 +486,14 @@ impl Views {
                     out.script = Some("show-options -H".into());
                 }
             }
-            _ => self.grids(d, b, key, out, &w.name),
+            _ => {
+                let targets: Vec<_> = m
+                    .panes
+                    .iter()
+                    .filter_map(|(id, p)| (Some(p.window) == s.active_window).then_some(*id))
+                    .collect();
+                self.grids(d, b, key, out, &w.name, &targets)
+            }
         }
     }
 }

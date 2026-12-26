@@ -7,17 +7,17 @@ use vibe_mux::{
     wm::{self, ProjectedTile},
 };
 
-struct Live {
+pub(in crate::output::views) struct Live {
     state: MuxState,
     surfaces: Surfaces,
     host: ShellHost,
     router: InputRouter,
-    views: Views,
+    pub(in crate::output::views) views: Views,
     rows: Vec<String>,
     ansi: Vec<u8>,
 }
 impl Live {
-    fn new(minimized: bool) -> Self {
+    pub(in crate::output::views) fn new(minimized: bool) -> Self {
         let (state, surfaces) = fixture(false, minimized);
         Self {
             state,
@@ -29,7 +29,7 @@ impl Live {
             ansi: vec![],
         }
     }
-    fn tick(&mut self, bytes: &[u8]) -> Pending {
+    pub(in crate::output::views) fn tick(&mut self, bytes: &[u8]) -> Pending {
         let d = DISPLAY;
         let compositor = Compositor::new(d.tier);
         let mut out = Pending::default();

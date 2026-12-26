@@ -130,7 +130,7 @@ fn test_views(hide_ribbon: bool) -> Views {
 }
 
 #[path = "s2_acceptance_frames.rs"]
-mod s2;
+pub(super) mod s2;
 
 #[test]
 fn s1_acceptance_frames() {
