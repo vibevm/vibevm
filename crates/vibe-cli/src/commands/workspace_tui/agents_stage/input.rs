@@ -370,7 +370,13 @@ impl Stage {
         }
         if (m.kind == Mouse::Down(B::Left) && (ctrl || !self.agent && m.modifiers.is_empty())
             || m.kind == Mouse::Down(B::Middle) && !self.agent)
-            && let Some(raw) = links::at(&t.grid().viewport(scroll), x as usize, y as usize)
+            && let Some(raw) = links::at_in(
+                &t.grid().viewport(scroll),
+                x as usize,
+                y as usize,
+                &s.cwd,
+                &s.root,
+            )
         {
             if let Some(link) = links::resolve(&raw, &s.cwd, &s.root, slot) {
                 if m.kind == Mouse::Down(B::Middle) && !matches!(link, links::Target::Browser(_)) {
