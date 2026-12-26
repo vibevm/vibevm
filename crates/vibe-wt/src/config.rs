@@ -10,6 +10,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-
 
 mod approvals;
 pub mod git_settings;
+mod ledger;
 pub use git_settings::*;
 mod user_prefs;
 pub use user_prefs::{HistoryPrefs, SyncSourceMtime, UserPrefs, load_user_prefs};
@@ -200,6 +201,7 @@ pub struct CliConfigOverrides {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct ResolvedConfig {
+    pub recipe_snapshot: String,
     /// Active worktree path template.
     pub worktree_path_template: String,
     /// Active default linking mode.
@@ -233,6 +235,7 @@ impl ResolvedConfig {
     )]
     pub fn defaults_for(is_hidden_bare: bool) -> Self {
         Self {
+            recipe_snapshot: String::new(),
             worktree_path_template: if is_hidden_bare {
                 DEFAULT_TEMPLATE_HIDDEN_BARE.to_owned()
             } else {
@@ -279,10 +282,19 @@ impl ResolvedConfig {
             resolved.apply_layer(layer);
         }
 
-        if let Some(project_layer) = load_project_layer(repo, worktree_dir, env.offline)? {
-            resolved.apply_layer(project_layer);
+        let root = worktree_dir
+            .or(repo.worktree_root.as_deref())
+            .unwrap_or(&repo.repo_root);
+        let wt = project_raw(repo, Some(root), env.offline)?;
+        let workspace = crate::recipe::storage::read(
+            &root.join(crate::recipe::WORKSPACE),
+            crate::recipe::LIMIT,
+        )?;
+        resolved.recipe_snapshot =
+            crate::recipe::RecipePair::parse(wt.as_deref(), workspace.as_deref())?.snapshot;
+        if let Some(raw) = wt {
+            resolved.apply_layer(parse_planned(&raw, root.join(".vwt.toml"))?);
         }
-
         let local_root = worktree_dir.or(repo.worktree_root.as_deref());
         if let Some(wt_dir) = local_root {
             let local_path = wt_dir.join(".vwt.local.toml");
@@ -316,7 +328,7 @@ impl ResolvedConfig {
         env: &WtEnv,
         cli: &CliConfigOverrides,
     ) -> WtResult<Self> {
-        let inspect = |rel: &str| -> WtResult<Option<WtConfigLayer>> {
+        let inspect = |rel: &str| -> WtResult<Option<String>> {
             if let Some(p) = dirty_parent_overlay
                 && !crate::family::transfer::git(
                     p,
@@ -332,25 +344,9 @@ impl ResolvedConfig {
                 )?
                 .is_empty()
             {
-                let path = p.join(rel);
-                match fs::symlink_metadata(&path) {
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-                    Err(e) => return Err(WtError::io(&path, e)),
-                    Ok(m) if m.is_file() => {
-                        let raw = fs::read_to_string(&path).map_err(|e| WtError::io(&path, e))?;
-                        return parse_planned(&raw, path).map(Some);
-                    }
-                    _ => {
-                        return Err(WtError::ConfigParse {
-                            path,
-                            message: "expected regular file".into(),
-                        });
-                    }
-                }
+                return crate::recipe::storage::read(&p.join(rel), crate::recipe::LIMIT);
             }
-            read_checked_blob_at_commit(repo, commit_oid, rel)?
-                .map(|s| parse_planned(&s, rel.into()))
-                .transpose()
+            read_checked_blob_at_commit(repo, commit_oid, rel)
         };
         let mut cfg = Self::defaults_for(repo.is_hidden_bare);
         if let Some(path) = env.user_config_path()
@@ -358,12 +354,20 @@ impl ResolvedConfig {
         {
             cfg.apply_layer(l)
         }
-        let project = match inspect(".vwt.toml")? {
-            Some(l) => Some(l),
-            None => load_project_layer(repo, None, env.offline)?,
+        let wt = match inspect(".vwt.toml")? {
+            Some(raw) => Some(raw),
+            None => project_raw(repo, None, env.offline)?,
         };
-        for layer in [project, inspect(".vwt.local.toml")?].into_iter().flatten() {
-            cfg.apply_layer(layer)
+        let ws = inspect(crate::recipe::WORKSPACE)?;
+        cfg.recipe_snapshot =
+            crate::recipe::RecipePair::parse(wt.as_deref(), ws.as_deref())?.snapshot;
+        for (path, raw) in [
+            (".vwt.toml", wt),
+            (".vwt.local.toml", inspect(".vwt.local.toml")?),
+        ] {
+            if let Some(raw) = raw {
+                cfg.apply_layer(parse_planned(&raw, path.into())?)
+            }
         }
         Ok(cfg.overrides(cli))
     }
@@ -433,18 +437,17 @@ fn merge_hooks(dst: &mut HooksConfig, src: HooksConfig) {
     }
 }
 
-fn load_project_layer(
+fn project_raw(
     repo: &RepoContext,
     worktree_dir: Option<&Path>,
     offline: bool,
-) -> WtResult<Option<WtConfigLayer>> {
-    if let Some(wt_dir) = worktree_dir
-        && let Some(layer) = read_optional_layer(&wt_dir.join(".vwt.toml"))?
-    {
-        return Ok(Some(layer));
-    }
-    if let Some(layer) = read_optional_layer(&repo.repo_root.join(".vwt.toml"))? {
-        return Ok(Some(layer));
+) -> WtResult<Option<String>> {
+    for root in worktree_dir.into_iter().chain([repo.repo_root.as_path()]) {
+        if let Some(raw) =
+            crate::recipe::storage::read(&root.join(".vwt.toml"), crate::recipe::LIMIT)?
+        {
+            return Ok(Some(raw));
+        }
     }
     if repo.is_bare {
         let default_branch = repo.default_branch_with_offline(offline)?.branch;
@@ -457,15 +460,7 @@ fn load_project_layer(
                 &format!("refs/heads/{default_branch}^{{commit}}"),
             ],
         )?;
-        if let Some(raw) = read_checked_blob_at_commit(repo, &oid, ".vwt.toml")? {
-            let virtual_path = PathBuf::from(format!("{default_branch}:.vwt.toml"));
-            let parsed: WtConfigLayer =
-                toml::from_str(&raw).map_err(|err| WtError::ConfigParse {
-                    path: virtual_path,
-                    message: err.to_string(),
-                })?;
-            return Ok(Some(parsed));
-        }
+        return read_checked_blob_at_commit(repo, &oid, ".vwt.toml");
     }
     Ok(None)
 }

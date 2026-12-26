@@ -68,7 +68,7 @@ impl Screen {
         }
     }
     pub fn is_stub(self) -> bool {
-        matches!(self, Self::Projects | Self::Bookmarks)
+        matches!(self, Self::Bookmarks)
     }
     pub fn is_slot_screen(self) -> bool {
         matches!(
@@ -126,7 +126,7 @@ impl Screen {
     pub fn stub_description(self, l: UiLang) -> Option<&'static str> {
         Some(match self {
             Self::Agents => return None,
-            Self::Projects => l.tr("Projects — not available yet", "Проекты — пока недоступно"),
+
             Self::Bookmarks => l.tr(
                 "Bookmarks — not available yet",
                 "Закладки — пока недоступно",

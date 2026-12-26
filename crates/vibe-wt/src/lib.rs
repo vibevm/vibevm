@@ -53,6 +53,7 @@ pub mod ops_switch;
 pub mod ops_trash;
 pub mod petname;
 pub mod picker;
+pub mod recipe;
 pub mod recover;
 /// Shared object replay and interactive rewrite sessions.
 /// ```

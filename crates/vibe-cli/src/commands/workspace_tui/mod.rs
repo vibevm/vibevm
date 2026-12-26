@@ -93,6 +93,7 @@ mod foreground;
 use file_edit_session::SessionEditor::Source;
 use file_manager::{FileManagerMode, FileManagerWidget};
 mod navigation;
+mod projects;
 mod screens;
 mod worktree_identity;
 mod worktree_selector;
@@ -118,6 +119,7 @@ enum TreeOrigin {
 pub(crate) struct WorkspaceApp {
     purpose: Purpose,
     pub active: Screen,
+    projects: projects::Projects,
     roster: agents_bridge::Roster,
     pub(super) user_keymap: actions_catalog::user_keymap::UserKeymapState,
     pub(crate) actions: actions_catalog::WorkspaceActionBundle,
@@ -311,6 +313,7 @@ impl WorkspaceApp {
             repos,
             theme,
             lang: super::tree::tui::settings::ui_prefs::env_ui_lang().unwrap_or_else(current_lang),
+            projects: Default::default(),
             roster: Default::default(),
             omni: Default::default(),
             flash: None,

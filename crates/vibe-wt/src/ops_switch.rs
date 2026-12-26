@@ -8,10 +8,9 @@
 //! - `vwt switch` supports shorthands `^` (default branch), `@` (current worktree),
 //!   and `-` (previous worktree via `<common>/vwt/switch-history.json`), branch-first
 //!   then path resolution, overlap-safe `--path`, atomic non-destructive `--clobber`
-//!   (`<path>.bak.<timestamp>`), no destructive branch rollback on failed
-//!   `git worktree add`, direct TTY `-x` execution with `withdraw_missing_cd_target()`,
-//!   and raw-path `VWT_DIRECTIVE_CD_FILE` subdir + symlink preservation.
+//!   (`<path>.bak.<timestamp>`), and direct TTY execution.
 
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 mod child;
@@ -44,7 +43,9 @@ use crate::git::{
 use crate::hooks::{HookContext, HookPhase, HookPlan};
 use crate::shell::{withdraw_missing_cd_target, write_cd_directive};
 
+mod stats;
 pub use init::{InitHydratedEntry, InitOptions, InitReport, run_init, run_init_with_display};
+pub use stats::{CowFallback, HydrationStats};
 
 pub(crate) use history::branch_exists;
 use history::{
@@ -116,7 +117,7 @@ pub struct SwitchOptions {
 ///     branch_created: true,
 ///     clobbered_backup: None,
 ///     slot: Some(1),
-///     hydrated_count: 0,
+///     hydrated_count: 0, hydration:Default::default(),
 ///     skipped_dir_symlinks:Vec::new(),synced_source_mtimes:0,
 ///     executed_exit_code: None,
 ///     family_id:None,parent_family_id:None,parent_branch:None,parent_oid:None,
@@ -129,6 +130,8 @@ pub struct SwitchOptions {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct SwitchReport {
+    #[serde(flatten)]
+    pub hydration: HydrationStats,
     /// Canonical destination worktree root.
     pub target_path: PathBuf,
     /// Directory written to `VWT_DIRECTIVE_CD_FILE` (preserving subdir & logical symlink prefix).
@@ -363,6 +366,11 @@ pub fn run_switch_observed(
         slot,
         port_offset,
     };
+    if cfg.recipe_snapshot
+        != ResolvedConfig::load(&repo, current_wt.as_deref(), env, &cli_ov)?.recipe_snapshot
+    {
+        return Err(crate::recipe::invalid("source recipe changed"));
+    }
     approved.run_phase(HookPhase::PreSwitch, &pre_ctx)?;
 
     let cwd_branch = worktrees
@@ -423,6 +431,7 @@ pub fn run_switch_observed(
             &cfg
         };
         let slot;
+        let mut hydration = Default::default();
         let mut hydrated_count = 0usize;
         let mut skipped_dir_symlinks = Vec::new();
         let mut synced_source_mtimes = 0;
@@ -453,6 +462,7 @@ pub fn run_switch_observed(
             slot = Some(init_rep.slot);
             skipped_dir_symlinks = init_rep.skipped_dir_symlinks;
             synced_source_mtimes = init_rep.synced_source_mtimes;
+            hydration = init_rep.hydration;
             hydrated_count = init_rep.hydrated_entries.len();
         } else {
             slot = crate::ops_remove::unmerged::resolve_slot_for_hooks(
@@ -537,6 +547,7 @@ pub fn run_switch_observed(
             branch_created: resolved.branch_created,
             clobbered_backup: resolved.clobbered_backup,
             slot,
+            hydration,
             hydrated_count,
             skipped_dir_symlinks,
             synced_source_mtimes,

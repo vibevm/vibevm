@@ -277,24 +277,31 @@ pub(super) fn prepare(
     review: bool,
 ) -> WtResult<Option<Plan>> {
     let create = opts.create || opts.require_new_branch || opts.child;
+    if raw == "-" {
+        let prev =
+            super::read_previous_worktree(&repo.git_common_dir, repo.worktree_root.as_deref())?;
+        ResolvedConfig::load(repo, Some(&prev), env, &Default::default())?;
+    }
     if matches!(raw, "@" | "-") {
         reject_existing(opts)?;
         return Ok(None);
     }
     let (name, hit) = crate::selector::switch_target(repo, cwd, wts, raw, default, create)?;
-    if hit.is_some() {
+    if let Some(tree) = hit {
+        ResolvedConfig::load(repo, Some(&tree.path), env, &Default::default())?;
         reject_existing(opts)?;
         return Ok(None);
     }
-    if opts.no_init {
-        return Ok(None);
-    }
+
     let fresh = create && !branch_exists(repo, &name)?;
     if !create && !branch_exists(repo, &name)? {
         return Err(WtError::WorktreeNotFound { query: name });
     }
     let path = compute_destination_path(repo, cwd, cfg, &name, opts)?;
     let (oid, cfg) = destination(repo, env, opts, &name, fresh, parent, review)?;
+    if opts.no_init {
+        return Ok(None);
+    }
     let alloc =
         crate::slots::SlotAllocator::new(&repo.git_common_dir, &repo.repo_name, cfg.port_stride);
     let paths = wts.iter().map(|w| w.path.clone()).collect::<Vec<_>>();
@@ -312,6 +319,11 @@ pub(super) fn prepare(
     Ok(Some(Plan { oid, cfg, approved }))
 }
 pub(super) fn check(cfg: &ResolvedConfig, plan: Option<&Plan>) -> WtResult<()> {
+    if plan.is_some_and(|p| p.cfg.recipe_snapshot != cfg.recipe_snapshot) {
+        return Err(crate::recipe::invalid(
+            "destination recipe changed during checkout",
+        ));
+    }
     if plan.is_none_or(|p| p.cfg.resources != cfg.resources) {
         return Err(WtError::InvalidInput {
             field: "resources".into(),
@@ -425,6 +437,15 @@ pub(crate) fn read_checked_blob_at_commit(
         return Err(bad());
     };
     if name != rel {
+        return Err(bad());
+    }
+    if repo
+        .git_checked(root, &["cat-file", "-s", blob])?
+        .trim()
+        .parse::<usize>()
+        .map_err(|_| bad())?
+        > crate::recipe::LIMIT
+    {
         return Err(bad());
     }
     String::from_utf8(git(

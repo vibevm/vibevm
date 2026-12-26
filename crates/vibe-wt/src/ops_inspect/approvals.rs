@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 use super::{approvals_path, project_key};
 use crate::config::{ApprovalsStore, CliConfigOverrides, ResolvedConfig};
@@ -140,13 +141,20 @@ pub fn run_approvals_with_io(
             ("list", report_project(&store, &project_key(cwd)?))
         }
         ApprovalsAction::Clear { all } => {
-            revoke(&mut store, cwd, &[], *all)?;
-            store.save(&approvals_path)?;
+            store =
+                ApprovalsStore::update(&approvals_path, |s| revoke(s, cwd, &[], *all).map(drop))?;
             ("clear", store.projects)
         }
         ApprovalsAction::Add { commands } => {
             let repo = RepoContext::discover(cwd)?;
-            let key = repo.git_common_dir.to_string_lossy().into_owned();
+            let key = repo
+                .git_common_dir
+                .to_str()
+                .ok_or_else(|| crate::recipe::invalid("invalid repository path"))?
+                .to_owned();
+            let pair = crate::recipe::RecipePair::load(
+                repo.worktree_root.as_deref().unwrap_or(&repo.repo_root),
+            )?;
             let to_approve: Vec<String> = if commands.is_empty() {
                 let cfg = ResolvedConfig::load(
                     &repo,
@@ -218,10 +226,20 @@ pub fn run_approvals_with_io(
                     }
                 }
             }
-            for cmd in &to_approve {
-                store.approve(&key, cmd)?;
-            }
-            store.save(&approvals_path)?;
+            store = ApprovalsStore::update(&approvals_path, |s| {
+                if pair.snapshot
+                    != crate::recipe::RecipePair::load(
+                        repo.worktree_root.as_deref().unwrap_or(&repo.repo_root),
+                    )?
+                    .snapshot
+                {
+                    return Err(crate::recipe::invalid("recipe changed"));
+                }
+                for cmd in &to_approve {
+                    s.approve(&key, cmd)?
+                }
+                Ok(())
+            })?;
             ("add", report_project(&store, &key))
         }
     };
@@ -264,9 +282,11 @@ pub fn run_revoke_approvals(
         });
     }
     let approvals_path = approvals_path(env)?;
-    let mut store = ApprovalsStore::load(&approvals_path)?;
-    let key = revoke(&mut store, cwd, commands, all)?;
-    store.save(&approvals_path)?;
+    let mut key = None;
+    let store = ApprovalsStore::update(&approvals_path, |s| {
+        key = revoke(s, cwd, commands, all)?;
+        Ok(())
+    })?;
     let projects = match key {
         Some(k) => report_project(&store, &k),
         None => store.projects,

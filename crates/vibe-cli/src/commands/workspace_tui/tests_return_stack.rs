@@ -117,7 +117,8 @@ fn designer_remark5_stubs_never_expose_internal_campaign_ids() {
     assert!(Screen::Commit.stub_description(UiLang::En).is_none());
     assert!(!Screen::Log.is_stub());
     assert!(Screen::Log.stub_description(UiLang::En).is_none());
-    for screen in [Screen::Projects, Screen::Bookmarks] {
+    assert!(!Screen::Projects.is_stub());
+    for screen in [Screen::Bookmarks] {
         assert!(screen.is_stub());
         for lang in [UiLang::En, UiLang::Ru] {
             let description = screen.stub_description(lang).unwrap();

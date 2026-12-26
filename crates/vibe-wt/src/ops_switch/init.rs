@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! External-worktree initialization (`vwt init`) and hydration helpers.
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
@@ -5,6 +6,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use super::HydrationStats;
 use serde::{Deserialize, Serialize};
 use vibe_reflink::{CapabilityCache, LinkMode};
 
@@ -88,7 +90,7 @@ pub struct InitHydratedEntry {
 ///     slot: 1,
 ///     port_offset: 100,
 ///     env_file: PathBuf::from("/ws/demo.feat/.env.vwt"),
-///     hydrated_from: None,
+///     hydrated_from: None, hydration:Default::default(),
 ///     hydrated_entries: Vec::new(),
 ///     skipped_dir_symlinks:Vec::new(),synced_source_mtimes:0,
 ///     dry_run: false, planned_resources:vec![],
@@ -100,6 +102,8 @@ pub struct InitHydratedEntry {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct InitReport {
+    #[serde(flatten)]
+    pub hydration: HydrationStats,
     pub planned_resources: Vec<crate::hooks::resources::PlannedResourceCommand>,
     /// Canonical worktree directory initialized.
     pub worktree_path: PathBuf,
@@ -334,6 +338,7 @@ fn init_worktree_with_plan_and_force(
             }
         }
         return Ok(InitReport {
+            hydration: Default::default(),
             planned_resources: super::resources::preview(
                 repo,
                 cfg,
@@ -388,6 +393,7 @@ fn init_worktree_with_plan_and_force(
     let env_file = allocator.write_env_file(&canon_wt, &env_vars)?;
     let _ = ensure_env_vwt_excluded(&repo.git_common_dir);
     let mut hydrated_entries = Vec::new();
+    let mut hydration = HydrationStats::default();
     let mut skipped_dir_symlinks = Vec::new();
     let mut synced_source_mtimes = 0;
     if let Some(src) = &source_wt {
@@ -403,6 +409,7 @@ fn init_worktree_with_plan_and_force(
             paths,
             force,
         )?;
+        hydration = HydrationStats::from_report(&report, src, &canon_wt);
         crate::hydrate::report_fallback(repo, &canon_wt, env, &report, display);
         skipped_dir_symlinks = report.skipped_dir_symlinks;
         synced_source_mtimes = crate::hydrate::sync_donor_source_mtimes(
@@ -450,6 +457,7 @@ fn init_worktree_with_plan_and_force(
         crate::lifetime::ensure_manual_if_absent(&repo.git_common_dir, &canon_wt)?;
     }
     Ok(InitReport {
+        hydration,
         planned_resources,
         worktree_path: canon_wt,
         branch,

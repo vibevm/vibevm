@@ -38,7 +38,8 @@ pub(super) fn draw_active_screen(
             app.log.comparison.draw(content, buf, theme, app.lang);
         }
         Screen::Agents => app.roster.draw(content, buf, theme, app.lang),
-        Screen::Projects | Screen::Bookmarks => {
+        Screen::Projects => app.projects.draw(content, buf, theme, app.lang),
+        Screen::Bookmarks => {
             super::header_coords::draw_stub_screen(content, buf, theme, app.lang, app.active)
         }
         Screen::Branches => {
@@ -111,6 +112,9 @@ pub(super) fn handle_active_screen_event(
             || matches!(event, Event::Mouse(m) if m.kind == MouseEventKind::Moved))
     {
         return Ok(Control::Continue);
+    }
+    if app.active == Screen::Projects && app.projects.handle(event, app.lang) {
+        return Ok(Control::Changed);
     }
     if app.active == Screen::Log {
         let selector = app.is_selector();
