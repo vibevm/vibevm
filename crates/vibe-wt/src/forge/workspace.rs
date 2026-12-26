@@ -1,0 +1,287 @@
+#![deny(unsafe_code)]
+//! Read-only checkout observations. Call on a background thread, never from paint.
+use super::{
+    Forge, ForgeError as E,
+    auth::{self, Identity},
+    ci::{Check, Rollup},
+    circuit::{Client, Credentials, Method},
+    gitlab,
+    workflow::State,
+};
+use crate::{
+    cache::{Cache, now, observations::ReviewObservation as Review},
+    family::{FamilyStore, PullRequestObservation, record_cached_pr_observation},
+};
+use serde_json::Value;
+use std::path::Path;
+
+#[derive(Clone, Debug)]
+pub struct Snapshot {
+    pub repository: String,
+    pub branch: String,
+    pub head: String,
+    pub mr: bool,
+    pub cached_age: Option<u64>,
+    pub review: Review,
+}
+struct Token(crate::env::SecretToken);
+impl Credentials for Token {
+    fn resolve(&self, _: &Identity) -> Result<&str, E> {
+        Ok(self.0.expose())
+    }
+}
+/// Emit a cached seed first, then replace it with a live result (including absence).
+pub fn refresh(
+    root: &Path,
+    offline: bool,
+    mut emit: impl FnMut(Option<Snapshot>),
+) -> Result<(), E> {
+    let repo = crate::git::RepoContext::discover(root).map_err(|_| E::NotFound)?;
+    let git = |args: &[&str]| repo.git_checked(root, args).map_err(|_| E::NotFound);
+    let branch = git(&["symbolic-ref", "--short", "HEAD"])?;
+    let head = git(&["rev-parse", "HEAD"])?;
+    let env = crate::WtEnv::from_process();
+    let project = auth::remote(&git(&["remote", "get-url", "origin"])?, &env)?;
+    let mr = match project.kind() {
+        Forge::GitLab => true,
+        Forge::GitHub => false,
+        _ => return Err(E::Unavailable),
+    };
+    let repository = format!("{}/{}", project.host(), project.slug());
+    let snapshot = |review, cached_age| Snapshot {
+        repository: repository.clone(),
+        branch: branch.clone(),
+        head: head.clone(),
+        mr,
+        cached_age,
+        review,
+    };
+    let cache = Cache::new(&repo.git_common_dir);
+    if let Some((review, age)) = cache.review(&repository, &branch, now(), 600) {
+        emit(Some(snapshot(review, Some(age))))
+    }
+    if offline {
+        return Ok(());
+    }
+    let prefs = crate::config::load_user_prefs(&env).map_err(|_| E::Invalid)?;
+    let http = super::ConfiguredReqwestTransport::from_env_and_prefs(&env, &prefs, false);
+    // Never forward public-host environment credentials to a custom API or account binding.
+    let token = match (project.host().as_str(), project.api_url().as_str()) {
+        ("github.com", "https://api.github.com/") => super::resolve_forge_token("GITHUB_TOKEN"),
+        ("gitlab.com", "https://gitlab.com/api/v4") => super::resolve_forge_token("GITLAB_TOKEN"),
+        _ => None,
+    }
+    .map(Token);
+    if auth::bindings(&env)?
+        .iter()
+        .any(|b| b.repo.eq_ignore_ascii_case(&repository))
+    {
+        return Err(E::ChooseAccount);
+    }
+    let identity = Identity {
+        runtime: "workspace".into(),
+        host: project.host(),
+        repo: project.slug().into(),
+        api: project.api_url().to_string(),
+        account: if token.is_some() {
+            "environment"
+        } else {
+            "anonymous"
+        }
+        .into(),
+    };
+    let mut client = Client {
+        project: &project,
+        identity: &identity,
+        credentials: token.as_ref().map(|t| t as &dyn Credentials),
+        http: &http,
+        circuit: &mut Default::default(),
+        now: now(),
+    };
+    let review = if mr {
+        lab(&mut client, &branch, &head)?
+    } else {
+        hub(&mut client, &branch, &head)?
+    };
+    if git(&["rev-parse", "HEAD"])? != head || git(&["symbolic-ref", "--short", "HEAD"])? != branch
+    {
+        return Err(E::Conflict);
+    }
+    emit(review.clone().map(|r| snapshot(r, None)));
+    if let Some(r) = review {
+        let t = now();
+        cache.record_review(&repository, &branch, t, &r);
+        let _ = record_cached_pr_observation(
+            &FamilyStore::new(&repo.git_common_dir),
+            &branch,
+            PullRequestObservation {
+                number: r.number,
+                observed_at_ms: t * 1000,
+                head_oid: r.checks.head,
+                base_ref: r.base,
+                last_error: None,
+                state: match r.state {
+                    State::Closed => "closed",
+                    State::Merged => "merged",
+                    _ => "open",
+                }
+                .into(),
+            },
+        );
+    }
+    Ok(())
+}
+fn text(v: &Value) -> Result<String, E> {
+    v.as_str()
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_owned)
+        .ok_or(E::Incomplete)
+}
+fn number(v: &Value) -> Result<u64, E> {
+    v.as_u64().filter(|n| *n > 0).ok_or(E::Incomplete)
+}
+fn lab(c: &mut Client<'_>, branch: &str, head: &str) -> Result<Option<Review>, E> {
+    let p = c.json(
+        Method::Get,
+        &format!("projects/{}", c.project.slug().replace('/', "%2F")),
+        None,
+    )?;
+    let id = number(&p["id"])?;
+    let Some(m) = gitlab::discover(
+        c,
+        &gitlab::Checkout {
+            branch,
+            head,
+            default_branch: &text(&p["default_branch"])?,
+            source: id,
+            target: id,
+            rebase_equivalent: false,
+        },
+    )?
+    else {
+        return Ok(None);
+    };
+    let sha = text(&m["sha"])?;
+    if !super::oid(&sha) {
+        return Err(E::Invalid);
+    }
+    let graph = gitlab::pipeline::graph(c, &m["head_pipeline"], &sha).ok();
+    let excerpt = graph
+        .as_ref()
+        .and_then(|g| g.jobs.iter().find(|j| j.check == Check::Failed))
+        .map(|j| j.name.clone())
+        .unwrap_or_default();
+    Ok(Some(Review {
+        number: number(&m["iid"])?,
+        title: text(&m["title"])?,
+        base: text(&m["target_branch"])?,
+        state: gitlab::state(&m),
+        checks: graph.map(|g| g.rollup).unwrap_or(Rollup {
+            head: sha,
+            ..Default::default()
+        }),
+        excerpt,
+    }))
+}
+fn hub(c: &mut Client<'_>, branch: &str, local: &str) -> Result<Option<Review>, E> {
+    let slug = c.project.slug();
+    let root = format!("repos/{slug}");
+    let owner = slug.split_once('/').ok_or(E::Invalid)?.0;
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("head", &format!("{owner}:{branch}"))
+        .finish();
+    let list = c.json(
+        Method::Get,
+        &format!("{root}/pulls?state=all&sort=updated&direction=desc&{query}"),
+        None,
+    )?;
+    let matches = |p: &Value| {
+        p["head"]["ref"] == branch
+            && p["head"]["repo"]["full_name"]
+                .as_str()
+                .is_some_and(|s| s.eq_ignore_ascii_case(slug))
+    };
+    let rows = list.as_array().ok_or(E::Incomplete)?;
+    let Some(row) = rows
+        .iter()
+        .find(|p| matches(p) && p["state"] == "open")
+        .or_else(|| {
+            rows.iter()
+                .find(|p| matches(p) && p["head"]["sha"] == local)
+        })
+    else {
+        return Ok(None);
+    };
+    let n = number(&row["number"])?;
+    let p = c.json(Method::Get, &format!("{root}/pulls/{n}"), None)?;
+    let sha = text(&p["head"]["sha"])?;
+    if !matches(&p) || p["number"] != n || !super::oid(&sha) {
+        return Err(E::Conflict);
+    }
+    let mut checks = Rollup {
+        head: sha.clone(),
+        ..Default::default()
+    };
+    let mut excerpt = String::new();
+    let commit = format!("{root}/commits/{sha}");
+    let mut read = || -> Result<(), E> {
+        for (endpoint, field) in [("check-runs", "check_runs"), ("status", "statuses")] {
+            let v = c.json(
+                Method::Get,
+                &format!("{commit}/{endpoint}?per_page=100"),
+                None,
+            )?;
+            let rows = v[field].as_array().ok_or(E::Incomplete)?;
+            if v["total_count"].as_u64() != Some(rows.len() as u64) {
+                return Err(E::Incomplete);
+            }
+            for row in rows {
+                let (name, value) = if field == "statuses" {
+                    (&row["context"], &row["state"])
+                } else {
+                    if row["head_sha"] != sha {
+                        return Err(E::Conflict);
+                    }
+                    (
+                        &row["name"],
+                        if row["status"] == "completed" {
+                            &row["conclusion"]
+                        } else {
+                            &row["status"]
+                        },
+                    )
+                };
+                let check = Check::parse(&text(value)?, false);
+                if check == Check::Failed && excerpt.is_empty() {
+                    excerpt = text(name)?;
+                }
+                checks.checks.push(check);
+            }
+        }
+        Ok(())
+    };
+    checks.complete = read().is_ok();
+    let state = if p["merged"] == true {
+        State::Merged
+    } else if p["state"] == "closed" {
+        State::Closed
+    } else if p["state"] != "open" || p["draft"] != false {
+        State::Blocked
+    } else if p["mergeable"] == false {
+        State::Conflicting
+    } else if checks.state() == Check::Failed {
+        State::ChecksFailing
+    } else if p["mergeable_state"] == "clean" && p["mergeable"] == true {
+        State::Ready
+    } else {
+        State::Blocked
+    };
+    Ok(Some(Review {
+        number: n,
+        title: text(&p["title"])?,
+        base: text(&p["base"]["ref"])?,
+        state,
+        checks,
+        excerpt,
+    }))
+}

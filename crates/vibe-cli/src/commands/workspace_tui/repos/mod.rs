@@ -1,6 +1,7 @@
 #![deny(unsafe_code)]
 //! Repository browser state. Disk and network work is kept off the render path.
 mod bindings;
+mod forge;
 mod mouse;
 mod surface;
 #[cfg(test)]
@@ -68,6 +69,7 @@ enum Packages {
 }
 
 pub(crate) struct ReposState {
+    forge: forge::Strip,
     keys: super::log::live_keys::LiveKeys,
     root: PathBuf,
     index: index::OfflineIndex,
@@ -110,6 +112,7 @@ impl ReposState {
     pub(crate) fn new(root: PathBuf, selected: Option<String>, offline: bool) -> Self {
         let (tx, rx) = mpsc::channel();
         Self {
+            forge: Default::default(),
             keys: Default::default(),
             root,
             index: Default::default(),
@@ -206,6 +209,7 @@ impl ReposState {
     }
 
     fn reload_repos(&mut self) {
+        self.forge.refresh(&self.root, self.offline);
         self.restart_index();
         self.started = true;
         if self.repo_loading {
@@ -263,6 +267,7 @@ impl ReposState {
 
     pub(super) fn poll(&mut self) -> bool {
         let mut arrived = self.poll_index();
+        arrived |= self.forge.poll();
         arrived |= self.preview.poll();
         arrived |= preparation::poll(self);
         while let Ok(result) = self.rx.try_recv() {
@@ -482,7 +487,8 @@ impl ReposState {
                 && self.preparation.is_none())
     }
     pub(crate) fn captures_keys(&self) -> bool {
-        self.cherry_pick.is_some()
+        self.forge.active()
+            || self.cherry_pick.is_some()
             || self.searching
             || self.profile.active()
             || self.menu_selection.is_some()

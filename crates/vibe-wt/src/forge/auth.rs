@@ -310,7 +310,7 @@ pub struct BoundToken<'a> {
     pub env: &'a WtEnv,
     pub accounts: &'a [Account],
     pub runtime: &'a str,
-    pub lookup: &'a dyn Fn(&Identity) -> Result<&'a str, E>,
+    pub lookup: &'a (dyn Fn(&Identity) -> Result<&'a str, E> + Sync),
 }
 impl super::circuit::Credentials for BoundToken<'_> {
     fn resolve(&self, id: &Identity) -> Result<&str, E> {

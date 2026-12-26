@@ -1,7 +1,7 @@
 #![deny(unsafe_code)]
 use super::{ForgeError as E, ci::Rollup};
 use std::{collections::HashSet, io::Read, path::Path};
-#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum State {
     #[default]
     Absent,

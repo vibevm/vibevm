@@ -47,25 +47,8 @@ fn child_project(c: &Client<'_>, v: &Value) -> Option<String> {
         .filter(|n| *n > 0)
         .map(|id| id.to_string())
 }
-fn jobs(c: &mut Client<'_>, project: &str, id: u64) -> Result<Vec<Job>, E> {
-    let path = format!(
-        "projects/{}/pipelines/{id}/jobs",
-        project.replace('/', "%2F")
-    );
-    c.pages(&path, 100)?
-        .iter()
-        .map(|row| {
-            Ok(Job {
-                id: row["id"].as_u64().filter(|n| *n > 0).ok_or(E::Incomplete)?,
-                name: row["name"].as_str().ok_or(E::Incomplete)?.into(),
-                project: (project != c.project.slug()).then(|| project.to_string()),
-                check: status(row),
-            })
-        })
-        .collect()
-}
 pub fn graph(c: &mut Client<'_>, pipeline: &Value, head: &str) -> Result<Graph, E> {
-    let root = prefix(c)?;
+    prefix(c)?;
     let id = pipeline["id"]
         .as_u64()
         .filter(|n| *n > 0)
@@ -77,49 +60,92 @@ pub fn graph(c: &mut Client<'_>, pipeline: &Value, head: &str) -> Result<Graph, 
             ..Default::default()
         },
     };
-    if pipeline["sha"] != head || !super::super::oid(head) {
+    let synthetic=pipeline["ref"].as_str().is_some_and(|r|matches!(r.split('/').collect::<Vec<_>>().as_slice(),["refs","merge-requests",n,"merge"|"train"] if n.parse::<u64>().unwrap_or_default()>0));
+    if (!synthetic && pipeline["sha"] != head) || !super::super::oid(head) {
         return Ok(result);
     }
-    let mut rows = match jobs(c, c.project.slug(), id) {
-        Ok(rows) => rows,
-        Err(_) => return Ok(result),
-    };
-    let Ok(bridges) = c.pages(&format!("{root}/pipelines/{id}/bridges"), 100) else {
-        return Ok(result);
-    };
-    let mut visited = HashSet::new();
+    let root = (c.project.slug().to_owned(), id);
+    let mut visited = HashSet::from([root.clone()]);
+    let mut frontier = vec![(root, None::<Job>)];
+    let mut rows = vec![];
     let mut complete = true;
-    for bridge in bridges {
-        let child = &bridge["downstream_pipeline"];
-        let name = bridge["name"].as_str().unwrap_or_default();
-        let mut collapsed = false;
-        if let Some((project, id)) =
-            child_project(c, child).zip(child["id"].as_u64().filter(|n| *n > 0))
-            && visited.len() < 20
-            && visited.insert((project.clone(), id))
-        {
-            match jobs(c, &project, id) {
-                Ok(mut children) => {
-                    collapsed = children.iter().any(|j| j.name == name);
-                    rows.append(&mut children)
-                }
-                Err(E::Incomplete) => return Ok(result),
-                Err(_) => complete = false,
+    for depth in 0..=4 {
+        let mut next = vec![];
+        let mut nodes = frontier.into_iter();
+        loop {
+            let batch: Vec<_> = nodes.by_ref().take(2).collect();
+            if batch.is_empty() {
+                break;
             }
-        } else if !child.is_null() {
-            complete = false
+            let paths: Vec<_> = batch
+                .iter()
+                .flat_map(|((project, id), _)| {
+                    let base = format!("projects/{}/pipelines/{id}", project.replace('/', "%2F"));
+                    [format!("{base}/jobs"), format!("{base}/bridges")]
+                })
+                .collect();
+            let Ok(pages) = c.parallel_pages(&paths) else {
+                return Ok(result);
+            };
+            let mut pages = pages.into_iter();
+            for ((project, _), bridge) in batch {
+                let (Some(Ok(jobs)), Some(bridge_result)) = (pages.next(), pages.next()) else {
+                    complete = false;
+                    rows.extend(bridge);
+                    continue;
+                };
+                if let Some(b) = bridge
+                    && !jobs.iter().any(|j| j["name"] == b.name)
+                {
+                    rows.push(b)
+                }
+                for j in jobs {
+                    let Some(id) = j["id"].as_u64().filter(|n| *n > 0) else {
+                        return Ok(result);
+                    };
+                    let Some(name) = j["name"].as_str() else {
+                        return Ok(result);
+                    };
+                    rows.push(Job {
+                        id,
+                        name: name.into(),
+                        project: (project != c.project.slug()).then(|| project.clone()),
+                        check: status(&j),
+                    });
+                }
+                let Ok(bridges) = bridge_result else {
+                    complete = false;
+                    continue;
+                };
+                for b in bridges {
+                    let child = &b["downstream_pipeline"];
+                    let row = Job {
+                        id: 0,
+                        name: b["name"].as_str().unwrap_or_default().into(),
+                        project: None,
+                        check: if child["status"].is_string() {
+                            status(child)
+                        } else {
+                            status(&b)
+                        },
+                    };
+                    if let Some(key) =
+                        child_project(c, child).zip(child["id"].as_u64().filter(|n| *n > 0))
+                        && depth < 4
+                        && visited.len() <= 20
+                        && visited.insert(key.clone())
+                    {
+                        next.push((key, Some(row)))
+                    } else {
+                        complete = false;
+                        rows.push(row)
+                    }
+                }
+            }
         }
-        if !collapsed {
-            rows.push(Job {
-                id: 0,
-                name: name.into(),
-                project: None,
-                check: if child["status"].is_string() {
-                    status(child)
-                } else {
-                    status(&bridge)
-                },
-            })
+        frontier = next;
+        if frontier.is_empty() {
+            break;
         }
     }
     let mut seen = HashSet::new();

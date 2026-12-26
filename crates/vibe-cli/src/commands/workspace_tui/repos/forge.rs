@@ -1,0 +1,320 @@
+#![deny(unsafe_code)]
+use super::{UiLang, safe, surface::Panel};
+use crate::commands::tree::tui::theme::Theme;
+use ratatui_core::{
+    buffer::Buffer,
+    layout::{Constraint, Layout, Rect},
+    widgets::Widget,
+};
+use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui_widgets::paragraph::Paragraph;
+use std::{
+    path::Path,
+    sync::mpsc::{self, Receiver},
+};
+use vibe_wt::forge::{
+    workflow::{State, Status},
+    workspace::{self, Snapshot},
+};
+
+#[derive(Clone, Copy, PartialEq)]
+enum Preview {
+    Merge,
+    Close,
+    Reopen,
+}
+impl Preview {
+    fn label(self, l: UiLang) -> &'static str {
+        match self {
+            Self::Merge => l.tr("Merge", "Слить"),
+            Self::Close => l.tr("Close", "Закрыть"),
+            Self::Reopen => l.tr("Reopen", "Открыть снова"),
+        }
+    }
+}
+#[derive(Default)]
+pub(super) struct Strip {
+    current: Option<Snapshot>,
+    rx: Option<Receiver<Option<Snapshot>>>,
+    preview: Option<Preview>,
+    checking: Option<(Snapshot, Preview, UiLang)>,
+    notice: Option<String>,
+}
+fn next(s: &Snapshot, l: UiLang) -> String {
+    let r = &s.review;
+    if s.cached_age.is_some() {
+        return l.tr("Next: refresh", "Дальше: обновить").into();
+    }
+    let step = Status {
+        branch: &s.branch,
+        remote: "origin",
+        base: &r.base,
+        review: r.number,
+        state: r.state,
+        upstream: true,
+        checks: Some(&r.checks),
+        head: &s.head,
+        ..Default::default()
+    }
+    .next(matches!(l, UiLang::Ru));
+    if step.action.is_none() {
+        format!("{}: {}", l.tr("Next", "Дальше"), step.line)
+    } else {
+        step.line
+    }
+}
+fn gate(old: &Snapshot, s: &Snapshot, action: Preview, l: UiLang) -> Result<(), String> {
+    let r = &s.review;
+    let changed = || {
+        l.tr("Review changed · Refresh", "Запрос изменился · Обновить")
+            .to_owned()
+    };
+    if old.repository != s.repository
+        || old.branch != s.branch
+        || old.review.number != r.number
+        || old.review.base != r.base
+        || s.cached_age.is_some()
+    {
+        return Err(changed());
+    }
+    if action == Preview::Merge {
+        let ru = matches!(l, UiLang::Ru);
+        r.checks.gate(&old.review.checks.head, &r.checks.head, ru)?;
+        r.checks.gate(&old.review.checks.head, &s.head, ru)?;
+        if r.state != State::Ready {
+            return Err(l.tr("Merge blocked", "Слияние заблокировано").into());
+        }
+    } else if old.review.checks.head != r.checks.head
+        || (r.state == State::Closed) != (action == Preview::Reopen)
+        || matches!(r.state, State::Merged | State::Absent)
+    {
+        return Err(changed());
+    }
+    Ok(())
+}
+impl Strip {
+    pub(super) fn active(&self) -> bool {
+        self.preview.is_some()
+    }
+    pub(super) fn refresh(&mut self, root: &Path, offline: bool) {
+        if self.rx.is_some() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.rx = Some(rx);
+        let root = root.to_owned();
+        let _ = std::thread::Builder::new().spawn(move || {
+            let _ = workspace::refresh(&root, offline, |s| {
+                let _ = tx.send(s);
+            });
+        });
+    }
+    pub(super) fn poll(&mut self) -> bool {
+        let Some(rx) = &self.rx else { return false };
+        let mut changed = false;
+        loop {
+            match rx.try_recv() {
+                Ok(s) => {
+                    changed = true;
+                    self.preview = None;
+                    if let Some(new) = &s
+                        && new.cached_age.is_none()
+                        && let Some((old, a, l)) = self.checking.take()
+                    {
+                        self.notice = Some(match gate(&old, new, a, l) {
+                            Ok(()) => format!(
+                                "{} · {}",
+                                a.label(l),
+                                l.tr("Preview only · no changes", "Предпросмотр · без изменений")
+                            ),
+                            Err(reason) => reason,
+                        });
+                    }
+                    self.current = s;
+                }
+                Err(mpsc::TryRecvError::Empty) => return changed,
+                Err(_) => {
+                    self.rx = None;
+                    if let Some((_, _, l)) = self.checking.take() {
+                        self.notice = Some(l.tr("Refresh failed", "Ошибка обновления").into());
+                    }
+                    return true;
+                }
+            }
+        }
+    }
+    pub(super) fn handle(&mut self, key: KeyEvent, root: &Path, offline: bool, l: UiLang) -> bool {
+        let Some(s) = &self.current else { return false };
+        if let Some(a) = self.preview {
+            match key.code {
+                KeyCode::Enter | KeyCode::Esc | KeyCode::Char('3') => self.preview = None,
+                KeyCode::Char('1') => {
+                    self.preview = None;
+                    self.checking = Some((s.clone(), a, l));
+                    self.refresh(root, offline)
+                }
+                _ => (),
+            }
+            return true;
+        }
+        if self.rx.is_some() || offline || key.modifiers != KeyModifiers::CONTROL {
+            return false;
+        }
+        self.notice = None;
+        self.preview = match key.code {
+            KeyCode::Char('g') if !matches!(s.review.state, State::Closed | State::Merged) => {
+                Some(Preview::Merge)
+            }
+            KeyCode::Char('j') if s.review.state == State::Closed => Some(Preview::Reopen),
+            KeyCode::Char('j') if s.review.state != State::Merged => Some(Preview::Close),
+            _ => return false,
+        };
+        true
+    }
+    pub(super) fn paint(&self, area: Rect, buf: &mut Buffer, theme: &Theme, l: UiLang) -> Rect {
+        let Some(s) = &self.current else { return area };
+        if area.height < 10 {
+            return area;
+        }
+        let [body, dock] =
+            Layout::vertical([Constraint::Min(0), Constraint::Length(5)]).areas(area);
+        let r = &s.review;
+        let badge = match r.state {
+            State::Closed => l.tr("Closed", "Закрыт"),
+            State::Merged => l.tr("Merged", "Слито"),
+            _ => l.tr("Open", "Открыт"),
+        };
+        let age = s
+            .cached_age
+            .map(|n| format!(" · {} {n}s", l.tr("Cached", "Кэш")))
+            .unwrap_or_default();
+        let title = format!(
+            "{} {}{} · {badge}{age} · {}",
+            if s.mr { "MR" } else { "PR" },
+            if s.mr { "!" } else { "#" },
+            r.number,
+            safe(&s.branch)
+        );
+        let inner = Panel::paint(dock, &title, self.active(), theme, buf);
+        let summary = r.checks.summary(matches!(l, UiLang::Ru));
+        let controls = if self.rx.is_some() {
+            l.tr("Refreshing…", "Обновление…")
+        } else {
+            match r.state {
+                State::Closed => l.tr("Ctrl+J Reopen", "Ctrl+J Открыть снова"),
+                State::Merged => "",
+                _ => l.tr(
+                    "Ctrl+G Merge · Ctrl+J Close",
+                    "Ctrl+G Слить · Ctrl+J Закрыть",
+                ),
+            }
+        };
+        let lines = if let Some(action) = self.preview {
+            let method = if action == Preview::Merge {
+                " · squash"
+            } else {
+                ""
+            };
+            format!(
+                "{} #{} → {} · {:.7}{method} · {}\nCI: {summary}\n1 {} · 3 {}",
+                action.label(l),
+                r.number,
+                safe(&r.base),
+                r.checks.head,
+                safe(&r.title),
+                l.tr("Check preview", "Проверить план"),
+                l.tr("Cancel", "Отмена")
+            )
+        } else {
+            format!(
+                "{}\nCI: {summary} · {}\n{}",
+                safe(&next(s, l)),
+                safe(&r.excerpt),
+                self.notice.as_deref().unwrap_or(controls)
+            )
+        };
+        Paragraph::new(lines)
+            .style(theme.context_primary())
+            .render(inner, buf);
+        body
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vibe_wt::{
+        cache::observations::ReviewObservation,
+        forge::ci::{Check, Rollup},
+    };
+    fn fixture() -> Snapshot {
+        let head = "a".repeat(40);
+        Snapshot {
+            repository: "site/o/r".into(),
+            branch: "dev".into(),
+            head: head.clone(),
+            mr: false,
+            cached_age: None,
+            review: ReviewObservation {
+                number: 42,
+                title: "Example".into(),
+                base: "main".into(),
+                state: State::Ready,
+                checks: Rollup {
+                    head,
+                    complete: true,
+                    checks: vec![Check::Passed],
+                },
+                excerpt: String::new(),
+            },
+        }
+    }
+    #[test]
+    fn localized_next() {
+        let s = fixture();
+        assert_eq!(next(&s, UiLang::En), "Next: merge #42 into main");
+        assert_eq!(next(&s, UiLang::Ru), "Дальше: слить #42 в main");
+    }
+    #[test]
+    fn stale_head_refused() {
+        let old = fixture();
+        let mut new = fixture();
+        new.head = "b".repeat(40);
+        assert!(
+            gate(&old, &new, Preview::Merge, UiLang::En)
+                .unwrap_err()
+                .contains("head changed")
+        );
+        new.head = old.head.clone();
+        new.review.checks.complete = false;
+        assert!(gate(&old, &new, Preview::Merge, UiLang::Ru).is_err());
+    }
+
+    #[test]
+    fn dock_renders_localized_summary_and_cancel() {
+        let mut strip = Strip {
+            current: Some(fixture()),
+            ..Default::default()
+        };
+        for (lang, expected) in [(UiLang::En, "Next: merge"), (UiLang::Ru, "Дальше: слить")]
+        {
+            let area = Rect::new(0, 0, 96, 16);
+            let mut buf = Buffer::empty(area);
+            let body = strip.paint(area, &mut buf, &Theme::default(), lang);
+            assert_eq!(body.height, 11);
+            let text = buf
+                .content()
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect::<String>();
+            assert!(text.contains(expected));
+            strip.preview = Some(Preview::Merge);
+            assert!(strip.handle(
+                KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+                Path::new("."),
+                false,
+                lang
+            ));
+            assert!(!strip.active() && strip.rx.is_none());
+        }
+    }
+}

@@ -93,7 +93,7 @@ impl Circuit {
     }
 }
 /// A live credential source must re-read the user binding before issuing a token.
-pub trait Credentials {
+pub trait Credentials: Sync {
     fn resolve(&self, id: &Identity) -> Result<&str, E>;
 }
 pub struct Client<'a> {
@@ -318,6 +318,93 @@ impl Client<'_> {
             }
         }
         Ok(r)
+    }
+    /// Independent GETs share the same identity and fold rate limits back before the next page.
+    pub(super) fn parallel_pages(
+        &mut self,
+        paths: &[String],
+    ) -> Result<Vec<Result<Vec<Value>, E>>, E> {
+        if paths.len() > 4 {
+            return Err(E::Invalid);
+        }
+        if !self.http.parallel_reads() {
+            return Ok(paths.iter().map(|path| self.pages(path, 100)).collect());
+        }
+        let mut results = vec![Ok(vec![]); paths.len()];
+        let mut pending: Vec<_> = (0..paths.len()).collect();
+        let (project, identity, credentials, http, now) = (
+            self.project,
+            self.identity,
+            self.credentials,
+            self.http,
+            self.now,
+        );
+        for page in 1..=50 {
+            if self.circuit.wait(identity, Bucket::Core, now) > 0 {
+                return Err(E::RateLimited);
+            }
+            let replies = std::thread::scope(|scope| {
+                let mut handles = vec![];
+                for i in pending.drain(..) {
+                    handles.push(scope.spawn(move || {
+                        let mut circuit = Circuit::default();
+                        let mut client = Client {
+                            project,
+                            identity,
+                            credentials,
+                            http,
+                            now,
+                            circuit: &mut circuit,
+                        };
+                        let data = client.page(
+                            Method::Get,
+                            &format!("{}?page={page}&per_page=100", paths[i]),
+                            None,
+                        );
+                        (i, data, circuit)
+                    }));
+                }
+                handles
+                    .into_iter()
+                    .map(|h| h.join().map_err(|_| E::Incomplete))
+                    .collect::<Result<Vec<_>, _>>()
+            })?;
+            for (_, _, circuit) in &replies {
+                for b in &circuit.budgets {
+                    let budget = self.circuit.budget(identity, b.bucket);
+                    budget.until = budget.until.max(b.until);
+                    budget.remaining = budget.remaining.into_iter().chain(b.remaining).min();
+                }
+            }
+            for (i, data, _) in replies {
+                let (v, next) = match data {
+                    Ok(pair) => pair,
+                    Err(e) if page == 1 => {
+                        results[i] = Err(e);
+                        continue;
+                    }
+                    Err(_) => return Err(E::Incomplete),
+                };
+                let rows = v
+                    .as_array()
+                    .filter(|r| r.len() <= 100)
+                    .ok_or(E::Incomplete)?;
+                results[i]
+                    .as_mut()
+                    .map_err(|_| E::Incomplete)?
+                    .extend_from_slice(rows);
+                match next.as_deref() {
+                    Some("") => (),
+                    None if rows.len() < 100 => (),
+                    Some(n) if n.parse::<usize>() != Ok(page + 1) => return Err(E::Incomplete),
+                    _ => pending.push(i),
+                }
+            }
+            if pending.is_empty() {
+                return Ok(results);
+            }
+        }
+        Err(E::Incomplete)
     }
     pub fn pages(&mut self, path: &str, size: usize) -> Result<Vec<Value>, E> {
         if !(1..=100).contains(&size) {

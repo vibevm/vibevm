@@ -1,6 +1,6 @@
 #![deny(unsafe_code)]
 //! A neutral badge is not proof of a complete observation.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Check {
     Passed,
     Failed,
@@ -35,7 +35,7 @@ impl Check {
         }
     }
 }
-#[derive(Default, Clone, Debug)]
+#[derive(Default, Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Rollup {
     pub head: String,
     pub complete: bool,

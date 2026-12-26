@@ -197,6 +197,9 @@ impl ConfiguredReqwestTransport {
 }
 #[cfg(feature = "forge-http")]
 impl HttpTransport for ConfiguredReqwestTransport {
+    fn parallel_reads(&self) -> bool {
+        true
+    }
     fn get(&self, url: &Url, accept: &str, bearer: Option<&SecretToken>) -> GetResult {
         self.get_with_auth(url, accept, bearer.map(ForgeAuth::Bearer))
     }
@@ -276,6 +279,10 @@ type GetResult = Result<Reply, ForgeError>;
 /// fn installed(_: &dyn HttpTransport) {}
 /// ```
 pub trait HttpTransport: Send + Sync {
+    /// Ordered transports must opt in before independent reads can be reordered.
+    fn parallel_reads(&self) -> bool {
+        false
+    }
     fn execute(&self, r: Request) -> Result<Response, ForgeError> {
         if r.method != Method::Get || r.etag.is_some() {
             return Err(ForgeError::Unavailable);
@@ -321,6 +328,9 @@ pub trait HttpTransport: Send + Sync {
 pub struct ReqwestTransport;
 #[cfg(feature = "forge-http")]
 impl HttpTransport for ReqwestTransport {
+    fn parallel_reads(&self) -> bool {
+        true
+    }
     fn execute(&self, r: Request) -> Result<Response, ForgeError> {
         execute(
             reqwest::blocking::Client::builder()

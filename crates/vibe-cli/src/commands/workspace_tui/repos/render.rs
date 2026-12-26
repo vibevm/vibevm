@@ -43,6 +43,7 @@ pub(super) fn draw_with_hits(
 ) {
     let mono = theme.tier() == Tier::T0;
     let [body, footer] = Layout::vertical([Constraint::Min(0), Constraint::Length(2)]).areas(area);
+    let body = state.forge.paint(body, buf, theme, lang);
     let [left, right] = if body.width < 80 {
         Layout::vertical([Constraint::Percentage(40), Constraint::Percentage(60)]).areas(body)
     } else {

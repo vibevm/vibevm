@@ -1,7 +1,9 @@
+#![deny(unsafe_code)]
 //! Disposable repository-local observations. A failed read or write never affects Git state.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 mod facts;
 mod keys;
+pub mod observations;
 pub use facts::git_fact;
 mod snapshot;
 mod store;
