@@ -247,10 +247,9 @@ impl Host {
                     s.display
                         .apply_settings(&st.settings, v["bellSerial"].as_u64().unwrap_or_default());
                     let capacity = st.settings.scrollback;
-                    let mut term = vibe_agents::term::Terminal::new(
+                    let mut term = st.settings.terminal_screen(
                         v["cols"].as_u64().unwrap_or(80) as usize,
                         v["rows"].as_u64().unwrap_or(24) as usize,
-                        capacity,
                     );
                     term.set_light_theme(light);
                     term.replay(frame.as_bytes());

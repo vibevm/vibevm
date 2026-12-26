@@ -157,3 +157,30 @@ fn retention_copy_matches_window() {
     assert!(retention_label(Some(22), UiLang::Ru).ends_with("22 дня"));
     assert!(retention_label(None, UiLang::En).ends_with("without expiry"));
 }
+
+#[test]
+fn saved_retention_in_history_footer() {
+    use crate::commands::{
+        tree::tui::theme::{PaletteName, Tier},
+        workspace_tui::prefs_effects_tests::World,
+    };
+    World::run(|w| {
+        let theme = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+        let mut view = ViewState::default();
+        for days in [14, 90] {
+            w.set("session_history.retention_days", days);
+            view.refresh(&StatusSnapshot::default(), &w.0);
+            for lang in [UiLang::En, UiLang::Ru] {
+                let mut b = Buffer::empty(Rect::new(0, 0, 160, 36));
+                draw(b.area, &mut b, &view, &theme, lang);
+                let footer: String = (0..160).map(|x| b[(x, 34)].symbol()).collect();
+                let expected = lang.tr("stored on host for", "хранится на хосте");
+                let unit = lang.tr("days", "дней");
+                assert!(
+                    footer.contains(&format!("{expected} {days} {unit}")),
+                    "{footer}"
+                );
+            }
+        }
+    });
+}

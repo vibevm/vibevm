@@ -79,6 +79,13 @@ impl Row {
         self.cells[x] = c;
         end
     }
+    fn chars(&self) -> usize {
+        self.cells
+            .iter()
+            .filter(|c| !c.continuation)
+            .map(|c| c.text.chars().count().max(1))
+            .sum()
+    }
     fn text(&self) -> String {
         self.cells
             .iter()
@@ -98,6 +105,7 @@ pub struct Grid {
     pub(super) top: usize,
     pub(super) bottom: usize,
     pub(super) limit: usize,
+    backlog_chars: usize,
     // Distance above the viewport when reflow pushes a saved cursor into history.
     pub(super) saved_back: usize,
     pub(super) keyboard: Vec<u16>,
@@ -115,6 +123,7 @@ impl Grid {
             top: 0,
             bottom: height - 1,
             limit,
+            backlog_chars: 0,
             saved_back: 0,
             keyboard: vec![0],
             style: Style::default(),
@@ -176,6 +185,22 @@ impl Grid {
         self.y = self.saved.1.min(self.rows.len() - 1);
         self.style = self.saved.2
     }
+    pub fn backlog_char_cap(&self) -> usize {
+        self.limit.saturating_mul(120).max(2_097_152)
+    }
+    pub(super) fn recount_history(&mut self) {
+        self.backlog_chars = self.history.iter().map(Row::chars).sum();
+        self.trim_history();
+    }
+    pub(super) fn trim_history(&mut self) {
+        while self.history.len() > self.limit || self.backlog_chars > self.backlog_char_cap() {
+            let Some(row) = self.history.pop_front() else {
+                break;
+            };
+            self.backlog_chars -= row.chars();
+        }
+        self.saved_back = self.saved_back.min(self.history.len());
+    }
     pub(super) fn scroll(&mut self, reverse: bool) {
         if reverse {
             self.rows.remove(self.bottom);
@@ -184,10 +209,9 @@ impl Grid {
             let full_screen = self.top == 0 && self.bottom + 1 == self.rows.len();
             let row = self.rows.remove(self.top);
             if full_screen && self.limit > 0 {
+                self.backlog_chars += row.chars();
                 self.history.push_back(row);
-                if self.history.len() > self.limit {
-                    self.history.pop_front();
-                }
+                self.trim_history();
             }
             self.rows.insert(self.bottom, Row::default())
         }
@@ -256,8 +280,25 @@ impl Grid {
             }
             2 if screen => self.rows.fill(Row::default()),
             2 => self.rows[self.y] = Row::default(),
-            3 if screen => self.history.clear(),
+            3 if screen => {
+                self.history.clear();
+                self.recount_history();
+            }
             _ => (),
         }
     }
+}
+
+#[test]
+fn backlog_evicts_oldest_by_characters_not_bytes() {
+    let mut grid = Grid::new(8, 1, 10_000);
+    for n in [1, grid.backlog_char_cap()] {
+        grid.rows[0].cells.push(Cell {
+            text: "я".repeat(n),
+            ..Default::default()
+        });
+        grid.scroll(false);
+    }
+    assert_eq!(grid.history.len(), 1);
+    assert_eq!(grid.backlog_chars, grid.backlog_char_cap());
 }

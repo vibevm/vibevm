@@ -109,6 +109,7 @@ impl Terminal {
             history.push_front(row);
         }
         self.state.grid.history = history;
+        self.state.grid.recount_history();
     }
 }
 #[test]

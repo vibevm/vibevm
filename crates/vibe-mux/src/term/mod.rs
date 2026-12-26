@@ -224,8 +224,7 @@ impl Terminal {
             &mut self.state.grid
         };
         grid.limit = limit;
-        let remove = grid.history.len().saturating_sub(limit);
-        grid.history.drain(..remove);
+        grid.trim_history();
     }
     pub fn set_allow_passthrough(&mut self, mode: AllowPassthrough) {
         self.state.config.allow_passthrough = mode;

@@ -47,6 +47,10 @@ impl Options {
     }
 }
 impl Settings {
+    // The grid derives its character budget from the same row limit on resize and reconfigure.
+    pub fn terminal_screen(&self, cols: usize, rows: usize) -> vibe_agents::term::Terminal {
+        vibe_agents::term::Terminal::new(cols, rows, self.history_capacity())
+    }
     pub fn cycle_speed(&mut self, back: bool) {
         let speeds = [0.5, 1.0, 1.15, 2.0, 3.0];
         self.speed = if back {
@@ -349,4 +353,23 @@ mod tests {
         assert_eq!(adjust([1; 3], [0; 3], 1.0), [1; 3]);
         assert_eq!(adjust([255; 3], [0; 3], 4.5), [255; 3]);
     }
+}
+
+#[test]
+fn terminal_scrollback_saved_rows_and_character_budget() {
+    use crate::commands::workspace_tui::{agents_host::Preferences, prefs_effects_tests::World};
+    World::run(|w| {
+        let global = vibe_core::settings::settings_dir().unwrap();
+        let output = b"x\r\n".repeat(50_010);
+        for (rows, chars) in [(10_000, 2_097_152), (50_000, 6_000_000)] {
+            w.set("scrollback", rows);
+            let mut stage = Stage::default();
+            Preferences::open_stage(&mut stage, &w.0, false, Some(&global), &w.0.join("state"))
+                .unwrap();
+            let mut screen = stage.settings.terminal_screen(32, 4);
+            screen.feed(&output);
+            assert_eq!(screen.grid().history.len(), rows);
+            assert_eq!(screen.grid().backlog_char_cap(), chars);
+        }
+    });
 }
