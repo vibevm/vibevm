@@ -7,53 +7,41 @@ const MAX_LABEL: usize = 1024;
 fn bounded(s: &str) -> bool {
     s.chars().nth(MAX_LABEL).is_none()
 }
-fn cap(s: &mut String) {
-    if let Some((end, _)) = s.char_indices().nth(MAX_LABEL) {
-        s.truncate(end);
-    }
+fn display_ok(s: &str) -> bool {
+    bounded(s)
+        && !s
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
 }
-fn admit_card(r: &AgentStatusRecord) -> bool {
-    let w = &r.owner.workspace;
-    // Never truncate identity fields: two actions could target the same pane.
-    [&r.owner.id.0, &w.host.0]
-        .iter()
-        .all(|s| bounded(s) && !s.trim().is_empty() && !s.chars().any(char::is_control))
-        && bounded(&w.worktree_id)
-}
-fn normalize(r: &mut AgentStatusRecord) {
-    let d = &mut r.lead.details;
-    for value in [
-        &mut d.prompt,
-        &mut d.last_assistant_message,
-        &mut d.interactive_prompt,
-        &mut d.tool_input,
-        &mut d.agent_type,
-        &mut d.tool_name,
-        &mut d.model,
+fn valid_details(r: &AgentStatusRecord) -> bool {
+    let d = &r.lead.details;
+    [
+        &d.prompt,
+        &d.last_assistant_message,
+        &d.interactive_prompt,
+        &d.tool_input,
+        &d.agent_type,
+        &d.tool_name,
+        &d.model,
     ]
     .into_iter()
     .flatten()
-    {
-        cap(value);
-    }
-    d.children.retain(|c| bounded(&c.id));
-    for c in &mut d.children {
-        if let Some(t) = &mut c.agent_type {
-            cap(t)
-        }
-    }
-    for cmd in &mut d.background_commands {
-        cap(cmd);
-    }
-    if let Some(p) = &mut r.program_status {
-        for s in [&mut p.message, &mut p.title].into_iter().flatten() {
-            cap(s)
-        }
-    }
+    .all(|s| display_ok(s))
+        && d.children
+            .iter()
+            .all(|c| display_ok(&c.id) && c.agent_type.as_deref().is_none_or(display_ok))
+        && d.background_commands.iter().all(|s| display_ok(s))
+        && r.program_status.as_ref().is_none_or(|p| {
+            [&p.message, &p.title]
+                .into_iter()
+                .flatten()
+                .all(|s| display_ok(s))
+        })
 }
 #[derive(Default)]
 pub(super) struct Snapshot {
     rows: Arc<Vec<AgentStatusRecord>>,
+    pub dropped_cards: usize,
     pub facets: BTreeMap<SetMember, CardInfo>,
     forge: Forge,
     refreshed: Option<Instant>,
@@ -143,25 +131,34 @@ impl Pult {
         if incoming.len() > MAX_CARDS {
             return cache.rows.clone();
         }
-        if incoming != cache.rows.as_slice() {
-            let mut ids = std::collections::BTreeSet::new();
-            let mut rows = Vec::with_capacity(incoming.len());
-            for row in incoming.iter().filter(|r| admit_card(r)) {
-                if !ids.insert(SetMember::agent(row)) {
-                    return cache.rows.clone();
-                }
-                let mut row = row.clone();
-                normalize(&mut row);
-                rows.push(row);
+        // Validate every identity before dropping any card or replacing cached facets.
+        let mut ids = std::collections::BTreeSet::new();
+        for row in incoming {
+            let w = &row.owner.workspace;
+            if [&row.owner.id.0, &w.host.0, &w.worktree_id]
+                .iter()
+                .any(|s| s.chars().any(char::is_control))
+                || !ids.insert(SetMember::agent(row))
+            {
+                return cache.rows.clone();
             }
-            cache.rows = Arc::new(rows);
         }
         if cache.refreshed.is_none_or(|t| t.elapsed().as_secs() >= 5) {
             cache.forge = Forge::load().unwrap_or_default();
             cache.refreshed = Some(Instant::now());
         }
         cache.facets.clear();
-        for row in cache.rows.iter() {
+        let mut rows = Vec::with_capacity(incoming.len());
+        for row in incoming {
+            let w = &row.owner.workspace;
+            if [&row.owner.id.0, &w.host.0]
+                .iter()
+                .any(|s| !bounded(s) || s.trim().is_empty())
+                || !bounded(&w.worktree_id)
+                || !valid_details(row)
+            {
+                continue;
+            }
             let id = SetMember::agent(row);
             let session = self.stage.sessions.get(&id);
             let mut card = self.info.get(&id).cloned().unwrap_or_default();
@@ -192,20 +189,44 @@ impl Pult {
                         .unwrap_or_default();
                 }
             }
-            for field in [
-                &mut card.name,
-                &mut card.repo,
-                &mut card.branch,
-                &mut card.status,
-                &mut card.pr,
-                &mut card.pr_state,
-                &mut card.changes,
-                &mut card.extra,
-            ] {
-                cap(field);
+            if [
+                &card.name,
+                &card.repo,
+                &card.branch,
+                &card.status,
+                &card.pr,
+                &card.pr_state,
+                &card.changes,
+                &card.extra,
+            ]
+            .iter()
+            .all(|s| display_ok(s))
+            {
+                cache.facets.insert(id, card);
+                rows.push(row);
             }
-            cache.facets.insert(id, card);
         }
+        if rows.len() != cache.rows.len()
+            || rows.iter().zip(cache.rows.iter()).any(|(a, b)| *a != b)
+        {
+            cache.rows = Arc::new(rows.iter().copied().cloned().collect());
+        }
+        let label = if self.stage.ru {
+            "Пропущено карточек"
+        } else {
+            "Dropped cards"
+        };
+        let count = incoming.len() - rows.len();
+        if self.stage.status.is_empty()
+            || self.stage.status == format!("{label}: {}", cache.dropped_cards)
+        {
+            self.stage.status = if count == 0 {
+                String::new()
+            } else {
+                format!("{label}: {count}")
+            };
+        }
+        cache.dropped_cards = count;
         cache.rows.clone()
     }
 }
@@ -259,24 +280,25 @@ mod tests {
         assert!(p.admit(&r).is_empty());
         assert_eq!(p.admit(&r[..1000]).len(), 1000);
         assert_eq!(p.admit(&r).len(), 1000);
-        r[0].owner.id = "x".repeat(1025).into();
+        r.truncate(5);
+        r[0].lead.details.prompt = Some("ю".repeat(1024));
         r[1].lead.details.prompt = Some("ю".repeat(1025));
-        let id = SetMember::agent(&r[1]);
-        p.info.entry(id.clone()).or_default().name = "ю".repeat(1025);
-        let accepted = p.admit(&r[..2]);
-        assert_eq!(accepted.len(), 1);
-        assert_eq!(
-            accepted[0]
-                .lead
-                .details
-                .prompt
-                .as_ref()
-                .unwrap()
-                .chars()
-                .count(),
-            1024
-        );
-        assert_eq!(p.desk_snapshot.facets[&id].name.chars().count(), 1024);
-        assert_eq!(p.admit(&[r[2].clone(), r[2].clone()]), accepted);
+        p.info.entry(SetMember::agent(&r[2])).or_default().name = "x".repeat(1025);
+        r[3].lead.details.model = Some("bad\0label".into());
+        let accepted = p.admit(&r);
+        assert_eq!(accepted.as_slice(), &[r[0].clone(), r[4].clone()]);
+        assert_eq!(p.desk_snapshot.dropped_cards, 3);
+        assert_eq!(p.stage.status, "Dropped cards: 3");
+        assert_eq!(p.desk_snapshot.facets.len(), 2);
+        assert!(Arc::ptr_eq(
+            &p.admit(&[r[1].clone(), r[1].clone()]),
+            &accepted
+        ));
+        r[1].owner.id = "bad\nid".into();
+        assert!(Arc::ptr_eq(&p.admit(&r[..2]), &accepted));
+        assert_eq!(p.desk_snapshot.dropped_cards, 3);
+        p.admit(&accepted);
+        assert_eq!(p.desk_snapshot.dropped_cards, 0);
+        assert!(p.stage.status.is_empty());
     }
 }
