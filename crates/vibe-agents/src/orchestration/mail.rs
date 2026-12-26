@@ -110,20 +110,23 @@ impl Run {
                 if p.get("question").is_some() || p.get("options").is_some() {
                     return Err(BAD);
                 }
-                let q = self
+                let i = self
                     .mail
                     .iter()
-                    .find(|v| v["id"] == id && v["from"] == a.session && v["type"] == "question")
+                    .position(|v| {
+                        v["id"] == id && v["from"] == a.session && v["type"] == "question"
+                    })
                     .ok_or(MISSING)?;
-                let mut v = q.clone();
+                let q = &self.mail[i];
                 if q["status"] == "pending"
                     && q["dispatch"]
                         .as_str()
                         .is_some_and(|d| !self.worker(d).is_ok_and(Worker::active))
                 {
-                    v["status"] = json!("cancelled")
+                    self.cancel_pending(i, "dispatch inactive");
+                    self.save(c)?;
                 }
-                return Ok(v);
+                return Ok(self.mail[i].clone());
             }
             req(p, "question")?;
         }

@@ -308,11 +308,13 @@ impl Engine {
             "reset" => p.get("apply").is_some(),
             _ => true,
         };
-        if write && self.read_only {
+        // Resume can retire an inactive question but must never cache a poll receipt.
+        let resume = m == "ask" && p.get("resume").is_some();
+        if (write || resume) && self.read_only {
             return Err(Error::Invalid("version_skew"));
         }
         let mut db = self.db.lock().map_err(|_| Error::Invalid("offline"))?;
-        let tx = db.transaction_with_behavior(if write {
+        let tx = db.transaction_with_behavior(if write || resume {
             rusqlite::TransactionBehavior::Immediate
         } else {
             rusqlite::TransactionBehavior::Deferred

@@ -5,24 +5,16 @@ impl Engine {
         let mut db = self.db.lock().map_err(|_| NO)?;
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         for mut r in runs(&tx)? {
-            if let Some(q) = r
+            if let Some(i) = r
                 .mail
-                .iter_mut()
-                .find(|q| q["id"] == id && q["from"] == a.session && q["type"] == "question")
+                .iter()
+                .position(|q| q["id"] == id && q["from"] == a.session && q["type"] == "question")
             {
-                if q["status"] == "pending" {
-                    q["status"] = json!("cancelled");
-                    q["reason"] = json!("connection lost");
-                    q["read"] = json!(true);
-                    let gate = q["gate"].clone();
-                    if gate.is_string() {
-                        r.gates
-                            .retain(|g| g["id"] != gate || !g["resolution"].is_null());
-                        r.rehold();
-                    }
+                if r.mail[i]["status"] == "pending" {
+                    r.cancel_pending(i, "connection lost");
                     r.save(&tx)?;
                 }
-                let result = r.mail.into_iter().find(|q| q["id"] == id).ok_or(MISSING)?;
+                let result = r.mail[i].clone();
                 tx.commit()?;
                 return Ok(result);
             }
@@ -94,6 +86,19 @@ impl Engine {
     }
 }
 impl Run {
+    pub(super) fn cancel_pending(&mut self, i: usize, reason: &str) {
+        let q = &mut self.mail[i];
+        q["status"] = json!("cancelled");
+        q["reason"] = json!(reason);
+        q["read"] = json!(true);
+        let gate = q["gate"].clone();
+        if gate.is_string() {
+            self.gates
+                .retain(|g| g["id"] != gate || !g["resolution"].is_null());
+            self.rehold();
+        }
+    }
+
     pub(super) fn reconcile(&mut self, c: &Connection, e: &Engine) -> Result<()> {
         for i in 0..self.workers.len() {
             if !self.workers[i].active() {

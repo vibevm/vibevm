@@ -558,3 +558,28 @@ fn nested_mailboxes_separate_local_and_remote_prompts() {
         assert_eq!(frames[1]["value"]["dispatch"], worker["dispatch"]);
     }
 }
+
+#[test]
+fn resume_retires_inactive_question_in_storage() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut e = Engine::open(dir.path()).unwrap();
+    e.host = Box::new(Fake);
+    run(&e);
+    e.call(A, "task_create", &json!({"request":"a","brief":"first"}))
+        .unwrap();
+    let d = start(&e);
+    let q=e.call(B,"ask",&json!({"request":"question","question":"continue?","dispatch":d["dispatch"],"task":d["task"]})).unwrap();
+    let stop = json!({"request":"stop-worker","dispatch":d["dispatch"]});
+    e.call(A, "worker_stop", &stop).unwrap();
+    let result = e
+        .call(B, "ask", &json!({"resume":q["id"],"timeout_ms":0}))
+        .unwrap();
+    assert_eq!(result["status"], "cancelled");
+    drop(e);
+    let db = rusqlite::Connection::open(dir.path().join("orch.db")).unwrap();
+    let data: String = db
+        .query_row("SELECT data FROM runs", [], |r| r.get(0))
+        .unwrap();
+    let saved: Value = serde_json::from_str(&data).unwrap();
+    assert_eq!(saved["mail"][0]["status"], "cancelled");
+}
