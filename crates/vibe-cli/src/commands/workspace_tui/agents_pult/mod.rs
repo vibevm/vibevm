@@ -396,7 +396,7 @@ impl Pult {
             }
             return A::None;
         }
-        if k.modifiers.contains(M::CONTROL) && k.code == K::Char('k') {
+        if k.modifiers.contains(M::CONTROL) && matches!(k.code, K::Char('k' | 'K')) {
             return A::Unhandled;
         }
         if let Some(review) = &mut self.review {
@@ -578,12 +578,12 @@ pub(super) fn session_runs_vibe(session: &super::agents_stage::Session) -> bool 
 mod tests;
 #[cfg(test)]
 mod tests_chrome;
-
 #[cfg(test)]
-mod vis1a_frames;
-
+mod tests_search;
 #[cfg(test)]
 mod vis1a_ext_frames;
+#[cfg(test)]
+mod vis1a_frames;
 
 #[cfg(test)]
 mod vis1b_pult_frames;
