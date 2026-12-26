@@ -10,15 +10,11 @@ use std::{
 
 struct Process {
     child: std::process::Child,
-    tx: mpsc::SyncSender<Vec<u8>>,
+    tx: Option<mpsc::SyncSender<Vec<u8>>>,
     rx: mpsc::Receiver<Value>,
 }
 impl Process {
-    fn start(
-        program: &str,
-        args: &[String],
-        env: &BTreeMap<String, String>,
-    ) -> Result<Box<dyn Child>> {
+    fn start(program: &str, args: &[String], env: &BTreeMap<String, String>) -> Result<Box<Self>> {
         let mut cmd = Command::new(program);
         cmd.args(args)
             .env_clear()
@@ -36,7 +32,11 @@ impl Process {
         let mut output = BufReader::new(child.stdout.take().unwrap());
         let (tx, requests) = mpsc::sync_channel::<Vec<u8>>(1);
         let (responses, rx) = mpsc::sync_channel(1);
-        let process = Box::new(Self { child, tx, rx });
+        let process = Box::new(Self {
+            child,
+            tx: Some(tx),
+            rx,
+        });
         thread::Builder::new().spawn(move || {
             for bytes in requests {
                 if input.write_all(&bytes).is_err() {
@@ -74,7 +74,12 @@ impl Child for Process {
         bytes.push(b'\n');
         loop {
             ensure!(!abort.revoked() && start.elapsed() < Duration::from_secs(60));
-            match self.tx.try_send(bytes) {
+            match self
+                .tx
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("stdin closed"))?
+                .try_send(bytes)
+            {
                 Ok(()) => break,
                 Err(mpsc::TrySendError::Full(b)) => {
                     bytes = b;
@@ -98,7 +103,20 @@ impl Child for Process {
             }
         }
     }
-    fn stop(&mut self, _budget: Duration) {
+    fn stop(&mut self, budget: Duration) {
+        // Disconnect the writer thread so it drops the only stdin handle.
+        drop(self.tx.take());
+        let start = Instant::now();
+        loop {
+            if matches!(self.child.try_wait(), Ok(Some(_))) {
+                return;
+            }
+            let remaining = budget.saturating_sub(start.elapsed());
+            if remaining.is_zero() {
+                break;
+            }
+            thread::sleep(remaining.min(Duration::from_millis(10)));
+        }
         if matches!(self.child.try_wait(), Ok(None)) {
             #[cfg(unix)]
             let _ = Command::new("/bin/kill")
@@ -107,13 +125,13 @@ impl Child for Process {
                 .stderr(Stdio::null())
                 .status();
             let _ = self.child.kill();
-            let _ = self.child.wait();
         }
+        let _ = self.child.wait();
     }
 }
 impl Drop for Process {
     fn drop(&mut self) {
-        self.stop(Duration::from_secs(5))
+        self.stop(STOP_BUDGET)
     }
 }
 impl Pool {
@@ -129,7 +147,9 @@ impl Pool {
             return error(401, "revoked");
         }
         self.configure(Some(fingerprint(program, args, env)));
-        self.request(r, || Process::start(program, args, env))
+        self.request(r, || {
+            Ok(Process::start(program, args, env)? as Box<dyn Child>)
+        })
     }
 }
 #[cfg(all(test, unix))]
@@ -156,4 +176,34 @@ fn replaces_live_child() {
     assert_eq!(p.dispatch(r, "/bin/false", &[], &env).status, 404);
     assert_eq!(p.dispatch(init(), "/absent", &[], &env).status, 503);
     assert!(p.failed.is_some());
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn graceful_stop_closes_stdin_and_reaps() {
+    assert_eq!(STOP_BUDGET.as_millis(), 5_000);
+    let mut child = Process::start(
+        "/bin/sh",
+        &["-c".into(), "read line || exit 0; exit 1".into()],
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    child.stop(Duration::from_millis(250));
+    assert!(child.child.try_wait().unwrap().unwrap().success());
+}
+#[cfg(all(test, unix))]
+#[test]
+fn graceful_stop_exhausts_budget_before_kill() {
+    use std::os::unix::process::ExitStatusExt;
+    let mut child = Process::start(
+        "/bin/sh",
+        &["-c".into(), "exec /bin/sleep 30".into()],
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    let budget = Duration::from_millis(150);
+    let start = Instant::now();
+    child.stop(budget);
+    assert!(start.elapsed() >= budget);
+    assert_eq!(child.child.try_wait().unwrap().unwrap().signal(), Some(9));
 }

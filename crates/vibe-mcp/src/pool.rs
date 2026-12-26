@@ -1,5 +1,5 @@
-//! One serialized pool per shared server. Stdio transport is supplied by the host launch seam.
 #![deny(unsafe_code)]
+//! One serialized pool per shared server. Stdio transport is supplied by the host launch seam.
 use crate::listener::{Abort, Request, Response};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -7,6 +7,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     time::{Duration, Instant},
 };
+const STOP_BUDGET: Duration = Duration::from_millis(5_000);
 pub trait Child: Send {
     /// Round trip on the child's stdio; cancellation must interrupt a pending read.
     fn exchange(&mut self, frame: &Value, abort: &Abort) -> anyhow::Result<Value>;
@@ -49,7 +50,8 @@ impl Pool {
         self.sessions.clear();
         self.handshake = None;
         if let Some(mut c) = self.child.take() {
-            c.stop(Duration::from_millis(5000))
+            // Synchronous under the server lock: replacements cannot race the old child.
+            c.stop(STOP_BUDGET)
         }
     }
     pub fn request(

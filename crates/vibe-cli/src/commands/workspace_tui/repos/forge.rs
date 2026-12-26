@@ -133,27 +133,12 @@ fn breakdown(s: &Snapshot, l: UiLang) -> String {
     lines.concat()
 }
 fn preferences(
-    mut raw: vibe_settings::loader::LayeredRaw,
+    raw: vibe_settings::loader::LayeredRaw,
 ) -> Option<vibe_wt::forge::preferences::GitPreferences> {
-    // The registered selector accepts only named modes. Normalize the
-    // numeric file form in the layered host table before validation,
-    // then restore seconds only for the scheduler.
-    let seconds = (|| {
-        let cadence = raw
-            .l1
-            .get_mut("agents")?
-            .get_mut("git")?
-            .get_mut("pr_auto_refresh")?;
-        vibe_wt::forge::preferences::GitPreferences::normalize_poll(cadence)
-    })();
-    let mut git = vibe_settings::agents::AgentSettings::resolve_checked(&raw)
+    let git = vibe_settings::agents::AgentSettings::resolve_checked(&raw)
         .ok()?
         .values
         .remove("git")?;
-    if let Some(n) = seconds {
-        git.as_table_mut()?
-            .insert("pr_auto_refresh".into(), (n.min(86400) as i64).into());
-    }
     git.try_into().ok()
 }
 impl Strip {
@@ -576,12 +561,14 @@ mod tests {
         for (value, expected) in [
             ("'minimal'", Some(600)),
             ("'off'", None),
-            ("0", None),
-            ("31", Some(31)),
+            ("'normal'", Some(60)),
+            ("'unknown'", Some(60)),
+            ("0", Some(60)),
+            ("31", Some(60)),
         ] {
             let mut raw = vibe_settings::loader::LayeredRaw::new();
             raw.l1 = toml::from_str(&format!("agents.git.pr_auto_refresh={value}")).unwrap();
-            let prefs = preferences(raw).unwrap();
+            let prefs = preferences(raw).unwrap_or_default();
             assert_eq!(
                 prefs
                     .next_poll(State::Ready, true, false, false)
