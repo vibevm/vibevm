@@ -1,0 +1,263 @@
+#![deny(unsafe_code)]
+use super::{surface::*, *};
+use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+pub const SPECS: &[Spec] = &[
+    ("list", "worktree ?include-visual-layouts", ""),
+    ("read", "terminal worktree cursor ?screen limit", "terminal"),
+    (
+        "send",
+        "terminal worktree text ?enter ?interrupt retry-request wait-submit",
+        "terminal",
+    ),
+    ("create", "name cwd worktree ?focus", ""),
+    ("split", "!terminal name cwd ?focus", "terminal"),
+    ("rename", "!terminal !name", "terminal name"),
+    ("close", "terminal worktree ?yes ?tab", "terminal"),
+    ("wait", "terminal worktree timeout request", "terminal"),
+];
+pub const DAEMON: &[Spec] = &[("status", "", ""), ("restart", "?yes", "")];
+pub fn launch(p: &Value, provider: &str, parent: Option<&Value>) -> Result<Value> {
+    ensure!(
+        p["focus"] != true,
+        "--focus is not supported; use vibe agents attach <id> after launch"
+    );
+    ensure!(session()?.is_none(), "forbidden");
+    ensure!(
+        p["cwd"].is_null() || p["worktree"].is_null(),
+        "conflicting cwd and worktree"
+    );
+    let cwd = if let Some(s) = p["worktree"].as_str() {
+        worktree_cmd::resolve(s)?
+    } else if let Some(s) = p["cwd"].as_str().or_else(|| parent?["cwd"].as_str()) {
+        PathBuf::from(s).canonicalize()?
+    } else {
+        std::env::current_dir()?
+    };
+    ensure!(cwd.is_dir(), "not a directory");
+    runtime::ensure_running()?;
+    let mut result = rpc(
+        "pty.open",
+        json!({"provider":provider,"cwd":cwd,"name":p["name"],"split_from":parent.map(|r|&r["id"])}),
+    )?;
+    let id = result["id"]
+        .as_str()
+        .with_context(|| result["message"].to_string())?;
+    result["attach_hint"] = json!(format!("vibe agents attach {id}"));
+    Ok(result)
+}
+pub fn list(p: &Value, agents: bool) -> Result<Value> {
+    if let Some(state) = p["state"].as_str() {
+        serde_json::from_value::<vibe_agents::AttentionState>(json!(state))?;
+    }
+    let root = p["worktree"]
+        .as_str()
+        .filter(|s| *s != "all")
+        .map(worktree_cmd::resolve)
+        .transpose()?;
+    let mut rows = rpc("pty.roster", json!({}))?;
+    rows.as_array_mut().context("missing roster")?.retain(|r| {
+        (!agents || r["kind"] == "agent")
+            && root.as_ref().is_none_or(|root| {
+                r["cwd"]
+                    .as_str()
+                    .is_some_and(|s| std::path::Path::new(s).starts_with(root))
+            })
+            && (p["state"].is_null() || p["state"] == r["attention_state"])
+    });
+    Ok(rows)
+}
+fn daemon(cmd: &str, p: &Value) -> Result<Value> {
+    ensure!(session()?.is_none(), "forbidden");
+    let mut v = runtime::health(None)?;
+    if cmd == "restart" {
+        ensure!(p["yes"] == true, "restart requires --yes");
+        if v["running"] == true {
+            rpc("service.shutdown", json!({}))?;
+            let end = Instant::now() + Duration::from_secs(5);
+            while runtime::health(None)?["running"] == true {
+                ensure!(Instant::now() < end, "shutdown unverified");
+                std::thread::sleep(Duration::from_millis(50))
+            }
+        }
+        runtime::ensure_running()?;
+        v = runtime::health(None)?;
+    }
+    v["liveness"] = json!(if v["running"] == true {
+        "live"
+    } else if runtime::root()?.exists() {
+        "unverifiable"
+    } else {
+        "exited"
+    });
+    Ok(v)
+}
+fn read(id: &str, p: &Value, cursor: u64) -> Result<Value> {
+    let mut snap = rpc("vibe.pty.bind", json!({"id":id}))?;
+    let limit = p["limit"].as_u64().unwrap_or(200) as usize;
+    if let Some(lines) = snap["screen"].as_array_mut() {
+        let n = lines.len();
+        let start = usize::try_from(cursor)?.min(n);
+        let end = (start + limit).min(n);
+        *lines = lines[start..end].to_vec();
+        if end < n {
+            snap["cursor"] = json!(end);
+            snap["warning"] = json!(format!(
+                "vibe agents terminal read --terminal '{id}' --limit {limit} --cursor {end} --host local"
+            ))
+        }
+    }
+    Ok(snap)
+}
+fn wait(id: &str, request: Option<&str>, seconds: u64) -> Result<Value> {
+    let end = Instant::now() + Duration::from_secs(seconds);
+    loop {
+        let v = rpc("delivery.queue.list", json!({"id":id}))?;
+        let r = &v["receipt"];
+        if r["inputAccepted"] == true && request.is_none_or(|key| r["requestId"] == key) {
+            return Ok(r.clone());
+        }
+        if Instant::now() >= end {
+            return Ok(json!({"pending":true,"request":request}));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+fn send(id: &str, shell: bool, p: &Value, submit: bool) -> Result<Value> {
+    if shell {
+        ensure!(p["retry_request"].is_null(), "cannot replay shell input");
+        let mut data = p["text"].as_str().unwrap_or_default().to_owned();
+        if submit {
+            data.push('\r')
+        }
+        let result = rpc(
+            "pty.send",
+            json!({"id":id,"text":data,"client":"cli","rows":24,"cols":80}),
+        )?;
+        ensure!(result["written"] == data.len(), "partial write");
+        return Ok(result);
+    }
+    let message =
+        text(p, "text").context("bare Enter refused; use vibe agents orchestration reply")?;
+    if let Some(key) = p["retry_request"].as_str() {
+        let receipt = rpc("delivery.queue.list", json!({"id":id}))?["receipt"].clone();
+        ensure!(receipt["requestId"] == key, "unknown request; nothing sent");
+        return Ok(receipt);
+    }
+    let v = rpc(
+        "delivery.send",
+        json!({"id":id,"text":message,"submit":submit,"interrupt":p["interrupt"]==true}),
+    )?;
+    let mut r = v["receipt"].clone();
+    ensure!(r.is_object(), "missing delivery receipt");
+    let request = text(&r, "requestId")?.to_owned();
+    r["wait_hint"] = json!(format!(
+        "vibe agents agent wait {id} --request {request} --host local"
+    ));
+    if r["held"] == "asking" {
+        r["hint"] = json!(
+            "Use vibe agents orchestration reply --id <id> --body <answer> or vibe agents orchestration approve --dispatch <id> --prompt <id> --reason <reason>"
+        )
+    }
+    if let Some(seconds) = p["wait_submit"].as_u64()
+        && r["inputAccepted"] != true
+    {
+        return wait(id, Some(&request), seconds);
+    }
+    Ok(r)
+}
+pub fn run(group: &str, cmd: &str, p: Value) -> Result<Value> {
+    if group == "terminal-daemon" {
+        return daemon(cmd, &p);
+    }
+    let agent = group == "agent";
+    if cmd == "create" {
+        return launch(&p, "shell", None);
+    }
+    if cmd == "list" {
+        return list(&p, agent);
+    }
+    let submit = agent || p["enter"] == true;
+    let cursor = p["cursor"]
+        .as_str()
+        .map(str::parse::<u64>)
+        .transpose()?
+        .unwrap_or(0);
+    ensure!(
+        p["screen"] != true || p["cursor"].is_null(),
+        "--screen conflicts with --cursor"
+    );
+    ensure!(
+        (1..=1000).contains(&p["limit"].as_u64().unwrap_or(1)),
+        "invalid limit"
+    );
+    ensure!(
+        p["timeout"].as_u64().unwrap_or(0) <= 3600
+            && p["wait_submit"].as_u64().unwrap_or(0) <= 3600,
+        "timeout exceeds 3600s"
+    );
+    if cmd == "send" {
+        ensure!(
+            submit || p["text"].is_string(),
+            "expected --text or --enter"
+        );
+        ensure!(
+            (p["retry_request"].is_null() && p["wait_submit"].is_null())
+                || (submit && p["text"].is_string() && p["interrupt"] != true),
+            "retry and wait require text submission without interrupt"
+        )
+    }
+    if cmd == "close" {
+        ensure!(p["yes"] == true, "close requires --yes");
+        ensure!(
+            p["terminal"].is_string() || p["worktree"].is_string(),
+            "missing close target"
+        )
+    }
+    let key = if agent { "id" } else { "terminal" };
+    let selector = p[key]
+        .as_str()
+        .map(|s| link_cmd::reference(s, key))
+        .transpose()?;
+    let rows = list(&p, agent)?;
+    let all = rows.as_array().context("invalid roster")?;
+    let mut matches: Vec<_> = all
+        .iter()
+        .filter(|r| selector.as_ref().is_none_or(|s| r["id"] == *s))
+        .collect();
+    if cmd == "close" {
+        if p["tab"] == true {
+            let tab = matches.first().context("missing terminal")?["tab_id"]
+                .as_str()
+                .context("unverified tab")?;
+            matches = all.iter().filter(|r| r["tab_id"] == tab).collect()
+        }
+        ensure!(!matches.is_empty(), "terminal not found");
+        let ids: Vec<_> = matches.iter().map(|r| &r["id"]).collect();
+        let mut result = rpc("pty.terminate", json!({"ids":ids,"confirmed":true}))?;
+        let after = rpc("pty.roster", json!({}))?;
+        let live = after
+            .as_array()
+            .context("missing roster")?
+            .iter()
+            .any(|r| ids.contains(&&r["id"]));
+        result["liveness"] = json!(if live { "live" } else { "exited" });
+        return Ok(result);
+    }
+    ensure!(matches.len() == 1, "missing or ambiguous terminal");
+    let row = matches[0];
+    let id = text(row, "id")?;
+    match cmd {
+        "show" => Ok(row.clone()),
+        "split" => launch(&p, "shell", Some(row)),
+        "rename" => chat_cmd::rename(json!({"id":id,"name":p["name"]})),
+        "read" => read(id, &p, cursor),
+        "send" => send(id, row["kind"] == "shell", &p, submit),
+        "wait" => wait(
+            id,
+            p["request"].as_str(),
+            p["timeout"].as_u64().unwrap_or(30),
+        ),
+        _ => anyhow::bail!("unknown terminal operation"),
+    }
+}

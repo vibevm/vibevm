@@ -351,6 +351,9 @@ impl Bridge {
             .elapsed()
             .unwrap_or_default()
             .as_secs();
+        if let Some(w) = &mut self.work {
+            w.bind(&token, &id, false);
+        }
         let row = json!({"id":id,"startedAt":started_at,"provider":provider,"name":title,"cwd":cwd,"structured":p["structured"]==true,"external":p["client"].is_null(),"kind":if shell{"shell"}else{"agent"},"kindRu":if shell{"оболочка"}else{"агент"}});
         self.live.insert(
             id,

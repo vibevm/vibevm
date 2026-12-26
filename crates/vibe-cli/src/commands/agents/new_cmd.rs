@@ -116,13 +116,13 @@ fn git(cwd: &Path, args: &[&str]) -> Result<GitCommandOutput> {
         stderr,
     })
 }
-struct Repo {
+pub(super) struct Repo {
     worktree_root: Option<PathBuf>,
     common: PathBuf,
     repo_name: String,
 }
 impl Repo {
-    fn discover(cwd: &Path) -> Result<Self> {
+    pub(super) fn discover(cwd: &Path) -> Result<Self> {
         let common = git(cwd, &["rev-parse", "--git-common-dir"])?;
         ensure!(common.success, "not a git repository");
         let common = cwd.join(common.stdout_trimmed()).canonicalize()?;
@@ -164,7 +164,7 @@ impl Repo {
         ))?;
         Ok(out)
     }
-    fn git_checked(&self, cwd: &Path, args: &[&str]) -> Result<String> {
+    pub(super) fn git_checked(&self, cwd: &Path, args: &[&str]) -> Result<String> {
         let out = self.git(cwd, args)?;
         ensure!(
             out.success,
@@ -174,7 +174,7 @@ impl Repo {
         );
         Ok(out.stdout_trimmed())
     }
-    fn list_worktrees(&self) -> Result<Vec<WorktreeInfo>> {
+    pub(super) fn list_worktrees(&self) -> Result<Vec<WorktreeInfo>> {
         let text = self.git(&self.common, &["worktree", "list", "--porcelain", "-z"])?;
         ensure!(text.success, "cannot list worktrees");
         Ok(parse_worktree_porcelain_z(&text.stdout)

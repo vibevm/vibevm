@@ -1,16 +1,24 @@
 #![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-106-vibevm-agentic#surfaces");
+mod agent_cmd;
+mod chat_cmd;
+mod doctor_cmd;
 pub mod hook_emit;
 mod hooks;
+mod link_cmd;
 mod ls_cmd;
 mod marks;
 pub(crate) mod mcp;
 mod new_cmd;
+mod orchestration_cmd;
 mod preflight_cmd;
 mod process_id;
 pub(crate) mod runtime;
 mod set_cmd;
 pub(crate) mod status;
+mod surface;
+mod terminal_cmd;
+mod worktree_cmd;
 use anyhow::{Context, Result, ensure};
 use std::path::PathBuf;
 
@@ -19,6 +27,8 @@ use std::path::PathBuf;
 pub struct Args {
     #[command(subcommand)]
     command: Command,
+    #[arg(long)]
+    host: Vec<String>,
 }
 #[derive(Debug, clap::Subcommand)]
 enum Command {
@@ -38,7 +48,32 @@ enum Command {
     #[command(subcommand)]
     Automation(runtime::Automation),
     /// Inspect portable settings and daemon health.
-    Doctor,
+    Doctor(doctor_cmd::Options),
+    /// Offline command and flag catalogue.
+    #[command(visible_alias = "agent-context")]
+    Schema,
+    /// Browser automation requires a graphical client.
+    Browser,
+    /// Coordinate runs, tasks, gates, mail and workers.
+    Orchestration(surface::Invocation),
+    /// Inspect, launch and message coding sessions.
+    Agent(surface::Invocation),
+    /// Rename a conversation.
+    Chat(surface::Invocation),
+    /// Manage terminal sessions without taking focus.
+    Terminal(surface::Invocation),
+    /// Inspect or restart the local terminal service.
+    TerminalDaemon(surface::Invocation),
+    /// Manage workspace issue links.
+    Link(surface::Invocation),
+    /// Resolve and manage worktrees.
+    Worktree(surface::Invocation),
+    /// Preview stale workspace registrations.
+    Workspace(surface::Invocation),
+    /// Register or list projects.
+    Project(surface::Invocation),
+    /// Register or list repositories.
+    Repo(surface::Invocation),
     New(new_cmd::Options),
     Ls,
     Preflight(preflight_cmd::Options),
@@ -66,6 +101,7 @@ pub(crate) fn state_dir() -> Result<PathBuf> {
     Ok(path)
 }
 pub fn run(ctx: &crate::output::Context, args: Args) -> Result<()> {
+    let execute = |group: &str, o| surface::execute(group, o, args.host, ctx.is_json());
     let value = match args.command {
         Command::HookEmit {
             provider,
@@ -97,7 +133,21 @@ pub fn run(ctx: &crate::output::Context, args: Args) -> Result<()> {
         Command::Automation(runtime::Automation::Resume) => {
             runtime::cli_request("automation.resume", serde_json::json!({}))?
         }
-        Command::Doctor => runtime::doctor()?,
+        Command::Doctor(o) => doctor_cmd::run(o)?,
+        Command::Schema => surface::schema(None),
+        Command::Browser => {
+            serde_json::json!({"available":false,"message":"Browser automation requires a graphical client"})
+        }
+        Command::Orchestration(o) => execute("orchestration", o)?,
+        Command::Agent(o) => execute("agent", o)?,
+        Command::Chat(o) => execute("chat", o)?,
+        Command::Terminal(o) => execute("terminal", o)?,
+        Command::TerminalDaemon(o) => execute("terminal-daemon", o)?,
+        Command::Link(o) => execute("link", o)?,
+        Command::Worktree(o) => execute("worktree", o)?,
+        Command::Workspace(o) => execute("workspace", o)?,
+        Command::Project(o) => execute("project", o)?,
+        Command::Repo(o) => execute("repo", o)?,
         Command::Preflight(o) => preflight_cmd::run(o)?,
         Command::Set(o) => set_cmd::run(o)?,
         Command::Status => status::read()?,

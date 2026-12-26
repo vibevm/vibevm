@@ -1,0 +1,170 @@
+#![deny(unsafe_code)]
+use serde_json::Value;
+use std::{
+    fs,
+    process::{Command, Output, Stdio},
+};
+struct Rig(tempfile::TempDir);
+impl Rig {
+    fn new() -> Self {
+        Self(tempfile::tempdir().unwrap())
+    }
+    fn command(&self) -> Command {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_vibe"));
+        let dir = self.0.path();
+        cmd.env_clear()
+            .env("HOME", dir)
+            .env("USERPROFILE", dir)
+            .env("VIBE_SETTINGS", dir.join(".vibe"))
+            .env("VIBE_AGENTS_STATE_DIR", dir.join("state"))
+            .env("VIBE_NO_DEFAULT_REGISTRY", "1")
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .current_dir(dir)
+            .stdin(Stdio::null())
+            .arg("agents");
+        cmd
+    }
+    fn call(&self, args: &[&str]) -> Output {
+        self.command().args(args).arg("--json").output().unwrap()
+    }
+    fn json(&self, args: &[&str]) -> Value {
+        let o = self.call(args);
+        assert!(o.status.success(), "{args:?} {o:?}");
+        serde_json::from_slice(&o.stdout).unwrap()
+    }
+}
+#[test]
+fn offline_discovery_and_preflight() {
+    let r = Rig::new();
+    let schema = r.json(&["agent-context"]);
+    assert_eq!(schema["task_statuses"].as_object().unwrap().len(), 5);
+    assert!(schema["command_count"].as_u64().unwrap() > 60);
+    let bad = r.call(&["terminal", "read", "--cursor", "1", "--screen"]);
+    let error: Value = serde_json::from_slice(&bad.stderr).unwrap();
+    assert_eq!(error["host"], "local");
+    for args in [
+        "orchestration worker-start --item 0",
+        "orchestration reset --all --yes",
+        "orchestration task-update task_1 --status running",
+        "agent launch claude --focus",
+        "agent hooks on --yes",
+        "terminal read --cursor 1 --screen",
+        "terminal send --enter --wait-submit 1",
+        "terminal close --terminal test",
+        "terminal list --host remote --host local",
+        "link add --worktree current --host remote ABC-1",
+    ] {
+        assert!(
+            !r.call(&args.split_whitespace().collect::<Vec<_>>())
+                .status
+                .success(),
+            "{args}"
+        )
+    }
+    assert!(!r.0.path().join("state/runtime").exists());
+}
+#[test]
+fn doctor_exact_text_and_private_diagnostics() {
+    let r = Rig::new();
+    let dir = r.0.path();
+    fs::create_dir_all(dir.join(".vibe/agents")).unwrap();
+    fs::create_dir_all(dir.join("state")).unwrap();
+    fs::write(
+        dir.join("state/mcp-listener.json"),
+        r#"{"port":1234,"token":"sensitive-token"}"#,
+    )
+    .unwrap();
+    fs::write(dir.join("state/secrets.json"), r#"{"backend":"file"}"#).unwrap();
+    let script = dir.join(".vibe/agents/workspace.toml");
+    fs::write(&script, "setup='exit 0'").unwrap();
+    let value = r.json(&["doctor"]);
+    assert_eq!(value["health_lines"].as_array().unwrap().len(), 2);
+    assert!(!value.to_string().contains("sensitive-token"));
+    let out = r.call(&["doctor", "--run-setup"]);
+    assert_eq!(out.status.code(), Some(9), "{out:?}");
+    let refusal: Value = serde_json::from_slice(&out.stderr).unwrap();
+    let hash = refusal["script_hash"].as_str().unwrap();
+    let args = ["doctor", "--run-setup", "--approved-hash", hash];
+    assert_eq!(r.json(&args)["setup"], "completed");
+    fs::write(script, "setup='exit 0 '").unwrap();
+    assert_eq!(r.call(&args).status.code(), Some(9));
+}
+#[test]
+fn folder_link_deltas() {
+    let r = Rig::new();
+    r.json(&["project", "register", "."]);
+    for key in ["BUG-1", "BUG-2", "BUG-1"] {
+        r.json(&["link", "add", key]);
+    }
+    assert_eq!(
+        r.json(&["link", "list"])["result"]["links"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        r.json(&["link", "remove", "BUG-1"])["result"]["links"][0],
+        "BUG-2"
+    );
+}
+#[cfg(unix)]
+#[test]
+fn live_socket_work() {
+    let r = Rig::new();
+    struct Shutdown<'a>(&'a Rig);
+    impl Drop for Shutdown<'_> {
+        fn drop(&mut self) {
+            let _ = self.0.call(&["daemon", "--stop"]);
+        }
+    }
+    let _guard = Shutdown(&r);
+    let run = r.json(&[
+        "orchestration",
+        "run-create",
+        "--objective",
+        "check",
+        "--request",
+        "once",
+    ]);
+    assert_eq!(run["result"]["coordinator"], "owner");
+    let task = r.json(&["orchestration", "task-create", "--brief", "test"]);
+    assert_eq!(task["result"]["status_ru"], "запланирована");
+    let id = task["result"]["id"].as_str().unwrap();
+    let g = r.json(&[
+        "orchestration",
+        "gate-create",
+        "--task",
+        id,
+        "--question",
+        "ready?",
+    ]);
+    r.json(&[
+        "orchestration",
+        "gate-resolve",
+        g["result"]["id"].as_str().unwrap(),
+        "--resolution",
+        "yes",
+    ]);
+    r.json(&[
+        "orchestration",
+        "send",
+        "--type",
+        "status",
+        "--subject",
+        "ready",
+    ]);
+    assert_eq!(
+        r.json(&["orchestration", "check"])["result"]["items"][0]["subject"],
+        "ready"
+    );
+    assert!(
+        !r.command()
+            .env("VIBE_SESSION_TOOL_TOKEN", "invalid")
+            .args(["orchestration", "run-list"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+}

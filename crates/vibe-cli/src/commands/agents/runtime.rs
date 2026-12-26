@@ -57,7 +57,7 @@ pub(crate) fn raw_reply(reply: io::Result<Value>) -> Result<Value> {
 pub fn cli_request(method: &str, p: Value) -> Result<Value> {
     local::call(&root()?, None, method, p).map_err(local_error)
 }
-fn health(socket: Option<&Path>) -> Result<Value> {
+pub(super) fn health(socket: Option<&Path>) -> Result<Value> {
     let dir = root()?;
     match local::call(&dir, socket, "service.health", json!({})) {
         Ok(v) => Ok(v),

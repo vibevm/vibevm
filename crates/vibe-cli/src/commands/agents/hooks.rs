@@ -29,7 +29,7 @@ enum Action {
     Remove,
     Refresh,
 }
-fn detected(p: Tier1Agent) -> bool {
+pub(super) fn detected(p: Tier1Agent) -> bool {
     std::env::var_os("PATH").is_some_and(|paths| {
         std::env::split_paths(&paths).any(|dir| {
             let extensions: &[&str] = if cfg!(windows) {
@@ -49,6 +49,32 @@ pub(super) fn status() -> Result<Value> {
         dry_run: false,
         apply: None,
         agents: vec![],
+    })
+}
+pub(super) fn nested(cmd: &str, p: &Value) -> Result<Value> {
+    let action = match cmd {
+        "hooks on" => Action::Install,
+        "hooks off" => Action::Remove,
+        _ => Action::Status,
+    };
+    let agents = p["agents"]
+        .as_str()
+        .map(|s| {
+            s.split(',')
+                .map(parse)
+                .collect::<std::result::Result<Vec<_>, _>>()
+        })
+        .transpose()
+        .map_err(anyhow::Error::msg)?
+        .unwrap_or_default();
+    let dry_run = p["dry_run"] == true;
+    let apply = p["apply"].as_str().map(String::from);
+    ensure!(!dry_run || apply.is_none(), "conflicting flags");
+    run(Options {
+        action,
+        agents,
+        dry_run,
+        apply,
     })
 }
 pub fn run(o: Options) -> Result<Value> {

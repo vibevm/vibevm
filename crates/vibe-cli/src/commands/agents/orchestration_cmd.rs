@@ -1,0 +1,135 @@
+#![deny(unsafe_code)]
+use super::{surface::*, *};
+use serde_json::{Value, json};
+pub const SPECS: &[Spec] = &[
+    ("run-create", "!objective request", "objective"),
+    ("run-use", "!run request", "run"),
+    ("run-show", "!run", "run"),
+    ("run-list", "?full limit cursor", ""),
+    ("run-current", "", ""),
+    ("handover", "!successor request", "successor"),
+    ("request-show", "!request", "request"),
+    ("reset", "run ?tasks ?messages ?all apply request", ""),
+    (
+        "task-create",
+        "run title brief spec parent +dependencies request",
+        "brief",
+    ),
+    ("task-update", "run !id status note result request", "id"),
+    ("task-list", "run ?all ?removed limit cursor", ""),
+    (
+        "send",
+        "run from to !type !subject body outcome dispatch task priority thread-id ?interrupt request",
+        "",
+    ),
+    ("reply", "run from !id !body request", "id"),
+    (
+        "check",
+        "run from terminal types ?peek ?all ?unread ?wait timeout-ms limit cursor request",
+        "",
+    ),
+    ("inbox", "run terminal types limit cursor", ""),
+    (
+        "ask",
+        "run from to question options resume ?wait timeout-ms request",
+        "question",
+    ),
+    ("gate-create", "run !task !question options request", ""),
+    ("gate-list", "run", ""),
+    ("gate-resolve", "run !id !resolution request", "id"),
+    (
+        "worker-start",
+        "run from item task brief spec agent model effort worktree repo ?keep-open request",
+        "spec",
+    ),
+    ("worker-stop", "run !dispatch request", "dispatch"),
+    ("worker-release", "run !dispatch request", "dispatch"),
+    ("worker-abandon", "run !dispatch request", "dispatch"),
+    ("worker-keep-open", "run !dispatch request", "dispatch"),
+    ("allow-auto-close", "run !dispatch request", "dispatch"),
+    ("worker-list", "run terminal-state limit cursor", ""),
+    (
+        "worker-read",
+        "run !dispatch source limit cursor",
+        "dispatch",
+    ),
+    ("worker-show", "run !dispatch", "dispatch"),
+    ("worker-ack", "run !dispatch request", "dispatch"),
+    ("dispatch-show", "run !dispatch", "dispatch"),
+    ("crew", "run", ""),
+    ("approvals", "run", ""),
+    (
+        "approve",
+        "run !dispatch !prompt !reason ?session request",
+        "",
+    ),
+    ("deny", "run !dispatch !prompt !reason request", ""),
+];
+pub fn statuses() -> Value {
+    json!({"scheduled":"запланирована","in_progress":"в работе","waiting_for_you":"ждёт вас","done":"готово","cancelled":"отменена"})
+}
+fn labels(v: &mut Value) {
+    if let Some(items) = v.as_array_mut() {
+        for item in items {
+            labels(item)
+        }
+    } else if v.is_object() {
+        if let Some(key) = v["status"].as_str()
+            && let Some(label) = statuses().get(key)
+        {
+            v["status_ru"] = label.clone()
+        }
+        for key in ["items", "tasks"] {
+            if let Some(rows) = v.get_mut(key) {
+                labels(rows)
+            }
+        }
+    }
+}
+pub fn run(command: &str, mut p: Value) -> Result<Value> {
+    let method = command.replace('-', "_");
+    if let Some(s) = p["status"].as_str() {
+        let states = statuses();
+        let key = states
+            .as_object()
+            .unwrap()
+            .iter()
+            .find(|(k, v)| k.as_str() == s || *v == s)
+            .context("invalid task status")?
+            .0;
+        p["status"] = json!(key)
+    }
+    if command == "task-create" || command == "worker-start" {
+        ensure!(
+            ["brief", "spec", "item", "task"]
+                .iter()
+                .filter(|k| p.get(**k).is_some())
+                .count()
+                == 1,
+            "expected one task selector or brief"
+        )
+    }
+    vibe_agents::orchestration::validate(&method, &p)?;
+    if p.get("request").is_none() {
+        p["request"] = json!(request_id())
+    }
+    if command == "worker-start" {
+        p["cwd"] = json!(std::env::current_dir()?);
+    }
+    if session()?.is_none() {
+        runtime::ensure_running()?
+    }
+    for key in ["terminal", "to"] {
+        if let Some(value) = p[key].as_str() {
+            p[key] = json!(link_cmd::reference(value, key)?);
+        }
+    }
+    let mut result = rpc(&format!("orch.{method}"), p.clone())?;
+    if result.is_object() {
+        result["request"] = p["request"].clone()
+    }
+    if command.starts_with("task-") {
+        labels(&mut result)
+    }
+    Ok(result)
+}

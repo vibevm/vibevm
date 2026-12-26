@@ -14,8 +14,11 @@ use vibe_mux::daemon::spawn::PaneContext;
 pub(super) use vibe_mux::nonce;
 mod delivery;
 mod dormant;
+mod methods;
 mod signals;
 mod transfers;
+mod work;
+mod worker_host;
 use super::lifecycle::{Awake, Mode, Power};
 struct Entry {
     mail: delivery::Mailbox,
@@ -39,6 +42,7 @@ pub struct Bridge {
     structured_transport: Option<delivery::StructuredTransport>,
     consent: super::osc52::Settings,
     rpc: Dispatcher,
+    work: Option<WorkApi>,
     declined: bool,
     skipped_while_paused: usize,
     awake: Awake,
@@ -52,7 +56,8 @@ pub struct Bridge {
 }
 impl Bridge {
     pub fn new_with_state(dir: &Path, owner: &str, limit: Limit) -> io::Result<Self> {
-        let mut b = Self::new(owner, limit)?;
+        let mut b = Self::base(owner, limit)?;
+        b.configure_work(dir, owner)?;
         let mut service = crate::AgentsService::held(dir.into(), [])?;
         service.open()?;
         b.service = Some(service);
@@ -118,6 +123,13 @@ impl Bridge {
         }
     }
     pub fn new(owner: &str, limit: Limit) -> io::Result<Self> {
+        let mut b = Self::base(owner, limit)?;
+        if let Some(dir) = std::env::var_os("VIBE_AGENTS_STATE_DIR") {
+            b.configure_work(Path::new(&dir), owner)?;
+        }
+        Ok(b)
+    }
+    fn base(owner: &str, limit: Limit) -> io::Result<Self> {
         if let Some(msg) = limit.configuration_warning() {
             eprintln!("{msg}");
         }
@@ -127,79 +139,7 @@ impl Bridge {
         rpc.tokens
             .register(owner, Caller::Owner)
             .map_err(io::Error::other)?;
-        for name in [
-            "delivery.send",
-            "delivery.observe",
-            "delivery.queue.list",
-            "delivery.queue.edit",
-            "delivery.queue.remove",
-            "delivery.queue.reorder",
-            "artifacts.grant",
-            "artifacts.read",
-            "artifacts.write",
-            "karman.list",
-            "karman.update_provenance",
-            "karman.push",
-            "karman.pin",
-            "karman.delete",
-            "presets.list",
-            "presets.upsert",
-            "presets.delete",
-            "service.health",
-            "vibe.limit.set",
-            "service.shutdown",
-            "service.handover",
-            "automation.pause",
-            "automation.resume",
-            "pty.open",
-            "pty.paste",
-            "pty.restart",
-            "power.reconcile",
-            "terminal.park",
-            "pty.wake",
-            "pty.roster",
-            "vibe.pty.bind",
-            "pty.ack",
-            "pty.snapshot",
-            "pty.geometry",
-            "pty.detach",
-            "pty.image",
-            "vibe.pty.label",
-            "pty.osc52.poll",
-            "pty.osc52.decide",
-            "pty.search",
-            "pty.links",
-            "pty.send_exit_chord",
-            "pty.send",
-            "pty.terminate",
-            "pairing.admin",
-        ] {
-            let scope = match name {
-                "pairing.admin" => Scope::PairingAdmin,
-                "pty.send"
-                | "pty.snapshot"
-                | "vibe.pty.bind"
-                | "vibe.pty.label"
-                | "pty.geometry"
-                | "pty.detach"
-                | "pty.search"
-                | "pty.links"
-                | "pty.send_exit_chord" => Scope::Workspace,
-                _ => Scope::HostAdmin,
-            };
-            rpc.register(
-                name,
-                Method {
-                    scope,
-                    mobile: false,
-                    streaming: false,
-                    phases: vec![Phase::UnshownPlacement],
-                },
-            )
-            .map_err(io::Error::other)?;
-        }
-        rpc.gates.open(Phase::Accounts);
-        rpc.gates.open(Phase::UnshownPlacement);
+        methods::register(&mut rpc)?;
         let started = Instant::now();
         let epoch_ms = std::time::UNIX_EPOCH
             .elapsed()
@@ -216,6 +156,7 @@ impl Bridge {
             structured_transport: None,
             consent: Default::default(),
             rpc,
+            work: None,
             declined: false,
             skipped_while_paused: 0,
             awake: Default::default(),
@@ -267,6 +208,9 @@ impl Bridge {
                 let _ = stops.retire(id);
                 item.mail.rescue(id, &mut self.transfers.pocket);
                 self.rpc.tokens.revoke(&item.token);
+                if let Some(w) = &mut self.work {
+                    w.revoke(&item.token);
+                }
                 if self.finished.len() >= 256 {
                     self.finished.pop_first();
                 }
@@ -335,6 +279,9 @@ impl Bridge {
         if caller != Caller::Owner && self.rpc.scope(&r.method) != Some(Scope::Workspace) {
             return Err("forbidden");
         }
+        if work::handles(&r.method) {
+            return self.work_request(r, caller);
+        }
         if caller == Caller::Agent
             && !r.params["id"]
                 .as_str()
@@ -356,6 +303,7 @@ impl Bridge {
         let n = self.live.len();
         let limit = self.host.admission.limit;
         match r.method.as_str() {
+            "session.call" => self.session_request(p),
             "power.reconcile" => {
                 self.power.mode = match p["mode"].as_u64() {
                     Some(1) => Mode::WhileWorking,
@@ -409,6 +357,14 @@ impl Bridge {
                 let mut rows = vec![];
                 for e in self.live.values_mut() {
                     let mut row = e.row.clone();
+                    if row["kind"] == "agent"
+                        && let Some(s) = &self.service
+                        && let Some(id) = row["id"].as_str()
+                        && let Ok(Some(state)) =
+                            s.update(|engine, _| engine.get(&id.into()).map(|r| r.attention_state))
+                    {
+                        row["attention_state"] = json!(state);
+                    }
                     if p["roster"] == true && !e.announced {
                         row["badge"] = json!(if p["en"] == true {
                             "started outside vibevm"

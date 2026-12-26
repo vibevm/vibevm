@@ -1,0 +1,183 @@
+#![deny(unsafe_code)]
+use super::*;
+use crate::{orchestration::Engine, trust::Profile};
+
+pub(super) fn handles(method: &str) -> bool {
+    ["orch.", "teams.", "trust."]
+        .iter()
+        .any(|prefix| method.starts_with(prefix))
+}
+impl Bridge {
+    pub(super) fn configure_work(&mut self, dir: &Path, owner: &str) -> io::Result<()> {
+        if !dir.is_absolute() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let env = ["HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR"]
+            .into_iter()
+            .filter_map(|k| Some((k.to_owned(), std::env::var(k).ok()?)))
+            .collect();
+        let profile = Profile::from_child(&env, dir.join("workspace-trust.json"))
+            .map_err(io::Error::other)?;
+        // Engine owns the database basename, WAL and recovery siblings as a unit.
+        let mut work = WorkApi::new(Engine::open(dir).map_err(io::Error::other)?, profile);
+        work.register(&mut self.rpc).map_err(io::Error::other)?;
+        work.bind(owner, "owner", true);
+        self.work = Some(work);
+        Ok(())
+    }
+    pub(super) fn work_request(&mut self, r: &Request, caller: Caller) -> Result<Value, Code> {
+        let work = self.work.as_ref().ok_or("offline")?;
+        if caller == Caller::Agent {
+            let (id, _) = self
+                .live
+                .iter()
+                .find(|(_, e)| r.matches_launch(&e.token))
+                .ok_or("unidentified")?;
+            for key in ["from", "terminal", "terminal_handle"] {
+                if r.params.get(key).is_some_and(|v| v != id) {
+                    return Err("forbidden");
+                }
+            }
+        }
+        if r.method.starts_with("orch.worker_")
+            || matches!(
+                r.method.as_str(),
+                "orch.dispatch_show" | "orch.tick" | "orch.coordinator_stop"
+            )
+        {
+            return self.worker_request(r);
+        }
+        work.dispatch(&self.rpc, r, &AtomicBool::new(false), |_, _| {})
+    }
+    // Local clients with a launch credential must never inherit the transport owner's authority.
+    pub(super) fn session_request(&mut self, p: &Value) -> Result<Value, Code> {
+        let token = p["token"].as_str().ok_or("unauthorized")?;
+        let (id, _) = self
+            .live
+            .iter()
+            .find(|(_, e)| e.token == token)
+            .ok_or("unauthorized")?;
+        let method = p["method"].as_str().ok_or("invalid_argument")?;
+        if method == "identity" {
+            return Ok(json!({"session":id}));
+        }
+        if method == "session.call" {
+            return Err("forbidden");
+        }
+        let request = serde_json::from_value(
+            json!({"id":"session","authToken":token,"method":method,"params":p["params"]}),
+        )
+        .map_err(|_| "invalid_argument")?;
+        self.handle(&request)
+    }
+}
+#[test]
+fn worker_launch_auth_and_replay() {
+    use std::sync::{Arc, Mutex};
+    struct Test(Arc<Mutex<crate::term::Terminal>>);
+    impl Session for Test {
+        fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+            Ok(data.len())
+        }
+        fn resize(&mut self, _: u16, _: u16) -> io::Result<()> {
+            Ok(())
+        }
+        fn exited(&mut self) -> io::Result<bool> {
+            Ok(false)
+        }
+        fn screen(&self) -> Arc<Mutex<crate::term::Terminal>> {
+            self.0.clone()
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let mut b = Bridge::base("owner", Limit::resolve(None).unwrap()).unwrap();
+    b.configure_work(dir.path(), "owner").unwrap();
+    b.launch_session = |_, _, _, _, _| {
+        Ok(Box::new(Test(Arc::new(Mutex::new(
+            crate::term::Terminal::new(10, 2, 10),
+        )))))
+    };
+    let request = |method: &str, params: Value| {
+        serde_json::from_value(
+            json!({"id":"a","method":method,"authToken":"owner","params":params}),
+        )
+        .unwrap()
+    };
+    b.handle(&request(
+        "orch.run_create",
+        json!({"request":"a","objective":"test"}),
+    ))
+    .unwrap();
+    let task = b
+        .handle(&request(
+            "orch.task_create",
+            json!({"request":"b","brief":"test"}),
+        ))
+        .unwrap();
+    let start = request(
+        "orch.worker_start",
+        json!({"request":"c","item":task["item"],"cwd":dir.path(),"agent":"codex"}),
+    );
+    let row = b.handle(&start).unwrap();
+    assert_eq!(b.handle(&start).unwrap(), row);
+    assert_eq!(b.live.len(), 1);
+    let id = row["session"].as_str().unwrap();
+    let token = b.live[id].token.clone();
+    assert_eq!(
+        b.session_request(&json!({"token":token,"method":"identity"}))
+            .unwrap()["session"],
+        id
+    );
+    let spoof = json!({"token":token,"method":"orch.run_list","params":{"from":"owner"}});
+    assert_eq!(b.session_request(&spoof), Err("forbidden"));
+    b.session_request(&json!({"token":token,"method":"orch.run_list","params":{}}))
+        .unwrap();
+    b.work.as_mut().unwrap().revoke(&token);
+    assert_eq!(
+        b.session_request(&json!({"token":token,"method":"orch.run_list","params":{}})),
+        Err("unidentified")
+    );
+}
+#[test]
+fn bridge_work_roundtrip() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut b = Bridge::new_with_state(dir.path(), "owner", Limit::resolve(None).unwrap()).unwrap();
+    b.work.as_mut().unwrap().trust.home = dir.path().canonicalize().unwrap();
+    b.work.as_mut().unwrap().trust.claude_dir = None;
+    let mut call = |method: &str, mut params: Value| {
+        params["request"] = json!(method);
+        let result = b.dispatch(
+            serde_json::from_value(
+                json!({"id":"test","authToken":"owner","method":method,"params":params}),
+            )
+            .unwrap(),
+        );
+        assert_eq!(result["ok"], true, "{method}: {result}");
+        result["result"].clone()
+    };
+    call("orch.run_create", json!({"objective":"test"}));
+    let task = call("orch.task_create", json!({"brief":"test"}));
+    call("orch.send", json!({"type":"status","subject":"hello"}));
+    assert_eq!(
+        call("orch.check", json!({}))["items"][0]["subject"],
+        "hello"
+    );
+    let gate = call(
+        "orch.gate_create",
+        json!({"task":task["id"],"question":"ready?"}),
+    );
+    call(
+        "orch.gate_resolve",
+        json!({"id":gate["id"],"resolution":"yes"}),
+    );
+    let path = dir.path().canonicalize().unwrap().join("project");
+    std::fs::create_dir(&path).unwrap();
+    let plan = call("trust.plan", json!({"workspace":path}));
+    assert_eq!(
+        call(
+            "trust.apply",
+            json!({"workspace":path,"apply":plan["plan_hash"]})
+        )["applied"],
+        true
+    );
+}

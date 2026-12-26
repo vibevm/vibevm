@@ -105,6 +105,9 @@ impl Bridge {
         }
         let entry = self.live.remove(id).unwrap();
         self.rpc.tokens.revoke(&entry.token);
+        if let Some(w) = &mut self.work {
+            w.revoke(&entry.token);
+        }
         let saved = Saved {
             row: entry.row,
             sleep,
@@ -148,6 +151,9 @@ impl Bridge {
             return Err("launch_failed");
         }
         let saved = self.sleeping.remove(id).unwrap();
+        if let Some(w) = &mut self.work {
+            w.bind(&token, &id, false);
+        }
         let mut row = saved.row;
         row["sleeping"] = json!(false);
         row["lineCount"] = json!(saved.line_count);
