@@ -112,14 +112,39 @@ fn daemon(cmd: &str, p: &Value) -> Result<Value> {
         runtime::ensure_running()?;
         v = restarted(runtime::health(None)?, &plan);
     }
+    Ok(daemon_status(v, &runtime::root()?))
+}
+fn daemon_status(mut v: Value, dir: &std::path::Path) -> Value {
     v["liveness"] = json!(if v["running"] == true {
         "live"
-    } else if runtime::root()?.exists() {
+    } else if dir.join("runtime.json").try_exists().unwrap_or(true) {
         "unverifiable"
     } else {
+        v["severed"] = json!(false);
         "exited"
     });
-    Ok(v)
+    v
+}
+#[test]
+fn daemon_status_tracks_runtime_file_not_persistent_directory() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
+    let state = dir.join("runtime.json");
+    std::fs::write(&state, "{}")?;
+    let health = json!({"running":false,"severed":true});
+    assert_eq!(
+        daemon_status(health.clone(), dir)["liveness"],
+        "unverifiable"
+    );
+    assert_eq!(
+        daemon_status(json!({"running":true}), dir)["liveness"],
+        "live"
+    );
+    std::fs::remove_file(state)?;
+    let exited = daemon_status(health, dir);
+    assert_eq!(exited["liveness"], "exited");
+    assert_eq!(exited["severed"], false);
+    Ok(())
 }
 fn read(id: &str, p: &Value, cursor: u64) -> Result<Value> {
     let mut snap = rpc("vibe.pty.bind", json!({"id":id}))?;
