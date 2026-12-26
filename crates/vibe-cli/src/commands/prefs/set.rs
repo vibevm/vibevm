@@ -151,8 +151,13 @@ fn write_agent(
         .map(parse_layer)
         .transpose()?
         .unwrap_or(default);
-    // Personal can be read from L3, but CLI edits are machine-wide only.
-    if row.access == Access::Personal && layer == Layer::L3 {
+    // Only explicitly repository- or workspace-scoped personal edits may target L3.
+    if row.access == Access::Personal
+        && layer == Layer::L3
+        && !row
+            .domain
+            .is_some_and(|d| matches!(d.scope, "repository" | "workspace"))
+    {
         return Err(SettingsIssue {
             layer,
             key: key.clone(),

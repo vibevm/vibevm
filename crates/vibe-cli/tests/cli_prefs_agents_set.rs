@@ -58,6 +58,25 @@ impl World {
 }
 
 #[test]
+fn repository_personal_edits_are_local_not_shared() {
+    let w = World::new();
+    let key = "agents.repo.hook_setup_run_policy";
+    w.ok(&["set", key, "ask", "--layer", "L3"]);
+    let local: toml::Table = toml::from_str(&fs::read_to_string(w.l3()).unwrap()).unwrap();
+    assert_eq!(
+        local["agents"]["repo"]["hook_setup_run_policy"].as_str(),
+        Some("ask")
+    );
+    assert!(!w.l1().exists());
+    let out = w
+        .prefs(&["set", key, "ask", "--layer", "L2"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(!w.0.path().join("project/.vibe/settings.toml").exists());
+}
+
+#[test]
 fn portable_and_nested_keys_resolve_from_fresh_layers() {
     let w = World::new();
     w.round_trip("agents.scrollback", "2718", json!(2718), "L3");
