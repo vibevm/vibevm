@@ -121,8 +121,9 @@ impl State {
                         now() as u64,
                     )
                     .map_err(|_| "pair_denied")?;
+                let reach = d.pending_reach().ok_or("pair_denied")?;
                 self.devices = Some(d);
-                Ok(json!({"code":code.qr_payload(),"expires_in":600}))
+                Ok(json!({"code":code.qr_payload(),"expires_in":600,"reach":reach}))
             }
             "remote.pair.verify" => {
                 let device =

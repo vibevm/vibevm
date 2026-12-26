@@ -27,9 +27,66 @@ struct Reach {
     local_only: bool,
     advertise: bool,
     policy: serde_json::Value,
-    bind: serde_json::Value,
+    bind: Option<(String, u16)>,
 }
 impl Reach {
+    fn parse_bind(value: &serde_json::Value) -> Result<Option<(String, u16)>, Refusal> {
+        if value.is_null() || value.as_object().is_some_and(|o| o.is_empty()) {
+            return Ok(None);
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Bind {
+            #[serde(alias = "host")]
+            bind: String,
+            port: std::num::NonZeroU16,
+        }
+        let Bind { bind, port } =
+            <Bind as serde::Deserialize>::deserialize(value).map_err(|_| Refusal::Invalid)?;
+        let name = bind.strip_suffix('.').unwrap_or(&bind);
+        if bind.parse::<std::net::IpAddr>().is_err()
+            && (name.len() > 253
+                || name.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+                || !name.split('.').all(|label| {
+                    (1..=63).contains(&label.len())
+                        && !label.starts_with('-')
+                        && !label.ends_with('-')
+                        && label
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                }))
+        {
+            return Err(Refusal::Invalid);
+        }
+        Ok(Some((bind, port.get())))
+    }
+
+    fn routes(&self) -> serde_json::Value {
+        use serde_json::json;
+        let relay = !self.local_only;
+        let lan = self.local_only || self.advertise;
+        let mut routes = Vec::new();
+        if relay {
+            routes.push(json!({"kind":"relay"}));
+        }
+        if lan {
+            let mut endpoint = json!({"kind":"lan"});
+            if let Some((bind, port)) = &self.bind {
+                endpoint["bind"] = json!(bind);
+                endpoint["host"] = json!(bind);
+                endpoint["port"] = json!(port);
+            }
+            if let Some((adapter, ip)) = &self.interface {
+                endpoint["adapter"] = json!(adapter);
+                endpoint["host"] = json!(ip);
+            } else if !self.address.is_empty() {
+                endpoint["host"] = json!(self.address);
+            }
+            routes.push(endpoint);
+        }
+        json!({"relay_enabled":relay,"lan_advertised":lan,"routes":routes})
+    }
+
     fn from_settings(v: &serde_json::Value) -> Result<Self, Refusal> {
         let mobile = &v["mobile"];
         let remote = &v["remote"];
@@ -66,7 +123,7 @@ impl Reach {
             },
             advertise: mobile["pairing_advertise_lan_with_relay"] != false,
             policy: remote["serve_pairing_and_public_policy"].clone(),
-            bind: remote["serve_port_and_bind"].clone(),
+            bind: Self::parse_bind(&remote["serve_port_and_bind"])?,
         })
     }
 }
@@ -164,6 +221,10 @@ impl Devices {
         });
         Ok(Code(URL_SAFE_NO_PAD.encode(raw)))
     }
+    pub fn pending_reach(&self) -> Option<serde_json::Value> {
+        self.pending.as_ref().map(|offer| offer.reach.routes())
+    }
+
     /// Called inside the authenticated tunnel, with the verified device public key.
     pub fn exchange(&mut self, code: &str, device: [u8; 32], now: u64) -> Result<Grant, Refusal> {
         self.exchange_with(&crate::catalog::settings::global(), code, device, now)
