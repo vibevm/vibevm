@@ -1,0 +1,270 @@
+//! Agent credentials. Native bindings own authenticated encryption and keyring access.
+#![deny(unsafe_code)]
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    path::Path,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+use vibe_safefs::{Pinned, Project};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failure {
+    Unavailable,
+    Denied,
+    Unreadable,
+    Corrupt,
+    Timeout,
+    Stale,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Backend {
+    SecretService,
+    Keychain,
+    Dpapi,
+    HostKey,
+}
+impl Backend {
+    pub fn warning(self, ru: bool) -> Option<&'static str> {
+        (self==Self::HostKey).then_some(if ru {"Секреты хранятся в файле, защищённом только правами доступа: системного хранилища ключей на этом хосте нет."}else{"Secrets are kept in a file protected only by file permissions: this host has no system keyring."})
+    }
+    pub fn strength(self) -> &'static str {
+        if self == Self::HostKey {
+            "host-key"
+        } else {
+            "os-keychain"
+        }
+    }
+}
+/// Implementations must cancel native operations at the supplied absolute deadline.
+/// None means missing or refused, never transport failure. Passwords never enter argv.
+pub trait Keyring: Send + Sync {
+    fn load(
+        &self,
+        backend: Backend,
+        account: &str,
+        deadline: Instant,
+    ) -> Result<Option<[u8; 32]>, Failure>;
+    fn store(
+        &self,
+        backend: Backend,
+        account: &str,
+        key: &[u8; 32],
+        deadline: Instant,
+    ) -> Result<(), Failure>;
+}
+/// Bind version, backend and credential name as authenticated associated data.
+pub trait Cipher: Send + Sync {
+    fn seal_base64(&self, key: &[u8; 32], aad: &str, value: &[u8]) -> Result<String, Failure>;
+    fn open_base64(&self, key: &[u8; 32], aad: &str, payload: &str) -> Result<Vec<u8>, Failure>;
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Envelope {
+    version: u8,
+    backend: Backend,
+    protection_gap: bool,
+    payload: String,
+}
+const LIMIT: usize = 1024 * 1024;
+struct Cached {
+    signature: [u8; 32],
+    until: Instant,
+    value: Vec<u8>,
+}
+pub struct Vault<'a> {
+    parent: &'a Path,
+    backend: Backend,
+    native: Option<&'a dyn Keyring>,
+    cipher: &'a dyn Cipher,
+    cache: Mutex<Option<Cached>>,
+}
+impl<'a> Vault<'a> {
+    /// Pass None only on hosts without a system keyring. Never downgrade on access denial.
+    pub fn new(
+        parent: &'a Path,
+        native: Option<(Backend, &'a dyn Keyring)>,
+        cipher: &'a dyn Cipher,
+    ) -> Self {
+        Self {
+            parent,
+            backend: native.map_or(Backend::HostKey, |n| n.0),
+            native: native.map(|n| n.1),
+            cipher,
+            cache: Mutex::new(None),
+        }
+    }
+    pub fn backend(&self) -> Backend {
+        self.backend
+    }
+    fn root(&self) -> Result<Pinned, Failure> {
+        let root = Project::open(self.parent)
+            .and_then(|p| p.root_dir())
+            .map_err(|_| Failure::Unreadable)?;
+        root.verify_user_owned_parent()
+            .map_err(|_| Failure::Unreadable)?;
+        Ok(root
+            .private_child_rehardening("credentials", true)
+            .map_err(|_| Failure::Unreadable)?
+            .ok_or(Failure::Unreadable)?
+            .0)
+    }
+    fn key(&self, root: &Pinned, backend: Backend, create: bool) -> Result<[u8; 32], Failure> {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let account = "vibe.agents.v1";
+        let mut key = [0; 32];
+        if backend == Backend::HostKey {
+            if let Some(bytes) = root
+                .read_private_metadata("host.key", 32)
+                .map_err(|_| Failure::Unreadable)?
+            {
+                return bytes.as_slice().try_into().map_err(|_| Failure::Corrupt);
+            }
+            if !create {
+                return Err(Failure::Unavailable);
+            }
+            getrandom::fill(&mut key).map_err(|_| Failure::Unavailable)?;
+            Project::open(root.path())
+                .map_err(|_| Failure::Unreadable)?
+                .publish_new_in_with_mode(root, "host.key", &key, Some(0o600))
+                .map_err(|_| Failure::Unreadable)?;
+        } else {
+            let ring = self.native.ok_or(Failure::Unavailable)?;
+            if let Some(k) = ring.load(backend, account, deadline)? {
+                return Ok(k);
+            }
+            if !create {
+                return Err(Failure::Unavailable);
+            }
+            getrandom::fill(&mut key).map_err(|_| Failure::Unavailable)?;
+            ring.store(backend, account, &key, deadline)?;
+        }
+        Ok(key)
+    }
+    pub fn put(&self, id: &str, value: &[u8]) -> Result<(), Failure> {
+        let mut cache = self.cache.lock().map_err(|_| Failure::Unavailable)?;
+        *cache = None;
+        let root = self.root()?;
+        let _lock = root
+            .private_lock("vault.lock")
+            .map_err(|_| Failure::Unreadable)?;
+        let name = format!("{:x}.json", Sha256::digest(id));
+        let backend = self.backend;
+        let key = self.key(&root, backend, true)?;
+        let payload = self
+            .cipher
+            .seal_base64(&key, &format!("v1:{backend:?}:{name}"), value)?;
+        let data = serde_json::to_vec(&Envelope {
+            version: 1,
+            backend,
+            protection_gap: backend == Backend::HostKey,
+            payload,
+        })
+        .map_err(|_| Failure::Corrupt)?;
+        if data.len() > LIMIT {
+            return Err(Failure::Corrupt);
+        }
+        Project::open(root.path())
+            .map_err(|_| Failure::Unreadable)?
+            .write_atomic_in_with_mode(&root, &name, &data, Some(0o600))
+            .map_err(|_| Failure::Unreadable)?;
+        Ok(())
+    }
+    pub fn get(&self, id: &str) -> Result<Option<Vec<u8>>, Failure> {
+        let mut cache = self.cache.lock().map_err(|_| Failure::Unavailable)?;
+        let root = self.root()?;
+        let _lock = root
+            .private_lock("vault.lock")
+            .map_err(|_| Failure::Unreadable)?;
+        let name = format!("{:x}.json", Sha256::digest(id));
+        let Some(bytes) = root
+            .read_private_metadata(&name, LIMIT)
+            .map_err(|_| Failure::Unreadable)?
+        else {
+            *cache = None;
+            return Ok(None);
+        };
+        let e: Envelope = serde_json::from_slice(&bytes).map_err(|_| Failure::Corrupt)?;
+        if e.version != 1 || e.protection_gap != (e.backend == Backend::HostKey) {
+            return Err(Failure::Corrupt);
+        }
+        let key = self.key(&root, e.backend, false)?;
+        // Check actual ciphertext and key on every lookup, even for equal-length replacements with preserved timestamps.
+        let signature = Sha256::new()
+            .chain_update(&name)
+            .chain_update(key)
+            .chain_update(&bytes)
+            .finalize()
+            .into();
+        if let Some(hit) = cache
+            .as_ref()
+            .filter(|h| h.signature == signature && Instant::now() < h.until)
+        {
+            return Ok(Some(hit.value.clone()));
+        }
+        *cache = None;
+        let value =
+            self.cipher
+                .open_base64(&key, &format!("v1:{:?}:{name}", e.backend), &e.payload)?;
+        *cache = Some(Cached {
+            signature,
+            until: Instant::now() + Duration::from_secs(300),
+            value: value.clone(),
+        });
+        Ok(Some(value))
+    }
+}
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::{
+        fs,
+        os::unix::fs::PermissionsExt,
+        sync::atomic::{AtomicUsize, Ordering},
+    };
+    struct Mock(AtomicUsize);
+    impl Cipher for Mock {
+        fn seal_base64(&self, _: &[u8; 32], _: &str, v: &[u8]) -> Result<String, Failure> {
+            Ok(if v == b"first" { "MQ==" } else { "Mg==" }.into())
+        }
+        fn open_base64(&self, _: &[u8; 32], _: &str, v: &str) -> Result<Vec<u8>, Failure> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            match v {
+                "MQ==" => Ok(b"first".to_vec()),
+                "Mg==" => Ok(b"second".to_vec()),
+                _ => Err(Failure::Corrupt),
+            }
+        }
+    }
+    #[test]
+    fn private_key_and_cross_reader_rotation() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let m = Mock(AtomicUsize::new(0));
+        let a = Vault::new(dir.path(), None, &m);
+        let b = Vault::new(dir.path(), None, &m);
+        a.put("id", b"first").unwrap();
+        let root = dir.path().join("credentials");
+        assert_eq!(
+            fs::metadata(root.join("host.key"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
+        for _ in 0..2 {
+            assert_eq!(a.get("id").unwrap().unwrap(), b"first")
+        }
+        assert_eq!(
+            fs::metadata(&root).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        assert_eq!(m.0.load(Ordering::Relaxed), 1);
+        b.put("id", b"second").unwrap();
+        assert_eq!(a.get("id").unwrap().unwrap(), b"second");
+    }
+}

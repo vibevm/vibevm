@@ -11,6 +11,8 @@ mod id;
 mod mutations;
 mod references;
 mod roster;
+pub mod runtime;
+pub mod vault;
 pub use id::SecretId;
 pub use mutations::{Expected, MetadataSnapshot, ReferenceGuard, ReferenceInventory};
 pub use references::{
