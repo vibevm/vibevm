@@ -203,6 +203,23 @@ impl Devices {
             kind,
         })
     }
+    pub(crate) fn request_revoke(
+        &mut self,
+        admin: Caller,
+        device: [u8; 32],
+        confirmed: bool,
+    ) -> Result<(), &'static str> {
+        admin.person().map_err(|_| "forbidden")?;
+        if !confirmed
+            && crate::catalog::settings::global()["general"]["confirm_remove_phone"] != false
+        {
+            return Err("confirmation_required");
+        }
+        if !self.devices.contains_key(&device) {
+            return Err("invalid_device");
+        }
+        self.revoke(admin, device).map_err(|_| "pair_denied")
+    }
     pub fn revoke(&mut self, admin: Caller, device: [u8; 32]) -> Result<(), Refusal> {
         admin.person()?;
         self.devices.remove(&device);

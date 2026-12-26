@@ -92,6 +92,7 @@ fn history_checkout_symlink_blocks_legacy_fallback() {
 
 pub(super) fn allowed(section: &str, key: &str, value: &V, local: bool) -> bool {
     match (section, key) {
+        ("general", "confirm_remove_phone") if local => value.is_bool(),
         ("attention", "notify") => value.as_table().is_some_and(|flags| {
             flags.iter().all(|(k, v)| {
                 matches!(

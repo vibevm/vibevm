@@ -171,7 +171,7 @@ fn resolve(mut host: toml::Table, cwd: Option<&Path>) -> toml::Table {
             continue;
         };
         checkout::overlay_launch(&mut host, &layer);
-        for section in ["attention", "chat", "browser", "automations"] {
+        for section in ["attention", "chat", "browser", "automations", "general"] {
             let Some(values) = layer.get(section).and_then(V::as_table) else {
                 continue;
             };

@@ -68,8 +68,13 @@ fn target(input: &str, tree: Option<&Path>) -> Result<String, Error> {
 
 impl Tabs {
     pub fn open_in(&mut self, tree: &Path, input: &str) -> Result<u64, Error> {
-        self.insert(target(input, Some(tree))?, None, 0)?
-            .ok_or(Error::Denied)
+        self.insert(
+            target(input, Some(tree))?,
+            None,
+            0,
+            &super::preferences_for(tree),
+        )?
+        .ok_or(Error::Denied)
     }
 }
 impl Tab {

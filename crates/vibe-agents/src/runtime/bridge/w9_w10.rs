@@ -134,6 +134,16 @@ impl State {
                     .map_err(|_| "pair_denied")?;
                 Ok(json!({"verified":true}))
             }
+            "remote.pair.revoke" => {
+                let device =
+                    serde_json::from_value(p["device"].clone()).map_err(|_| "invalid_device")?;
+                self.devices.as_mut().ok_or("pair_denied")?.request_revoke(
+                    Person,
+                    device,
+                    p["confirmed"] == true,
+                )?;
+                Ok(json!({"revoked":true}))
+            }
             "remote.vm.status" => {
                 Ok(json!({"state":format!("{:?}",self.vm.state()).to_lowercase()}))
             }

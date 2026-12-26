@@ -34,6 +34,7 @@ pub(crate) const METHODS: &[&str] = &[
     "remote.vm.status",
     "remote.pair.create",
     "remote.pair.verify",
+    "remote.pair.revoke",
     "remote.relay.status",
     "automations.list",
     "automations.toggle",

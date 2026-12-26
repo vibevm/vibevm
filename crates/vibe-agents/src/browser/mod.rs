@@ -41,6 +41,8 @@ pub struct Tab {
     cursor: usize,
     #[serde(default)]
     pub load: LoadState,
+    #[serde(default)]
+    pub zoom: f64,
     pub muted: bool,
     pub inhibitors: Inhibitors,
     pub inspector: bool,
@@ -346,13 +348,24 @@ pub struct Tabs {
     current: Option<u64>,
     popups: BTreeMap<u64, VecDeque<u64>>,
 }
+fn default_zoom(prefs: &serde_json::Value) -> f64 {
+    prefs["browser"]["default_zoom"]
+        .as_f64()
+        .filter(|n| (-7.0..=9.0).contains(n))
+        .unwrap_or(0.0)
+}
+impl Tab {
+    pub fn reset_zoom(&mut self, prefs: &serde_json::Value) {
+        self.zoom = default_zoom(prefs);
+    }
+}
 impl Tabs {
     pub fn home(&mut self, prefs: &serde_json::Value) -> Result<Option<u64>, Error> {
         let url = prefs["browser"]["home_page"]
             .as_str()
             .filter(|s| !s.is_empty())
             .unwrap_or("about:blank");
-        self.open(url, None, 0)
+        self.insert(normalize(url, false)?, None, 0, prefs)
     }
     pub fn open(
         &mut self,
@@ -360,13 +373,14 @@ impl Tabs {
         opener: Option<u64>,
         now_ms: u64,
     ) -> Result<Option<u64>, Error> {
-        self.insert(normalize(url, false)?, opener, now_ms)
+        self.insert(normalize(url, false)?, opener, now_ms, &preferences())
     }
     fn insert(
         &mut self,
         url: String,
         opener: Option<u64>,
         now_ms: u64,
+        prefs: &serde_json::Value,
     ) -> Result<Option<u64>, Error> {
         let id = self.next + 1;
         let root = if let Some(parent) = opener {
@@ -385,6 +399,7 @@ impl Tabs {
         self.pages.insert(
             id,
             Tab {
+                zoom: default_zoom(prefs),
                 entries: vec![url],
                 load: LoadState::Loading,
                 root,
