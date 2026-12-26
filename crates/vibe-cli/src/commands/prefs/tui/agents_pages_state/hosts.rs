@@ -2,9 +2,9 @@
 use super::*;
 impl AgentsPagesState {
     pub(in super::super) fn host_name(&self, i: usize, l: UiLang) -> &str {
-        i.checked_sub(1)
-            .and_then(|i| self.draft.ssh_hosts.get(i))
-            .map(String::as_str)
+        self.hosts
+            .get(i)
+            .map(|host| host.name)
             .unwrap_or(l.tr("here", "здесь"))
     }
     pub(in super::super) fn health(&self, i: usize, l: UiLang) -> &'static str {

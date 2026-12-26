@@ -30,27 +30,11 @@ impl Page<'_> {
             self.at(x, y, label, t.dim());
         }
         if h.hosts.is_empty() {
-            let rows = h.draft.ssh_hosts.len() + 1;
-            let start = h.host_index.saturating_sub(4);
-            for i in (start..rows).take(5) {
-                let line = y + 1 + (i - start) as u16;
-                if h.host_index == i {
-                    self.raise(line, true);
-                }
-                let name = h.host_name(i, l);
-                self.at(1, line, name, bold);
-                self.at(
-                    kind,
-                    line,
-                    if i == 0 {
-                        l.tr("this PC", "этот ПК")
-                    } else {
-                        "SSH"
-                    },
-                    sub,
-                );
-                self.at(status, line, h.health(i, l), sub);
-            }
+            let line = y + 1;
+            self.raise(line, true);
+            self.at(1, line, h.host_name(0, l), bold);
+            self.at(kind, line, l.tr("this PC", "этот ПК"), sub);
+            self.at(status, line, h.health(0, l), sub);
             let dest = if h.draft.launch_host.is_empty() {
                 l.tr("here", "здесь")
             } else {
