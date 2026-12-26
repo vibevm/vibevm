@@ -94,7 +94,7 @@ fn launch(body: &str, windows: bool) -> serde_json::Value {
 #[test]
 // effect-witness: SET-TERMINAL-DEFAULT-SHELL
 fn default_shell() {
-    for name in ["bash", "fish"] {
+    for name in ["bash", "fish", "my-shell", "/usr/local/bin/my-shell"] {
         assert_eq!(launch(&format!("shell='{name}'"), false)["provider"], name)
     }
 }
@@ -205,7 +205,9 @@ fn overrides() {
     for n in [1, 2] {
         assert_eq!(
             fg(
-                &format!("terminal.color_overrides.foreground='#{n:02x}0000'"),
+                &format!(
+                    "terminal.color_contrast=1.0\nterminal.color_overrides.dark.foreground='#{n:02x}0000'"
+                ),
                 false
             ),
             terminal_ink(Ink::Rgb(n, 0, 0), false)
@@ -219,7 +221,7 @@ fn custom() {
         assert_eq!(
             fg(
                 &format!(
-                    "terminal.theme_dark='mine'\n[[agents.terminal.custom_themes]]\nname='mine'\nforeground='#0000{n:02x}'"
+                    "terminal.color_contrast=1.0\nterminal.theme_dark='mine'\n[[agents.terminal.custom_themes]]\nname='mine'\nforeground='#0000{n:02x}'"
                 ),
                 false
             ),
@@ -345,6 +347,11 @@ fn normal() {
 #[test]
 // effect-witness: SET-TERMINAL-SCROLL-SPEED-FAST
 fn fast() {
+    let (mut s, id) = pane("terminal.scroll_speed_fast=1.5", LINES);
+    for _ in 0..2 {
+        click(&mut s, ScrollUp, 1, M::SHIFT);
+    }
+    assert_eq!(s.sessions[&id].display.scroll, 3);
     for n in [2, 4] {
         assert_eq!(
             wheel(&format!("terminal.scroll_speed_fast={n}"), M::SHIFT),
@@ -371,6 +378,13 @@ fn tui() {
 #[test]
 // effect-witness: SET-TERMINAL-SCROLLBACK-ROWS
 fn rows() {
+    let mut settings = settings::Settings::default();
+    assert_eq!(settings.scrollback, 10000);
+    for (n, result) in [(0, 1), (100001, 100000)] {
+        settings.scrollback = n;
+        settings.normalize();
+        assert_eq!(settings.scrollback, result);
+    }
     for n in [1, 3] {
         let (s, id) = pane(&format!("scrollback={n}"), LINES);
         assert_eq!(
@@ -413,18 +427,28 @@ fn background() {
 #[test]
 // effect-witness: SET-TERMINAL-BACKGROUND-IDLE-SUSPEND
 fn suspend() {
-    for on in [false, true] {
+    use std::time::{Duration, Instant};
+    for (value, ms) in [
+        ("0", 0),
+        ("false", 0),
+        ("off", 0),
+        ("default", 60000),
+        ("10", 10),
+        ("2147483647", 2147483647),
+    ] {
         let (mut s, id) = pane(
-            &format!(
-                "terminal.background_idle_suspend='{}'",
-                if on { "0" } else { "off" }
-            ),
+            &format!("terminal.background_idle_suspend=\"{value}\""),
             LINES,
         );
-        s.trim_background(std::slice::from_ref(&id));
+        let start = Instant::now();
+        s.trim_at(&[], start);
+        s.trim_at(
+            &[],
+            start + Duration::from_millis(if ms == 0 { 70000 } else { ms - 1 }),
+        );
         assert!(s.sessions[&id].terminal.is_some());
-        s.trim_background(&[]);
-        assert_eq!(s.sessions[&id].terminal.is_none(), on);
+        s.trim_at(&[], start + Duration::from_millis(ms));
+        assert_eq!(s.sessions[&id].terminal.is_none(), ms != 0);
     }
 }
 
@@ -449,7 +473,15 @@ fn query_theme() {
         t.feed(b"\x1b]11;?\x07")
     };
     assert_eq!(response(false), b"\x1b]11;rgb:1010/1818/2020\x07");
-    assert_eq!(response(true), b"\x1b]11;rgb:fafa/fafa/fafa\x07");
+    assert_eq!(response(true), response(false));
+    assert!(configured("").settings.claude_theme_overlay(true).is_none());
+    let s = configured("terminal.claude_code_theme_sync=true");
+    for (light, name) in [(true, "light"), (false, "dark")] {
+        assert_eq!(
+            s.settings.claude_theme_overlay(light),
+            Some(serde_json::json!({"theme":name}))
+        );
+    }
 }
 
 use crate::commands::tree::tui::snapshot::terminal_ink;

@@ -120,13 +120,18 @@ impl Host {
                     .filter(|p| p.is_dir())
                     .unwrap_or(&app.root);
                 ensure_running()?;
-                let v = request(
-                    "pty.open",
+                let mut launch =
                     effects::shell(&st.settings, &self.client, cwd, cfg!(windows), || {
                         std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
                             .any(|p| p.is_absolute() && p.join("pwsh.exe").is_file())
-                    }),
-                )?;
+                    });
+                if launch["provider"] == "claude"
+                    && let Some(overlay) = st.settings.claude_theme_overlay(app.theme.is_light())
+                    && let Some(args) = launch["args"].as_array_mut()
+                {
+                    args.extend([json!("--settings"), json!(overlay.to_string())]);
+                }
+                let v = request("pty.open", launch)?;
                 ensure!(v["refused"] != true, "{}", v["message"]);
                 if let Some(id) = Self::register(app, &v) {
                     let st = &mut app.roster.pult.stage;

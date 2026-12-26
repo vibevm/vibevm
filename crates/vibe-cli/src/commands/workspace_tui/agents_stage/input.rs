@@ -502,7 +502,10 @@ impl Stage {
             Mouse::ScrollUp | Mouse::ScrollDown => {
                 let d = &mut self.sessions.get_mut(&id).unwrap().display;
                 let speed = if m.modifiers.contains(M::SHIFT) {
-                    self.settings.terminal.scroll_speed_fast
+                    let sign = if m.kind == Mouse::ScrollUp { 1.0 } else { -1.0 };
+                    let rows = sign * self.settings.terminal.scroll_speed_fast + d.fast_remainder;
+                    d.fast_remainder = rows.fract();
+                    rows.abs() as usize
                 } else if t.alternate() {
                     self.settings.terminal.scroll_speed_tui
                 } else {

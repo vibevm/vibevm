@@ -51,6 +51,7 @@ pub struct Session {
     pub terminal: Option<Arc<Mutex<Terminal>>>,
     pub display: pane::Display,
     pub consent: Option<(u64, String, String)>,
+    pub idle_since: Option<std::time::Instant>,
     pub hosted: bool,
     pub shell: bool,
     pub running: Option<String>,

@@ -123,7 +123,7 @@ impl Settings {
         }
         self.awake = self.awake.min(2);
         self.limit = self.limit.clamp(1, 4096);
-        self.scrollback = self.scrollback.min(1_000_000);
+        self.scrollback = self.scrollback.clamp(1, 100_000);
         self.appearance.cursor = self.appearance.cursor.clamp(1, 6);
     }
     pub fn providers(&self) -> Vec<usize> {

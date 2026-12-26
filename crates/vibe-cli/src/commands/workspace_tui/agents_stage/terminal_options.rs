@@ -8,13 +8,13 @@ use vibe_settings::{agents::AgentSettings, loader::LayeredRaw};
 #[serde(default)]
 pub struct Options {
     pub scroll_on_user_input: bool,
-    pub scroll_speed_fast: usize,
+    pub scroll_speed_fast: f64,
     pub scroll_speed_tui: usize,
     background_scrollback_limit: usize,
     background_idle_suspend: String,
     inline_images: bool,
     claude_code_theme_sync: bool,
-    color_contrast: u8,
+    color_contrast: f64,
     theme_dark: String,
     theme_light: String,
     distinct_light_theme: bool,
@@ -34,7 +34,12 @@ impl Options {
     pub fn initial() -> Self {
         Self {
             scroll_on_user_input: true,
-            scroll_speed_fast: 5,
+            scroll_speed_fast: 5.0,
+            inline_images: true,
+            distinct_light_theme: true,
+            theme_dark: "Ghostty Default Style Dark".into(),
+            theme_light: "Builtin Tango Light".into(),
+            background_idle_suspend: "60000".into(),
             scroll_speed_tui: 1,
             background_scrollback_limit: 10000,
             ..Default::default()
@@ -56,12 +61,37 @@ impl Settings {
         };
         let p = &settings.preferences;
         let mut terminal = settings.values["terminal"].clone();
-        for key in ["scroll_speed_fast", "color_contrast"] {
-            if let Some(n) = terminal.get(key).and_then(toml::Value::as_float) {
-                terminal[key] = toml::Value::Integer(n.round() as i64);
-            }
+        if let Some(map) = terminal
+            .get("custom_themes")
+            .and_then(toml::Value::as_table)
+        {
+            let themes = map
+                .iter()
+                .filter_map(|(name, v)| {
+                    let mut theme = v.as_table()?.clone();
+                    theme.insert("name".into(), name.clone().into());
+                    Some(toml::Value::Table(theme))
+                })
+                .collect();
+            terminal["custom_themes"] = toml::Value::Array(themes);
         }
         self.terminal = terminal.try_into()?;
+        let t = &mut self.terminal;
+        if !explicit("terminal.inline_images") {
+            t.inline_images = true;
+        }
+        if !explicit("terminal.distinct_light_theme") {
+            t.distinct_light_theme = true;
+        }
+        if !explicit("terminal.color_contrast") {
+            t.color_contrast = 0.0;
+        }
+        if !explicit("terminal.background_idle_suspend") {
+            t.background_idle_suspend = "60000".into();
+        }
+        if let Some(shell) = settings.values.get("shell").and_then(toml::Value::as_str) {
+            self.shell = shell.to_owned();
+        }
         self.history = settings.values["terminal"]["per_workspace_history"]
             .as_bool()
             .unwrap_or(true);
@@ -88,33 +118,57 @@ impl Settings {
             .as_str()
             .filter(|_| self.policy != 2 && reply["blocked"] != true && reply["denied"] != true)
     }
-    pub fn query_light(&self, provider: Option<vibe_agents::Tier1Agent>, light: bool) -> bool {
-        if matches!(provider, Some(vibe_agents::Tier1Agent::Claude))
-            && self.terminal.claude_code_theme_sync
-        {
-            return light;
-        }
-        match self.terminal.slot(light) {
-            "light" => true,
-            "dark" => false,
-            _ => light,
-        }
+    pub fn query_light(&self, _provider: Option<vibe_agents::Tier1Agent>, light: bool) -> bool {
+        let t = &self.terminal;
+        builtin(t.slot(light)).unwrap_or_else(|| {
+            t.component(light, "background", 1)
+                .map_or(light, |bg| luminance(bg) > 0.179)
+        })
+    }
+    // Per-launch only: absence leaves the user configuration untouched.
+    pub fn claude_theme_overlay(&self, light: bool) -> Option<serde_json::Value> {
+        self.terminal.claude_code_theme_sync.then(
+            || serde_json::json!({"theme":if self.query_light(None,light){"light"}else{"dark"}}),
+        )
+    }
+}
+use std::time::{Duration, Instant};
+fn idle_delay(value: &str) -> Option<Duration> {
+    match value {
+        "off" | "false" => None,
+        "default" => Some(Duration::from_secs(60)),
+        _ => value
+            .parse::<u32>()
+            .ok()
+            .filter(|n| (1..=2147483647).contains(n))
+            .map(|n| Duration::from_millis(n.into())),
     }
 }
 impl Stage {
     // Only release cached local replicas. Rebinding reconstructs them from the daemon.
     pub fn trim_background(&mut self, visible: &[Id]) {
+        self.trim_at(visible, Instant::now());
+    }
+    pub(super) fn trim_at(&mut self, visible: &[Id], now: Instant) {
         let options = &self.settings.terminal;
+        let delay = idle_delay(&options.background_idle_suspend);
         for (id, s) in &mut self.sessions {
             if !s.hosted || s.ended || visible.contains(id) {
+                s.idle_since = None;
                 continue;
             }
-            if options.background_idle_suspend == "0"
-                && s.running.is_none()
-                && !s.delivery_pending
-                && s.queue.is_empty()
+            if s.running.is_some()
+                || s.delivery_pending
+                || !s.queue.is_empty()
+                || s.terminal.is_none()
+                || delay.is_none()
+            {
+                s.idle_since = None;
+            } else if let Some(delay) = delay
+                && now.saturating_duration_since(*s.idle_since.get_or_insert(now)) >= delay
             {
                 s.terminal = None;
+                s.idle_since = None;
                 continue;
             }
             let limit = options.background_scrollback_limit;
@@ -147,6 +201,76 @@ fn rgb(v: &toml::Value) -> Option<[u8; 3]> {
     let [_, r, g, b] = u32::from_str_radix(hex, 16).ok()?.to_be_bytes();
     Some([r, g, b])
 }
+fn builtin(name: &str) -> Option<bool> {
+    match name {
+        "light" | "Builtin Tango Light" => Some(true),
+        "dark" | "Ghostty Default Style Dark" => Some(false),
+        _ => None,
+    }
+}
+impl Options {
+    fn component(&self, light: bool, key: &str, i: usize) -> Option<[u8; 3]> {
+        let name = self.slot(light);
+        let slot = if light && self.distinct_light_theme {
+            "light"
+        } else {
+            "dark"
+        };
+        self.color_overrides
+            .get(slot)
+            .and_then(|v| v.get(key))
+            .and_then(rgb)
+            .or_else(|| self.color_overrides.get(key).and_then(rgb))
+            .or_else(|| builtin(name).map(|p| Theme::terminal_colors(p)[i]))
+            .or_else(|| {
+                self.custom_themes
+                    .iter()
+                    .find(|t| t.get("name").and_then(toml::Value::as_str) == Some(name))?
+                    .get(key)
+                    .and_then(rgb)
+            })
+    }
+    fn floor(&self, light: bool) -> f64 {
+        match self.color_contrast {
+            1.0 => 1.0,
+            n if (1.1..=21.0).contains(&n) => n,
+            _ if light => 4.5,
+            _ => 3.0,
+        }
+    }
+}
+fn luminance(rgb: [u8; 3]) -> f64 {
+    let [r, g, b] = rgb.map(|c| {
+        let v = f64::from(c) / 255.;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    });
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+fn adjust(fg: [u8; 3], bg: [u8; 3], floor: f64) -> [u8; 3] {
+    if floor == 1.0 {
+        return fg;
+    }
+    let base = luminance(bg) + 0.05;
+    let meets = |color| {
+        let v = luminance(color) + 0.05;
+        v.max(base) / v.min(base) >= floor
+    };
+    if meets(fg) {
+        return fg;
+    }
+    let target = if base * base > 0.0525 { 0.0 } else { 255.0 };
+    let mix = |n: f64| fg.map(|v| (f64::from(v) * (1.0 - n) + target * n).round() as u8);
+    let (mut lo, mut hi) = (0., 1.);
+    for _ in 0..12 {
+        let mid = (lo + hi) / 2.;
+        if meets(mix(mid)) { hi = mid } else { lo = mid }
+    }
+    mix(hi)
+}
 impl Display {
     pub fn configure_terminal(
         &mut self,
@@ -157,40 +281,14 @@ impl Display {
     ) {
         let o = &s.terminal;
         self.images = image.filter(|_| o.inline_images).into_iter().collect();
-        let name = o.slot(light);
-        let builtin = match name {
-            "light" => Some(Theme::terminal_colors(true)),
-            "dark" => Some(Theme::terminal_colors(false)),
-            _ => None,
-        };
-        let custom = o
-            .custom_themes
-            .iter()
-            .find(|t| t.get("name").and_then(toml::Value::as_str) == Some(name))
-            .filter(|_| !matches!(name, "" | "terminal-default" | "light" | "dark"));
-        let component = |key: &str, i: usize| {
-            o.color_overrides
-                .get(key)
-                .and_then(rgb)
-                .or_else(|| rgb(custom?.get(key)?))
-                .or_else(|| builtin.map(|colors| colors[i]))
-        };
-        let mut fg = component("foreground", 0);
-        let bg = component("background", 1);
-        if o.color_contrast != 0 {
-            let [default_fg, default_bg] = Theme::terminal_colors(light);
-            let [r, g, b] = bg.unwrap_or(default_bg);
-            let target = if 299 * r as u32 + 587 * g as u32 + 114 * b as u32 > 127500 {
-                0
-            } else {
-                255
-            };
-            let n = u16::from(o.color_contrast);
-            fg = Some(
-                fg.unwrap_or(default_fg)
-                    .map(|c| ((u16::from(c) * (100 - n) + target * n) / 100) as u8),
-            );
-        }
+        let light_theme = s.query_light(None, light);
+        let [default_fg, default_bg] = Theme::terminal_colors(light_theme);
+        let bg = o.component(light, "background", 1);
+        let fg = Some(adjust(
+            o.component(light, "foreground", 0).unwrap_or(default_fg),
+            bg.unwrap_or(default_bg),
+            o.floor(light_theme),
+        ));
         let project = |[r, g, b]: [u8; 3], role| project_color(Rgb(r, g, b), role, tier, light);
         self.palette = Palette {
             foreground: fg.map(|v| project(v, Role::Text)),
@@ -209,5 +307,22 @@ impl Palette {
             map(fg, bright, self.foreground),
             map(bg, false, self.background),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn contrast_floors() {
+        let options = Options::initial();
+        assert_eq!(options.floor(false), 3.0);
+        assert_eq!(options.floor(true), 4.5);
+        for ratio in [1.1, 3.0, 4.5, 9.7, 21.0] {
+            let out = adjust([0; 3], [0; 3], ratio);
+            assert!((luminance(out) + 0.05) / 0.05 >= ratio);
+        }
+        assert_eq!(adjust([1; 3], [0; 3], 1.0), [1; 3]);
+        assert_eq!(adjust([255; 3], [0; 3], 4.5), [255; 3]);
     }
 }
