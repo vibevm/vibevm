@@ -120,7 +120,7 @@ impl Preview {
             hit
         };
         let mut x = 0;
-        let prefs = vibe_agents::browser::preferences();
+        let prefs = vibe_agents::browser::preferences_for(tree.as_ref());
         let mut tabs = s.tabs.list().collect::<Vec<_>>();
         tabs.sort_by_key(|(id, _)| Some(**id) != current);
         for (i, tab) in tabs {

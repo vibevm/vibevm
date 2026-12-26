@@ -13,6 +13,11 @@ pub(super) struct Pane {
     displayed: Option<u64>,
 }
 impl Pane {
+    fn preferences(&self) -> serde_json::Value {
+        self.root()
+            .map(|(_, tree)| vibe_agents::browser::preferences_for(tree.as_ref()))
+            .unwrap_or_else(vibe_agents::browser::preferences)
+    }
     fn root(&self) -> Option<(PathBuf, String)> {
         if self.root.is_some() {
             return self.root.clone();
@@ -78,13 +83,13 @@ impl Preview {
             }
             return None;
         }
-        if key == "Ctrl+T"
+        if matches!(key, "Ctrl+T" | "Home")
             && !s
                 .tabs
                 .list()
                 .any(|(i, t)| Some(*i) == s.tabs.current() && t.entered)
         {
-            let id = s.tabs.home(&vibe_agents::browser::preferences()).ok()??;
+            let id = s.tabs.home(&self.live.preferences()).ok()??;
             s.pages.entry(id).or_default();
             self.selected = false;
             return None;
@@ -137,7 +142,12 @@ impl Preview {
             }
         }
         let before = tab.url().to_owned();
-        let route = tab.key(key, true, false);
+        let route = if key == "Enter" && !tab.entered && tab.address.is_some() {
+            tab.submit_address(&self.live.preferences()).ok()?;
+            Route::Handled
+        } else {
+            tab.key(key, true, false)
+        };
         s.gate.entered = tab.entered;
         if tab.url() != before {
             self.selected = false;
@@ -181,6 +191,40 @@ impl Preview {
 mod tests {
     use super::*;
     use vibe_agents::browser::gate::{Agent, Caller, Class};
+    #[test]
+    fn workspace_home_and_search() {
+        let root = tempfile::tempdir().unwrap();
+        let settings = root.path().join(".vibe");
+        std::fs::create_dir(&settings).unwrap();
+        let mut preview = Preview::for_session(root.path().into(), root.path().to_str().unwrap());
+        let mut s = Session::default();
+        for (key, engine, host) in [
+            ("Home", "bing", "www.bing.com"),
+            ("Ctrl+T", "kagi", "kagi.com"),
+        ] {
+            let url = format!("https://{engine}.example.org");
+            std::fs::write(
+                settings.join("settings.toml"),
+                format!(
+                    "[agents.browser]\nhome_page=\"{url}\"\ndefault_search_engine=\"{engine}\"\n"
+                ),
+            )
+            .unwrap();
+            preview.route(&mut s, key);
+            let id = s.tabs.current().unwrap();
+            assert_eq!(s.tabs.page(id).unwrap().url(), url);
+            preview.route(&mut s, "Ctrl+L");
+            for c in "a b".chars() {
+                preview.route(&mut s, &c.to_string());
+            }
+            preview.route(&mut s, "Enter");
+            assert_eq!(
+                s.tabs.page(id).unwrap().url(),
+                format!("https://{host}/search?q=%61%20%62")
+            );
+            assert!(!s.pages.contains_key(&id));
+        }
+    }
     #[test]
     fn page_scoped_controls() {
         let mut s = Session::default();

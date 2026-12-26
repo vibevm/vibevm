@@ -85,9 +85,12 @@ pub enum Route {
     Interrupt,
     Boundary(bool),
 }
+pub fn preferences_for(root: &std::path::Path) -> serde_json::Value {
+    crate::catalog::settings::for_workspace(root)
+}
 pub fn preferences() -> serde_json::Value {
     std::env::current_dir()
-        .map(|cwd| crate::catalog::settings::for_workspace(&cwd))
+        .map(|cwd| preferences_for(&cwd))
         .unwrap_or_else(|_| crate::catalog::settings::global())
 }
 /// A virtual HTTP origin and its original loopback upstream. Never resolve a
@@ -96,6 +99,99 @@ pub fn preferences() -> serde_json::Value {
 pub struct LoopbackRoute {
     pub url: String,
     pub upstream: std::net::SocketAddr,
+}
+fn slug(name: &str) -> String {
+    let mut out = String::new();
+    let mut separator = false;
+    for c in name.chars().flat_map(char::to_lowercase) {
+        let c = match c {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ą' | 'ă' | 'ā' => 'a',
+            'ç' | 'č' | 'ć' => 'c',
+            'ď' | 'đ' => 'd',
+            'è' | 'é' | 'ê' | 'ë' | 'ě' | 'ę' | 'ē' => 'e',
+            'ì' | 'í' | 'î' | 'ï' | 'ī' => 'i',
+            'ł' | 'ľ' => 'l',
+            'ñ' | 'ń' | 'ň' => 'n',
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ő' => 'o',
+            'ř' | 'ŕ' => 'r',
+            'š' | 'ś' | 'ş' => 's',
+            'ť' | 'ţ' => 't',
+            'ù' | 'ú' | 'û' | 'ü' | 'ů' | 'ű' | 'ū' => 'u',
+            'ý' | 'ÿ' => 'y',
+            'ž' | 'ź' | 'ż' => 'z',
+            '\u{300}'..='\u{36f}' => continue,
+            c if c.is_ascii_alphanumeric() => c,
+            _ => {
+                separator = !out.is_empty();
+                continue;
+            }
+        };
+        if out.len() + usize::from(separator) >= 48 {
+            break;
+        }
+        if separator {
+            out.push('-');
+            separator = false;
+        }
+        out.push(c);
+    }
+    if out.is_empty() {
+        "workspace".into()
+    } else {
+        out
+    }
+}
+
+// Labels belong to the lifetime of this browser host. Keep route fingerprints,
+// not potentially sensitive query strings, and reserve natural suffixes too.
+fn route_label(tree: &str, url: &str) -> Option<String> {
+    use std::{
+        hash::BuildHasher,
+        sync::{LazyLock, Mutex},
+    };
+    static HASH: LazyLock<std::hash::RandomState> = LazyLock::new(Default::default);
+    static LABELS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
+    let path = std::path::Path::new(tree);
+    let name =
+        |p: &std::path::Path| slug(p.file_name().and_then(|s| s.to_str()).unwrap_or_default());
+    let mut base = name(path);
+    if base == "main"
+        && let Some(parent) = path.parent()
+    {
+        let mut project = name(parent);
+        project.truncate(43);
+        base = format!("{}-main", project.trim_end_matches('-'));
+    }
+    let key = HASH.hash_one((tree, url));
+    let mut labels = LABELS.lock().ok()?;
+    for n in 1..=999 {
+        let suffix = if n == 1 {
+            String::new()
+        } else {
+            format!("-{n}")
+        };
+        let stem = &base[..base.len().min(48 - suffix.len())];
+        let label = format!("{}{suffix}", stem.trim_end_matches('-'));
+        if *labels.entry(label.clone()).or_insert(key) == key {
+            return Some(label);
+        }
+    }
+    None
+}
+
+#[test]
+fn loopback_labels_reuse_and_disambiguate() {
+    let url = "http://localhost:5000";
+    assert_eq!(route_label("Café/main", url).unwrap(), "cafe-main");
+    assert_eq!(slug("---"), "workspace");
+    let stem = "x".repeat(45);
+    let tree = format!("---{stem}---abcde");
+    for (parent, suffix) in [("a", "-ab"), ("b", "-2"), ("c", "-3"), ("b", "-2")] {
+        assert_eq!(
+            route_label(&format!("{parent}/{tree}"), url).unwrap(),
+            format!("{stem}{suffix}")
+        );
+    }
 }
 impl Tab {
     pub fn loopback_route(&self, tree: &str, prefs: &serde_json::Value) -> Option<LoopbackRoute> {
@@ -117,18 +213,7 @@ impl Tab {
         if !ip.is_loopback() || port == 0 {
             return None;
         }
-        let name = std::path::Path::new(tree).file_name()?.to_str()?;
-        let mut slug = name
-            .split(|c: char| !c.is_ascii_alphanumeric())
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join("-")
-            .to_ascii_lowercase();
-        slug.truncate(63);
-        let slug = slug.trim_end_matches('-');
-        if slug.is_empty() {
-            return None;
-        }
+        let slug = route_label(tree, self.url())?;
         let suffix = &rest[end..];
         let port_label = if port == 80 {
             String::new()
@@ -183,6 +268,10 @@ impl Tab {
         self.cursor = self.entries.len() - 1;
         self.begin_load();
     }
+    pub fn submit_address(&mut self, prefs: &serde_json::Value) -> Result<(), Error> {
+        let bar = self.address.as_ref().ok_or(Error::InvalidAddress)?;
+        self.navigate_with(&bar.selected().to_owned(), true, prefs)
+    }
     pub fn key(&mut self, key: &str, focused: bool, tools_focus: bool) -> Route {
         if !focused {
             return Route::Desk;
@@ -205,8 +294,7 @@ impl Tab {
                 "Esc" => self.address = None,
                 "Up" | "Down" => bar.step(key == "Up"),
                 "Enter" => {
-                    let input = bar.selected().to_owned();
-                    let _ = self.navigate(&input, true);
+                    let _ = self.submit_address(&preferences());
                 }
                 _ => return Route::Desk,
             }
