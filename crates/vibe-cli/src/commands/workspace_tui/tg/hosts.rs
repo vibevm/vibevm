@@ -1,0 +1,331 @@
+#![deny(unsafe_code)]
+use super::UiLang;
+use crate::commands::tree::tui::theme::Theme;
+use ratatui_core::text::Line;
+use ratatui_crossterm::crossterm::event::KeyCode;
+use std::{
+    io::Write,
+    path::PathBuf,
+    sync::mpsc::{self, Receiver},
+};
+use vibe_agents::{
+    remote::{hosts::Attempt, ssh_keys::Key},
+    state_api::w9_w10::Hosts,
+};
+
+type Probe = Receiver<(Attempt, Result<Key, &'static str>)>;
+#[derive(Default)]
+pub(super) struct View {
+    store: Option<Hosts>,
+    selected: usize,
+    edit: Option<String>,
+    probe: Option<Probe>,
+    prompt: Option<(String, String)>,
+    error: bool,
+}
+impl View {
+    pub fn refresh(&mut self) {
+        if self.captures() {
+            return;
+        }
+        if let Some(store) = &mut self.store {
+            self.error = store.reload().is_err();
+            return;
+        }
+        let dir = std::env::var_os("VIBE_AGENTS_STATE_DIR")
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("VIBE_SETTINGS")
+                    .map(PathBuf::from)
+                    .or_else(|| std::env::home_dir().map(|h| h.join(".vibe")))
+                    .map(|d| d.join("agents"))
+            });
+        self.store = dir.and_then(|d| Hosts::open(&d).ok());
+        self.error = self.store.is_none();
+    }
+    pub fn captures(&self) -> bool {
+        self.edit.is_some() || self.prompt.is_some() || self.probe.is_some()
+    }
+    pub fn poll(&mut self) -> bool {
+        let Some(rx) = &self.probe else { return false };
+        let result = rx.try_recv();
+        if matches!(result, Err(mpsc::TryRecvError::Empty)) {
+            return false;
+        }
+        self.probe = None;
+        if let (Ok((a, k)), Some(store)) = (result, &mut self.store) {
+            let host = a.host().to_string();
+            match store.finish(a, k) {
+                Ok(fp) => {
+                    self.prompt = fp.map(|v| (host, v));
+                    self.error = false
+                }
+                Err(_) => self.error = true,
+            }
+        } else {
+            self.error = true
+        }
+        true
+    }
+    pub fn handle(&mut self, key: KeyCode) -> bool {
+        if self.store.is_none() {
+            self.refresh()
+        }
+        let Some(store) = &mut self.store else {
+            return false;
+        };
+        if self.probe.is_some() {
+            return true;
+        }
+        if let Some((host, fp)) = &self.prompt {
+            match key {
+                KeyCode::Char('1') => {
+                    self.error = store.trust(host, fp).is_err();
+                    if !self.error {
+                        self.prompt = None;
+                    }
+                }
+                KeyCode::Char('c' | 'C' | 'с' | 'С') => self.error = !copy(fp),
+                KeyCode::Enter | KeyCode::Char('3') | KeyCode::Esc => {
+                    store.cancel();
+                    self.prompt = None;
+                    self.error = false
+                }
+                _ => {}
+            }
+            return true;
+        }
+        if let Some(input) = &mut self.edit {
+            match key {
+                KeyCode::Esc => {
+                    self.edit = None;
+                    self.error = false
+                }
+                KeyCode::Backspace => {
+                    input.pop();
+                }
+                KeyCode::Char(c)
+                    if input.len() < 253 && (c.is_ascii_alphanumeric() || ".-_".contains(c)) =>
+                {
+                    input.push(c)
+                }
+                KeyCode::Enter => {
+                    self.error = store.edit("add", input).is_err();
+                    if !self.error {
+                        self.selected = store.names().position(|v| v == input).unwrap_or_default();
+                        self.edit = None;
+                    }
+                }
+                _ => {}
+            }
+            return true;
+        }
+        let count = store.names().count();
+        self.selected = self.selected.min(count.saturating_sub(1));
+        let host = store.names().nth(self.selected).map(str::to_owned);
+        match key {
+            KeyCode::Char('+') => {
+                self.edit = Some(String::new());
+                self.error = false
+            }
+            KeyCode::Left => self.selected = self.selected.saturating_sub(1),
+            KeyCode::Right => self.selected = (self.selected + 1).min(count.saturating_sub(1)),
+            KeyCode::Char('d' | 'D') | KeyCode::Enter => {
+                let i = store
+                    .names()
+                    .position(|n| n == store.default_host())
+                    .map_or(0, |i| i + 1);
+                let next = store.names().nth(i).unwrap_or("here").to_owned();
+                self.error = store.edit("default_set", &next).is_err()
+            }
+            KeyCode::Char('p' | 'P' | 'п' | 'П') => {
+                if let Some(h) = host {
+                    match store.begin(&h) {
+                        Ok(a) => {
+                            let (tx, rx) = mpsc::channel();
+                            self.probe = Some(rx);
+                            self.error = false;
+                            std::thread::spawn(move || {
+                                let _ = tx.send((a, Hosts::scan(&h)));
+                            });
+                        }
+                        Err(_) => self.error = true,
+                    }
+                }
+            }
+            KeyCode::Char('f' | 'F') => {
+                if let Some(h) = host {
+                    self.error = store.forget(&h).is_err()
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+    pub fn lines(&self, l: UiLang, theme: &Theme, width: u16, height: u16) -> Vec<Line<'static>> {
+        let ru = matches!(l, UiLang::Ru);
+        let mut lines = vec![];
+        if let Some(s) = &self.store {
+            let default = match s.default_host() {
+                "here" => l.tr("here", "здесь"),
+                other => other,
+            };
+            lines.push(Line::styled(
+                format!(
+                    "D {} {default} ▾",
+                    l.tr("Launch new agents on", "Запускать новых агентов")
+                ),
+                theme.key(),
+            ));
+            lines.push(Line::styled(
+                l.tr("+ Add host…", "+ Добавить хост…"),
+                theme.key(),
+            ));
+            lines.push(Line::styled(
+                l.tr("P Test connection", "П Проверить связь"),
+                theme.key(),
+            ));
+            lines.push(Line::styled(
+                l.tr("F Forget host key", "F Забыть ключ хоста"),
+                theme.key(),
+            ));
+            if let Some(host) = s.names().nth(self.selected) {
+                lines.push(Line::styled(
+                    format!("< {host} >  {}", s.catalog.health(host).word(ru)),
+                    theme.text(),
+                ));
+                if let Some((text, _)) = s.catalog.unreachable(host, ru) {
+                    lines.push(Line::styled(text, theme.warning()))
+                }
+            }
+        }
+        if self.error {
+            lines.push(Line::styled(
+                l.tr("Host operation failed", "Ошибка операции с хостом"),
+                theme.warning(),
+            ));
+        }
+        if let Some(input) = &self.edit {
+            lines.push(Line::styled(
+                format!("{}: {input}_", l.tr("Hostname", "Имя хоста")),
+                theme.text(),
+            ));
+        }
+        if let Some((host, fp)) = &self.prompt {
+            let mut strip = vec![Line::styled(
+                format!("{} {host} · ED25519", l.tr("New host", "Новый хост")),
+                theme.warning(),
+            )];
+            for chunk in fp.as_bytes().chunks(width.max(1) as usize) {
+                strip.push(Line::styled(
+                    String::from_utf8_lossy(chunk).into_owned(),
+                    theme.text(),
+                ));
+            }
+            strip.push(Line::styled(
+                l.tr(
+                    "1 Trust · 3 Cancel · C Copy",
+                    "1 Доверять · 3 Отмена · С Копировать",
+                ),
+                theme.key(),
+            ));
+            strip.push(Line::styled(
+                l.tr("Enter/Esc Cancel", "Enter/Esc Отмена"),
+                theme.dim(),
+            ));
+            lines.resize(
+                (height as usize).saturating_sub(strip.len()),
+                Line::default(),
+            );
+            lines.extend(strip);
+        }
+        lines
+    }
+}
+fn copy(fp: &str) -> bool {
+    let (program, args): (&str, &[&str]) = if cfg!(windows) {
+        ("clip.exe", &[])
+    } else if cfg!(target_os = "macos") {
+        ("pbcopy", &[])
+    } else if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        ("wl-copy", &[])
+    } else {
+        ("xclip", &["-selection", "clipboard"])
+    };
+    use std::process::{Command, Stdio};
+    let Ok(mut child) = Command::new(program)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    let sent = child
+        .stdin
+        .take()
+        .is_some_and(|mut w| w.write_all(fp.as_bytes()).is_ok());
+    child.wait().is_ok_and(|s| s.success()) && sent
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Row, TgState, TransportKind};
+    use super::*;
+    use ratatui_crossterm::crossterm::event::{KeyEvent, KeyModifiers};
+    #[test]
+    fn add_default_probe_cancel_trust_and_forget() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = TgState::default();
+        state.hosts.store = Some(Hosts::open(dir.path()).unwrap());
+        let hit = |s: &mut TgState, k| {
+            s.handle(KeyEvent::new(k, KeyModifiers::NONE), UiLang::En);
+        };
+        hit(&mut state, KeyCode::End);
+        assert_eq!(
+            state.selected_node(),
+            Some(Row::Provider(TransportKind::Hosts))
+        );
+        for c in "+example.invalid".chars() {
+            hit(&mut state, KeyCode::Char(c))
+        }
+        hit(&mut state, KeyCode::Enter);
+        hit(&mut state, KeyCode::Enter);
+        assert_eq!(
+            Hosts::open(dir.path()).unwrap().default_host(),
+            "example.invalid"
+        );
+        let path = dir.path().join("known_hosts");
+        for action in [
+            KeyCode::Enter,
+            KeyCode::Esc,
+            KeyCode::Char('3'),
+            KeyCode::Char('1'),
+        ] {
+            let store = state.hosts.store.as_mut().unwrap();
+            let a = store.begin("example.invalid").unwrap();
+            let key = Key::parse(
+                "ssh-ed25519",
+                "AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+            )
+            .unwrap();
+            let (tx, rx) = mpsc::channel();
+            state.hosts.probe = Some(rx);
+            tx.send((a, Ok(key))).unwrap();
+            assert!(state.poll());
+            assert!(state.hosts.prompt.is_some());
+            assert!(state.captures_keys());
+            assert!(!path.exists());
+            hit(&mut state, action);
+            assert!(!state.captures_keys());
+        }
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .starts_with("example.invalid ssh-ed25519 ")
+        );
+        hit(&mut state, KeyCode::Char('F'));
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "");
+    }
+}

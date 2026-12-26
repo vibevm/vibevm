@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::{Outcome, Row, TgState, actions, routing::NetworkFocus};
 use crate::commands::tg_i18n::UiLang;
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -41,6 +42,15 @@ pub(super) fn handle(state: &mut TgState, key: KeyEvent, lang: UiLang) -> Outcom
             }
             _ => {}
         }
+        return Outcome::None;
+    }
+    if (state.hosts.captures()
+        || matches!(
+            state.selected_node(),
+            Some(Row::Provider(super::TransportKind::Hosts))
+        ))
+        && state.hosts.handle(key.code)
+    {
         return Outcome::None;
     }
     let Some(key) = state.translate(key) else {
@@ -100,7 +110,10 @@ pub(super) fn handle(state: &mut TgState, key: KeyEvent, lang: UiLang) -> Outcom
 fn action_key(node: Option<Row>, key: KeyCode) -> bool {
     if matches!(
         node,
-        Some(Row::Provider(super::TransportKind::Torrent) | Row::TorrentItem(_))
+        Some(
+            Row::Provider(super::TransportKind::Torrent | super::TransportKind::Hosts)
+                | Row::TorrentItem(_)
+        )
     ) {
         return false;
     }

@@ -7,6 +7,7 @@ pub(super) fn draw(state: &TgState, area: Rect, buf: &mut Buffer, theme: &Theme,
     let rows = state.rows();
     let selected = rows.get(state.selected);
     let title = match selected {
+        Some(NetworkNode::Provider(TransportKind::Hosts)) => lang.tr("Hosts", "Хосты"),
         Some(NetworkNode::Provider(TransportKind::Torrent)) => {
             lang.tr(" BitTorrent ", " Торренты ")
         }
@@ -56,6 +57,9 @@ pub(super) fn draw(state: &TgState, area: Rect, buf: &mut Buffer, theme: &Theme,
         return;
     }
     let mut lines = match selected {
+        Some(NetworkNode::Provider(TransportKind::Hosts)) => {
+            state.hosts.lines(lang, theme, inner.width, inner.height)
+        }
         Some(NetworkNode::Provider(TransportKind::Torrent) | NetworkNode::TorrentItem(_)) => {
             Vec::new()
         }

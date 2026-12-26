@@ -177,6 +177,8 @@ fn chrome(line: &mut Line<'static>, theme: &Theme) {
     if theme.tier() == Tier::T0 {
         for span in &mut line.spans {
             span.content = display(&span.content, Tier::T0)
+                .replace("▾", "v")
+                .replace("…", "...")
                 .replace("○", "o")
                 .replace("★", "*")
                 .replace("⏸", "||")
@@ -197,6 +199,9 @@ fn tree_row(
 ) -> Vec<Span<'static>> {
     let mut spans = Vec::new();
     match row {
+        NetworkNode::Provider(TransportKind::Hosts) => {
+            spans.push(Span::styled(lang.tr("Hosts", "Хосты"), theme.text()))
+        }
         NetworkNode::Provider(TransportKind::Telegram) => {
             spans.push(Span::styled(
                 format!("{} Telegram ", fold(state.provider_collapsed)),
