@@ -296,3 +296,49 @@ fn lfs_summary_and_hard_cap() {
     ));
     assert!(paint(&viewer, 100).contains("10 MiB"));
 }
+
+#[test]
+fn comparison_distinguishes_unborn_invalid_and_ready_empty() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let run = |args: &[&str]| {
+        assert!(
+            std::process::Command::new("git")
+                .current_dir(root)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        )
+    };
+    run(&["init", "-qb", "main"]);
+    let rev = |name: &str| DiffSideSpec::Revision {
+        worktree_root: root.into(),
+        rev: name.into(),
+        rel_path: "file".into(),
+        label: name.into(),
+    };
+    let check = |base: &str, expected: ComparisonSummary| -> Result<()> {
+        let data = load(&[rev(base), rev("HEAD")], Default::default(), false)?;
+        assert_eq!(data.view.summary.as_ref(), Some(&expected));
+        assert_ne!(expected.message(UiLang::En), expected.message(UiLang::Ru));
+        assert!(!data.writable);
+        Ok(())
+    };
+    check("main", ComparisonSummary::UnbornHead)?;
+    run(&[
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "commit",
+        "--no-gpg-sign",
+        "--allow-empty",
+        "-qm",
+        "base",
+    ]);
+    check("missing", ComparisonSummary::InvalidBase("missing".into()))?;
+    assert!(load(&[rev("main"), rev("HEAD")], Default::default(), false).is_err());
+    run(&["checkout", "-q", "--orphan", "fresh"]);
+    check("refs/heads/main", ComparisonSummary::ReadyEmpty)
+}

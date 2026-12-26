@@ -109,7 +109,69 @@ struct Loaded {
     bytes: Bytes,
     writable: bool,
 }
+fn comparison(pair: &[DiffSideSpec; 2]) -> Result<Option<ComparisonSummary>> {
+    let [
+        DiffSideSpec::Revision {
+            worktree_root,
+            rev: base,
+            ..
+        },
+        right,
+    ] = pair
+    else {
+        return Ok(None);
+    };
+    if let DiffSideSpec::Revision {
+        worktree_root: other,
+        ..
+    } = right
+        && other != worktree_root
+    {
+        return Ok(None);
+    }
+    let repo = vibe_wt::RepoContext::discover(worktree_root)?;
+    let resolves = |rev: &str| -> Result<bool> {
+        let output = repo.git(
+            worktree_root,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                "--end-of-options",
+                &format!("{rev}^{{commit}}"),
+            ],
+        )?;
+        match output.status_code {
+            Some(0) => Ok(true),
+            Some(1) => Ok(false),
+            _ => anyhow::bail!(
+                "Cannot resolve revision: {}",
+                sanitize(&String::from_utf8_lossy(&output.stderr))
+            ),
+        }
+    };
+    let valid = resolves(base)?;
+    let against_head = matches!(right, DiffSideSpec::Revision {rev,..} if rev == "HEAD");
+    if valid && !against_head {
+        return Ok(None);
+    }
+    Ok(match (valid, resolves("HEAD")?) {
+        (true, true) => None,
+        (false, true) => Some(ComparisonSummary::InvalidBase(sanitize(base))),
+        (false, false) => Some(ComparisonSummary::UnbornHead),
+        (true, false) => Some(ComparisonSummary::ReadyEmpty),
+    })
+}
 fn load(pair: &[DiffSideSpec; 2], prefs: DiffPrefs, show: bool) -> Result<Loaded> {
+    if let Some(summary) = comparison(pair)? {
+        let mut view = DiffViewState::new(DiffLimitState::Empty(String::new()), prefs, None);
+        view.summary = Some(summary);
+        return Ok(Loaded {
+            view,
+            bytes: Default::default(),
+            writable: false,
+        });
+    }
     let limit = if show {
         HARD_DIFF_MAX_BYTES
     } else {
