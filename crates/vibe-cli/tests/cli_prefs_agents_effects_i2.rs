@@ -333,6 +333,12 @@ fn language() {
                 .output()
                 .unwrap();
             assert!(out.status.success(), "{out:?}");
+            if layer == "L1" && lang == "en" {
+                let file = std::path::PathBuf::from(env::var_os("VIBE_SETTINGS").unwrap())
+                    .join("settings.toml");
+                let raw: toml::Table = toml::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+                assert_eq!(raw["vibe"]["ui"]["language"].as_str(), Some("en"));
+            }
             let resolved = vibe()
                 .args(["--json", "prefs", "get", "vibe.ui.language"])
                 .output()

@@ -272,6 +272,7 @@ pub(super) fn rows(
             row!(Bell, "Bell", "Звонок");
             row!(Bright, "Bold as bright", "Жирный как яркий");
             row!(Dim, "Dim inactive panes", "Приглушать окна вне фокуса");
+            #[cfg(not(target_os = "windows"))]
             row!(Middle, "Middle-click paste", "Вставка средней кнопкой");
             row!(Follow, "Focus follows mouse", "Фокус следует за мышью");
             row!(Wrap, "Line wrapping", "Переносы строк");

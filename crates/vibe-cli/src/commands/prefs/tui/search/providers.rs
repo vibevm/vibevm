@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The `vibe prefs` Search Everywhere provider (PROP-041 §7 `#settings-search`)
 //! — a [`SearchProvider`] over the page registry + schema that enumerates every
 //! declared setting key as a [`Candidate`]. The matchable haystack is the key's
@@ -71,6 +72,18 @@ impl SettingsProvider {
                 continue;
             }
             for key in &page.keys {
+                if key.starts_with("agents.git.")
+                    && let Some(row) = vibe_settings::schema::register::descriptor(key)
+                {
+                    cands.push(SettingCand {
+                        page_id: page.id.clone(),
+                        page_name: page.display_name.clone(),
+                        key: key.clone(),
+                        description: format!("{} {}", row.label_en, row.description_en),
+                        replaced_by: None,
+                    });
+                    continue;
+                }
                 let Some(meta) = schema.get(key) else {
                     continue;
                 };
@@ -295,6 +308,20 @@ mod tests {
         ])
     }
 
+    #[test]
+    fn git_workflow_keys_are_searchable() {
+        use crate::commands::prefs::tui::settings::{builtin_registry, git};
+        let provider = SettingsProvider::build(&builtin_registry(), &Schema::new());
+        for key in &git::KEYS[5..] {
+            assert!(
+                provider
+                    .cands
+                    .iter()
+                    .any(|c| c.key == *key && c.page_id == git::ID),
+                "{key}"
+            );
+        }
+    }
     #[test]
     fn build_enumerates_one_candidate_per_declared_key() {
         let provider = SettingsProvider::build(&registry(), &schema_with("rose-pine"));

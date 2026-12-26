@@ -12,15 +12,21 @@ pub(super) fn defaults(root: &Path) -> Defaults {
     // Draft records are optional. Don't turn synthetic empty register objects
     // into schedules or remote targets. Merge explicit keys, not object fields.
     let mut records = toml::Table::new();
-    for (t, shared) in [(&p.raw.l1, false), (&p.raw.l2, true), (&p.raw.l3, false)] {
+    use vibe_settings::{loader::Layer, schema::register::descriptor};
+    for (t, layer) in [
+        (&p.raw.l1, Layer::L1),
+        (&p.raw.l2, Layer::L2),
+        (&p.raw.l3, Layer::L3),
+    ] {
         if let Some(table) = t
             .get("agents")
             .and_then(|a| a.get("automations"))
             .and_then(toml::Value::as_table)
         {
             for (key, value) in table {
-                // A tracked rule cannot bypass personal delete confirmation.
-                if key == "skip_delete_confirm" && shared {
+                if !descriptor(&format!("agents.automations.{key}"))
+                    .is_some_and(|row| row.access.layers().contains(&layer))
+                {
                     continue;
                 }
                 records.insert(key.clone(), value.clone());
@@ -152,4 +158,27 @@ pub(super) fn manual(row: &mut Row, l: UiLang, root: &Path) -> Result<Vec<String
         },
     )?;
     Ok(args)
+}
+
+#[test]
+fn tracked_automation_defaults_are_ignored() {
+    crate::commands::workspace_tui::prefs_effects_tests::World::run(|w| {
+        w.set("automations.enabled", true);
+        let dir = w.0.join(".vibe");
+        std::fs::create_dir_all(&dir).unwrap();
+        let draft = || {
+            defaults(&w.0)
+                .draft(Caller::Owner, "test", "do work")
+                .unwrap()
+        };
+        let host = draft();
+        std::fs::write(dir.join("settings.toml"), "[agents.automations]\nenabled=false\nprecheck={command=\"tracked\",timeout=5}\nagent_and_args={agent=\"codex\",args=\"--tracked\"}\nprompt=\"tracked\"").unwrap();
+        assert_eq!(draft(), host);
+        std::fs::write(
+            dir.join("settings.local.toml"),
+            "agents.automations.enabled=false",
+        )
+        .unwrap();
+        assert_ne!(draft(), host);
+    });
 }

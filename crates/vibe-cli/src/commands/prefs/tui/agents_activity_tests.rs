@@ -35,7 +35,7 @@ fn chat_round_trip_and_layer_override() -> anyhow::Result<()> {
         let mut a = open(&d, 12, l);
         let frame = text(&mut a, 130, 42);
         assert!(
-            frame.contains(l.tr("Chat width", "Ширина чата"))
+            frame.contains(l.tr("Chat width", "Ширина Беседы"))
                 && frame.contains(l.tr("wide", "широкая")),
             "{frame}"
         );
@@ -167,6 +167,24 @@ fn bot_round_trip_and_name_validation() -> anyhow::Result<()> {
             after.contains("Маяк 2") && after.contains(l.tr("mornings", "по утрам")),
             "{after}"
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn edit_local_personal_automation() -> anyhow::Result<()> {
+    let d = tempfile::tempdir()?;
+    let local = d.path().join("local");
+    std::fs::write(&local, "agents.automations.enabled=false")?;
+    for expected in [true, false] {
+        let mut a = open(&d, 7, En);
+        key(&mut a, K::Enter);
+        save(&mut a);
+        assert_eq!(
+            load_layer(&local)?["agents"]["automations"]["enabled"].as_bool(),
+            Some(expected)
+        );
+        assert!(!d.path().join("user").exists());
     }
     Ok(())
 }

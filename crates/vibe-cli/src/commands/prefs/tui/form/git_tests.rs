@@ -205,3 +205,32 @@ fn git_workflow_controls_render_and_round_trip() {
         f.fields.iter().map(|f| f.value()).collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn shared_git_edit_overrides_checkout_and_keeps_custom_prefix() {
+    let (_tmp, mut app, _) = fixture();
+    let f = app.form.as_mut().unwrap();
+    fs::write(
+        &f.paths.l1,
+        "agents.git.branch_prefix_strategy=\"custom-prefix\"",
+    )
+    .unwrap();
+    fs::write(
+        &f.paths.l2,
+        "[agents.git]\ncompare_against_upstream=true\nbranch_prefix_strategy=\"none\"",
+    )
+    .unwrap();
+    f.reset(&app.prefs);
+    assert!(!f.is_modified());
+    assert_eq!(f.fields[5].value().as_str(), Some("custom-prefix"));
+    assert_eq!(f.fields[6].value().as_bool(), Some(true));
+    f.fields[6].control.activate();
+    f.apply(&app.schema).unwrap();
+    assert_eq!(f.fields[6].value().as_bool(), Some(false));
+    let local = vibe_settings::loader::load_layer(&f.paths.l3).unwrap();
+    assert_eq!(
+        local["agents"]["git"]["compare_against_upstream"].as_bool(),
+        Some(false)
+    );
+    assert_eq!(f.fields[5].value().as_str(), Some("custom-prefix"));
+}

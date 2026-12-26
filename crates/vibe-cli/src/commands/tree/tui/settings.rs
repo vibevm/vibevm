@@ -430,9 +430,9 @@ fn builtin_schema() -> Result<Schema, vibe_settings::schema::SchemaError> {
             KEY_UI_LANGUAGE,
             KeyType::String,
             Scope::User,
-            "CLI/TUI interface language (en, ru)",
+            "CLI/TUI interface language (system or registered locale)",
         )?
-        .with_default(toml::Value::String("en".into())),
+        .with_default(toml::Value::String("system".into())),
     )?;
     schema.register(
         KeyMeta::new(

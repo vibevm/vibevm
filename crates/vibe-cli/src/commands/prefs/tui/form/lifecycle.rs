@@ -15,7 +15,7 @@
 //! path through the library's scope-checked gate ([`set_in_layer`] — the same
 //! call the CLI `prefs set` and the tree TUI go through, so every surface
 //! refuses and writes identically), diff against the schema defaults
-//! ([`diff_from_default`] — a key set to its default is dropped from the file),
+//! ([`diff_from_default`] — only L1 drops default values),
 //! and install atomically ([`write_layer`] — sibling `.tmp` + rename). Writing
 //! to a layer the key's `scope` forbids is refused up front with a typed error
 //! citing PROP-040 §7 (the VSCode `.vscode-overwrites-contributors` pain).
@@ -176,23 +176,27 @@ impl Form {
                 set_in_layer(schema, &mut table, &field.key, current, layer)?;
             }
         }
-        let mut diffed = diff_from_default(&table, schema);
-        if layer == vibe_settings::loader::Layer::L1
-            && table
+        let diffed = if layer == vibe_settings::loader::Layer::L1 {
+            let mut diffed = diff_from_default(&table, schema);
+            if table
                 .get("vibe")
                 .and_then(|v| v.get("ui"))
                 .and_then(|v| v.get("language"))
                 .and_then(toml::Value::as_str)
                 == Some("system")
-        {
-            set_in_layer(
-                schema,
-                &mut diffed,
-                "vibe.ui.language",
-                "system".into(),
-                layer,
-            )?;
-        }
+            {
+                set_in_layer(
+                    schema,
+                    &mut diffed,
+                    "vibe.ui.language",
+                    "system".into(),
+                    layer,
+                )?;
+            }
+            diffed
+        } else {
+            table
+        };
         write_layer(path, &diffed, layer).map_err(|err| ApplyError::Write {
             layer: layer.label().to_owned(),
             message: err.to_string(),

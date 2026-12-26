@@ -3,13 +3,16 @@ use super::super::super::{Screen, WorkspaceApp, agents_bridge::automations::fram
 use super::*;
 use crate::commands::tree::tui::theme::PaletteName;
 #[test]
-fn checkout_switch_precedes_host_and_legacy() {
+fn only_local_switch_overrides_host() {
     crate::commands::workspace_tui::prefs_effects_tests::World::run(|w| {
+        w.set("bots.enabled", false);
         let dir = w.0.join(".vibe");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("settings.toml"), "agents.bots_enabled=false").unwrap();
+        std::fs::write(dir.join("settings.toml"), "agents.bots_enabled=true").unwrap();
         assert!(settings(&w.0).enabled().is_err());
         std::fs::write(dir.join("settings.toml"), "agents.bots.enabled=true").unwrap();
+        assert!(settings(&w.0).enabled().is_err());
+        std::fs::write(dir.join("settings.local.toml"), "agents.bots.enabled=true").unwrap();
         assert!(settings(&w.0).enabled().is_ok());
         std::fs::write(dir.join("settings.local.toml"), "agents.bots.enabled=false").unwrap();
         assert!(settings(&w.0).enabled().is_err());

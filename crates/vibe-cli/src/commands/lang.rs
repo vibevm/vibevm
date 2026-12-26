@@ -121,7 +121,8 @@ mod tests {
         for s in ["ru", "rU_Ru", "ru-RU.UTF-8", "Russian"] {
             assert_eq!(parse_language_spec(s), Some("ru"));
         }
-        for s in ["", "fr", "ru.", "en_a"] {
+        assert_eq!(parse_language_spec("fr"), Some("fr"));
+        for s in ["", "xx-invalid", "ru.", "en_a"] {
             assert_eq!(parse_language_spec(s), None)
         }
     }

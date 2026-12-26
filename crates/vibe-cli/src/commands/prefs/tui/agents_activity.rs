@@ -44,7 +44,7 @@ const FIELDS: &[Spec] = &[
     field!(
         "chat.width",
         "Chat width",
-        "Ширина чата",
+        "Ширина Беседы",
         Pick(&[
             ("comfortable", "обычная"),
             ("wide", "широкая"),
@@ -240,14 +240,12 @@ impl Activity {
                         };
                         parts.try_fold(v, |v, k| v.get(k)).is_some()
                     };
-                    let shared = s.key.starts_with("agents.chat.")
-                        && !matches!(
-                            s.key,
-                            "agents.chat.default_surface"
-                                | "agents.chat.auto_name"
-                                | "agents.chat.idle_stop_minutes"
-                        );
-                    let layer = if shared && (present(&raw.l2) || present(&raw.l3)) {
+                    use vibe_settings::schema::register::{Access, descriptor};
+                    let layer = if descriptor(s.key).is_some_and(|row| match row.access {
+                        Access::Shared => present(&raw.l2) || present(&raw.l3),
+                        Access::Personal => present(&raw.l3),
+                        _ => false,
+                    }) {
                         Layer::L3
                     } else {
                         Layer::L1

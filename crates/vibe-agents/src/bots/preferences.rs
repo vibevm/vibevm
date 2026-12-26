@@ -19,47 +19,20 @@ impl Bots {
     pub fn for_workspace(root: &Path) -> Self {
         let mut prefs = Self::resolved(layered_agents(Some(root)));
         let dir = root.join(".vibe");
-        if !dir.is_symlink() {
-            for name in ["settings.toml", "settings.local.toml"] {
-                let file = dir.join(name);
-                if !file.is_symlink()
-                    && file.is_file()
-                    && let Some(layer) = agents_at(&file)
-                {
-                    prefs.overlay(&layer);
-                }
-            }
+        let file = dir.join("settings.local.toml");
+        if !dir.is_symlink()
+            && !file.is_symlink()
+            && file.is_file()
+            && let Some(layer) = agents_at(&file)
+            && let Some(flag) = layer
+                .get("bots")
+                .and_then(|v| v.get("enabled"))
+                .or_else(|| layer.get("bots_enabled"))
+                .and_then(Value::as_bool)
+        {
+            prefs.bots.insert("enabled".into(), flag.into());
         }
         prefs
-    }
-    // Never import launch, permission or server authority from the checkout.
-    fn overlay(&mut self, layer: &Table) {
-        if let Some(flag) = layer
-            .get("bots")
-            .and_then(|v| v.get("enabled"))
-            .and_then(Value::as_bool)
-        {
-            self.bots.insert("enabled".into(), flag.into());
-        } else if let Some(flag) = layer.get("bots_enabled").and_then(Value::as_bool) {
-            self.agents.insert("bots_enabled".into(), flag.into());
-        }
-        if let Some(review) = layer
-            .get("attention")
-            .and_then(|v| v.get("notify"))
-            .and_then(|v| v.get("review"))
-            .and_then(Value::as_bool)
-            && let Some(attention) = self
-                .agents
-                .entry("attention")
-                .or_insert_with(|| Value::Table(Table::new()))
-                .as_table_mut()
-            && let Some(notify) = attention
-                .entry("notify")
-                .or_insert_with(|| Value::Table(Table::new()))
-                .as_table_mut()
-        {
-            notify.insert("review".into(), review.into());
-        }
     }
     pub(crate) fn creation_name(&self) -> Checked<&str> {
         self.text("bot_name").ok_or("missing name")
@@ -357,4 +330,20 @@ impl Bots {
         }
         Ok(out)
     }
+}
+
+#[test]
+fn local_switch_cannot_grant_host_authority() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join(".vibe");
+    std::fs::create_dir(&dir).unwrap();
+    let host = Bots::for_workspace(tmp.path());
+    let opposite = host.enabled().is_err();
+    let data = format!("[agents.bots]\nenabled={opposite}\nbot_permissions=\"full-access\"");
+    std::fs::write(dir.join("settings.toml"), &data).unwrap();
+    assert_eq!(Bots::for_workspace(tmp.path()).enabled(), host.enabled());
+    std::fs::write(dir.join("settings.local.toml"), data).unwrap();
+    let local = Bots::for_workspace(tmp.path());
+    assert_eq!(local.enabled().is_ok(), opposite);
+    assert_eq!(local.permission_mode(), host.permission_mode());
 }

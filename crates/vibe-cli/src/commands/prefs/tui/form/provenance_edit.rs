@@ -72,7 +72,11 @@ impl Form {
                 message: err.to_string(),
             })?;
             remove_dotted(&mut table, &key);
-            let diffed = diff_from_default(&table, schema);
+            let diffed = if layer == vibe_settings::loader::Layer::L1 {
+                diff_from_default(&table, schema)
+            } else {
+                table
+            };
             write_layer(path, &diffed, layer).map_err(|err| ApplyError::Write {
                 layer: layer.label().to_owned(),
                 message: err.to_string(),
@@ -207,6 +211,46 @@ mod tests {
             meta,
             control,
             baseline,
+        }
+    }
+
+    #[test]
+    fn checkout_explicit_defaults_survive_apply_and_sibling_clear() {
+        for layer in [Layer::L2, Layer::L3] {
+            let dir = tempdir().unwrap();
+            let mut schema = schema();
+            schema
+                .register(
+                    KeyMeta::new("vibe.tree.other", KeyType::Bool, Scope::User, "other").unwrap(),
+                )
+                .unwrap();
+            let make = |k| field(k, KeyType::Bool, Scope::User, Some(&false.into()));
+            let mut form = Form::for_test(
+                "page",
+                vec![make("vibe.tree.flag"), make("vibe.tree.other")],
+                layer,
+                paths(&dir),
+            );
+            for f in &mut form.fields {
+                f.control.activate();
+            }
+            form.apply(&schema).unwrap();
+            let check = || {
+                assert_eq!(
+                    load_layer(paths(&dir).path(layer)).unwrap()["vibe"]["tree"]["flag"].as_bool(),
+                    Some(true)
+                )
+            };
+            check();
+            form.focus = 1;
+            let prefs = resolve(
+                LayeredRaw::default(),
+                &schema,
+                toml::Table::new(),
+                toml::Table::new(),
+            );
+            form.clear_focused(&schema, &prefs).unwrap();
+            check();
         }
     }
 

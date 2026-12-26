@@ -314,10 +314,10 @@ fn closed_set_selection_resets_to_the_resolved_choice() {
 }
 
 #[test]
-fn diff_drops_a_key_set_back_to_its_default() {
+fn l1_diff_drops_a_key_set_back_to_its_default() {
     let dir = tempdir().unwrap();
-    let l3 = dir.path().join("settings.local.toml");
-    fs::write(&l3, "# L3 — user-project.\n[vibe.tree]\nflag = false\n").unwrap();
+    let l1 = dir.path().join("l1.toml");
+    fs::write(&l1, "# L1 — user.\n[vibe.tree]\nflag = false\n").unwrap();
     let mut form = Form::for_test(
         "a page",
         vec![field(
@@ -326,16 +326,16 @@ fn diff_drops_a_key_set_back_to_its_default() {
             Scope::User,
             Some(&toml::Value::Boolean(false)),
         )],
-        Layer::L3,
+        Layer::L1,
         paths(&dir),
     );
     if let FieldControl::Toggle(b) = &mut form.fields[0].control {
         *b = true;
     }
     form.apply(&schema()).unwrap();
-    let written = fs::read_to_string(&l3).unwrap();
+    let written = fs::read_to_string(&l1).unwrap();
     assert!(
-        !written.contains("flag = true"),
+        !written.contains("flag"),
         "default-valued key dropped: {written}"
     );
 }
