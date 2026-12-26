@@ -14,6 +14,7 @@ mod panels;
 mod popups;
 mod rail;
 mod sets_ui;
+mod snapshot;
 mod stage;
 use crate::commands::{
     tg_i18n::UiLang,
@@ -29,13 +30,14 @@ use ratatui_crossterm::crossterm::event::{
 };
 use std::collections::BTreeMap;
 use vibe_agents::{sets::*, *};
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct CardInfo {
     pub name: String,
     pub repo: String,
     pub branch: String,
     pub status: String,
     pub pr: String,
+    pub pr_state: String,
     pub changes: String,
     pub extra: String,
 }
@@ -47,6 +49,7 @@ pub struct Pult {
     pub crew: crew::Crew,
     pub conversations: BTreeMap<SetMember, conversation::ViewState>,
     pub view: View,
+    desk_snapshot: snapshot::Snapshot,
     pub info: BTreeMap<SetMember, CardInfo>,
     pub query: String,
     pub now_ms: u64,
@@ -158,7 +161,7 @@ impl Pult {
             || self.review.is_some()
     }
     fn project(&self, rows: &[AgentStatusRecord]) -> VisibleGroups<'_> {
-        let matches = filter::matches(&self.query, rows, &self.info);
+        let matches = filter::matches(&self.query, rows, &self.desk_snapshot.facets);
         let mut v = self
             .sets
             .resolve_visible_groups(&self.view, rows, |m| matches(m));
@@ -237,6 +240,8 @@ impl Pult {
         }
         p.clear(a);
         let full = a;
+        let admitted = self.admit(rows);
+        let rows = admitted.as_slice();
         self.stage.ru = lang == UiLang::Ru;
         if (self.stage.agent || !self.stage.layout.rail)
             && !self.other_modal()
@@ -374,6 +379,8 @@ impl Pult {
         if k.kind == KeyEventKind::Release {
             return A::None;
         }
+        let admitted = self.admit(rows);
+        let rows = admitted.as_slice();
         if let Some(chat) = &mut self.bot {
             if !chat.key(k) {
                 self.bot = None;
@@ -421,7 +428,7 @@ impl Pult {
                     self.query.clear()
                 }
                 K::Enter => self.search = false,
-                K::Tab => filter::complete(&mut self.query, &self.info),
+                K::Tab => filter::complete(&mut self.query, &self.desk_snapshot.facets),
                 K::Backspace => {
                     self.query.pop();
                 }

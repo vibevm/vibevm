@@ -36,6 +36,7 @@ pub fn complete(q: &mut String, info: &BTreeMap<SetMember, CardInfo>) {
     for i in info.values() {
         choices.extend([
             format!("repo:{}", i.repo),
+            format!("pr:{}", i.pr),
             format!("status:{}", i.status),
             format!("статус:{}", i.status),
         ])
@@ -115,6 +116,14 @@ pub fn matches<'a>(
             if !v.is_empty() {
                 active[n] = true;
                 matched[n] |= fold(value) == v
+                    || (n == 2 && fold(&i.pr_state) == v)
+                    || (n == 1
+                        && index.get(m).is_some_and(|r| {
+                            let label = r.label();
+                            [label.en, label.ru]
+                                .iter()
+                                .any(|s| fold(s).replace(char::is_whitespace, "_") == v)
+                        }))
             }
         }
         (0..3).all(|n| !active[n] || matched[n])
