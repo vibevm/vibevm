@@ -98,3 +98,32 @@ fn default_host() {
         }
     });
 }
+
+#[test]
+fn proxy_environment() {
+    isolated("proxy_environment", || {
+        let launch = || {
+            let mut env = std::collections::BTreeMap::new();
+            vibe_agents::runtime::bridge::proxy::apply(&env::current_dir().unwrap(), &mut env);
+            env
+        };
+        // SET-ADVANCED-HTTP-PROXY-URL
+        for url in ["http://proxy.test:8080", "https://other.test:9443"] {
+            save("advanced.http_proxy_url", url);
+            let env = launch();
+            for key in ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"] {
+                assert_eq!(env[key], url);
+            }
+        }
+        // SET-ADVANCED-HTTP-PROXY-BYPASS-RULES
+        for (input, expected) in [
+            ("localhost; internal.test", "localhost,internal.test"),
+            ("127.0.0.1,*.test", "127.0.0.1,*.test"),
+        ] {
+            save("advanced.http_proxy_bypass_rules", input);
+            let env = launch();
+            assert_eq!(env["NO_PROXY"], expected);
+            assert_eq!(env["no_proxy"], expected);
+        }
+    });
+}

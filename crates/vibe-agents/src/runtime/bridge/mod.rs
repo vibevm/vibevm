@@ -487,6 +487,7 @@ impl Bridge {
         }
     }
 }
+pub mod proxy;
 mod rpc_pty;
 fn spawn(
     provider: &str,
@@ -524,13 +525,10 @@ fn launch_planned_agent(
     if let Some(agent) = crate::Tier1Agent::from_app(provider)
         && agent.slug() == provider
     {
-        crate::catalog::settings::update_policy(
-            agent,
-            &crate::catalog::settings::for_workspace(cwd),
-            &exe,
-            &mut args,
-            &mut env,
-        );
+        use crate::catalog::settings;
+        let prefs = settings::for_workspace(cwd);
+        settings::update_policy(agent, &prefs, &exe, &mut args, &mut env);
+        proxy::apply(cwd, &mut env);
     }
     let keys = [
         "PATH",
