@@ -132,6 +132,46 @@ fn live_socket_work() {
         "once",
     ]);
     assert_eq!(run["result"]["coordinator"], "owner");
+    let root = r.0.path().canonicalize().unwrap();
+    let child = root.join("child");
+    let parent = root.join("parent");
+    let workspace = root.join("workspace");
+    for path in [&child, &parent, &workspace] {
+        fs::create_dir(path).unwrap();
+    }
+    let ambient = parent.join(".claude.json");
+    fs::write(&ambient, "{}").unwrap();
+    let trust = |verb: &str, key: &str, apply: Option<&str>| {
+        let mut cmd = r.command();
+        cmd.env("CLAUDE_CONFIG_DIR", &parent)
+            .args(["orchestration", verb, "--workspace"])
+            .arg(&workspace)
+            .args(["--env", "OTHER=a=b", "--env"])
+            .arg(format!("{key}={}", child.display()))
+            .arg("--json");
+        if let Some(hash) = apply {
+            cmd.args(["--apply", hash]);
+        }
+        let o = cmd.output().unwrap();
+        assert!(o.status.success(), "{o:?}");
+        let response: Value = serde_json::from_slice(&o.stdout).unwrap();
+        response["result"].clone()
+    };
+    let home_plan = trust("trust-plan", "HOME", None);
+    assert_eq!(
+        home_plan["file"],
+        serde_json::json!(child.join(".claude.json"))
+    );
+    let plan = trust("trust-plan", "CLAUDE_CONFIG_DIR", None);
+    assert_eq!(plan["file"], serde_json::json!(child.join(".claude.json")));
+    assert!(!child.join(".claude.json").exists());
+    trust(
+        "trust-apply",
+        "CLAUDE_CONFIG_DIR",
+        Some(plan["plan_hash"].as_str().unwrap()),
+    );
+    assert!(child.join(".claude.json").is_file());
+    assert_eq!(fs::read_to_string(ambient).unwrap(), "{}");
     let refusal = r.json(&["terminal-daemon", "restart"]);
     assert_eq!(
         refusal["result"]["pid"],

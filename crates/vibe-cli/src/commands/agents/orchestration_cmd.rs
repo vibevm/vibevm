@@ -57,8 +57,8 @@ pub const SPECS: &[Spec] = &[
     ("worker-ack", "run !dispatch request", "dispatch"),
     ("dispatch-show", "run dispatch item ?preamble", "dispatch"),
     ("tick", "run agent worktree request", ""),
-    ("trust-plan", "!workspace", "workspace"),
-    ("trust-apply", "!workspace !apply", "workspace"),
+    ("trust-plan", "!workspace +env", "workspace"),
+    ("trust-apply", "!workspace !apply +env", "workspace"),
     ("crew", "run", ""),
     ("approvals", "run", ""),
     (
@@ -120,10 +120,30 @@ pub fn run(command: &str, mut p: Value) -> Result<Value> {
     if let Some(raw) = p["payload"].as_str() {
         p["payload"] = serde_json::from_str(raw).context("--payload expects JSON")?;
     }
-    if matches!(command, "trust-plan" | "trust-apply")
-        && let Ok(dir) = std::env::var("CLAUDE_CONFIG_DIR")
-    {
-        p["claude_config_dir"] = json!(dir);
+    if matches!(command, "trust-plan" | "trust-apply") {
+        if let Some(entries) = p["env"].as_array() {
+            let mut env = serde_json::Map::new();
+            for entry in entries {
+                let (key, value) = entry
+                    .as_str()
+                    .and_then(|s| s.split_once('='))
+                    .context("--env expects KEY=VALUE")?;
+                ensure!(
+                    !key.is_empty()
+                        && key.bytes().enumerate().all(|(i, b)| b == b'_'
+                            || b.is_ascii_alphabetic()
+                            || (i > 0 && b.is_ascii_digit())),
+                    "invalid --env key"
+                );
+                ensure!(
+                    env.insert(key.into(), json!(value)).is_none(),
+                    "duplicate --env key"
+                );
+            }
+            p["env"] = Value::Object(env);
+        } else if let Ok(dir) = std::env::var("CLAUDE_CONFIG_DIR") {
+            p["claude_config_dir"] = json!(dir);
+        }
     }
     vibe_agents::orchestration::validate(&method, &p)?;
     if p.get("request").is_none() {

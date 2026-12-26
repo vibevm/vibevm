@@ -304,7 +304,7 @@ fn bridge_work_roundtrip() {
     std::fs::create_dir(&child).unwrap();
     let scoped = call(
         "trust.plan",
-        json!({"workspace":path,"env":{"CLAUDE_CONFIG_DIR":child}}),
+        json!({"workspace":path,"claude_config_dir":dir.path(),"env":{"CLAUDE_CONFIG_DIR":child}}),
     );
     assert_eq!(scoped["file"], json!(child.join(".claude.json")));
     let plan = call("trust.plan", json!({"workspace":path}));

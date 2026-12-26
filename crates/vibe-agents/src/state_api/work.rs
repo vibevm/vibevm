@@ -231,20 +231,20 @@ impl WorkApi {
                     None => Default::default(),
                 };
                 if !env.contains_key("HOME") && !env.contains_key("USERPROFILE") {
+                    // An explicit child map must not default its trust file to the daemon home.
+                    if p.get("env").is_some() && !env.contains_key("CLAUDE_CONFIG_DIR") {
+                        return Err("invalid_argument");
+                    }
                     env.insert(
                         "HOME".into(),
                         self.trust.home.to_str().ok_or("invalid_directory")?.into(),
                     );
                 }
-                if p.get("claude_config_dir").is_some()
-                    && env
-                        .insert(
-                            "CLAUDE_CONFIG_DIR".into(),
-                            text("claude_config_dir")?.into(),
-                        )
-                        .is_some()
-                {
-                    return Err("invalid_argument");
+                if p.get("env").is_none() && p.get("claude_config_dir").is_some() {
+                    env.insert(
+                        "CLAUDE_CONFIG_DIR".into(),
+                        text("claude_config_dir")?.into(),
+                    );
                 }
                 let child = Profile::from_child(&env, self.trust.ledger.clone()).map_err(code)?;
                 child
