@@ -314,6 +314,7 @@ fn parse(
             )
         };
         let flag = match flag {
+            "type" if group == "orchestration" && command == "check" => "types",
             "task-id" => "task",
             "dispatch-id" => "dispatch",
             "request-id" => "request",

@@ -163,6 +163,20 @@ pub fn run(command: &str, mut p: Value) -> Result<Value> {
             p["claude_config_dir"] = json!(dir);
         }
     }
+    if command == "check"
+        && let Some(types) = p["types"].as_str()
+    {
+        use vibe_agents::orchestration::MAIL_TYPES;
+        let invalid: Vec<_> = types
+            .split(',')
+            .filter(|t| !MAIL_TYPES.contains(t))
+            .collect();
+        ensure!(
+            invalid.is_empty(),
+            "invalid --types {invalid:?}: expected {}",
+            MAIL_TYPES.join(", ")
+        );
+    }
     vibe_agents::orchestration::validate(&method, &p)?;
     if p.get("request").is_none() {
         p["request"] = json!(request_id())
@@ -413,4 +427,67 @@ fn prepare_files(p: &mut Value) -> Result<()> {
 fn reject_foreign_peer_page() {
     assert!(validate_page("a", &json!({"items":[{"run":"a"},{"run":"b"}]})).is_err());
     assert!(validate_page("a", &json!({"run":"b","items":[]})).is_err());
+}
+
+pub(super) fn formatted_check(page: &Value) -> Option<String> {
+    let rows = page["items"].as_array().filter(|rows| !rows.is_empty())?;
+    let mut messages = rows
+        .iter()
+        .map(vibe_agents::orchestration::format_mail)
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
+    if let Some(cursor) = page["cursor"].as_str() {
+        messages.push(format!("Next page: --cursor {cursor}"));
+    }
+    Some(messages.join("\n\n"))
+}
+
+#[test]
+fn invalid_check_types_name_bad_values_and_public_choices() {
+    for flag in ["--type", "--types"] {
+        let args = Invocation {
+            args: vec![
+                "check".into(),
+                flag.into(),
+                "bogus,worker_done,unknown".into(),
+            ],
+        };
+        let err = execute("orchestration", args, vec![], false)
+            .unwrap_err()
+            .to_string();
+        for name in [
+            "bogus",
+            "unknown",
+            "status",
+            "dispatch",
+            "worker_done",
+            "merge_ready",
+            "escalation",
+            "handoff",
+            "decision_gate",
+            "question",
+            "heartbeat",
+        ] {
+            assert!(err.contains(name), "{err}");
+        }
+    }
+}
+
+#[test]
+fn formatted_check_hints_only_for_peers() {
+    let mut row =
+        json!({"id":"msg_1","from":"term_abc","type":"handoff","subject":"Review","body":"Ready"});
+    let text = formatted_check(&json!({"items":[row]})).unwrap();
+    assert_eq!(
+        text,
+        "handoff term_abc: Review\nReady\nvibe agents orchestration reply --id msg_1"
+    );
+    for sender in ["item:1", "background-task:2", "wake:3"] {
+        row["from"] = json!(sender);
+        assert!(
+            !formatted_check(&json!({"items":[row]}))
+                .unwrap()
+                .contains("reply --id")
+        );
+    }
 }

@@ -127,6 +127,7 @@ pub fn run(ctx: &crate::output::Context, args: Args) -> Result<()> {
     if let Command::Browser(command) = args.command {
         return browser_cmd::run(ctx, command, args.host);
     }
+    let check = matches!(&args.command, Command::Orchestration(o) if o.args.first().is_some_and(|s| s == "check"));
     let execute = |group: &str, o| surface::execute(group, o, args.host, ctx.is_json());
     let value = match args.command {
         Command::HookEmit {
@@ -183,7 +184,11 @@ pub fn run(ctx: &crate::output::Context, args: Args) -> Result<()> {
     if ctx.is_json() {
         ctx.emit_json(&value)?
     } else if !ctx.is_quiet() {
-        println!("{}", serde_json::to_string_pretty(&value)?)
+        if check && let Some(text) = orchestration_cmd::formatted_check(&value["result"]) {
+            println!("{text}")
+        } else {
+            println!("{}", serde_json::to_string_pretty(&value)?)
+        }
     }
     if let Some(code) = result_exit(&value["result"]) {
         std::process::exit(code)
