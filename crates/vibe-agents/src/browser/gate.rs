@@ -183,7 +183,7 @@ fn sensitive(name: &str) -> bool {
     matches!(
         name.as_str(),
         "cookie" | "set-cookie" | "headerstext" | "requestheaderstext" | "responseheaderstext"
-    ) || ["token", "secret", "key", "session", "auth"]
+    ) || ["cookie", "token", "secret", "key", "session", "auth"]
         .iter()
         .any(|part| name.contains(part))
 }
@@ -204,17 +204,16 @@ pub(super) fn redact_count(value: &mut serde_json::Value) -> usize {
                         *v = "[redacted]".into();
                         count += 1;
                     }
-                } else if matches!(k.as_str(), "url" | "title")
-                    && let Some(s) = v.as_str()
-                {
-                    let clean = super::cdp::clean(s);
-                    if s != clean {
-                        *v = clean.into();
-                        count += 1;
-                    }
                 } else {
                     count += redact_count(v);
                 }
+            }
+        }
+        Value::String(s) if s.contains(['?', '&']) => {
+            let clean = super::cdp::clean(s);
+            if clean != *s {
+                *s = clean;
+                count += 1;
             }
         }
         Value::Array(a) => count = a.iter_mut().map(redact_count).sum(),

@@ -58,7 +58,66 @@ pub struct Page {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(from = "Vec<Value>")]
 pub struct Capture(Vec<Value>);
+#[derive(Default)]
+pub struct LogFilter<'a> {
+    pub level: Option<&'a str>,
+    pub status: Option<u16>,
+    pub method: Option<&'a str>,
+    pub url: Option<&'a str>,
+}
+impl LogFilter<'_> {
+    fn matches(&self, row: &Value) -> bool {
+        let text = |paths: &[&str]| paths.iter().find_map(|p| row.pointer(p)?.as_str());
+        self.level.is_none_or(|level| {
+            text(&[
+                "/level",
+                "/severity",
+                "/type",
+                "/params/type",
+                "/params/entry/level",
+            ])
+            .is_some_and(|s| s.eq_ignore_ascii_case(level))
+        }) && self.status.is_none_or(|status| {
+            ["/status", "/response/status", "/params/response/status"]
+                .iter()
+                .find_map(|p| row.pointer(p))
+                .is_some_and(|v| {
+                    v.as_u64() == Some(u64::from(status))
+                        || v.as_str().and_then(|s| s.parse().ok()) == Some(status)
+                })
+        }) && self.method.is_none_or(|method| {
+            text(&["/request/method", "/params/request/method", "/method"])
+                .is_some_and(|s| s.eq_ignore_ascii_case(method))
+        }) && self.url.is_none_or(|url| {
+            text(&[
+                "/url",
+                "/request/url",
+                "/response/url",
+                "/params/request/url",
+                "/params/response/url",
+            ])
+            .is_some_and(|s| s.contains(url))
+        })
+    }
+}
 impl Capture {
+    /// Match sanitized copies only: even a match count must not expose secrets.
+    pub fn query(&self, filter: LogFilter<'_>, limit: Option<usize>) -> Vec<Value> {
+        let mut rows: Vec<_> = self
+            .0
+            .iter()
+            .rev()
+            .cloned()
+            .filter_map(|mut row| {
+                super::gate::redact(&mut row);
+                filter.matches(&row).then_some(row)
+            })
+            .take(limit.unwrap_or(1000).min(1000))
+            .collect();
+        rows.reverse();
+        rows
+    }
+
     pub fn push(&mut self, mut row: Value) {
         super::gate::redact(&mut row);
         self.0.push(row);
@@ -390,4 +449,47 @@ fn history_rechecks_file_after_symlink_swap() {
     t.navigate_in(&root, "a.test").unwrap();
     assert_eq!(t.back(&root), Err(super::Error::InvalidAddress));
     assert_eq!(t.url(), "https://a.test");
+}
+
+#[test]
+fn query_filters_only_scrubbed_rows() {
+    let raw = serde_json::json!({"request":{"url":"https://site.test/?access_token=PRIVATE", "method":"POST", "headers":{"Cookie":"PRIVATE","X-Auth":"PRIVATE"}},"response":{"status":201}});
+    let mut capture = Capture::default();
+    capture.push(raw.clone());
+    assert!(!capture[0].to_string().contains("PRIVATE"));
+    // Exercise the query defense independently of the capture boundary.
+    let imported = Capture(vec![raw]);
+    assert!(
+        imported
+            .query(
+                LogFilter {
+                    url: Some("PRIVATE"),
+                    ..Default::default()
+                },
+                None
+            )
+            .is_empty()
+    );
+    let rows = imported.query(
+        LogFilter {
+            method: Some("post"),
+            url: Some("site"),
+            status: Some(201),
+            level: None,
+        },
+        None,
+    );
+    assert_eq!(rows, capture.0);
+    assert!(capture.query(LogFilter::default(), Some(0)).is_empty());
+    let mut console = Capture::default();
+    console.push(serde_json::json!({"level":"warn","message":"?token=PRIVATE"}));
+    console.push(serde_json::json!({"level":"info"}));
+    let rows = console.query(
+        LogFilter {
+            level: Some("WARN"),
+            ..Default::default()
+        },
+        Some(1),
+    );
+    assert_eq!(rows[0]["message"], "?token=[redacted]");
 }

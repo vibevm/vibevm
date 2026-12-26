@@ -298,3 +298,69 @@ fn files_require_canonical_worktree_descendants() {
     }
     assert_eq!(call(&root, &["snapshot"], true)["url"], url(&inside));
 }
+
+#[test]
+fn inspector_filters_cannot_recover_secrets() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let run = |args: &[&str]| call(root, args, true);
+    run(&["open", "example.test"]);
+    run(&["devtools"]);
+    vibe_agents::browser::session::transaction_at(
+        &root.join("state"),
+        &root.join("settings.toml"),
+        root.canonicalize().unwrap().to_str().unwrap(),
+        |_, s| {
+            let page = s.pages.get_mut(&1).unwrap();
+            for level in ["info", "error", "warn"] {
+                page.console
+                    .push(serde_json::json!({"level":level,"message":"?access_token=RAW_SECRET"}));
+            }
+            for (status, method, path) in [
+                (200, "GET", "api"),
+                (404, "GET", "api"),
+                (200, "POST", "api"),
+                (200, "GET", "other"),
+            ] {
+                let mut row = request();
+                row["method"] = method.into();
+                row["status"] = status.into();
+                row["url"] = format!("https://site.test/{path}?access_token=RAW_SECRET").into();
+                page.network.push(row);
+            }
+        },
+    )
+    .unwrap();
+    let console = run(&["console", "--level", "ERROR"]);
+    assert_eq!(
+        console["entries"],
+        serde_json::json!([{"level":"error","message":"?access_token=[redacted]"}])
+    );
+    let logs = run(&[
+        "network",
+        "--method",
+        "get",
+        "--status",
+        "200",
+        "--url",
+        "/api",
+        "--include-headers",
+    ]);
+    assert_eq!(logs["devtools"], true);
+    assert_eq!(logs["entries"].as_array().unwrap().len(), 1);
+    let row = &logs["entries"][0];
+    assert_eq!(row["headers"]["Content-Type"], "application/json");
+    for key in PROTECTED {
+        assert_eq!(row["headers"][key], "[redacted]");
+    }
+    assert_eq!(row["url"], "https://site.test/api?access_token=[redacted]");
+    assert_eq!(
+        run(&["network", "--url", "RAW_SECRET"])["entries"],
+        serde_json::json!([])
+    );
+    assert!(
+        !std::fs::read_to_string(root.join("state/browser.sessions"))
+            .unwrap()
+            .contains("RAW_SECRET")
+    );
+}

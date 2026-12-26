@@ -125,7 +125,7 @@ fn version() -> Value {
 }
 pub(super) fn clean(s: &str) -> String {
     static TOKEN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"(?i)([?&](?:token|session(?:[_-]?(?:token|id))?)=)[^&#\s]*").unwrap()
+        regex::Regex::new(r"(?i)([?&](?:[^?&#=\s]*(?:token|session|auth|secret|cookie|%[0-9a-f]{2})[^?&#=\s]*|api[_-]?key)=)[^&#\s]*").unwrap()
     });
     TOKEN.replace_all(s, "${1}[redacted]").into_owned()
 }

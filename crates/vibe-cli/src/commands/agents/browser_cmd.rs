@@ -6,7 +6,7 @@ use std::io::IsTerminal;
 use vibe_agents::browser::{
     Error,
     gate::{Agent, Caller, Class, redact},
-    session::{self, Session, Settings},
+    session::{self, LogFilter, Session, Settings},
     snapshot,
 };
 
@@ -43,10 +43,22 @@ pub enum Command {
         tab: Option<u64>,
     },
     Console {
+        #[arg(long, alias = "severity")]
+        level: Option<String>,
+        #[arg(long)]
+        limit: Option<usize>,
         #[arg(long)]
         tab: Option<u64>,
     },
     Network {
+        #[arg(long)]
+        method: Option<String>,
+        #[arg(long)]
+        status: Option<u16>,
+        #[arg(long, alias = "url-contains")]
+        url: Option<String>,
+        #[arg(long)]
+        limit: Option<usize>,
         #[arg(long)]
         tab: Option<u64>,
         #[arg(long)]
@@ -137,10 +149,11 @@ fn execute(
         Close { tab } => ("close", Class::Interact, *tab),
         Devtools { tab } => ("devtools", Class::Interact, *tab),
         Snapshot { tab } => ("snapshot", Class::Observe, *tab),
-        Console { tab } => ("console", Class::Observe, *tab),
+        Console { tab, .. } => ("console", Class::Observe, *tab),
         Network {
             tab,
             include_headers: true,
+            ..
         } => ("network-headers", Class::Secrets, *tab),
         Network { tab, .. } => ("network", Class::Observe, *tab),
     };
@@ -211,18 +224,37 @@ fn execute(
             result["id"] = json!(id);
             Ok(result)
         }
-        Console { .. } | Network { .. } => {
+        Console { level, limit, .. } => {
             let page = s.pages.entry(id).or_default();
-            let mut result =
-                json!({"id":id,"entries":if kind=="console"{&page.console}else{&page.network}});
-            redact(&mut result);
-            if matches!(
-                cmd,
-                Network {
-                    include_headers: false,
-                    ..
-                }
-            ) {
+            let entries = page.console.query(
+                LogFilter {
+                    level: level.as_deref(),
+                    ..Default::default()
+                },
+                limit,
+            );
+            Ok(json!({"id":id,"entries":entries,"devtools":t.inspector}))
+        }
+        Network {
+            method,
+            status,
+            url,
+            limit,
+            include_headers,
+            ..
+        } => {
+            let page = s.pages.entry(id).or_default();
+            let entries = page.network.query(
+                LogFilter {
+                    method: method.as_deref(),
+                    status,
+                    url: url.as_deref(),
+                    ..Default::default()
+                },
+                limit,
+            );
+            let mut result = json!({"id":id,"entries":entries,"devtools":t.inspector});
+            if !include_headers {
                 omit_headers(&mut result);
             }
             Ok(result)
