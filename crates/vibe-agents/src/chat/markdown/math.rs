@@ -15,7 +15,7 @@ pub fn math_nodes(mut text: &str) -> impl Iterator<Item = &str> {
         }
     })
 }
-fn expression(body: &str) -> Option<&str> {
+pub(super) fn expression(body: &str) -> Option<&str> {
     if body.trim() != body
         || body.is_empty()
         || body.contains(['\n', '$'])

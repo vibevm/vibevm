@@ -19,3 +19,10 @@ fn block_flood_and_stream_cursor() {
     assert_eq!(render(&format!("[{large}/](local)")), "local");
     assert_eq!(render(&format!("[{large}](local)")), render(&large));
 }
+
+mod blocks;
+mod highlight;
+mod plain;
+pub use blocks::*;
+pub use highlight::*;
+pub use plain::*;

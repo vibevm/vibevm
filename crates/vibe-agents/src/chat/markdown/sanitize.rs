@@ -239,17 +239,13 @@ pub fn render_stream(text: &str, cursor: usize) -> (String, usize) {
     let mut boundary = true;
     let mut owned = false;
     let mut code = false;
-    for line in text.split_inclusive('\n') {
+    for line in super::blocks::lines(text) {
         let body = line.trim_start_matches(' ');
         let indent = line.len() - body.len() >= 4 || body.starts_with('\t');
-        let mark = body
-            .chars()
-            .next()
-            .filter(|c| matches!(c, '`' | '~'))
-            .map(|c| (c, body.chars().take_while(|v| *v == c).count()))
-            .filter(|(_, n)| *n >= 3);
+        let mark = super::blocks::fence(line).map(|(m, n, _)| (m, n));
         if let Some((c, n)) = fence {
-            if mark.is_some_and(|(m, k)| m == c && k >= n && body[k..].trim().is_empty()) {
+            if !indent && mark.is_some_and(|(m, k)| m == c && k >= n && body[k..].trim().is_empty())
+            {
                 fence = None;
                 boundary = true;
                 owned = false
