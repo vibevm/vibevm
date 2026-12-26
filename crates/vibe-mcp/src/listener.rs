@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     io::{Read, Write},
-    net::{Shutdown, TcpListener, TcpStream},
+    net::{Ipv4Addr, Shutdown, TcpListener, TcpStream},
     path::Path,
     sync::{
         Arc, Mutex,
@@ -57,6 +57,12 @@ impl Drop for Listener {
         }
     }
 }
+fn bind_loopback(target: Ipv4Addr) -> std::io::Result<TcpListener> {
+    if target != Ipv4Addr::LOCALHOST {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
+    TcpListener::bind((target, 0))
+}
 impl Listener {
     pub fn revoke(&self) {
         self.abort.0.store(true, Ordering::Release);
@@ -76,7 +82,7 @@ impl Listener {
         handler: Arc<Handler>,
         random: [u8; 32],
     ) -> Result<Self> {
-        let socket = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
+        let socket = bind_loopback(Ipv4Addr::LOCALHOST)?;
         socket.set_nonblocking(true)?;
         let port = socket.local_addr()?.port();
         let token = format!("{:x}", Sha256::digest(random));
@@ -259,6 +265,21 @@ mod tests {
     use super::*;
     use std::fs;
     #[test]
+    fn refuses_non_loopback_bind_targets() {
+        for target in [
+            Ipv4Addr::UNSPECIFIED,
+            Ipv4Addr::new(192, 0, 2, 1),
+            Ipv4Addr::new(127, 0, 0, 2),
+        ] {
+            assert_eq!(
+                bind_loopback(target).unwrap_err().kind(),
+                std::io::ErrorKind::PermissionDenied
+            );
+        }
+        let socket = bind_loopback(Ipv4Addr::LOCALHOST).unwrap();
+        assert_eq!(socket.local_addr().unwrap().ip(), Ipv4Addr::LOCALHOST);
+    }
+    #[test]
     fn token_required() {
         let dir = tempfile::tempdir().unwrap();
         use std::os::unix::fs::PermissionsExt as _;
@@ -276,12 +297,23 @@ mod tests {
             serde_json::from_slice(&fs::read(dir.path().join("mcp/listener.json")).unwrap())
                 .unwrap();
         for (token, payload, status) in [
+            ("", "{}", 401),
             ("bad", "{}", 401),
             (info["token"].as_str().unwrap(), "x", 400),
             (info["token"].as_str().unwrap(), "{}", 200),
         ] {
             let mut s = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
-            write!(s,"POST / HTTP/1.1\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\n\r\n{payload}",payload.len()).unwrap();
+            let auth = if token.is_empty() {
+                String::new()
+            } else {
+                format!("Authorization: Bearer {token}\r\n")
+            };
+            write!(
+                s,
+                "POST / HTTP/1.1\r\n{auth}Content-Length: {}\r\n\r\n{payload}",
+                payload.len()
+            )
+            .unwrap();
             let mut output = String::new();
             s.read_to_string(&mut output).unwrap();
             assert!(output.starts_with(&format!("HTTP/1.1 {status}")));
