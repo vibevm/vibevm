@@ -39,7 +39,7 @@ pub struct Catalog {
     pub entries: BTreeMap<String, Entry>,
 }
 pub enum Edit {
-    Register(Value),
+    Register(settings::ServerSettings),
     Set(String, Entry),
     Remove(String),
     Exclude {
@@ -71,9 +71,8 @@ impl Catalog {
                 "catalog changed"
             );
             match edit {
-                Edit::Register(value) => {
-                    let settings: settings::ServerSettings = serde_json::from_value(value)?;
-                    settings.register(&mut c)?;
+                Edit::Register(settings) => {
+                    settings.insert(&mut c)?;
                 }
                 Edit::Set(id, e) => {
                     ensure!(valid(&id) && e.workspace.as_deref().is_none_or(valid));

@@ -2,48 +2,82 @@
 //! Personal agents.mcp settings. File synchronization still requires the exact preview digest.
 use super::*;
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct ServerSettings {
     server_name_and_transport: Server,
     command_launch_details: Option<Command>,
     http_connection_details: Option<Http>,
     #[serde(default)]
-    per_agent_enablement: BTreeSet<String>,
+    per_agent_enablement: Compat<BTreeSet<String>, BTreeMap<String, bool>>,
     #[serde(default)]
     shared_process: bool,
     #[serde(default)]
-    workspace_scope: Scope,
+    workspace_scope: Compat<Scope, bool>,
     #[serde(default)]
-    agent_file_sync_consent: BTreeMap<String, bool>,
+    agent_file_sync_consent: Compat<BTreeMap<String, bool>, bool>,
 }
-#[derive(Default, Deserialize)]
+#[derive(Default, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Scope {
     default_for_future: Option<bool>,
     enabled: Vec<String>,
     disabled: Vec<String>,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Server {
     name: String,
     transport: String,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Command {
     program: String,
     #[serde(default)]
     args: Vec<String>,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Http {
     url: String,
 }
+#[derive(Clone, Deserialize)]
+#[serde(untagged)]
+enum Compat<T, L> {
+    Current(T),
+    Legacy(L),
+}
+impl<T: Default, L> Default for Compat<T, L> {
+    fn default() -> Self {
+        Self::Current(T::default())
+    }
+}
 impl ServerSettings {
+    pub fn register(&self, state: &Path, workspace: &str, revision: u64) -> Result<Catalog> {
+        let mut settings = self.clone();
+        if matches!(settings.workspace_scope, Compat::Legacy(true)) {
+            settings.workspace_scope = Compat::Current(Scope {
+                default_for_future: Some(false),
+                enabled: vec![workspace.into()],
+                disabled: vec![],
+            });
+        }
+        Catalog::access(state, Some((revision, Edit::Register(settings))))
+    }
+
     /// Register a new server without replacing an existing entry's exclusions or vault bindings.
-    pub(super) fn register(self, catalog: &mut Catalog) -> Result<()> {
+    pub(super) fn insert(self, catalog: &mut Catalog) -> Result<()> {
         let server = &self.server_name_and_transport;
         ensure!(valid(&server.name) && server.name.len() <= 64);
-        let scope = self.workspace_scope;
+        let scope = match self.workspace_scope {
+            Compat::Current(s) => s,
+            Compat::Legacy(false) => Scope::default(),
+            Compat::Legacy(true) => anyhow::bail!("workspace required"),
+        };
+        let disabled_agents = match self.per_agent_enablement {
+            Compat::Current(ids) => ids,
+            Compat::Legacy(map) => map
+                .into_iter()
+                .filter_map(|(id, on)| (!on).then_some(id))
+                .collect(),
+        };
         ensure!(scope.enabled.len() <= 1000 && scope.disabled.len() <= 1000);
         let excluded: BTreeSet<_> = scope.disabled.into_iter().collect();
         ensure!(
@@ -53,7 +87,7 @@ impl ServerSettings {
                     .iter()
                     .all(|w| valid(w) && !excluded.contains(w))
         );
-        ensure!(self.per_agent_enablement.iter().all(|id| valid(id)));
+        ensure!(disabled_agents.iter().all(|id| valid(id)));
         ensure!(
             !catalog.entries.contains_key(&server.name),
             "server already registered"
@@ -102,12 +136,25 @@ impl ServerSettings {
             included: (scope.default_for_future == Some(false))
                 .then(|| scope.enabled.into_iter().collect()),
             excluded,
-            disabled_agents: self.per_agent_enablement,
+            disabled_agents,
         };
         catalog.entries.insert(server.name.clone(), entry);
         Ok(())
     }
     pub fn sync(
+        &self,
+        state: &Path,
+        current: &mut Value,
+        desired: BTreeMap<String, Value>,
+        digest: &str,
+    ) -> Result<()> {
+        ensure!(
+            matches!(self.agent_file_sync_consent, Compat::Legacy(true)),
+            "agent-specific consent required"
+        );
+        Ledger::reconcile(state, current, desired, digest)
+    }
+    pub fn sync_for(
         &self,
         agent: &str,
         state: &Path,
@@ -116,7 +163,8 @@ impl ServerSettings {
         digest: &str,
     ) -> Result<()> {
         ensure!(
-            valid(agent) && self.agent_file_sync_consent.get(agent) == Some(&true),
+            valid(agent)
+                && matches!(&self.agent_file_sync_consent,Compat::Current(map) if map.get(agent)==Some(&true)),
             "file sync disabled"
         );
         Ledger::reconcile(state, current, desired, digest)
@@ -131,7 +179,14 @@ fn registered_scope_enablement_and_file_consent() {
     let state = tmp.path();
     std::fs::set_permissions(state, std::fs::Permissions::from_mode(0o700)).unwrap();
     let input = json!({"server_name_and_transport":{"name":"one","transport":"command"},"command_launch_details":{"program":"tool"},"workspace_scope":{"default_for_future":false,"enabled":["a","b"],"disabled":["c"]},"per_agent_enablement":["codex"],"agent_file_sync_consent":{"pi":true}});
-    Catalog::access(state, Some((0, Edit::Register(input.clone())))).unwrap();
+    Catalog::access(
+        state,
+        Some((
+            0,
+            Edit::Register(serde_json::from_value(input.clone()).unwrap()),
+        )),
+    )
+    .unwrap();
     let c = Catalog::access(state, None).unwrap();
     for (w, a, visible) in [
         ("a", "pi", true),
@@ -148,10 +203,10 @@ fn registered_scope_enablement_and_file_consent() {
     let digest = Ledger::default().plan(&current, desired.clone()).unwrap().0;
     assert!(
         settings
-            .sync("other", state, &mut current, desired.clone(), &digest)
+            .sync_for("other", state, &mut current, desired.clone(), &digest)
             .is_err()
     );
     settings
-        .sync("pi", state, &mut current, desired, &digest)
+        .sync_for("pi", state, &mut current, desired, &digest)
         .unwrap();
 }
