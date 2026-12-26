@@ -178,7 +178,8 @@ pub fn run(args: Vec<String>) -> io::Result<()> {
         }
         n += if opt.len() == 2 { 2 } else { 1 };
     }
-    if let [verb, key, program] = &args[n..]
+    let command = args.get(n..).ok_or(io::ErrorKind::InvalidInput)?;
+    if let [verb, key, program] = command
         && verb == "set"
     {
         use serde_json::json;
@@ -205,8 +206,11 @@ pub fn run(args: Vec<String>) -> io::Result<()> {
             _ => (),
         }
     }
-    let smart = n == args.len();
-    let mut words: Vec<_> = args.iter().map(|s| quote(s)).collect();
+    // Settings is a client opening mode, not a command for the server parser.
+    let settings = matches!(command, [verb] if verb == "settings");
+    let smart = command.is_empty() || settings;
+    let input = if smart { &args[..n] } else { &args };
+    let mut words: Vec<_> = input.iter().map(|s| quote(s)).collect();
     if smart {
         words.push("list-sessions".into())
     }
@@ -267,7 +271,7 @@ pub fn run(args: Vec<String>) -> io::Result<()> {
             thread::sleep(Duration::from_millis(10));
         }
     } else if smart || fresh || first.spec.name == "attach-session" {
-        terminal::drive(link, opening, fresh)?;
+        terminal::drive(link, if settings { "settings" } else { opening }, fresh)?;
     }
     Ok(())
 }

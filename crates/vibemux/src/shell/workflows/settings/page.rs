@@ -74,6 +74,10 @@ fn explanation(setting: Setting, l: UiLang) -> &'static str {
 }
 
 impl Settings {
+    pub(crate) fn open_appearance(&mut self) {
+        self.choose(0);
+        self.sidebar = false;
+    }
     fn category(&self) -> usize {
         self.category.unwrap_or_else(|| match self.selected {
             Leader => 1,

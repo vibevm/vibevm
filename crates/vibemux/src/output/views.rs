@@ -73,15 +73,6 @@ impl Views {
         self.query.clear();
         self.cycle = 0;
     }
-    pub fn open(&mut self, opening: Option<&str>) {
-        if let Some(mode) = opening {
-            self.page = match mode {
-                "sessions" => "sessions",
-                "welcome" => "welcome",
-                _ => "",
-            }
-        }
-    }
     pub fn action(&mut self, a: A, out: &mut Pending) {
         use A::*;
         let cmd = match a {

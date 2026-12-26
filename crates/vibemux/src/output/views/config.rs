@@ -90,6 +90,21 @@ impl Config {
     }
 }
 impl Views {
+    pub fn open(&mut self, opening: Option<&str>) {
+        if let Some(mode) = opening {
+            self.page = match mode {
+                "settings" => {
+                    if let Some(page) = &mut self.settings {
+                        page.open_appearance();
+                    }
+                    "settings"
+                }
+                "sessions" => "sessions",
+                "welcome" => "welcome",
+                _ => "",
+            }
+        }
+    }
     pub fn load_config(&mut self, d: Display) {
         if self.settings.is_some() {
             return;
