@@ -116,6 +116,9 @@ fn local(label: &str) -> Row {
 }
 impl FileEditSession {
     pub(super) fn blame_key(&self, e: &Event) -> Option<A> {
+        if let Some(action) = self.review_view.options.binding(e) {
+            return Some(action);
+        }
         matches!(e,Event::Key(k) if k.modifiers==ratatui_crossterm::crossterm::event::KeyModifiers::ALT && k.code==K::Char('b')).then_some(A::Command("blame.toggle"))
     }
     pub(super) fn blame_visible(&self) -> bool {

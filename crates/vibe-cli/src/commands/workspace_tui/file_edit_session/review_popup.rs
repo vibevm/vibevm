@@ -158,12 +158,12 @@ impl FileEditSession {
             .ok_or_else(|| anyhow::anyhow!("Stale change"))?;
         let side = |name: &str, text: &str| file_manager::DiffSideSpec::Snapshot {
             label: name.into(),
-            bytes: Arc::from(text.as_bytes()),
+            bytes: self.review_view.options.diff_bytes(text),
         };
         let view = file_manager::PairViewer::start_pair(
             side(l.tr("Base", "База"), &self.live.base_text),
             side(l.tr("Buffer", "Буфер"), &self.live.snapshot.to_string()),
-            Default::default(),
+            self.review_view.options.diff_prefs(),
         );
         self.review_anchor = n;
         self.compare = Some(view);

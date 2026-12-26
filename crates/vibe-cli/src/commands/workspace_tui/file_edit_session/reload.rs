@@ -275,6 +275,7 @@ impl FileEditSession {
             Markdown(e) => e.set_page(&page, Some(&self.path), None),
             Source(e) => e.set_page(&page, Some(&self.path), None),
         }
+        self.review_view.options.configure(&mut editor);
         editor.restore_position(pos);
         if self.editor.is_dirty() {
             // Capture the unsaved revision, never report it as a successful save.

@@ -63,6 +63,30 @@ impl WorkspaceApp {
             let Some(e) = e else {
                 return;
             };
+            #[cfg(target_os = "linux")]
+            let paste;
+            #[cfg(target_os = "linux")]
+            let e = if !closing
+                && !s.editor.inner()
+                && matches!(e,Event::Mouse(m) if matches!(m.kind,ratatui_crossterm::crossterm::event::MouseEventKind::Down(ratatui_crossterm::crossterm::event::MouseButton::Middle)) && matches!(&s.editor,Source(ed) if ed.last_body_rect.contains((m.column,m.row).into())))
+            {
+                paste = s.review_view.options.paste(|| {
+                    use arboard::{GetExtLinux, LinuxClipboardKind};
+                    if clipboard::ClipboardMode::current() != clipboard::ClipboardMode::Local {
+                        return None;
+                    }
+                    arboard::Clipboard::new()
+                        .ok()?
+                        .get()
+                        .clipboard(LinuxClipboardKind::Primary)
+                        .text()
+                        .ok()
+                });
+                let Some(event) = paste.as_ref() else { return };
+                event
+            } else {
+                e
+            };
             let remapped;
             let e = if !closing
                 && s.editor.inner()

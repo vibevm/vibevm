@@ -23,6 +23,7 @@ enum Picker {
     History(Vec<bases::HistoryBaseEntry>, usize),
 }
 pub(super) struct ReviewViewState {
+    pub(super) options: io::Options,
     pub lang: Option<UiLang>,
     pub view: View,
     pub base_kind: Base,
@@ -41,6 +42,7 @@ pub(super) struct ReviewViewState {
 impl Default for ReviewViewState {
     fn default() -> Self {
         Self {
+            options: Default::default(),
             lang: None,
             view: View::Final,
             base_kind: Base::Disk,

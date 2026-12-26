@@ -41,6 +41,8 @@ impl Row {
 }
 #[derive(Default)]
 pub(super) struct ViewState {
+    initialized: bool,
+    source: String,
     rows: Vec<Row>,
     mode: usize,
     cursor: usize,
@@ -53,6 +55,42 @@ pub(super) struct ViewState {
     detail: bool,
 }
 impl ViewState {
+    fn defaults(&mut self, raw: &vibe_settings::loader::LayeredRaw) {
+        let Ok(settings) = vibe_settings::agents::AgentSettings::resolve(raw) else {
+            return;
+        };
+        let Some(tasks) = settings.values.get("tasks") else {
+            return;
+        };
+        self.mode = match tasks
+            .get("default_view_preset")
+            .and_then(toml::Value::as_str)
+        {
+            Some("source") => 1,
+            Some("run") => 2,
+            Some("all") => 3,
+            _ => 0,
+        };
+        if let Some(source) = tasks
+            .get("default_source")
+            .and_then(toml::Value::as_str)
+            .filter(|s| *s != "all")
+        {
+            self.source = source.into();
+        }
+        if let Some(filters) = tasks.get("default_filter_selections") {
+            self.closed = filters
+                .get("closed")
+                .and_then(toml::Value::as_bool)
+                .unwrap_or_default();
+            self.filter = match filters.get("status").and_then(toml::Value::as_str) {
+                Some("scheduled") => 1,
+                Some("in_progress") => 2,
+                Some("done") => 3,
+                _ => 0,
+            };
+        }
+    }
     fn visible(&self) -> Vec<&Row> {
         let q = self.query.to_lowercase();
         let mut rows = self
@@ -60,7 +98,8 @@ impl ViewState {
             .iter()
             .filter(|r| {
                 (self.mode == 3
-                    || (self.closed || r.group() != 3)
+                    || (self.source.is_empty() || self.source.eq_ignore_ascii_case(&r.source))
+                        && (self.closed || r.group() != 3)
                         && (self.filter == 0 || self.filter == 1 + r.group()))
                     && format!(
                         "#{} {} {} {} {}",
@@ -187,6 +226,14 @@ fn load(e: &Engine) -> vibe_agents::orchestration::Result<(Vec<Row>, Vec<Value>)
 pub(super) fn refresh(r: &mut Roster, path: &Path) {
     if !r.tasks_active && !r.inbox_active && !r.pult.crew.open {
         return;
+    }
+    if r.tasks_active && !r.tasks.initialized {
+        r.tasks.initialized = true;
+        if let Ok(root) = std::env::current_dir()
+            && let Ok(loaded) = crate::commands::prefs::load(&root)
+        {
+            r.tasks.defaults(&loaded.raw);
+        }
     }
     if !path.join("orch.db").is_file() {
         r.tasks.rows.clear();

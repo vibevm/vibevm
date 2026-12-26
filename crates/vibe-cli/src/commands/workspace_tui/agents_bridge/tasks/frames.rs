@@ -327,3 +327,51 @@ fn ansi(b: &Buffer) -> String {
     }
     out
 }
+
+fn visible_sources(setting: &str) -> Vec<String> {
+    let mut raw = vibe_settings::loader::LayeredRaw::new();
+    raw.l1 = format!("[agents.tasks]\n{setting}").parse().unwrap();
+    let mut view = ViewState::default();
+    for (source, status) in [("Zulu", Status::Scheduled), ("Alpha", Status::Done)] {
+        view.rows.push(Row {
+            source: source.into(),
+            task: Task {
+                status,
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+    }
+    view.defaults(&raw);
+    view.visible().iter().map(|r| r.source.clone()).collect()
+}
+#[test]
+// effect-witness: SET-TASKS-DEFAULT-SOURCE
+fn default_source_limits_rows() {
+    assert_eq!(visible_sources("default_source=\"Zulu\""), ["Zulu"]);
+    assert_eq!(visible_sources("default_source=\"Alpha\""), ["Alpha"]);
+}
+#[test]
+// effect-witness: SET-TASKS-DEFAULT-FILTER-SELECTIONS
+fn status_filters_rows() {
+    assert_eq!(
+        visible_sources("default_filter_selections={status=\"scheduled\"}"),
+        ["Zulu"]
+    );
+    assert_eq!(
+        visible_sources("default_filter_selections={status=\"done\"}"),
+        ["Alpha"]
+    );
+}
+#[test]
+// effect-witness: SET-TASKS-DEFAULT-VIEW-PRESET
+fn preset_changes_row_order() {
+    assert_eq!(
+        visible_sources("default_view_preset=\"status\""),
+        ["Zulu", "Alpha"]
+    );
+    assert_eq!(
+        visible_sources("default_view_preset=\"source\""),
+        ["Alpha", "Zulu"]
+    );
+}
