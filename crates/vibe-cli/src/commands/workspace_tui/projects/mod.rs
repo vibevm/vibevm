@@ -257,7 +257,13 @@ impl Projects {
                         t.role_fg(Role::Text)
                     },
                 ),
-                Span::styled(format!("{icon} {kind:18}"), t.role_fg(Role::Foam)),
+                Span::styled(
+                    format!("{} {icon} {kind:15}", p.monogram()),
+                    p.color.parse::<ratatui_core::style::Color>().map_or_else(
+                        |_| t.role_fg(Role::Text),
+                        |color| t.role_fg(Role::Text).fg(color),
+                    ),
+                ),
                 Span::styled(
                     super::agents_bridge::display_text(
                         &format!(

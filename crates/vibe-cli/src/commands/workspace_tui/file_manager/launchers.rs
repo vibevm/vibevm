@@ -6,7 +6,7 @@ use std::{
 use vibe_settings::resolver::ResolvedPrefs;
 pub(super) struct Launcher {
     pub label: String,
-    exe: String,
+    exe: std::path::PathBuf,
     args: Vec<String>,
 }
 impl Launcher {
@@ -34,19 +34,75 @@ pub(super) fn local(prefs: &ResolvedPrefs) -> Vec<Launcher> {
     }
     entries(prefs)
 }
+fn resolve(command: &str) -> Option<std::path::PathBuf> {
+    let path = Path::new(command);
+    let executable = |p: &Path| {
+        let Ok(m) = p.metadata() else { return false };
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if m.permissions().mode() & 0o111 == 0 {
+                return false;
+            }
+        }
+        #[cfg(windows)]
+        if !p.extension().is_some_and(|s| s.eq_ignore_ascii_case("exe")) {
+            return false;
+        }
+        m.is_file()
+    };
+    if path.is_absolute() {
+        return executable(path).then(|| path.to_owned());
+    }
+    if path.file_name()? != path.as_os_str() {
+        return None;
+    }
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .filter(|d| d.is_absolute())
+        .map(|d| {
+            let p = d.join(path);
+            #[cfg(windows)]
+            if p.extension().is_none() {
+                return p.with_extension("exe");
+            }
+            p
+        })
+        .find(|p| executable(p))
+}
 fn entries(prefs: &ResolvedPrefs) -> Vec<Launcher> {
     // Only machine-owned L1 may supply executable commands. Do not trust project overrides.
     let Some(value) = prefs
         .inspect("agents.general.open_in_apps")
         .and_then(|v| v.l1)
     else {
-        return vec![Launcher {
-            label: "VS Code".into(),
-            exe: "code".into(),
-            args: vec![],
-        }];
+        return [
+            ("VS Code", "code"),
+            ("Cursor", "cursor"),
+            ("Zed", "zed"),
+            ("Sublime Text", "subl"),
+            ("IntelliJ IDEA", "idea"),
+            (
+                "Files",
+                if cfg!(target_os = "macos") {
+                    "open"
+                } else if cfg!(windows) {
+                    "explorer"
+                } else {
+                    "xdg-open"
+                },
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(label, command)| {
+            Some(Launcher {
+                label: label.into(),
+                exe: resolve(command)?,
+                args: vec![],
+            })
+        })
+        .collect();
     };
-    let Some(rows) = value.as_array().filter(|a| a.len() <= 8) else {
+    let Some(rows) = value.as_array() else {
         return vec![];
     };
     rows.iter()
@@ -66,10 +122,11 @@ fn entries(prefs: &ResolvedPrefs) -> Vec<Launcher> {
             };
             Some(Launcher {
                 label: text("label")?.into(),
-                exe: text("command")?.into(),
+                exe: resolve(text("command").or_else(|| text("path"))?)?,
                 args,
             })
         })
+        .take(8)
         .collect()
 }
 #[test]
@@ -77,9 +134,16 @@ fn entries(prefs: &ResolvedPrefs) -> Vec<Launcher> {
 fn shell_launch() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("file with spaces");
-    for name in ["code", "editor"] {
+    for count in [1, 9] {
+        let exe = std::env::current_exe().unwrap();
+        let name = exe.display();
         let text = format!(
             "agents.general.open_in_apps=[{{label='Editor',command='{name}',args=['--wait']}}]"
+        );
+        let row = text.split_once("=[").unwrap().1.trim_end_matches("]");
+        let text = format!(
+            "agents.general.open_in_apps=[{}]",
+            vec![row; count].join(",")
         );
         let raw = vibe_settings::loader::LayeredRaw {
             l1: toml::from_str(&text).unwrap(),
@@ -91,8 +155,9 @@ fn shell_launch() {
             Default::default(),
             Default::default(),
         );
+        assert_eq!(entries(&prefs).len(), count.min(8));
         let cmd = entries(&prefs)[0].command(&file).unwrap();
-        assert_eq!(cmd.get_program(), name);
+        assert_eq!(cmd.get_program(), exe.as_os_str());
         assert_eq!(cmd.get_args().last(), Some(file.as_os_str()));
     }
 }

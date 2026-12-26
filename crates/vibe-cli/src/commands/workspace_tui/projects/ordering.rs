@@ -21,7 +21,12 @@ pub(super) fn arrange(
         if p.kind == Kind::Git
             && let Some(remote) = p.remote.as_deref().filter(|r| !r.is_empty())
             && overrides
-                .and_then(|v| v.get(remote))
+                .and_then(|v| {
+                    p.root
+                        .to_str()
+                        .and_then(|path| v.get(format!("{}:{path}", p.host)))
+                        .or_else(|| v.get(remote))
+                })
                 .and_then(|v| v.as_str())
                 .or(grouping)
                 == Some("repository")
@@ -88,6 +93,10 @@ mod tests {
     #[test]
     // effect-witness: SET-WORKSPACES-CHECKOUT-GROUP-OVERRIDES
     fn override_group() {
+        assert_eq!(
+            list("[workspaces.checkout_group_overrides]\nr='repository'\n'local:c'='separate'").0,
+            ["a", "b", "c"]
+        );
         assert_eq!(
             list("workspaces.checkout_group_overrides.r='repository'").0,
             ["a", "c", "b"]
