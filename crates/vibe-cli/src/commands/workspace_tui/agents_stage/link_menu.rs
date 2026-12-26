@@ -147,7 +147,11 @@ impl Stage {
             if self.route_browser(&target, &hit, modified) {
                 return;
             }
-            self.requests.push_back(Request::Navigate(target));
+            if matches!(target, links::Target::Browser(_)) && !super::super::media_card::local() {
+                self.status = super::super::media_card::refusal(self.ru).into();
+            } else {
+                self.requests.push_back(Request::Navigate(target));
+            }
         }
         self.link = None;
         self.link_popup = false;

@@ -30,6 +30,7 @@ mod keyboard_modal;
 mod latency_gate;
 mod local_history_sink;
 pub(crate) mod log;
+mod media_card;
 mod mouse;
 mod omni;
 mod persistence;

@@ -222,14 +222,11 @@ impl Host {
                         || links::valid_mail(&url),
                     "Invalid URL"
                 );
-                let opener = if cfg!(windows) {
-                    "explorer.exe"
-                } else if cfg!(target_os = "macos") {
-                    "open"
-                } else {
-                    "xdg-open"
-                };
-                std::process::Command::new(opener).arg(url).spawn()?;
+                if !super::super::media_card::local() {
+                    st.status = super::super::media_card::refusal(st.ru).into();
+                    return Ok(());
+                }
+                super::super::media_card::open_default(url.as_ref())?;
             }
             Request::Wake(t) => {
                 ensure!(
