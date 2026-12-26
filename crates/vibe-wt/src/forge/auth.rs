@@ -100,10 +100,50 @@ struct User {
     #[serde(default)]
     forge_repos: Vec<Binding>,
 }
+type Vault = dyn Fn(&str) -> Option<String> + Send + Sync;
+static VAULT: std::sync::OnceLock<Box<Vault>> = std::sync::OnceLock::new();
+/// Install the host secret store once, before dispatching forge requests.
+pub fn install_vault(
+    lookup: impl Fn(&str) -> Option<String> + Send + Sync + 'static,
+) -> Result<(), E> {
+    VAULT.set(Box::new(lookup)).map_err(|_| E::Invalid)
+}
+pub(super) fn vault(key: &str) -> Option<String> {
+    VAULT.get()?(key)
+}
+
+fn private_account(env: &WtEnv) -> Result<Option<toml::Value>, E> {
+    let cwd = std::env::current_dir().map_err(|_| E::Invalid)?;
+    let root = env
+        .repo_root_hint
+        .as_deref()
+        .or_else(|| cwd.ancestors().find(|p| p.join(".git").exists()));
+    let Some(root) = root else { return Ok(None) };
+    let dir = root.join(".vibe");
+    if dir.is_symlink() {
+        return Err(E::Invalid);
+    }
+    let Some(text) =
+        crate::recipe::storage::read(&dir.join("settings.local.toml"), 4 * 1024 * 1024)
+            .map_err(|_| E::Invalid)?
+    else {
+        return Ok(None);
+    };
+    let doc: toml::Table = toml::from_str(&text).map_err(|_| E::Invalid)?;
+    Ok(doc
+        .get("agents")
+        .and_then(|a| a.get("repo")?.get("github_account"))
+        .cloned())
+}
 pub fn bindings(env: &WtEnv) -> Result<Vec<Binding>, E> {
     let settings = crate::repo_settings::Settings::load(env).map_err(|_| E::Invalid)?;
     let mut rows = legacy_bindings(env)?;
-    if let Some(v) = settings.repo("github_account") {
+    let local = private_account(env)?;
+    for v in settings
+        .repo("github_account")
+        .into_iter()
+        .chain(local.as_ref())
+    {
         let mut binding: Binding = v.clone().try_into().map_err(|_| E::Invalid)?;
         if let Some(authority) = v.get("host").and_then(|v| v.as_str()) {
             binding.repo = format!("{}/{}", host(authority)?, binding.repo);

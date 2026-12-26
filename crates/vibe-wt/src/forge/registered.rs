@@ -84,19 +84,36 @@ pub(super) fn credential(project: &Project, legacy: &str) -> Result<Option<Secre
         return Ok(resolve_forge_token(legacy));
     }
     let env = WtEnv::from_process();
-    if let Some(token) = project.registered_token(&env, |reference| {
-        let name = reference.strip_prefix("env:")?;
-        (name == legacy)
-            .then(|| resolve_forge_token(name))
-            .flatten()
+    credential_with(
+        project,
+        legacy,
+        &env,
+        SecretToken::registered_env,
+        super::auth::vault,
+    )
+}
+fn credential_with(
+    project: &Project,
+    legacy: &str,
+    env: &WtEnv,
+    environment: impl Fn(&str) -> Option<SecretToken>,
+    vault: impl Fn(&str) -> Option<String>,
+) -> Result<Option<SecretToken>, E> {
+    if let Some(token) = project.registered_token(env, |reference| {
+        let (scheme, key) = reference.split_once(':')?;
+        match scheme {
+            "env" => environment(key),
+            "vault" => vault(key).and_then(SecretToken::validated),
+            _ => None,
+        }
     })? {
         return Ok(Some(token));
     }
     // Do not leak ambient credentials to an unconfigured remote.
-    let settings = Settings::load(&env).map_err(|_| E::Invalid)?;
+    let settings = Settings::load(env).map_err(|_| E::Invalid)?;
     Ok(
         if endpoint(&settings, project.kind, &project.web)?.as_ref() == Some(&project.api) {
-            resolve_forge_token(legacy)
+            environment(legacy)
         } else {
             None
         },
@@ -204,6 +221,75 @@ mod tests {
                     Some(true)
                 );
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod resolution {
+    use super::*;
+    #[test]
+    fn forge_custom_reference_dispatch_and_missing_store() {
+        let d = tempfile::tempdir().unwrap();
+        let mut env = WtEnv::empty();
+        env.vibe_settings = Some(d.path().into());
+        for (reference, expected) in [("env:CUSTOM_PAT", "custom"), ("vault:work", "stored")] {
+            std::fs::write(
+                d.path().join("settings.toml"),
+                format!(
+                    r#"[agents.integrations]
+gitea_url="https://forge.example"
+gitea_token="{reference}""#
+                ),
+            )
+            .unwrap();
+            let p = super::super::auth::remote("https://forge.example/a/b", &env).unwrap();
+            let token = credential_with(
+                &p,
+                "GITEA_TOKEN",
+                &env,
+                |name| {
+                    (name == "CUSTOM_PAT")
+                        .then(|| "custom".into())
+                        .and_then(SecretToken::validated)
+                },
+                |key| (key == "work").then(|| "stored".into()),
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(token.expose(), expected);
+            assert!(matches!(
+                credential_with(&p, "GITEA_TOKEN", &env, |_| None, |_| None),
+                Err(E::Unauthorized)
+            ));
+        }
+    }
+    #[test]
+    fn forge_private_checkout_overrides_host_but_shared_cannot() {
+        let d = tempfile::tempdir().unwrap();
+        let mut env = WtEnv::empty();
+        env.vibe_settings = Some(d.path().into());
+        let doc = |name: &str| {
+            format!(
+                r#"[agents.repo.github_account]
+host="github.com"
+repo="a/b"
+sign_in="{name}""#
+            )
+        };
+        std::fs::write(d.path().join("settings.toml"), doc("global")).unwrap();
+        for name in ["one", "two"] {
+            let root = d.path().join(name);
+            let local = root.join(".vibe");
+            std::fs::create_dir_all(&local).unwrap();
+            env.repo_root_hint = Some(root);
+            std::fs::write(local.join("settings.toml"), doc("shared")).unwrap();
+            assert_eq!(
+                super::super::auth::bindings(&env).unwrap()[0].sign_in,
+                "global"
+            );
+            std::fs::write(local.join("settings.local.toml"), doc(name)).unwrap();
+            assert_eq!(super::super::auth::bindings(&env).unwrap()[0].sign_in, name);
         }
     }
 }

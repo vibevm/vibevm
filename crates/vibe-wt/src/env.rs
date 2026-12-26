@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Isolated process environment reader for `vibe-wt`.
 //!
 //! This module is the ONLY file in `crates/vibe-wt/src/` permitted to read
@@ -440,6 +441,15 @@ fn non_empty_path(key: &str) -> Option<PathBuf> {
 pub struct SecretToken(String);
 
 impl SecretToken {
+    /// Only for explicit host-owned references after forge origin validation.
+    pub(crate) fn registered_env(name: &str) -> Option<Self> {
+        env::var(name).ok().and_then(Self::validated)
+    }
+
+    pub(crate) fn validated(value: String) -> Option<Self> {
+        (!value.trim().is_empty() && !value.chars().any(char::is_control)).then_some(Self(value))
+    }
+
     /// Borrow the raw value only when constructing a trusted origin's authorization header.
     ///
     /// ```
