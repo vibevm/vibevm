@@ -110,14 +110,19 @@ pub(crate) fn layered_agents(cwd: Option<&Path>) -> toml::Table {
 fn resolve(mut host: toml::Table, cwd: Option<&Path>) -> toml::Table {
     use toml::Value as V;
     host.retain(|key, v| match key {
+        "default_args" if v.is_array() => v.as_array().unwrap().iter().all(V::is_str),
         "command_override" | "default_args" => {
             v.as_table().is_some_and(|t| t.values().all(V::is_str))
         }
         "default_env" => v.as_table().is_some_and(|t| {
-            t.values()
-                .all(|env| env.as_table().is_some_and(|e| e.values().all(V::is_str)))
+            t.values().all(V::is_str)
+                || t.values()
+                    .all(|env| env.as_table().is_some_and(|e| e.values().all(V::is_str)))
         }),
-        "per_agent_availability" => v.as_array().is_some_and(|a| a.iter().all(V::is_str)),
+        "per_agent_availability" => {
+            v.as_table().is_some_and(|t| t.values().all(V::is_bool))
+                || v.as_array().is_some_and(|a| a.iter().all(V::is_str))
+        }
         "status_hooks" | "codex_terminal_server_isolation" => v.is_bool(),
         "workspace_trust" => {
             v.is_bool() || matches!(v.as_str(), Some("ask" | "do-not-touch" | "untrusted"))
@@ -126,7 +131,10 @@ fn resolve(mut host: toml::Table, cwd: Option<&Path>) -> toml::Table {
         "session_history" => v.as_table_mut().is_some_and(|t| {
             t.retain(|k, x| match k {
                 "search_enabled" => x.is_bool(),
-                "retention_days" => matches!(x.as_integer(), Some(1..=3650)),
+                "retention_days" => {
+                    matches!(x.as_integer(), Some(1..=3650))
+                        || x.as_float().is_some_and(|n| n > 0.0 && n <= 3650.0)
+                }
                 _ => false,
             });
             true
