@@ -152,14 +152,31 @@ pub fn plain_text(input: &str, bot: bool, fallback: &str) -> String {
     }
 }
 
+/// Accepted local effects. Consume either the synchronous return or this FIFO, not both.
+#[derive(Debug)]
+pub struct PendingDelivery {
+    pub notification: AttentionNotification,
+    pub at_ms: u64,
+    pub bell: Option<char>,
+    pub osc: Option<String>,
+}
+
+pub const DELIVERY_CAPACITY: usize = 256;
+
 #[derive(Default)]
 pub struct Router {
     pub config: DeliveryConfig,
     policy: Option<super::policy::Policy>,
+    pending: VecDeque<PendingDelivery>,
     recent: VecDeque<(Target, AttentionState, u64)>,
     bells: BTreeMap<AgentId, u64>,
 }
 impl Router {
+    /// Oldest first. Overflow evicts the oldest entry, never the durable unread mark.
+    pub fn drain_deliveries(&mut self) -> Vec<PendingDelivery> {
+        self.pending.drain(..).collect()
+    }
+
     pub fn apply_preferences(&mut self, agents: &toml::Table) {
         let policy = super::policy::Policy::read(agents);
         self.config.bell = policy.bell;
@@ -167,6 +184,7 @@ impl Router {
         self.config.suppress_when_focused = true;
         self.policy = Some(policy);
         self.bells.clear();
+        self.pending.clear();
     }
     pub fn window_title(&self, summary: &super::BadgeSummary) -> Option<String> {
         super::format_window_title(summary, self.config.language, self.config.title)
@@ -176,6 +194,7 @@ impl Router {
     pub fn seed(&mut self, snapshot: &StatusSnapshot, now: u64) {
         self.recent.clear();
         self.bells.clear();
+        self.pending.clear();
         for row in &snapshot.rows {
             if actionable(row) {
                 self.remember(row, now)
@@ -257,7 +276,7 @@ impl Router {
                 && t.session_id == target.session_id
                 && (t.turn_id.is_some() || t.state_started_ms == target.state_started_ms)
                 && *s == r.attention_state
-                && now.saturating_sub(*at) < 5000
+                && now.abs_diff(*at) < 5000
         }) {
             Some(Rejection::Cooldown)
         } else {
@@ -274,7 +293,7 @@ impl Router {
         };
         let name = r.owner.provider.map_or("vibevm", Tier1Agent::display_name);
         let body = plain_text(message, c.bot, &format!("{name} {summary}."));
-        if c.focused && c.on_stage && self.config.suppress_when_focused {
+        if c.focused && c.on_stage {
             out.rejection = Some(Rejection::Focused)
         } else if !c.local_muted {
             out.bell = self.config.bell.then_some('\x07');
@@ -286,14 +305,26 @@ impl Router {
                 }
             });
         }
-        out.phone = Some(AttentionNotification {
+        let notification = AttentionNotification {
             target,
             attention_state: r.attention_state,
             outcome: r.outcome,
             ask_kind: r.ask_kind,
             summary,
             body,
-        });
+        };
+        if out.rejection.is_none() && !c.local_muted {
+            if self.pending.len() == DELIVERY_CAPACITY {
+                self.pending.pop_front();
+            }
+            self.pending.push_back(PendingDelivery {
+                notification: notification.clone(),
+                at_ms: now,
+                bell: out.bell,
+                osc: out.osc.clone(),
+            });
+        }
+        out.phone = Some(notification);
         out
     }
     /// True means write the raw unread marker immediately, not at expiry.
@@ -326,7 +357,7 @@ impl Router {
             return None;
         }
         self.bells.remove(id);
-        (!absorbed_or_pending && c.gate().is_ok() && !c.muted && !c.on_stage)
+        (!absorbed_or_pending && c.gate().is_ok() && !c.muted && !c.local_muted && !c.on_stage)
             .then(|| plain_text(title, false, "vibevm"))
     }
 }
