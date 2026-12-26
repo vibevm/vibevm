@@ -113,7 +113,7 @@ fn rows(form: &Form, l: UiLang, width: usize) -> Vec<Row> {
                     "delete when inactive",
                     "удалять, когда перестаёт быть активным",
                 ),
-                _ => unreachable!(),
+                _ => l.tr("enabled", "включено"),
             };
             let storage = l.tr("stored: user", "хранится: у вас");
             let check = format!("  [{}] {action}", if b { "x" } else { " " });
@@ -131,6 +131,16 @@ fn rows(form: &Form, l: UiLang, width: usize) -> Vec<Row> {
                 }
                 push(i, None, format!("      {storage}"));
             }
+        } else if i >= 5 {
+            push(
+                i,
+                None,
+                format!(
+                    "  < {} >  {}",
+                    v.as_str().unwrap_or_default(),
+                    l.tr("stored: user", "хранится: у вас")
+                ),
+            );
         } else {
             push(
                 i,

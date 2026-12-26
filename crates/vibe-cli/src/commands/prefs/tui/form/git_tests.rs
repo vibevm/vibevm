@@ -59,7 +59,7 @@ fn git_leaf_loads_only_l1_and_common_and_resets_to_inherit() {
     assert_eq!(page.keys, KEYS);
     let (_tmp, mut app, common) = fixture();
     let f = app.form.as_mut().unwrap();
-    assert_eq!(f.fields.len(), 5);
+    assert_eq!(f.fields.len(), KEYS.len());
     for (field, key) in f.fields.iter().zip(KEYS) {
         assert_eq!(field.key, key);
         assert_eq!(field.meta.scope, Scope::Machine);
@@ -168,9 +168,40 @@ fn git_page_scrolls_into_view_and_names_actions_and_repository() {
         }
         assert_eq!(
             right
+                .split(super::super::settings::git::label(5, l))
+                .next()
+                .unwrap()
                 .matches(l.tr("stored: user", "хранится: у вас"))
                 .count(),
             3
         );
     }
+}
+
+#[test]
+fn git_workflow_controls_render_and_round_trip() {
+    let (_tmp, mut app, _) = fixture();
+    let f = app.form.as_mut().unwrap();
+    let theme = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+    for i in 5..KEYS.len() {
+        f.focus = i;
+        for l in [UiLang::En, UiLang::Ru] {
+            let area = Rect::new(0, 0, 80, 24);
+            let mut buf = Buffer::empty(area);
+            render::render_with_lang(area, &mut buf, f, &app.prefs, &theme, l);
+            let text: String = buf.content.iter().map(|c| c.symbol()).collect();
+            assert!(text.contains(super::super::settings::git::label(i, l)));
+        }
+        f.fields[i].control.activate();
+        assert_ne!(f.fields[i].baseline, f.fields[i].value());
+    }
+    let expected: Vec<_> = f.fields.iter().map(|f| f.value()).collect();
+    assert!(app.save());
+    let f = app.form.as_mut().unwrap();
+    f.reset(&app.prefs);
+    assert!(!f.is_modified());
+    assert_eq!(
+        expected,
+        f.fields.iter().map(|f| f.value()).collect::<Vec<_>>()
+    );
 }

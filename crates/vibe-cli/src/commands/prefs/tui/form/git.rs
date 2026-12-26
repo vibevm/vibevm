@@ -38,10 +38,10 @@ pub(crate) fn body(decl: &PageDecl, ctx: &BodyCtx<'_>) -> PageBody {
             error: None,
         }),
     };
-    form.fields = fields(None);
+    form.fields = fields(None, &toml::Table::new());
     PageBody { form }
 }
-fn fields(settings: Option<&GitWorkflowSettings>) -> Vec<FormField> {
+fn fields(settings: Option<&GitWorkflowSettings>, user: &toml::Table) -> Vec<FormField> {
     let defaults = [
         toml::Value::from("staging"),
         false.into(),
@@ -62,8 +62,24 @@ fn fields(settings: Option<&GitWorkflowSettings>) -> Vec<FormField> {
             s.delete_empty_inactive_on_commit.into(),
         ]
     });
+    let workflow = user.get("agents").and_then(|a| a.get("git"));
+    let choices = |i| -> &[&str] {
+        match i {
+            5 => &["git-username", "custom-prefix", "none"],
+            10 => &["normal", "minimal", "off"],
+            14 => &["list", "tree"],
+            15 => &["changes-first", "staged-first"],
+            _ => &[],
+        }
+    };
+    let extra = (defaults.len()..KEYS.len()).map(|i| {
+        choices(i)
+            .first()
+            .map_or_else(|| toml::Value::from(matches!(i, 8 | 9)), |v| (*v).into())
+    });
     defaults
         .into_iter()
+        .chain(extra)
         .enumerate()
         .map(|(i, default)| {
             let ty = if default.is_bool() {
@@ -73,7 +89,10 @@ fn fields(settings: Option<&GitWorkflowSettings>) -> Vec<FormField> {
             };
             let baseline = values
                 .as_ref()
-                .map_or_else(|| default.clone(), |v| v[i].clone());
+                .and_then(|v| v.get(i))
+                .or_else(|| workflow?.get(KEYS[i].strip_prefix("agents.git.")?))
+                .cloned()
+                .unwrap_or_else(|| default.clone());
             let meta = KeyMeta::new(KEYS[i], ty, Scope::Machine, label(i, UiLang::En))
                 .unwrap()
                 .with_default(default);
@@ -82,6 +101,16 @@ fn fields(settings: Option<&GitWorkflowSettings>) -> Vec<FormField> {
                     "",
                     vec!["staging".into(), "changelists".into()],
                     usize::from(baseline.as_str() == Some("changelists")),
+                ))
+            } else if !choices(i).is_empty() {
+                let options = choices(i);
+                FieldControl::Selection(control::Selection::new(
+                    "",
+                    options.iter().map(|v| v.to_string()).collect(),
+                    options
+                        .iter()
+                        .position(|v| Some(*v) == baseline.as_str())
+                        .unwrap_or_default(),
                 ))
             } else {
                 build_control(&meta, Some(&baseline))
@@ -140,12 +169,15 @@ impl Form {
     }
     pub(super) fn refresh_git(&mut self) {
         let g = self.git.as_mut().unwrap();
-        match g.resolve(&self.paths.l1) {
-            Ok(s) => {
+        match g
+            .resolve(&self.paths.l1)
+            .and_then(|s| Ok((s, load_layer(&self.paths.l1)?)))
+        {
+            Ok((s, user)) => {
                 g.error = None;
                 g.override_active = s.origin == SettingsOrigin::RepoOverride;
                 g.repository = g.override_active;
-                self.fields = fields(Some(&s));
+                self.fields = fields(Some(&s), &user);
             }
             Err(e) => {
                 g.error = Some(e.to_string());
@@ -193,6 +225,9 @@ impl Form {
             layer: "Git".into(),
             message: e.to_string(),
         })?;
+        let (workflow, changed): (Vec<_>, Vec<_>) = changed
+            .into_iter()
+            .partition(|f| f.key.starts_with("agents.git."));
         if !changed.is_empty() {
             let mut table = load_layer(&self.paths.l1).map_err(|e| ApplyError::Load {
                 layer: "L1".into(),
@@ -210,6 +245,17 @@ impl Form {
                 )?;
             }
             write_layer(&self.paths.l1, &table, Layer::L1).map_err(write_error)?;
+        }
+        for field in workflow {
+            use vibe_settings::agents::{Writer, save_setting};
+            save_setting(
+                &self.paths.l1,
+                Layer::L1,
+                Writer::InteractiveTui,
+                &field.key,
+                field.value(),
+            )
+            .map_err(write_error)?;
         }
         if repo && let Some(common) = &g.common {
             let mode = if mode.as_str() == Some("staging") {
