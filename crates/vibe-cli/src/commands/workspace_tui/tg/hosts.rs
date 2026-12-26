@@ -32,20 +32,35 @@ fn discover(
 ) -> anyhow::Result<Option<String>> {
     super::super::agents_stage::settings::Settings::migrate(path, state)?;
     store.reload().map_err(anyhow::Error::msg)?;
-    let raw = vibe_settings::loader::load_layer(path)?;
-
-    let mut layers = vibe_settings::loader::LayeredRaw::new();
-    layers.l1 = raw.clone();
+    let mut layers = crate::commands::prefs::load(&std::env::current_dir()?)?.raw;
+    layers.l1 = vibe_settings::loader::load_layer(path)?;
+    // The host-only key used to live in remote. Migrate in memory for older registers.
+    let canonical = layers
+        .l1
+        .get("agents")
+        .and_then(|a| a.get("hosts"))
+        .and_then(|h| h.get("machine_name"))
+        .and_then(toml::Value::as_str);
     let config =
         vibe_settings::agents::AgentSettings::resolve(&layers).map_err(anyhow::Error::msg)?;
-    Ok(config
-        .values
-        .get("remote")
-        .and_then(|v| v.get("machine_name"))
-        .and_then(toml::Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty() && !s.chars().any(char::is_control))
-        .map(|name| format!("⌂ {}", name.chars().take(255).collect::<String>())))
+    let name = |section: &str| config.values.get(section)?.get("machine_name")?.as_str();
+    let host = std::fs::read_to_string("/proc/sys/kernel/hostname")
+        .ok()
+        .or_else(|| std::env::var("COMPUTERNAME").ok())
+        .or_else(|| std::env::var("HOSTNAME").ok())
+        .or_else(|| std::fs::read_to_string("/etc/hostname").ok());
+    Ok([
+        name("hosts"),
+        canonical,
+        name("remote"),
+        host.as_deref(),
+        Some("localhost"),
+    ]
+    .into_iter()
+    .flatten()
+    .map(str::trim)
+    .find(|s| !s.is_empty() && !s.contains(char::is_control))
+    .map(|s| s.chars().take(255).collect()))
 }
 #[test]
 // effect-witness: SET-REMOTE-MACHINE-NAME
@@ -58,13 +73,13 @@ fn local_caption() -> anyhow::Result<()> {
     let path = tmp.path().join("settings.toml");
     use crate::commands::tree::tui::theme::{PaletteName, Tier};
     let theme = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
-    for name in ["desk", "lab"] {
-        std::fs::write(&path, format!("agents.remote.machine_name=' {name} '"))?;
+    for (section, name) in [("remote", "desk"), ("hosts", "lab")] {
+        std::fs::write(&path, format!("agents.{section}.machine_name=' {name} '"))?;
         view.caption = discover(view.store.as_mut().unwrap(), &path, tmp.path())?;
         assert!(
             view.lines(UiLang::En, &theme, 100, 20)
                 .iter()
-                .any(|l| l.to_string() == format!("⌂ {name}"))
+                .any(|l| l.to_string() == format!("This computer: {name} · Rename"))
         );
     }
     Ok(())
@@ -79,7 +94,7 @@ fn saved_hosts_are_discovered() -> anyhow::Result<()> {
         &path,
         "[agents_native]\nssh_hosts=['example.test:22','other.test:2222']\n",
     )?;
-    assert_eq!(discover(&mut store, &path, tmp.path())?, None);
+    assert!(discover(&mut store, &path, tmp.path())?.is_some());
     assert_eq!(
         store.names().collect::<Vec<_>>(),
         ["example.test", "other.test:2222"]
@@ -307,7 +322,11 @@ impl View {
             ));
         }
         if let Some(address) = &self.caption {
-            lines.push(Line::from(address.clone()));
+            lines.push(Line::from(format!(
+                "{}: {address} · {}",
+                l.tr("This computer", "Этот компьютер"),
+                l.tr("Rename", "Переименовать")
+            )));
         }
         if let Some((host, fp)) = &self.prompt {
             let mut strip = vec![Line::styled(
