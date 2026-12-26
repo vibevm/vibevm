@@ -104,6 +104,15 @@ impl Run {
         ] {
             opt(p, k)?;
         }
+        // Host owns pairing and authorization; never reinterpret an invalid target as local.
+        let host = opt(p, "host")?.unwrap_or("local");
+        if !host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+            || matches!(host, "." | "..")
+        {
+            return Err(BAD);
+        }
         if depth >= e.policy.worker_nesting_limit {
             return Err(Error::Invalid("depth_limit"));
         }
@@ -150,7 +159,7 @@ impl Run {
                 .find(|w| w.task == task && w.outcome == "failed")
                 .map_or(0, |w| w.escalations),
             manager: a.session.into(),
-            host: p["host"].as_str().unwrap_or("local").into(),
+            host: host.into(),
             agent: p["agent"].as_str().unwrap_or("default").into(),
             worktree: worktree.into(),
             session: launch.session,
@@ -165,7 +174,7 @@ impl Run {
             "INSERT INTO dispatch_context(id,run,pane,incarnation,state) VALUES(?,?,?,?,?)",
             params![w.id, self.id, w.session, w.incarnation, w.state],
         )?;
-        let mut receipt = json!({"dispatch":w.id,"session":w.session,"task":task,"item":t.item,"attempt":attempt,"quiet":true,"new":true,"state":w.state});
+        let mut receipt = json!({"dispatch":w.id,"host":w.host,"manager":w.manager,"session":w.session,"task":task,"item":t.item,"attempt":attempt,"quiet":true,"new":true,"state":w.state});
         if let Some(flags) = &w.flags {
             receipt["saved_flags"] = json!(flags)
         }
@@ -420,6 +429,6 @@ fn inspect(w: &Worker, m: &str, p: &Value, e: &Engine) -> Result<Value> {
         }
     }
     Ok(
-        json!({"dispatch":w.id,"state":w.state,"outcome":outcome,"cached":live.is_none(),"observation":obs,"attention":attention,"next":if outcome=="failed"{"worker_start"}else{"worker_read"}}),
+        json!({"dispatch":w.id,"host":w.host,"state":w.state,"outcome":outcome,"cached":live.is_none(),"observation":obs,"attention":attention,"next":if outcome=="failed"{"worker_start"}else{"worker_read"}}),
     )
 }

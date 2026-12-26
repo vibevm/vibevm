@@ -203,12 +203,24 @@ impl Run {
                 .workers
                 .iter()
                 .filter(|w| self.in_mailbox(a, w))
-                .map(|w| w.id.as_str())
-                .collect::<BTreeSet<_>>();
+                .map(|w| (w.id.as_str(), w))
+                .collect::<BTreeMap<_, _>>();
             let mut rows = self
                 .approvals
                 .iter()
-                .filter(|v| v["dispatch"].as_str().is_some_and(|d| scope.contains(d)))
+                .filter_map(|v| {
+                    let worker = scope.get(v["dispatch"].as_str()?)?;
+                    let mut row = v.clone();
+                    row["host"] = json!(worker.host);
+                    row["manager"] = json!(worker.manager);
+                    if row["closed"].is_null()
+                        && let Some(ended) = worker.ended
+                    {
+                        row["closed"] = json!(ended);
+                        row["status"] = json!("ended_with_worker");
+                    }
+                    Some(row)
+                })
                 .collect::<Vec<_>>();
             rows.sort_by_key(|v| match v["closed"].as_i64() {
                 Some(t) => (1, -t),
@@ -225,6 +237,7 @@ impl Run {
         }
         let session = w.session.clone();
         let manager = w.manager.clone();
+        let host = w.host.clone();
         let existing = self
             .approvals
             .iter_mut()
@@ -235,7 +248,7 @@ impl Run {
             }
             let scope = &p["persist"];
             let offered = scope == &json!({"scope":"session","id":"allow_for_session"});
-            let v = json!({"run":self.id,"manager":manager,"prompt":prompt,"dispatch":d,"opened":now(),"expires":now()+600000,"session_offered":offered,"status":"pending"});
+            let v = json!({"run":self.id,"host":host,"manager":manager,"prompt":prompt,"dispatch":d,"opened":now(),"expires":now()+600000,"session_offered":offered,"status":"pending"});
             self.approvals.push(v.clone());
             return Ok(v);
         }
@@ -262,6 +275,7 @@ impl Run {
             req(p, "reason")?.into()
         };
         v["manager"] = json!(manager);
+        v["host"] = json!(host);
         v["closed"] = json!(now());
         v["status"] = json!(m);
         v["reason"] = json!(reason);
