@@ -426,7 +426,12 @@ impl Stage {
                 + 8 * u8::from(m.modifiers.contains(M::ALT))
                 + 16 * u8::from(m.modifiers.contains(M::CONTROL));
             if let Some(bytes) = t.mouse(button, x, y, matches!(m.kind, Mouse::Up(_))) {
-                self.write(&id, vec![bytes.into_bytes()])
+                let count = if matches!(m.kind, Mouse::ScrollUp | Mouse::ScrollDown) {
+                    self.settings.terminal.scroll_speed_tui
+                } else {
+                    1
+                };
+                self.write(&id, vec![bytes.into_bytes(); count])
             }
             return true;
         }
@@ -488,12 +493,17 @@ impl Stage {
             }
             Mouse::ScrollUp | Mouse::ScrollDown => {
                 let d = &mut self.sessions.get_mut(&id).unwrap().display;
-                d.scroll = if m.kind == Mouse::ScrollUp {
-                    d.scroll
-                        .saturating_add(self.settings.speed)
-                        .min(t.grid().history.len())
+                let speed = if m.modifiers.contains(M::SHIFT) {
+                    self.settings.terminal.scroll_speed_fast
+                } else if t.alternate() {
+                    self.settings.terminal.scroll_speed_tui
                 } else {
-                    d.scroll.saturating_sub(self.settings.speed)
+                    self.settings.speed
+                };
+                d.scroll = if m.kind == Mouse::ScrollUp {
+                    d.scroll.saturating_add(speed).min(t.grid().history.len())
+                } else {
+                    d.scroll.saturating_sub(speed)
                 }
             }
             _ => (),

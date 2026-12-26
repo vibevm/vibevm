@@ -15,6 +15,8 @@ pub struct Settings {
     pub load_link_preview: bool,
     pub shell: String,
     pub args: String,
+    #[serde(skip)]
+    pub terminal: super::terminal_options::Options,
     pub windows: String,
     pub powershell: String,
     pub history: bool,
@@ -53,6 +55,7 @@ impl Default for Settings {
             load_link_preview: true,
             shell: String::new(),
             args: String::new(),
+            terminal: super::terminal_options::Options::initial(),
             windows: String::new(),
             powershell: String::new(),
             history: true,
@@ -103,7 +106,7 @@ impl Settings {
         }
         self.awake = self.awake.min(2);
         self.limit = self.limit.clamp(1, 4096);
-        self.scrollback = self.scrollback.clamp(1, 100000);
+        self.scrollback = self.scrollback.min(1_000_000);
         self.appearance.cursor = self.appearance.cursor.clamp(1, 6);
     }
     pub fn providers(&self) -> Vec<usize> {

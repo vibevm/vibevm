@@ -4,7 +4,7 @@ mod menu;
 use crate::commands::workspace_tui::agents_stage::settings::Settings;
 use toml::{Table, Value as V};
 use vibe_settings::portable::LayerFile;
-pub(super) struct Preferences {
+pub(in super::super) struct Preferences {
     layers: Vec<LayerFile>,
     before: Table,
     grants: BTreeSet<String>,
@@ -103,7 +103,7 @@ impl Preferences {
             &state,
         )
     }
-    fn open_stage(
+    pub(in super::super) fn open_stage(
         stage: &mut crate::commands::workspace_tui::agents_stage::Stage,
         root: &std::path::Path,
         selector: bool,
@@ -165,6 +165,7 @@ impl Preferences {
             menu::load(&mut stage.settings, &raw, &layers);
             projection =
                 vibe_settings::agents::AgentSettings::resolve(&raw).map_err(anyhow::Error::msg)?;
+            stage.settings.load_terminal(&raw, &projection)?;
             stage.settings.unc_hosts = projection.preferences.links.unc_hosts.join(", ");
         }
         stage.slots = projection.presets;

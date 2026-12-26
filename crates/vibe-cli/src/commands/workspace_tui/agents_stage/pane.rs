@@ -1,5 +1,7 @@
 #![deny(unsafe_code)]
 use super::copy::Selection;
+#[cfg(test)]
+use crate::commands::tree::tui::snapshot::terminal_ink;
 use ratatui_core::{
     buffer::Buffer,
     layout::Rect,
@@ -39,6 +41,7 @@ pub enum Notice {
 #[derive(Default)]
 pub struct Display {
     pub clip: bool,
+    pub palette: super::terminal_options::Palette,
     pub bell_serial: u64,
     pub bell_until: Option<std::time::Instant>,
     pub last_click: Option<(usize, usize, std::time::Instant)>,
@@ -51,9 +54,7 @@ pub struct Display {
     pub global: Option<vibe_agents::term::PaneSearch>,
     pub find: Option<vibe_agents::term::PaneSearch>,
 }
-use crate::commands::tree::tui::snapshot::{
-    TERMINAL_DIM, TERMINAL_IMAGE, TERMINAL_NOTICE, terminal_ink,
-};
+use crate::commands::tree::tui::snapshot::{TERMINAL_DIM, TERMINAL_IMAGE, TERMINAL_NOTICE};
 impl Display {
     pub fn click(&mut self, g: &vibe_agents::term::Grid, pos: (usize, usize), separators: &str) {
         self.word_selected = self
@@ -147,7 +148,14 @@ impl Display {
             if hide {
                 continue;
             }
-            for (x, c) in row.cells.iter().take(r.width as usize).enumerate() {
+            // Rows are sparse: the cursor often sits just past the last printed cell.
+            let blank = vibe_agents::term::Cell::default();
+            let width = row
+                .cells
+                .len()
+                .max(if focused && y == g.y { g.x + 1 } else { 0 });
+            for x in 0..width.min(g.cols).min(r.width as usize) {
+                let c = row.cells.get(x).unwrap_or(&blank);
                 if c.continuation {
                     continue;
                 }
@@ -155,8 +163,10 @@ impl Display {
                 let mut style = if ascii {
                     Style::reset()
                 } else {
-                    let fg = terminal_ink(s.fg, s.bold && appearance.bright == Some(true));
-                    Style::default().fg(fg).bg(terminal_ink(s.bg, false))
+                    let (fg, bg) =
+                        self.palette
+                            .colors(s.fg, s.bg, s.bold && appearance.bright == Some(true));
+                    Style::default().fg(fg).bg(bg)
                 };
                 for (flag, on) in [
                     (Modifier::BOLD, s.bold),

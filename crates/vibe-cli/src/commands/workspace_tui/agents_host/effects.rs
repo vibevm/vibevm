@@ -2,7 +2,7 @@
 use super::super::agents_stage::{Stage, settings::Settings};
 use super::*;
 
-pub(super) fn shell(
+pub(in super::super) fn shell(
     s: &Settings,
     client: &str,
     cwd: &std::path::Path,
@@ -11,11 +11,13 @@ pub(super) fn shell(
 ) -> Value {
     let provider = if windows {
         match s.windows.as_str() {
+            "pwsh" => "pwsh.exe",
+            "wsl" => "wsl.exe",
             "cmd" | "cmd.exe" => "cmd.exe",
             "bash" | "bash.exe" => "bash.exe",
             _ => match s.powershell.as_str() {
-                "powershell.exe" | "powershell" => "powershell.exe",
-                "pwsh.exe" | "pwsh" => "pwsh.exe",
+                "5" | "powershell.exe" | "powershell" => "powershell.exe",
+                "7" | "pwsh.exe" | "pwsh" => "pwsh.exe",
                 _ if pwsh_installed() => "pwsh.exe",
                 _ => "powershell.exe",
             },
@@ -26,7 +28,7 @@ pub(super) fn shell(
             other => other,
         }
     };
-    let args: Vec<_> = s.args.lines().collect();
+    let args = s.shell_arguments();
     json!({"provider":provider,"client":client,"cwd":cwd,"args":args})
 }
 

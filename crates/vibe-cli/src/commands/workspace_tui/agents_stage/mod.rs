@@ -23,6 +23,9 @@ mod quick;
 pub mod recovery;
 mod search;
 pub mod settings;
+#[cfg(test)]
+mod terminal_effect_witnesses;
+mod terminal_options;
 mod unc_prompt;
 use crate::commands::tree::tui::ui::{DangerModalState, DangerOutcome};
 use layout::{Layout, Preset, SlotId};
@@ -305,7 +308,9 @@ impl Stage {
         }
         let s = self.sessions.get_mut(id).unwrap();
         s.display.selection = None;
-        s.display.scroll = 0;
+        if self.settings.terminal.scroll_on_user_input {
+            s.display.scroll = 0;
+        }
         self.requests
             .push_back(Request::Write(self.target(id), bytes))
     }
