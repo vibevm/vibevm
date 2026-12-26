@@ -152,11 +152,7 @@ impl WorkApi {
             "teams.provision" => {
                 let cwd = Path::new(text("cwd")?);
                 use crate::teams::Mode;
-                let mode = match team_mode(cwd).as_deref() {
-                    Some("native-panes") if !cfg!(windows) => Mode::NativePanes,
-                    Some("in-process" | "native-panes") => Mode::InProcess,
-                    _ => return Err("teams_disabled"),
-                };
+                let mode = provision_mode(team_mode(cwd).as_deref()).ok_or("teams_disabled")?;
                 let shim = if matches!(mode, Mode::InProcess) {
                     cwd
                 } else {
@@ -391,4 +387,23 @@ fn workspace_trust_modes() {
     ] {
         assert_eq!(trust_allowed(&v), on);
     }
+}
+
+fn provision_mode(setting: Option<&str>) -> Option<crate::teams::Mode> {
+    use crate::teams::Mode;
+    match setting {
+        Some("native-panes-shim" | "native-panes") if !cfg!(windows) => Some(Mode::NativePanes),
+        Some("in-process" | "native-panes-shim" | "native-panes") => Some(Mode::InProcess),
+        _ => None,
+    }
+}
+#[test]
+fn registered_team_mode_provisions() {
+    use crate::teams::Mode;
+    for value in ["native-panes-shim", "native-panes"] {
+        let mode = provision_mode(Some(value)).unwrap();
+        assert_eq!(matches!(mode, Mode::InProcess), cfg!(windows));
+        assert_eq!(matches!(mode, Mode::NativePanes), !cfg!(windows));
+    }
+    assert!(provision_mode(Some("off")).is_none());
 }
