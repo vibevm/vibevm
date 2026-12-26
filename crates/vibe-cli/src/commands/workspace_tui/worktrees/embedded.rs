@@ -58,6 +58,21 @@ impl WorkspaceApp {
         self.embedded_files.set_owner_banner(banner);
         if w.dual.quick_preview && w.preview_cache.as_ref().map(|p| &p.key) != w.selected.as_ref() {
             self.refresh_place_preview();
+            // Enrich the display snapshot only, never the clean-leaf removal probe.
+            let w = &mut self.worktrees;
+            if let Some(report) = w.preview_cache.as_mut().and_then(|c| c.report.as_mut()) {
+                let lines = w.sidebar.preview_lines(report, self.lang);
+                if !lines.is_empty() {
+                    let mut summary = report.diffstat_summary.take().unwrap_or_default();
+                    for line in lines {
+                        if !summary.is_empty() {
+                            summary.push('\n')
+                        }
+                        summary.push_str(&repos::safe_text(&line));
+                    }
+                    report.diffstat_summary = Some(summary);
+                }
+            }
         }
     }
     pub(in crate::commands::workspace_tui) fn notify_embedded_navigated(

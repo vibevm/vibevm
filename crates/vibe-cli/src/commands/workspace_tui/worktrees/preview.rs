@@ -8,7 +8,6 @@ pub(super) struct CachedPreview {
     pub key: SelectionKey,
     pub text: String,
     pub report: Option<vibe_wt::PlaceQuickPreview>,
-    supplemental: Vec<String>,
 }
 impl CachedPreview {
     pub(super) fn draw_quick(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
@@ -72,8 +71,7 @@ impl CachedPreview {
                     p.dirty_count
                 )));
             }
-            lines.extend(self.supplemental.iter().cloned().map(plain));
-            lines.push(Line::default());
+            lines.push(Line::raw(""));
             lines.push(Line::styled(
                 lang.tr("Recent commits", "Последние коммиты"),
                 theme.panel_title(false),
@@ -81,7 +79,7 @@ impl CachedPreview {
             for c in &p.recent_commits {
                 lines.push(plain(format!("  {} {}", c.short_oid, c.subject)));
             }
-            lines.push(Line::default());
+            lines.push(Line::raw(""));
             let stat = p
                 .diffstat_summary
                 .as_deref()
@@ -91,10 +89,7 @@ impl CachedPreview {
                     format!("{} {t}", lang.tr("Changes vs", "Изменения относительно"))
                 }
                 (Some(t), None) => {
-                    format!(
-                        "{} {t}",
-                        lang.tr("No committed changes vs", "Нет отличий от")
-                    )
+                    format!("{} {t}", lang.tr("No committed diff vs", "Нет отличий от"))
                 }
                 _ => lang.tr("Working tree", "Рабочее дерево").into(),
             };
@@ -166,12 +161,7 @@ impl WorkspaceApp {
             ),
             Err(e) => (format!("{e}\n{relocation}: vwt relocate"), None),
         };
-        let supplemental = report
-            .as_ref()
-            .map(|p| self.worktrees.sidebar.preview_lines(p, l))
-            .unwrap_or_default();
         self.worktrees.preview_cache = Some(CachedPreview {
-            supplemental,
             key,
             text: text
                 .lines()
