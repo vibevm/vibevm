@@ -1,0 +1,19 @@
+schema = 1
+[[operation]]
+id = "op-001"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#CLI"
+base = "sha256:fa1eac6c28f1dba6b184d27ebf23c28f608ad0745e709e1de930527045270f3c"
+payload = "payload/op-001.xml"
+[[operation]]
+id = "op-002"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M04-search-everywhere#VMX-SRC-SEC"
+base = "sha256:59b9f0f1327324dc6d15f7176adea2dc44ec55c4bc6089c9e0b8f8478c271626"
+payload = "payload/op-002.xml"
+[[operation]]
+id = "op-003"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M07-settings#VMX-SET-SEC"
+base = "sha256:07bf472f5fd1fe7dbceb77e44f73339d6cc5ba6a3aa9245b81b20a50bff066b8"
+payload = "payload/op-003.xml"

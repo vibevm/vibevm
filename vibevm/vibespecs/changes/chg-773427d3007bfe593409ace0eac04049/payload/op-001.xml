@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <CLI title="Core tmux command surface">
+    <p><VMX-CLI-SEC-RULE fact="true" status="impl/work">Defines the `vibemux` command-line interface (`-L`, `-S`, `-f`), socket isolation, Wave 1 core tmux commands with official `man tmux` aliases, target selector syntax, format expansion language and `#{vibemux_*}` variables, `base-index` and `pane-border-status` headless-versus-UI defaults, view-only command-bus restrictions, and the interactive command prompt. Today, the drop-in CLI, private socket directories, 55 commands with tmux prefix/ambiguity resolution, target syntax including {marked}, core and vibemux format expansion, base-index and pane-border-status UI-attach rules, view-only command gating, and the interactive Ctrl+B : command-prompt overlay for opening Settings (:settings) run in production, while painting Settings immediately on the :settings Enter tick and executing arbitrary tmux commands against the command bus from the interactive command prompt are not yet wired.</VMX-CLI-SEC-RULE></p>
+    <VMX-CLI-001 title="Drop-in CLI flags, private socket directory, and server auto-start" kind="req" key="VMX-CLI-001">
+      <p><VMX-CLI-001-RULE fact="true" status="impl/done">`vibemux` MUST accept global options `-L &lt;socket&gt;` (socket name), `-S &lt;path&gt;` (socket path), and `-f &lt;file&gt;` (config file) before a tmux command sequence (separated by `;`). Named sockets MUST validate that `&lt;socket&gt;` is non-empty ASCII `[A-Za-z0-9._-]` and live under `$XDG_RUNTIME_DIR/vibemux/&lt;socket&gt;.sock` (falling back to `&lt;temp&gt;/vibemux-&lt;user&gt;/vibemux/&lt;socket&gt;.sock`) inside a private directory created with mode `0700` owned by the current user, rejecting symlinks or parent-directory traversal. Running `new-session`, `start-server`, or no-argument `vibemux` MUST auto-start the background server if absent and wait up to 5 seconds for readiness; `kill-server` MUST stop the server and remove its published socket within 5 seconds.</VMX-CLI-001-RULE></p>
+      <VMX-CLI-001-S1 title="Isolated socket auto-starts on new-session and cleans up on kill-server" kind="scenario" key="VMX-CLI-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Run `vibemux -L demo-1 -f /dev/null new-session -d -s work`, then `vibemux -L demo-1 kill-server`, and attempt `vibemux -L '../bad' list-sessions`.</item>
+          <item>**THEN** The first command starts the server in a `0700` directory and creates session `work`; `kill-server` exits 0 and removes the socket; `-L '../bad'` fails with `invalid socket name`.</item>
+        </list>
+      </VMX-CLI-001-S1>
+    </VMX-CLI-001>
+    <VMX-CLI-002 title="Wave 1 core tmux command set with official tmux aliases" kind="req" key="VMX-CLI-002">
+      <p><VMX-CLI-002-RULE fact="true" status="impl/done">The command parser and server actor MUST support the Wave 1 core tmux command surface across all four groups with ONLY their official aliases from the tmux manual at revision `0731f0dc` and per-command flag arities (there are no `n`/`p`/`l`/`a` command aliases; command resolution MUST follow tmux — exact command name or official alias from the manual, else a unique prefix so `a` resolves to `attach-session`, else an ambiguity error `ambiguous command: &lt;name&gt;, could be: &lt;candidates&gt;` listing the matching candidates so `n`/`p`/`l` fail as ambiguous): server and session (`new-session`/`new`, `attach-session`/`attach`, `detach-client`/`detach`, `kill-session`, `kill-server`, `has-session`/`has`, `list-sessions`/`ls`, `rename-session`/`rename`, `switch-client`/`switchc`, `list-clients`/`lsc`, `refresh-client`/`refresh`, `start-server`/`start`); desktop/window (`new-window`/`neww`, `kill-window`/`killw`, `list-windows`/`lsw`, `select-window`/`selectw`, `next-window`/`next`, `previous-window`/`prev`, `last-window`/`last`, `rename-window`/`renamew`, `move-window`/`movew`, `swap-window`/`swapw`, `resize-window`/`resizew`, `select-layout`/`selectl`); pane/window (`split-window`/`splitw`, `kill-pane`/`killp`, `list-panes`/`lsp`, `select-pane`/`selectp`, `last-pane`/`lastp`, `resize-pane`/`resizep`, `swap-pane`/`swapp`, `break-pane`/`breakp`, `join-pane`/`joinp`, `rotate-window`/`rotatew`, `capture-pane`/`capturep`, `send-keys`/`send`, `send-prefix`, `display-panes`/`displayp`, `respawn-pane`/`respawnp`, `copy-mode`); and options, formats, buffers, and environment (`set-option`/`set`, `show-options`/`show`, `display-message`/`display`, `list-keys`/`lsk`, `set-buffer`/`setb`, `list-buffers`/`lsb`, `show-buffer`/`showb`, `paste-buffer`/`pasteb`, `delete-buffer`/`deleteb`, `show-environment`/`showenv`, `set-environment`/`setenv`). Commands MUST execute without shell interpolation of arguments.</VMX-CLI-002-RULE></p>
+      <VMX-CLI-002-S1 title="Chained tmux commands run in order and reject unknown flags" kind="scenario" key="VMX-CLI-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Run `vibemux -L demo-2 new-session -d -s s1 ; split-window -h -t s1 ; list-panes -t s1 -F '#{pane_id}'` and separately `vibemux -L demo-2 list-panes -Z`.</item>
+          <item>**THEN** The chained sequence creates session `s1`, splits horizontally, and prints two pane IDs (`%0` and `%1`); `list-panes -Z` refuses with an unknown-option error.</item>
+        </list>
+      </VMX-CLI-002-S1>
+    </VMX-CLI-002>
+    <VMX-CLI-003 title="Target selector grammar across sessions, desktops, and windows" kind="req" key="VMX-CLI-003">
+      <p><VMX-CLI-003-RULE fact="true" status="impl/done">Target-bearing flags (`-t`, `-s`) MUST parse bare and qualified `session:window.pane` targets supporting object IDs (`$N`, `@N`, `%N`), numeric indices, names, exact matches (`=name`), and positional tokens (`{top}`, `{bottom}`, `{left}`, `{right}`, `{last}`, `{next}`, `{previous}`, `{marked}`), rejecting empty selectors, unknown brace tokens, and mismatched sigils at the wrong hierarchy level.</VMX-CLI-003-RULE></p>
+      <VMX-CLI-003-S1 title="Qualified target resolves session, window index, and pane token while rejecting mismatched sigil" kind="scenario" key="VMX-CLI-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Parse targets `work:1.{right}`, `%2`, and `work:@1.$0`.</item>
+          <item>**THEN** `work:1.{right}` resolves session `work`, window index `1`, and the rightmost pane; `%2` resolves pane `%2` directly; `work:@1.$0` fails with `invalid qualified target`.</item>
+        </list>
+      </VMX-CLI-003-S1>
+    </VMX-CLI-003>
+    <VMX-CLI-004 title="Core format expansion language and vibemux self-detection variables" kind="req" key="VMX-CLI-004">
+      <p><VMX-CLI-004-RULE fact="true" status="impl/done">Format expansion (`-F` and `display-message`) MUST expand `#{var}`, escape sequences (`##`, `#,`, `#}`), conditionals (`#{?cond,yes,no}`), comparisons and boolean operators (`==`, `!=`, `&amp;&amp;`, `||`), literal string substitution (`s/pat/rep/`), width truncation (`=N`/`=-N`), and padding (`pN`/`p-N`) with recursion capped at depth 32 and without re-evaluating expanded data as templates or shell commands. Core variables MUST include `#{session_id}`, `#{session_name}`, `#{session_windows}`, `#{session_attached}`, `#{window_id}`, `#{window_index}`, `#{window_name}`, `#{window_active}`, `#{window_panes}`, `#{window_width}`, `#{window_height}`, `#{window_zoomed_flag}`, `#{pane_id}`, `#{pane_index}`, `#{pane_active}`, `#{pane_title}`, `#{pane_current_path}`, `#{pane_pid}`, `#{pane_dead}`, `#{pane_width}`, `#{pane_height}`, `#{pane_left}`, `#{pane_top}`, `#{pane_right}`, `#{pane_bottom}`, `#{pane_start_command}`, `#{pane_current_command}`, `#{client_name}`, `#{client_width}`, `#{client_height}`, `#{client_readonly}`, `#{client_session}`, `@user_options`, and vibemux variables `#{vibemux_pane_minimized}`, `#{vibemux_pane_floating}`, and `#{vibemux_pane_fixed_size}`.</VMX-CLI-004-RULE></p>
+      <VMX-CLI-004-S1 title="Format expansion evaluates conditionals and vibemux variables without double-expanding data" kind="scenario" key="VMX-CLI-004-S1">
+        <list ordered="false">
+          <item>**WHEN** Pane `%1` has title `#{pane_id}`, `floating = true`, `minimized = false`, and receives `display-message -p '#{pane_title}|#{?vibemux_pane_floating,F,T}|#{==:#{vibemux_pane_minimized},0}'`.</item>
+          <item>**THEN** Prints literal `#{pane_id}|F|1` without recursively expanding the title string.</item>
+        </list>
+      </VMX-CLI-004-S1>
+    </VMX-CLI-004>
+    <VMX-CLI-005 title="Headless versus interactive UI defaults for base-index and pane-border-status" kind="req" key="VMX-CLI-005">
+      <p><VMX-CLI-005-RULE fact="true" status="impl/done">For exact headless tmux parity, server `base-index` MUST default to `0` and headless/CLI-created sessions MUST start with `pane-border-status` unset (effective `off`). When an interactive read-write `vibemux` UI client attaches to a session: (a) if `base-index` was never set explicitly, interactive UI sessions MUST initialize `base-index` to `1` (moving a freshly created desktop to `:1`); and (b) if `pane-border-status` was never set explicitly, the session MUST switch `pane-border-status` to `top` so Mac-style window chrome appears. An explicit `set-option` value (including explicit `pane-border-status off` or `base-index 0`) MUST always win.</VMX-CLI-005-RULE></p>
+      <VMX-CLI-005-S1 title="Interactive attach promotes unset pane-border-status to top while explicit off wins" kind="scenario" key="VMX-CLI-005-S1">
+        <list ordered="false">
+          <item>**WHEN** Headless script creates sessions `s1` (leaving `pane-border-status` unset) and `s2` (running `set-option -t s2 pane-border-status off`), then an interactive read-write UI client attaches to `s1` and then to `s2`.</item>
+          <item>**THEN** Before attach, both `s1` and `s2` report `pane-border-status off` and `base-index 0`; after UI attach, `s1` switches `pane-border-status` to `top` and `base-index` to `1`, while `s2` keeps `pane-border-status off`.</item>
+        </list>
+      </VMX-CLI-005-S1>
+    </VMX-CLI-005>
+    <VMX-CLI-006 title="Command-bus read-only restriction and interactive command prompt" kind="req" key="VMX-CLI-006">
+      <p><VMX-CLI-006-RULE fact="true" status="impl/work">On the command bus, a read-only (`-r`) client MUST be restricted to inspection, `copy-mode`, no-op `refresh-client`, and self-only `detach-client` (with no `-a`, `-s`, or `-t`) and MUST be refused with `view only` on any mutating command; interactive view-only key handling follows spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M08-sessions-and-return.xml#VMX-MC-004. Pressing `Ctrl+B :` in a read-write interactive session MUST open the tmux command prompt executing commands against the same command bus. Today, read-only command-bus restriction (allowing list-*, show-*, display-message, has-session, copy-mode, no-op refresh-client, and self detach-client) and the interactive Ctrl+B : command-prompt overlay for opening Settings (:settings) run in production, while painting Settings immediately on the :settings Enter tick and executing arbitrary tmux commands against the command bus from the interactive command prompt are not yet wired.</VMX-CLI-006-RULE></p>
+      <VMX-CLI-006-S1 title="Read-only client can list windows and copy-mode but is refused on kill-pane" kind="scenario" key="VMX-CLI-006-S1">
+        <list ordered="false">
+          <item>**WHEN** Client attached with `attach-session -r` executes `list-windows`, `copy-mode`, and `kill-pane` on the command bus.</item>
+          <item>**THEN** `list-windows` and `copy-mode` succeed; `kill-pane` fails with `view only`.</item>
+        </list>
+      </VMX-CLI-006-S1>
+    </VMX-CLI-006>
+  </CLI>
+</spec>
