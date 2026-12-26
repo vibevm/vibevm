@@ -20,10 +20,8 @@
 //! [`Color`]: ratatui_core::style::Color
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#theme");
-
 use ratatui_core::style::{Color, Modifier, Style};
 use specmark::spec;
-
 // The flat `theme::` aliases for the submodule API. The primary types
 // (`Theme`, `Role`, `Palette`, `Rgb`, `Tier`, `Glyphs`, `PaletteName`,
 // `project_color`) compose the surface every component reaches through a
@@ -46,10 +44,12 @@ pub use tier::{Tier, detect_tier, project_color};
 
 // The submodules are public so the palette, glyph, and tier vocabulary remains
 // available under `theme::*` as well as through the curated re-exports above.
+pub mod color_css;
 mod diff_roles;
 mod family_palettes;
 pub(crate) mod focus;
 pub mod glyphs;
+pub mod i18n_catalog;
 pub mod palette;
 pub mod palettes;
 #[cfg(test)]

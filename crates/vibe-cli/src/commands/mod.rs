@@ -29,6 +29,7 @@ pub(crate) fn resolve_project_root(path: &Path) -> Result<PathBuf> {
 pub mod agent;
 pub mod agentic;
 pub mod agents;
+pub mod agents_ops;
 pub mod ai;
 pub mod aiui;
 pub mod app;
