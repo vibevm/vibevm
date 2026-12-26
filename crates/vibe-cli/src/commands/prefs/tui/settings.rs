@@ -450,12 +450,13 @@ mod tests {
         );
     }
 
+    /// The 35 leaves include the embedded Restore page.
     #[test]
-    fn builtin_registry_has_ten_groups_and_thirty_four_leaf_pages() {
+    fn builtin_registry_has_ten_groups_and_thirty_five_leaf_pages() {
         let r = builtin_registry();
-        assert_eq!(r.pages().len(), 44);
+        assert_eq!(r.pages().len(), 45);
         let leaves = r.pages().iter().filter(|d| d.parent_id.is_some()).count();
-        assert_eq!(leaves, 34);
+        assert_eq!(leaves, 35);
     }
 
     #[test]
