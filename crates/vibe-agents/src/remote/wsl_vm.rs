@@ -20,7 +20,7 @@ impl Discovery {
         system_dir: std::path::PathBuf,
     ) -> Result<Option<LaunchSpec>, Refusal> {
         let wsl = &prefs["wsl"];
-        if wsl["hosts_enabled"] != true || wsl["host_connect_on_launch"] != true {
+        if wsl["hosts_enabled"] == false || wsl["host_connect_on_launch"] == false {
             return Ok(None);
         }
         self.probe(windows, installed, true, system_dir).map(Some)

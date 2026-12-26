@@ -50,7 +50,9 @@ fn multiplex() {
 fn target_connection_identity() {
     for v in ["first", "second"] {
         let result = launch(
-            &format!("agents.ssh.target_connection_identity='{v}'"),
+            &format!(
+                "agents.ssh.target_connection_identity={{alias='box',username='{v}',label='Work'}}"
+            ),
             Mode::Managed,
         );
         assert_eq!(result.1.last().unwrap(), &format!("{v}@box"));
@@ -99,13 +101,13 @@ fn native_sftp_binary() {
 fn saved_forward() {
     for port in [9000, 9001] {
         let v = prefs(&format!(
-            "agents.ssh.port_forwards=[{{target='box',local={port},remote=80}}]"
+            "agents.ssh.port_forwards=[{{target='box',local={port},remote=80,remote_host='db.internal',bind='127.0.0.2'}}]"
         ));
         let plans = client().forwards(&v, "box", Caller::Person).unwrap();
         assert!(
             plans[0]
                 .args
-                .contains(&format!("127.0.0.1:{port}:127.0.0.1:80"))
+                .contains(&format!("127.0.0.2:{port}:db.internal:80"))
         );
         assert!(client().forwards(&v, "box", Caller::Agent).is_err());
     }
@@ -199,16 +201,16 @@ fn invalidate(a: &str, b: &str) {
 // effect-witness: SET-REMOTE-PAIRING-INTERFACE
 fn pairing_interface() {
     invalidate(
-        "agents.remote.pairing_interface='eth0'",
-        "agents.remote.pairing_interface='eth1'",
+        "agents.remote.pairing_interface={adapter='eth0',ip='192.168.1.1'}",
+        "agents.remote.pairing_interface={adapter='eth0',ip='192.168.1.2'}",
     );
 }
 #[test]
 // effect-witness: SET-MOBILE-PAIRING-ROUTE-POLICY
 fn pairing_route_policy() {
     invalidate(
-        "agents.mobile.pairing_route_policy='auto'",
-        "agents.mobile.pairing_route_policy='relay'",
+        "agents.mobile.pairing_route_policy='automatic'",
+        "agents.mobile.pairing_route_policy='local-only'",
     );
 }
 #[test]
@@ -291,7 +293,7 @@ fn sdk_location() {
 fn avd() {
     for name in ["phone", "tablet"] {
         let v = prefs(&format!(
-            "[agents.mobile]\nemulator_enabled=true\nemulator_default_device='{name}'"
+            "[agents.mobile]\nemulator_enabled=true\nemulator_device_picker='specific'\nemulator_default_device='{name}'"
         ));
         assert_eq!(select(&v, "phone\ntablet", None), Ok(Some(name)));
     }
@@ -299,13 +301,53 @@ fn avd() {
 #[test]
 // effect-witness: SET-MOBILE-EMULATOR-DEVICE-PICKER
 fn picker() {
-    for flag in [true, false] {
+    for (mode, expected) in [
+        ("last-used", Some("phone")),
+        ("ask", None),
+        ("specific", Some("tablet")),
+    ] {
         let v = prefs(&format!(
-            "[agents.mobile]\nemulator_enabled=true\nemulator_device_picker={flag}"
+            "[agents.emulators]\nemulator_enabled=true\nemulator_device_picker='{mode}'\nemulator_default_device='tablet'"
         ));
-        assert_eq!(
-            select(&v, "phone", Some("phone")),
-            Ok((!flag).then_some("phone"))
+        assert_eq!(select(&v, "phone\ntablet", Some("phone")), Ok(expected));
+    }
+}
+#[test]
+fn ssh_uri_and_startup_defaults() {
+    let (_, args) = launch(
+        "agents.ssh.target_connection_identity={host='ssh://dev@[fe80::1%eth0]:2222'}",
+        Mode::Managed,
+    );
+    assert_eq!(args.last().unwrap(), "dev@fe80::1%eth0");
+    assert!(args.windows(2).any(|w| w == ["-p", "2222"]));
+    assert!(startup(""));
+    assert_eq!(
+        vibe_agents::remote::ssh::Reconnect::default().startup(&Value::Null),
+        Some(0)
+    );
+}
+
+#[test]
+fn invalid_identity_never_launches() {
+    for host in [
+        "-oProxyCommand",
+        "user@box:0",
+        "box:65536",
+        "ssh://dev@[::1]:bad",
+        "box/command",
+        "dev@host@box",
+    ] {
+        let settings = serde_json::json!({"ssh":{"target_connection_identity":{"host":host}}});
+        assert!(
+            client()
+                .plan_with(
+                    &settings,
+                    "box",
+                    Caller::Person,
+                    Mode::Managed,
+                    "token".into()
+                )
+                .is_err()
         );
     }
 }

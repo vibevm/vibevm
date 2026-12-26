@@ -41,6 +41,91 @@ fn endpoint(s: &str) -> bool {
         && s.bytes()
             .all(|c| c.is_ascii_alphanumeric() || b"_.:@-[]%".contains(&c))
 }
+fn identity(
+    target: &Target,
+    value: &serde_json::Value,
+    sftp: bool,
+) -> Result<(String, Option<u16>), Refusal> {
+    if !(value.is_null() || value.is_object() || value.is_string())
+        || ["label", "username"].iter().any(|key| {
+            value
+                .get(*key)
+                .is_some_and(|v| !v.is_null() && !v.is_string())
+        })
+    {
+        return Err(Refusal::Invalid);
+    }
+    let host = value.get("host").or_else(|| value.get("alias"));
+    let raw = match host {
+        Some(h) => h.as_str().ok_or(Refusal::Invalid)?,
+        None => &target.destination,
+    };
+    let raw = raw.strip_prefix("ssh://").unwrap_or(raw);
+    let (user, host) = match raw.rsplit_once('@') {
+        Some((u, h)) => (Some(u), h),
+        None => (
+            value
+                .get("username")
+                .and_then(|u| u.as_str())
+                .or_else(|| value.as_str())
+                .filter(|u| !u.is_empty()),
+            raw,
+        ),
+    };
+    if user.is_some_and(|u| !endpoint(u) || u.contains(['@', ':', '[', ']'])) {
+        return Err(Refusal::Invalid);
+    }
+    let (host, inline) = match host.rsplit_once(':') {
+        Some((h, p)) if !h.contains(':') || h.ends_with(']') => {
+            (h, Some(p.parse::<u16>().map_err(|_| Refusal::Invalid)?))
+        }
+        _ => (host, None),
+    };
+    let explicit = value
+        .get("port")
+        .map(|v| {
+            v.as_u64()
+                .and_then(|p| u16::try_from(p).ok())
+                .ok_or(Refusal::Invalid)
+        })
+        .transpose()?;
+    let port = explicit.or(inline).or(target.port);
+    if port == Some(0) || inline == Some(0) {
+        return Err(Refusal::Invalid);
+    }
+    let host = validated_host(host, sftp)?;
+    Ok((
+        user.map_or_else(|| host.clone(), |u| format!("{u}@{host}")),
+        port,
+    ))
+}
+fn validated_host(host: &str, brackets: bool) -> Result<String, Refusal> {
+    if !endpoint(host) || host.contains('@') {
+        return Err(Refusal::Invalid);
+    }
+    if !host.contains([':', '[', ']']) {
+        return Ok(host.into());
+    }
+    let addr = host
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(host);
+    let ip = match addr.split_once('%') {
+        Some((_, zone)) if zone.is_empty() || zone.contains(['%', ':']) => {
+            return Err(Refusal::Invalid);
+        }
+        Some((ip, _)) => ip,
+        None => addr,
+    };
+    if ip.parse::<std::net::Ipv6Addr>().is_err() || addr.contains(['[', ']']) {
+        return Err(Refusal::Invalid);
+    }
+    Ok(if brackets {
+        format!("[{addr}]")
+    } else {
+        addr.into()
+    })
+}
 impl Client {
     /// Explicit human request for saved forwards on one target. Do not start
     /// tunnels as a side effect of connecting, or for other destinations.
@@ -59,8 +144,9 @@ impl Client {
             .filter(|r| r["target"] == id)
             .map(|row| {
                 let port = |key: &str| {
-                    row[key]
-                        .as_u64()
+                    row.get(key)
+                        .or_else(|| row.get(format!("{key}_port")))
+                        .and_then(|v| v.as_u64())
                         .and_then(|v| u16::try_from(v).ok())
                         .ok_or(Refusal::Invalid)
                 };
@@ -68,7 +154,14 @@ impl Client {
                 if !locals.insert(local) {
                     return Err(Refusal::Occupied);
                 }
-                self.plan_with(
+                let address = |key: &str, alias: &str| match row.get(key).or_else(|| row.get(alias))
+                {
+                    None => Ok("127.0.0.1".to_string()),
+                    Some(v) => validated_host(v.as_str().ok_or(Refusal::Invalid)?, true),
+                };
+                let bind = address("local_bind", "bind")?;
+                let remote_host = address("remote_host", "host")?;
+                self.plan_at(
                     prefs,
                     id,
                     caller,
@@ -80,6 +173,7 @@ impl Client {
                         "{:x}",
                         u128::from_be_bytes(super::random()?[..16].try_into().unwrap())
                     ),
+                    (&bind, &remote_host),
                 )
             })
             .collect()
@@ -103,11 +197,25 @@ impl Client {
         mode: Mode,
         token: String,
     ) -> Result<LaunchSpec, Refusal> {
+        self.plan_at(prefs, id, caller, mode, token, ("127.0.0.1", "127.0.0.1"))
+    }
+    fn plan_at(
+        &self,
+        prefs: &serde_json::Value,
+        id: &str,
+        caller: Caller,
+        mode: Mode,
+        token: String,
+        (bind, remote_host): (&str, &str),
+    ) -> Result<LaunchSpec, Refusal> {
         let ssh = &prefs["ssh"];
         let setting = |key: &str| ssh[key].as_str().filter(|v| !v.is_empty());
         let t = self.targets.get(id).ok_or(Refusal::Invalid)?;
-        if !endpoint(&t.destination)
-            || t.port == Some(0)
+        if !endpoint(
+            t.destination
+                .strip_prefix("ssh://")
+                .unwrap_or(&t.destination),
+        ) || t.port == Some(0)
             || t.jump.as_deref().is_some_and(|j| !endpoint(j))
         {
             return Err(Refusal::Invalid);
@@ -116,16 +224,8 @@ impl Client {
         if jump.is_some_and(|j| !endpoint(j)) {
             return Err(Refusal::Invalid);
         }
-        let destination = match setting("target_connection_identity") {
-            Some(user) if !t.destination.contains('@') => {
-                if !endpoint(user) || user.contains(['@', ':', '%', '[', ']']) {
-                    return Err(Refusal::Invalid);
-                }
-                format!("{user}@{}", t.destination)
-            }
-            _ => t.destination.clone(),
-        };
         let sftp = matches!(mode, Mode::Sftp);
+        let (destination, port) = identity(t, &ssh["target_connection_identity"], sftp)?;
         let binary = std::env::var("VIBE_SSH_BINARY")
             .unwrap_or_else(|_| setting("native_client_binary").unwrap_or("ssh").into());
         let program = if sftp {
@@ -201,7 +301,7 @@ impl Client {
                     "-o".into(),
                     "ExitOnForwardFailure=yes".into(),
                     "-L".into(),
-                    format!("127.0.0.1:{local}:127.0.0.1:{remote}"),
+                    format!("{bind}:{local}:{remote_host}:{remote}"),
                 ]);
             }
             StdioMode::Pipes
@@ -212,7 +312,7 @@ impl Client {
             }
             args.extend(["-o".into(), format!("Hostname={}", h.replace('%', "%%"))]);
         }
-        if let Some(port) = t.port {
+        if let Some(port) = port {
             args.extend([if sftp { "-P" } else { "-p" }.into(), port.to_string()]);
         }
         if let Some(path) = t
@@ -304,7 +404,7 @@ impl Reconnect {
     /// Only SSH uses this launch policy; relay backoff shares the timer but
     /// must not inherit SSH-specific opt-outs.
     pub fn startup(&mut self, prefs: &serde_json::Value) -> Option<u64> {
-        if prefs["hosts"]["ssh_reconnect_on_launch"] != true {
+        if prefs["hosts"]["ssh_reconnect_on_launch"] == false {
             self.stop();
             return None;
         }

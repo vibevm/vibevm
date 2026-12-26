@@ -22,34 +22,52 @@ pub enum Capability {
 /// authenticated devices retain their grants until explicitly revoked.
 #[derive(PartialEq, Default)]
 struct Reach {
-    interface: String,
+    interface: Option<(String, std::net::IpAddr)>,
     address: String,
-    route: String,
+    local_only: bool,
     advertise: bool,
     policy: serde_json::Value,
     bind: serde_json::Value,
 }
 impl Reach {
-    fn from_settings(v: &serde_json::Value) -> Self {
+    fn from_settings(v: &serde_json::Value) -> Result<Self, Refusal> {
         let mobile = &v["mobile"];
         let remote = &v["remote"];
-        Self {
-            interface: remote["pairing_interface"]
+        let pair = &remote["pairing_interface"];
+        let interface = if pair.is_null() {
+            None
+        } else {
+            let adapter = pair["adapter"]
                 .as_str()
-                .unwrap_or_default()
-                .into(),
+                .or_else(|| pair["name"].as_str())
+                .filter(|v| !v.trim().is_empty())
+                .ok_or(Refusal::Invalid)?;
+            let ip = pair["ip"]
+                .as_str()
+                .or_else(|| pair["address"].as_str())
+                .ok_or(Refusal::Invalid)?
+                .parse()
+                .map_err(|_| Refusal::Invalid)?;
+            Some((adapter.to_owned(), ip))
+        };
+        Ok(Self {
+            interface,
             address: mobile["pairing_host_address"]
                 .as_str()
                 .unwrap_or_default()
                 .into(),
-            route: mobile["pairing_route_policy"]
+            local_only: match mobile["pairing_route_policy"]
                 .as_str()
-                .unwrap_or("auto")
-                .into(),
-            advertise: mobile["pairing_advertise_lan_with_relay"] == true,
+                .unwrap_or("automatic")
+            {
+                "automatic" => false,
+                "local-only" => true,
+                _ => return Err(Refusal::Invalid),
+            },
+            advertise: mobile["pairing_advertise_lan_with_relay"] != false,
             policy: remote["serve_pairing_and_public_policy"].clone(),
             bind: remote["serve_port_and_bind"].clone(),
-        }
+        })
     }
 }
 struct Offer {
@@ -114,7 +132,7 @@ impl Devices {
         now: u64,
     ) -> Result<Code, Refusal> {
         admin.person()?;
-        let reach = Reach::from_settings(prefs);
+        let reach = Reach::from_settings(prefs)?;
         if reach.policy["pairing"] == false
             || !tty
             || self.host.is_empty()
@@ -145,7 +163,7 @@ impl Devices {
         now: u64,
     ) -> Result<Grant, Refusal> {
         let pending = self.pending.as_ref().ok_or(Refusal::Denied)?;
-        if pending.reach != Reach::from_settings(prefs) {
+        if Reach::from_settings(prefs).as_ref().ok() != Some(&pending.reach) {
             self.pending = None;
             return Err(Refusal::Superseded);
         }

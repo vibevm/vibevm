@@ -5,17 +5,22 @@ use crate::launch_seam::{EnvPolicy, LaunchSpec, PromptChannel, StdioMode};
 use serde_json::Value;
 use std::path::PathBuf;
 
+fn setting<'a>(prefs: &'a Value, key: &str) -> &'a Value {
+    prefs["emulators"]
+        .get(key)
+        .or_else(|| prefs["emulators"].get(key.trim_start_matches("emulator_")))
+        .unwrap_or(&prefs["mobile"][key])
+}
 /// Produce a shell-free inventory request, not a boot or attach request.
 pub fn inventory(
     prefs: &Value,
     fallback: impl IntoIterator<Item = PathBuf>,
     token: String,
 ) -> Result<LaunchSpec, Error> {
-    let mobile = &prefs["mobile"];
-    if mobile["emulator_enabled"] != true {
+    if setting(prefs, "emulator_enabled") != true {
         return Err(Error::Disabled);
     }
-    let configured = mobile["emulator_android_sdk_path"]
+    let configured = setting(prefs, "emulator_android_sdk_path")
         .as_str()
         .map(PathBuf::from);
     for root in configured.into_iter().chain(fallback) {
@@ -63,17 +68,18 @@ pub fn select<'a>(
     avds: &'a str,
     recent: Option<&str>,
 ) -> Result<Option<&'a str>, Error> {
-    let mobile = &prefs["mobile"];
-    if mobile["emulator_enabled"] != true {
+    if setting(prefs, "emulator_enabled") != true {
         return Err(Error::Disabled);
     }
-    if mobile["emulator_device_picker"] == true {
-        return Ok(None);
-    }
-    let desired = mobile["emulator_default_device"]
+    let desired = match setting(prefs, "emulator_device_picker")
         .as_str()
-        .filter(|v| !v.is_empty())
-        .or(recent);
+        .unwrap_or("last-used")
+    {
+        "ask" => return Ok(None),
+        "specific" => setting(prefs, "emulator_default_device").as_str(),
+        "last-used" => recent,
+        _ => return Err(Error::Invalid),
+    };
     Ok(avds.lines().map(str::trim).find(|v| {
         Some(*v) == desired
             && !v.is_empty()
