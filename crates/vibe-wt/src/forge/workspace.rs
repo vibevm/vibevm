@@ -100,7 +100,12 @@ pub fn refresh(
     let review = if mr {
         lab(&mut client, &branch, &head)?
     } else {
-        hub(&mut client, &branch, &head)?
+        hub(
+            &mut client,
+            &branch,
+            &head,
+            &super::preferences::GitPreferences::host(&env).map_err(|_| E::Invalid)?,
+        )?
     };
     if git(&["rev-parse", "HEAD"])? != head || git(&["symbolic-ref", "--short", "HEAD"])? != branch
     {
@@ -182,7 +187,12 @@ fn lab(c: &mut Client<'_>, branch: &str, head: &str) -> Result<Option<Review>, E
         excerpt,
     }))
 }
-fn hub(c: &mut Client<'_>, branch: &str, local: &str) -> Result<Option<Review>, E> {
+fn hub(
+    c: &mut Client<'_>,
+    branch: &str,
+    local: &str,
+    prefs: &super::preferences::GitPreferences,
+) -> Result<Option<Review>, E> {
     let slug = c.project.slug();
     let root = format!("repos/{slug}");
     let owner = slug.split_once('/').ok_or(E::Invalid)?.0;
@@ -275,6 +285,18 @@ fn hub(c: &mut Client<'_>, branch: &str, local: &str) -> Result<Option<Review>, 
     } else {
         State::Blocked
     };
+    if excerpt.is_empty()
+        && let Some(requested) = p["requested_reviewers"].as_array()
+    {
+        let authors = requested
+            .iter()
+            .filter_map(|v| Some((v["login"].as_str()?, v["type"] == "Bot")))
+            .collect::<Vec<_>>();
+        let reviewers = prefs.reviewers(&authors);
+        if !reviewers.is_empty() {
+            excerpt = format!("Review requested: {}", reviewers.join(", "));
+        }
+    }
     Ok(Some(Review {
         number: n,
         title: text(&p["title"])?,

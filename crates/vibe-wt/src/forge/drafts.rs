@@ -1,7 +1,7 @@
 #![deny(unsafe_code)]
 use std::collections::BTreeMap;
 #[derive(Default, serde::Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct Drafts {
     pub target: String,
     pub model: String,

@@ -1,7 +1,9 @@
+#![deny(unsafe_code)]
 //! Resolution of ordinary (non-family) switch destinations.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-FAMILY");
 use super::*;
 pub(super) fn resolve_or_create_target(
+    env: &WtEnv,
     repo: &RepoContext,
     cwd: &Path,
     cfg: &ResolvedConfig,
@@ -80,6 +82,7 @@ pub(super) fn resolve_or_create_target(
         Some(&resolved_name),
     )?;
 
+    let prefs = crate::forge::preferences::GitPreferences::host(env)?;
     let clobbered_backup = if fs::symlink_metadata(&dest).is_ok() {
         if !opts.clobber {
             return Err(WtError::PathOverlap {
@@ -102,17 +105,23 @@ pub(super) fn resolve_or_create_target(
     } else {
         None
     };
-    let add_args = worktree_add_args(&dest, &resolved_name, base_ref, create_flag)?;
-    let arg_refs: Vec<&str> = add_args.iter().map(String::as_str).collect();
-    let out = repo.git(&repo.git_common_dir, &arg_refs)?;
-    if !out.success {
-        // Deliberately NO destructive `git branch -D` rollback on failed worktree add.
-        return Err(WtError::Git {
-            args: add_args.join(" "),
-            stderr: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
-            code: out.status_code,
-        });
+    // The target has already been selected (and may already include a user prefix).
+    let mut plan = prefs
+        .create(
+            &dest,
+            "",
+            &resolved_name,
+            base_ref.unwrap_or("HEAD"),
+            cfg!(windows),
+        )
+        .map_err(|_| WtError::InvalidBranchName {
+            name: resolved_name.clone(),
+            reason: "invalid worktree branch or base".into(),
+        })?;
+    if !create_flag {
+        plan.argv = worktree_add_args(&dest, &resolved_name, None, false)?;
     }
+    dispatch_add(repo, &plan)?;
 
     Ok(SwitchResolution {
         target_path: canonicalize_with_parents(&dest),
@@ -156,4 +165,49 @@ pub(super) fn attached(r: &RepoContext, path: &Path) -> WtResult<Option<String>>
             code,
         }),
     }
+}
+
+fn dispatch_add(repo: &RepoContext, plan: &crate::forge::preferences::CreatePlan) -> WtResult<()> {
+    static QUEUE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let execute = |args: &[String], timeout| {
+        let refs = args.iter().map(String::as_str).collect::<Vec<_>>();
+        let out = crate::git::run_git_with_timeout(
+            &repo.git_common_dir,
+            &refs,
+            timeout,
+            &[],
+            Some(&repo.audit),
+        )?;
+        if !out.success {
+            return Err(WtError::Git {
+                args: args.join(" "),
+                stderr: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+                code: out.status_code,
+            });
+        }
+        Ok(())
+    };
+    plan.dispatch_checked(
+        |args, t| {
+            let _guard = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+            execute(args, t)
+        },
+        execute,
+        |args| {
+            let dir = repo.git_common_dir.clone();
+            let args = args.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+            let _ = std::thread::Builder::new()
+                .name("ref-maintenance".into())
+                .spawn(move || {
+                    let args = args.iter().map(String::as_str).collect::<Vec<_>>();
+                    let _ = crate::git::run_git_with_timeout(
+                        &dir,
+                        &args,
+                        std::time::Duration::from_secs(60),
+                        &[],
+                        Some(&crate::git::audit::CommandAuditLog::new(&dir)),
+                    );
+                });
+        },
+    )
 }

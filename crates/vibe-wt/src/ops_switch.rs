@@ -1,6 +1,6 @@
 //! Worktree initialization (`vwt init`) and switching/creation (`vwt switch`).
 //!
-//! - `vwt init` hydrates any externally created worktree (Orca setup hooks, raw
+//! - `vwt init` hydrates any externally created worktree (external setup hooks, raw
 //!   `git worktree add`, bare or normal clones), registers the repo in
 //!   [`crate::slots::RepoRegistry`], allocates a deterministic monotonic
 //!   `VWT_SLOT` + `.env.vwt`, hydrates `.worktreeinclude` / `.vwt.toml` entries
@@ -9,10 +9,8 @@
 //!   and `-` (previous worktree via `<common>/vwt/switch-history.json`), branch-first
 //!   then path resolution, overlap-safe `--path`, atomic non-destructive `--clobber`
 //!   (`<path>.bak.<timestamp>`), and direct TTY execution.
-
 #![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
-
 mod child;
 mod in_place;
 pub(crate) mod in_place_tx;
@@ -27,11 +25,9 @@ pub(crate) mod review;
 #[cfg(test)]
 mod uwt_tests;
 pub use review::SwitchRuntime;
-
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
-
-use serde::{Deserialize, Serialize};
 use vibe_reflink::LinkMode;
 
 use crate::config::{CliConfigOverrides, ResolvedConfig};
@@ -383,6 +379,7 @@ pub fn run_switch_observed(
     } else {
         (
             target::resolve_or_create_target(
+                env,
                 &repo,
                 cwd,
                 &cfg,

@@ -1,15 +1,7 @@
 #![deny(unsafe_code)]
 //! Integrated-branch worktree pruning (`vwt prune`) with `--min-age` guard and
 //! orphaned `VWT_SLOT` reclamation.
-
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
-
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
-
-use serde::{Deserialize, Serialize};
-
 use crate::config::{CliConfigOverrides, ResolvedConfig};
 use crate::env::WtEnv;
 use crate::error::{WtError, WtResult};
@@ -22,10 +14,12 @@ use crate::ops_remove::gates::{
 };
 use crate::ops_remove::{OnRemoved, load_approvals};
 use crate::slots::SlotAllocator;
-
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 /// Default minimum worktree age for `vwt prune` (1 day = 86,400 seconds).
 pub const DEFAULT_PRUNE_MIN_AGE_SECS: u64 = 86_400;
-
 /// Options controlling [`run_prune`].
 ///
 /// ```
@@ -48,7 +42,6 @@ pub struct PruneOptions {
     /// Whether stdin/stderr are attached to an interactive TTY.
     pub is_tty: bool,
 }
-
 impl Default for PruneOptions {
     fn default() -> Self {
         Self {
@@ -60,7 +53,6 @@ impl Default for PruneOptions {
         }
     }
 }
-
 /// Per-worktree decision recorded by [`run_prune`].
 ///
 /// ```
@@ -96,7 +88,6 @@ pub struct PruneCandidate {
     /// Reclaimed slot number, if removed.
     pub reclaimed_slot: Option<u32>,
 }
-
 /// Skipped worktree entry recorded by [`run_prune`].
 ///
 /// ```
@@ -124,7 +115,6 @@ pub struct PruneSkipped {
     /// Reason the worktree was retained.
     pub reason: String,
 }
-
 /// Structured summary returned by [`run_prune`].
 ///
 /// ```
@@ -487,8 +477,14 @@ pub(crate) fn prune(
             continue;
         };
         if !vanished
-            && let Some(reason) =
-                life::cleanup_hold(&repo, wt, &effective_target, now_secs, opts.min_age_secs)
+            && let Some(reason) = life::cleanup_hold(
+                env,
+                &repo,
+                wt,
+                &effective_target,
+                now_secs,
+                opts.min_age_secs,
+            )
         {
             report.skipped.push(skipped(reason));
             continue;
@@ -522,7 +518,8 @@ pub(crate) fn prune(
             }
             None
         } else {
-            let rm_opts = life::remove_options(opts, branch);
+            let mut rm_opts = life::remove_options(opts, branch);
+            rm_opts.keep_branch = !integration.commits_reachable();
             let _lease = match crate::lease::acquire_mutation_lease_guard(
                 &repo.git_common_dir,
                 &wt.path,

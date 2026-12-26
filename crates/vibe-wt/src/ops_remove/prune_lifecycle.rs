@@ -216,7 +216,7 @@ pub(super) fn still_eligible(
     };
     let time = lifetime::now_epoch_secs();
     let eval = evaluate(repo, env, wt, target, time)?;
-    Ok(cleanup_hold(repo, wt, target, time, min).is_none()
+    Ok(cleanup_hold(env, repo, wt, target, time, min).is_none()
         && eligible(&eval)
         && (!age_applies(&eval) || worktree_age_secs(repo, &wt.path, b, time) >= min)
         && family::merge_target::omitted(repo, &wt.path, default).is_ok_and(|v| v == target)
@@ -342,6 +342,7 @@ pub(crate) fn auto(cwd: &Path, env: &WtEnv, exclude: &[PathBuf]) -> WtResult<()>
 }
 use std::{fs, time::UNIX_EPOCH};
 pub(super) fn cleanup_hold(
+    env: &WtEnv,
     repo: &RepoContext,
     wt: &WorktreeInfo,
     target: &str,
@@ -365,23 +366,34 @@ pub(super) fn cleanup_hold(
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
             .map_or(time * 1000, |t| t.as_millis() as u64)
     };
+    let Ok(policy) = Policy::for_prune(env, &repo.git_common_dir) else {
+        return Some("cleanup: invalid host policy".into());
+    };
+    let retention = policy.global.inactive
+        || policy.global.unchanged
+        || policy
+            .repositories
+            .values()
+            .any(|v| matches!(v,Override::Custom{rules} if rules.inactive || rules.unchanged));
     let c = super::prune_policy::WorkspaceEvidence {
         id: wt.path.to_string_lossy().into_owned(),
         created_ms,
-        active_ms: 0,
+        active_ms: if retention {
+            time.saturating_sub(worktree_idle_age_secs(&wt.path, time).unwrap_or_default())
+                .saturating_mul(1000)
+        } else {
+            0
+        },
         repo,
         tree: wt,
         target,
         holds: Default::default(),
     };
-    let mut policy = Policy::default();
-    policy.global.merged = true;
-    c.preview(&policy, time * 1000)
-        .0
-        .decision
-        .as_ref()
-        .err()
-        .map(|h| format!("cleanup: {h:?}"))
+    match c.preview(&policy, time * 1000).0.decision {
+        Ok(Action::Delete) => None,
+        Ok(Action::Archive) => Some("cleanup: archive required".into()),
+        Err(h) => Some(format!("cleanup: {h:?}")),
+    }
 }
 pub(super) fn worktree_age_secs(
     repo: &RepoContext,

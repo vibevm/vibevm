@@ -96,6 +96,26 @@ impl Policy {
         Ok(self)
     }
 
+    pub(crate) fn for_prune(env: &crate::WtEnv, repo: &Path) -> Result<Self, Refusal> {
+        let mut table = toml::Table::new();
+        if let Some(root) = &env.vibe_settings {
+            let raw = crate::recipe::storage::read(&root.join("settings.toml"), 4 * 1024 * 1024)
+                .map_err(|_| Refusal::UnsupportedPolicy)?
+                .unwrap_or_default();
+            let doc: toml::Table = toml::from_str(&raw).map_err(|_| Refusal::UnsupportedPolicy)?;
+            if let Some(value) = doc.get("agents").and_then(|a| a.get("cleanup")) {
+                table = value.as_table().ok_or(Refusal::UnsupportedPolicy)?.clone();
+            } else {
+                // An explicit legacy prune still requests integrated branches when no policy exists.
+                table.insert("merged".into(), true.into());
+            }
+        } else {
+            table.insert("merged".into(), true.into());
+        }
+        Self::from_settings(&table, Default::default())?
+            .with_repository(&repo.to_string_lossy(), env)
+    }
+
     /// Apply the host-resolved agents.cleanup section without overriding repository holds.
     pub fn from_settings(
         t: &toml::Table,
@@ -133,10 +153,12 @@ impl Policy {
                 automation: flag("automation_runs")?,
                 workers: flag("orchestration_workers")?,
                 bots: flag("bot_workspaces")?,
-                keep_when: if flag("keep_ignored_files")? {
-                    KeepWhen::AnyLocalFiles
-                } else {
-                    KeepWhen::Uncommitted
+                keep_when: match t.get("keep_ignored_files") {
+                    None | Some(toml::Value::Boolean(false)) => KeepWhen::Uncommitted,
+                    Some(toml::Value::Boolean(true)) => KeepWhen::AnyLocalFiles,
+                    Some(v) if v.as_str() == Some("any-local-files") => KeepWhen::AnyLocalFiles,
+                    Some(v) if v.as_str() == Some("uncommitted") => KeepWhen::Uncommitted,
+                    _ => return Err(Refusal::UnsupportedPolicy),
                 },
                 ..Rules::default()
             },

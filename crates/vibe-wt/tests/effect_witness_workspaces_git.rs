@@ -320,11 +320,37 @@ fn cleanup_unchanged() {
 // effect-witness: SET-CLEANUP-KEEP-IGNORED-FILES
 fn cleanup_keep_ignored_files() {
     let f = |v| {
-        cleanup(&format!("merged=true\nkeep_ignored_files={v}"), |c| {
+        cleanup(&format!("merged=true\nkeep_ignored_files='{v}'"), |c| {
             c.members[0].merged = true;
             c.members[0].holds.insert(Hold::LocalFiles);
         })
     };
-    assert_eq!(f(false), Ok(Action::Delete));
-    assert_eq!(f(true), Err(Hold::LocalFiles));
+    assert_eq!(f("uncommitted"), Ok(Action::Delete));
+    assert_eq!(f("any-local-files"), Err(Hold::LocalFiles));
+}
+
+#[test]
+fn structured_git_preferences_keep_unrelated_values() {
+    for key in ["branch_prefix", "custom_prefix"] {
+        let prefs = git(&format!(
+            "branch_prefix_strategy='custom-prefix'\n{key}='team'\nsource_control_group_order='staged-first'\nai_action_recipes={{unknown=true}}\npr_bot_author_overrides=['  ci  ']"
+        ));
+        assert_eq!(prefs.branch_prefix("", false).unwrap(), "team");
+        assert_eq!(prefs.changes(&["a"], &["b"])[0], "staged");
+        assert_eq!(
+            prefs.reviewers(&[
+                (" CI", false),
+                ("Someone[Bot]", false),
+                (" CodeRabbitAI", false),
+                (" human ", false),
+                (&"x".repeat(256), false)
+            ]),
+            ["human"]
+        );
+    }
+    assert!(
+        git("custom_prefix='bad..ref'")
+            .branch_prefix("", false)
+            .is_err()
+    );
 }

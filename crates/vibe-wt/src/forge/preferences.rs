@@ -12,7 +12,11 @@ use std::{path::Path, time::Duration};
 #[serde(default)]
 pub struct GitPreferences {
     branch_prefix_strategy: String,
-    #[serde(rename = "branch-prefix")]
+    #[serde(
+        rename = "branch_prefix",
+        alias = "custom_prefix",
+        alias = "branch-prefix"
+    )]
     prefix: Option<String>,
     auto_rename_branch_from_work: bool,
     compare_against_upstream: bool,
@@ -25,11 +29,32 @@ pub struct GitPreferences {
     pr_auto_refresh: String,
     pr_bot_author_overrides: Vec<String>,
     source_control_view_mode: String,
-    source_control_group_order: Vec<String>,
+    #[serde(alias = "group_order")]
+    source_control_group_order: GroupOrder,
     github_cli_timeout: Option<u64>,
     worktree_create_timeout: Option<u64>,
     bypass_concurrency_queue: bool,
     skip_background_ref_pack: bool,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum GroupOrder {
+    Scalar(String),
+    Legacy(Vec<String>),
+}
+impl Default for GroupOrder {
+    fn default() -> Self {
+        Self::Scalar("changes-first".into())
+    }
+}
+impl GroupOrder {
+    fn first(&self) -> Option<&String> {
+        match self {
+            Self::Scalar(v) => Some(v),
+            Self::Legacy(v) => v.first(),
+        }
+    }
 }
 
 pub struct CreatePlan {
@@ -46,6 +71,14 @@ impl CreatePlan {
         immediate: impl FnOnce(&[String], Duration) -> Result<T, ForgeError>,
         background: impl FnOnce(&[&str]),
     ) -> Result<T, ForgeError> {
+        self.dispatch_checked(enqueue, immediate, background)
+    }
+    pub(crate) fn dispatch_checked<T, E>(
+        &self,
+        enqueue: impl FnOnce(&[String], Duration) -> Result<T, E>,
+        immediate: impl FnOnce(&[String], Duration) -> Result<T, E>,
+        background: impl FnOnce(&[&str]),
+    ) -> Result<T, E> {
         let result = if self.queued {
             enqueue(&self.argv, self.timeout)
         } else {
@@ -71,6 +104,41 @@ pub enum Destination {
     Stay,
 }
 impl GitPreferences {
+    pub(crate) fn host(env: &crate::WtEnv) -> crate::WtResult<Self> {
+        let settings = crate::repo_settings::Settings::load(env)?;
+        let mut table = toml::Table::new();
+        for k in [
+            "worktree_create_timeout",
+            "bypass_concurrency_queue",
+            "skip_background_ref_pack",
+            "pr_bot_author_overrides",
+        ] {
+            if let Some(value) = settings.get("git", k) {
+                table.insert(k.into(), value.clone());
+            }
+        }
+        let mut prefs: Self = table
+            .try_into()
+            .map_err(|_| crate::recipe::invalid("invalid host git settings"))?;
+        for key in [
+            "VIBE_WORKTREE_CREATE_TIMEOUT_MS",
+            "VIBE_WORKTREE_CREATE_TIMEOUT",
+        ] {
+            if let Ok(value) = std::env::var(key) {
+                prefs.worktree_create_timeout = Some(
+                    value
+                        .parse()
+                        .map_err(|_| crate::recipe::invalid("invalid worktree timeout"))?,
+                );
+                break;
+            }
+        }
+        prefs.bypass_concurrency_queue |=
+            std::env::var("VIBE_BYPASS_CONCURRENCY_QUEUE").as_deref() == Ok("1");
+        prefs.skip_background_ref_pack |=
+            std::env::var("VIBE_SKIP_BACKGROUND_REF_PACK").as_deref() == Ok("1");
+        Ok(prefs)
+    }
     /// Editable suggestion; explicit user input always wins.
     pub fn branch_prefix(&self, username: &str, windows: bool) -> Result<String, ForgeError> {
         let raw = match self.branch_prefix_strategy.as_str() {
@@ -87,6 +155,9 @@ impl GitPreferences {
             .map(|s| s.split_whitespace().collect::<Vec<_>>().join("-"))
             .collect::<Vec<_>>()
             .join("/");
+        if self.branch_prefix_strategy == "custom-prefix" && prefix.is_empty() {
+            return Err(ForgeError::Invalid);
+        }
         if !prefix.is_empty()
             && (crate::git::validate_branch_name(&prefix).is_err()
                 || prefix.split('/').any(|s| {
@@ -226,14 +297,39 @@ impl GitPreferences {
         }
     }
     pub fn reviewers<'a>(&self, authors: &[(&'a str, bool)]) -> Vec<&'a str> {
+        let overrides = self
+            .pr_bot_author_overrides
+            .iter()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty() && s.chars().count() <= 255)
+            .take(500)
+            .map(str::to_ascii_lowercase)
+            .collect::<std::collections::HashSet<_>>();
         authors
             .iter()
-            .filter_map(|&(name, bot)| {
-                (!bot
-                    && !self
-                        .pr_bot_author_overrides
-                        .iter()
-                        .any(|a| a.eq_ignore_ascii_case(name)))
+            .filter_map(|&(login, bot)| {
+                let name = login.trim();
+                if bot || name.is_empty() || name.chars().count() > 255 {
+                    return None;
+                }
+                let key = name.to_ascii_lowercase();
+                (!key.ends_with("[bot]")
+                    && !matches!(
+                        key.as_str(),
+                        "coderabbitai"
+                            | "coderabbit"
+                            | "copilot-pull-request-reviewer"
+                            | "github-copilot"
+                            | "cursor[bot]"
+                            | "greptile-apps"
+                            | "dependabot"
+                            | "renovate"
+                            | "github-actions"
+                            | "sourcery-ai"
+                            | "codecov"
+                            | "reviewdog"
+                    )
+                    && !overrides.contains(&key))
                 .then_some(name)
             })
             .collect()
