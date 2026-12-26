@@ -231,9 +231,12 @@ impl Peer {
         }
         if let Some(script) = effects.script {
             if matches!(script.as_str(), "show-options" | "show-options -H")
-                || ["-g", "-gu", "-s", "-su", "-w", "-wu", "-p", "-pu"]
-                    .iter()
-                    .any(|flag| script.starts_with(&format!("set-option {flag} ")))
+                || [
+                    "-g", "-gu", "-s", "-su", "-w", "-wu", "-p", "-pu", "-gw", "-gp", "-gwu",
+                    "-gpu",
+                ]
+                .iter()
+                .any(|flag| script.starts_with(&format!("set-option {flag} ")))
             {
                 if script == "show-options -H" {
                     self.mail()?.lock().unwrap().metadata = true;
@@ -250,7 +253,7 @@ impl Peer {
                     // Runtime-only names are enumerated only at their own scope.
                     // Append scoped results last so inherited rows yield to overrides.
                     let mut text = self.client.execute("show-options -H")?;
-                    for query in ["show-options -Hw", "show-options -Hp"] {
+                    for query in ["show-options -Hw", "show-options -Hp", "show-options -Hs"] {
                         if let Ok(rows) = self.client.execute(query) {
                             text.push('\n');
                             text.push_str(&rows);

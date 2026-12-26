@@ -182,7 +182,7 @@ impl Views {
         let query = e.filter.to_lowercase();
         entries.retain(|(k, _)| {
             if LOCAL.contains(k) {
-                label(k).contains(&query)
+                matches!(query.as_str(), "-s" | "server" | "сервер") || label(k).contains(&query)
             } else {
                 catalog::matches(k, &query, d.lang)
             }
@@ -211,7 +211,11 @@ impl Views {
                         }
                         return;
                     }
-                    let flag = catalog::scope(key);
+                    let flag = match catalog::scope(key) {
+                        "-w" => "-gw",
+                        "-p" => "-gp",
+                        flag => flag,
+                    };
                     let script =
                         format!("set-option {flag} {key} '{}'", value.replace('\'', "'\\''"));
                     if !vibe_mux::bus::parser::parse(&script).is_ok_and(|inv| {
@@ -234,7 +238,11 @@ impl Views {
                     return;
                 }
                 (Some(K::Delete), None) => {
-                    out.script = Some(format!("set-option {}u {key}", catalog::scope(key)))
+                    out.script = Some(match catalog::scope(key) {
+                        "-w" => format!("set-option -wu {key}; set-option -gwu {key}"),
+                        "-p" => format!("set-option -pu {key}; set-option -gpu {key}"),
+                        flag => format!("set-option {flag}u {key}"),
+                    })
                 }
                 (Some(K::Down), None) => e.index = (e.index + 1) % entries.len(),
                 (Some(K::Up), None) => e.index = (e.index + entries.len() - 1) % entries.len(),
@@ -368,6 +376,169 @@ fn source(conf: &str, key: &str, value: &str) -> Option<String> {
     origin
 }
 
+#[cfg(test)]
+mod live {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+    use vibe_mux::server::{Client, ClientHost, ClientHostFactory, Effects, Server, Surfaces};
+
+    #[derive(Clone, Default)]
+    struct Capture(Arc<Mutex<Option<Arc<ModelSnapshot>>>>);
+    impl ClientHostFactory for Capture {
+        fn create(&mut self, _: ClientId) -> Box<dyn ClientHost> {
+            Box::new(self.clone())
+        }
+    }
+    impl ClientHost for Capture {
+        fn render(&mut self, model: Arc<ModelSnapshot>, _: Surfaces) -> Effects {
+            *self.0.lock().unwrap() = Some(model);
+            Default::default()
+        }
+    }
+    fn display() -> Display {
+        Display {
+            width: 120,
+            height: 64,
+            lang: UiLang::En,
+            tier: vibe_tui_kit::UiTier::T3,
+        }
+    }
+    fn script(key: &str, value: Option<&str>) -> String {
+        let d = display();
+        let mut v = Views::default();
+        v.load_path(d, None);
+        let mut b = Buffer::empty(Rect::new(0, 0, d.width, d.height));
+        let mut out = Pending::default();
+        let mut press = |code| v.option_page(d, Some(code), &mut b, &mut out);
+        for c in format!("/{key}").chars() {
+            press(K::Char(c));
+        }
+        if let Some(value) = value {
+            press(K::Enter);
+            for _ in 0..16 {
+                press(K::Backspace);
+            }
+            for c in value.chars() {
+                press(K::Char(c));
+            }
+            press(K::Enter);
+        } else {
+            press(K::Delete);
+        }
+        out.script.unwrap()
+    }
+    #[test]
+    fn server_filter_includes_local_rows() {
+        let d = display();
+        for query in ["-s", "server", "сервер"] {
+            let mut v = Views::default();
+            v.load_path(d, None);
+            let mut b = Buffer::empty(Rect::new(0, 0, d.width, d.height));
+            for c in format!("/{query}").chars() {
+                v.option_page(d, Some(K::Char(c)), &mut b, &mut Pending::default());
+            }
+            let text: String = b.content.iter().map(|c| c.symbol()).collect();
+            for key in LOCAL {
+                assert!(
+                    text.contains(&format!("-s {}", label(key))),
+                    "{query}: {key}"
+                );
+            }
+        }
+    }
+    #[test]
+    fn editor_updates_live_session_and_survives_restart_and_reset() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("vibemux.conf");
+        let cases = [
+            ("mode-keys", "vi", "emacs", "-w"),
+            ("switch-mode-match-style", "bold", "reverse", "-w"),
+            ("pane-border-status", "bottom", "off", "-w"),
+            ("allow-passthrough", "all", "off", "-p"),
+        ];
+        for stage in 0..3 {
+            let capture = Capture::default();
+            let server = Server::start_with_config(
+                &tmp.path().join(format!("ipc{stage}")),
+                vec![],
+                Box::new(capture.clone()),
+                Some(path.clone()),
+            )
+            .unwrap();
+            let mut ctl = Client::connect(&server.endpoint).unwrap();
+            ctl.execute("new-session -s desk").unwrap();
+            let (mut client, _) = Client::attach(
+                &server.endpoint,
+                SessionId(0),
+                ClientCapabilities {
+                    size: TermSize::cells(120, 36),
+                    read_only: false,
+                    ignore_size: false,
+                    tier_t3: true,
+                    is_ui_client: true,
+                    label: String::new(),
+                },
+            )
+            .unwrap();
+            let check = |client: &mut Client, key: &str, expected: &str| {
+                client.input(b"\x02r").unwrap();
+                let model = capture.0.lock().unwrap().clone();
+                let session = model.as_ref().unwrap().sessions.values().next().unwrap();
+                assert_eq!(session.options.value(key), expected, "{stage}: {key}");
+                assert_eq!(
+                    client
+                        .execute(&format!("show-options -v {key}"))
+                        .unwrap()
+                        .trim(),
+                    expected
+                );
+            };
+            if stage == 0 {
+                client.execute(&script("buffer-limit", Some("77"))).unwrap();
+                assert!(
+                    ctl.execute("show-options -Hs")
+                        .unwrap()
+                        .contains("-s\tdefault\tbuffer-limit 77\n")
+                );
+                assert!(client.execute("show-options -g buffer-limit").is_err());
+                client.execute(&script("buffer-limit", None)).unwrap();
+                assert!(
+                    !ctl.execute("show-options -Hs")
+                        .unwrap()
+                        .contains("buffer-limit ")
+                );
+            }
+            for (key, value, default, scope) in cases {
+                if stage == 0 {
+                    client.execute(&script(key, Some(value))).unwrap();
+                }
+                let reset = if key == "pane-border-status" {
+                    "top"
+                } else {
+                    default
+                };
+                check(&mut client, key, if stage == 2 { reset } else { value });
+                if stage == 1 {
+                    client
+                        .execute(&format!(
+                            "set-option -g {key} {value}; set-option {scope} {key} {value}"
+                        ))
+                        .unwrap();
+                    client.execute(&script(key, None)).unwrap();
+                    check(&mut client, key, reset);
+                    assert_eq!(
+                        client
+                            .execute(&format!("show-options -gv {key}"))
+                            .unwrap()
+                            .trim(),
+                        default
+                    );
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn localized_live_filter_and_scoped_reset() {
     for (lang, query, key, flag) in [
@@ -392,6 +563,10 @@ fn localized_live_filter_and_scoped_reset() {
         let row = (0..d.width).map(|x| b[(x, 1)].symbol()).collect::<String>();
         assert!(row.starts_with(&format!("{flag} {key}")), "{row}");
         v.option_page(d, Some(K::Delete), &mut b, &mut out);
-        assert_eq!(out.script, Some(format!("set-option {flag}u {key}")));
+        let mut expected = format!("set-option {flag}u {key}");
+        if matches!(flag, "-p" | "-w") {
+            expected.push_str(&format!("; set-option -g{}u {key}", &flag[1..]));
+        }
+        assert_eq!(out.script, Some(expected));
     }
 }

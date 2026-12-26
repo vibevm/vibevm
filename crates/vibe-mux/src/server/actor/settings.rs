@@ -81,7 +81,7 @@ impl Actor {
         }
         let window = config::window(k) || c.has('w');
         let shared_mouse = k == "mouse" && self.factory.shared_mouse();
-        let target = if shared_mouse || config::server(k) || c.has('g') {
+        let target = if shared_mouse || c.has('s') || config::server(k) || c.has('g') {
             None
         } else {
             Some(self.resolve(
@@ -96,15 +96,26 @@ impl Actor {
                 },
             )?)
         };
-        let scope = target.map_or_else(String::new, |Target(s, w, p)| {
-            if c.has('p') {
-                p.to_string()
-            } else if window {
-                w.to_string()
-            } else {
-                s.to_string()
-            }
-        });
+        // Registered server keys share the persisted global namespace. Runtime-only
+        // server keys must not collide with global session or window overrides.
+        let scope = target.map_or_else(
+            || {
+                if c.has('s') && config::default_value(k).is_none() {
+                    "-s".into()
+                } else {
+                    String::new()
+                }
+            },
+            |Target(s, w, p)| {
+                if c.has('p') {
+                    p.to_string()
+                } else if window {
+                    w.to_string()
+                } else {
+                    s.to_string()
+                }
+            },
+        );
         let defaults = [("prefix", "C-b")];
         if c.spec.name == "show-options" {
             let mut values = BTreeMap::new();
@@ -143,6 +154,16 @@ impl Actor {
                 }
             }
             for (n, v) in values {
+                if c.has('s')
+                    && !config::server(&n)
+                    && !self
+                        .cli
+                        .options
+                        .get("-s")
+                        .is_some_and(|o| o.contains_key(&n))
+                {
+                    continue;
+                }
                 if key.is_none() || k == n {
                     // Optional tab-separated provenance; ordinary tmux output is unchanged.
                     if c.has('H') {
@@ -162,7 +183,7 @@ impl Actor {
                             .unwrap_or_default();
                         let flag = if origin.starts_with('%') {
                             "-p"
-                        } else if config::server(&n) {
+                        } else if c.has('s') || config::server(&n) {
                             "-s"
                         } else if config::window(&n) {
                             "-w"
@@ -235,6 +256,9 @@ impl Actor {
         } else {
             let v = val.ok_or("value")?;
             local.insert(k.into(), v.clone());
+        }
+        if scope == "-s" {
+            return Ok(text);
         }
         if k == "set-clipboard" {
             self.runtime.writes.clear();
