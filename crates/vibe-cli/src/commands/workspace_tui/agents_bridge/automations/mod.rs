@@ -9,7 +9,11 @@ use crate::commands::tree::tui::{
 };
 use ratatui_core::{style::Style, text::Line};
 use vibe_agents::automations::{Caller, Cause, Lane, Rule, preferences::Defaults};
+mod local;
 mod render;
+use local::*;
+#[cfg(test)]
+mod tests;
 pub(super) use render::draw;
 #[cfg(test)]
 pub(in super::super) mod frames;
@@ -48,61 +52,69 @@ pub(super) struct StateView {
 }
 impl StateView {
     pub(super) fn load(&mut self, root: &std::path::Path, l: UiLang) {
-        let dir = root.join(".vibe/agents/automations");
         let mut rows = Vec::new();
-        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-            let path = entry.path();
-            if path.extension().is_none_or(|x| x != "md")
-                || !entry.file_type().is_ok_and(|t| t.is_file())
-            {
+        for (dir, user) in directories(root) {
+            if !inside(root, &dir) {
                 continue;
             }
-            let Ok(source) = std::fs::read_to_string(&path) else {
-                continue;
-            };
-            let Ok(rule) = Rule::parse(&source) else {
-                self.notice = l.tr("Invalid rule", "Ошибка правила").into();
-                continue;
-            };
-            let m = rule.meta();
-            let when = m.schedule.clone().unwrap_or_else(|| m.on.join(", "));
-            let next = rule
-                .schedule()
-                .and_then(|s| s.next(chrono::Utc::now().timestamp()))
-                .and_then(|s| chrono::DateTime::from_timestamp(s, 0))
-                .map_or_else(
-                    || l.tr("on event", "по событию").into(),
-                    |d| d.format("%H:%M UTC").to_string(),
-                );
-            let mut row = Row {
-                name: m.name.clone(),
-                agent: m.agent.clone(),
-                prompt: rule.prompt().lines().next().unwrap_or_default().into(),
-                when: when.clone(),
-                next,
-                last: "—".into(),
-                disabled: !m.enabled,
-                mark: if m.schedule.is_some() { "◷" } else { "◆" }.into(),
-                details: vec![
-                    when,
-                    rule.prompt().lines().next().unwrap_or_default().into(),
-                    root.display().to_string(),
-                    m.results_to.clone().unwrap_or_default(),
-                    format!("{} min", m.grace_minutes),
-                ],
-                path,
-                source,
-                ..Default::default()
-            };
-            if let Some(old) = self
-                .rows
-                .iter_mut()
-                .find(|r| r.path == row.path && r.source == row.source)
-            {
-                row.lane = std::mem::take(&mut old.lane);
-                row.disabled = old.disabled;
+            for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                let path = entry.path();
+                if path.extension().is_none_or(|x| x != "md")
+                    || !entry.file_type().is_ok_and(|t| t.is_file())
+                {
+                    continue;
+                }
+                let Ok(source) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                let Ok(rule) = Rule::parse(&source) else {
+                    self.notice = l.tr("Invalid rule", "Ошибка правила").into();
+                    continue;
+                };
+                let m = rule.meta();
+                let when = m.schedule.clone().unwrap_or_else(|| m.on.join(", "));
+                let next = rule
+                    .schedule()
+                    .and_then(|s| s.next(chrono::Utc::now().timestamp()))
+                    .and_then(|s| chrono::DateTime::from_timestamp(s, 0))
+                    .map_or_else(
+                        || l.tr("on event", "по событию").into(),
+                        |d| d.format("%H:%M UTC").to_string(),
+                    );
+                let mut row = Row {
+                    name: if user {
+                        format!("{} · {}", m.name, l.tr("user", "личное"))
+                    } else {
+                        m.name.clone()
+                    },
+                    agent: m.agent.clone(),
+                    prompt: rule.prompt().lines().next().unwrap_or_default().into(),
+                    when: when.clone(),
+                    next,
+                    last: "—".into(),
+                    disabled: !m.enabled,
+                    mark: if m.schedule.is_some() { "◷" } else { "◆" }.into(),
+                    details: vec![
+                        when,
+                        rule.prompt().lines().next().unwrap_or_default().into(),
+                        root.display().to_string(),
+                        m.results_to.clone().unwrap_or_default(),
+                        format!("{} min", m.grace_minutes),
+                    ],
+                    path,
+                    source,
+                    ..Default::default()
+                };
+                if let Some(old) = self
+                    .rows
+                    .iter_mut()
+                    .find(|r| r.path == row.path && r.source == row.source)
+                {
+                    row.lane = std::mem::take(&mut old.lane);
+                    row.disabled = old.disabled;
+                }
+                rows.push(row)
             }
-            rows.push(row)
         }
         rows.sort_by(|a, b| a.name.cmp(&b.name));
         self.rows = rows;
@@ -133,7 +145,7 @@ pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEv
                 name.push(c)
             }
             K::Enter if !name.is_empty() => {
-                let Ok(source) = Defaults::load().draft(
+                let Ok(source) = defaults(&app.root).draft(
                     Caller::Owner,
                     &name,
                     l.tr("Describe the task", "Опишите задачу"),
@@ -169,7 +181,7 @@ pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEv
         v.review = false;
         if stage.paused.is_none() && k.code == K::Char('1') && v.reviewed.replace(false) {
             let r = v.rows.get_mut(v.cursor)?;
-            match manual(r, l) {
+            match manual(r, l, &app.root) {
                 Ok(args) => {
                     app.roster.tab = Tab::Other;
                     if let Err(e) = app.new_hosted(args, false) {
@@ -187,7 +199,7 @@ pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEv
             && let Some(r) = v.rows.get(v.cursor)
         {
             if inside(&app.root, &r.path)
-                && Defaults::load().delete(Caller::Owner, &r.path, &r.source, true) == Ok(true)
+                && defaults(&app.root).delete(Caller::Owner, &r.path, &r.source, true) == Ok(true)
             {
                 v.rows.remove(v.cursor);
                 v.cursor = v.cursor.saturating_sub(1)
@@ -210,7 +222,7 @@ pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEv
             stage.action("resume", None);
             app.roster.tab = Tab::Other;
         }
-        K::Char('n' | 'N' | 'т' | 'Т') => v.creating = Some(Defaults::load().initial_name()),
+        K::Char('n' | 'N' | 'т' | 'Т') => v.creating = Some(defaults(&app.root).initial_name()),
         code => {
             let r = v.rows.get_mut(v.cursor)?;
             match code {
@@ -220,7 +232,7 @@ pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEv
                         v.notice = changed(l).into();
                         return Some(Control::Changed);
                     }
-                    match Defaults::load().delete(Caller::Owner, &r.path, &r.source, false) {
+                    match defaults(&app.root).delete(Caller::Owner, &r.path, &r.source, false) {
                         Ok(true) => {
                             v.rows.remove(v.cursor);
                             v.cursor = v.cursor.saturating_sub(1);
@@ -322,52 +334,11 @@ pub(in super::super) fn footer(
     )
 }
 
-fn manual(row: &mut Row, l: UiLang) -> Result<Vec<String>, &'static str> {
-    if std::fs::read_to_string(&row.path).ok().as_ref() != Some(&row.source) {
-        return Err(changed(l));
-    }
-    let rule = Rule::parse(&row.source)?;
-    rule.local_launch()?;
-    let provider = Tier1Agent::from_app(&rule.meta().agent).ok_or("Unknown agent")?;
-    let trust = rule.trust(Caller::Owner)?;
-    let mut args = Vec::new();
-    row.lane.enqueue(Caller::Owner, Cause::Manual)?;
-    row.lane.dispatch(
-        &rule,
-        &trust,
-        true,
-        |_, _| Err("Precheck requires host executor"),
-        |_, _, rule, gate| {
-            gate.accept()?;
-            args = vec![
-                "agents".into(),
-                "new".into(),
-                "--agent".into(),
-                provider.slug().into(),
-                "--permission-mode".into(),
-                "ask".into(),
-                "--from".into(),
-                "current".into(),
-                "--prompt".into(),
-                format!("{}\n{}", rule.origin(l == UiLang::Ru), rule.prompt()),
-            ];
-            Ok(())
-        },
-    )?;
-    Ok(args)
-}
-
 fn changed(l: UiLang) -> &'static str {
     l.tr(
         "Text changed since last trust",
         "Текст изменился с последнего доверия",
     )
-}
-fn inside(root: &std::path::Path, path: &std::path::Path) -> bool {
-    root.canonicalize().is_ok_and(|base| {
-        path.canonicalize()
-            .is_ok_and(|p| p.starts_with(base.join(".vibe/agents/automations")))
-    })
 }
 fn edit(app: &mut WorkspaceApp, path: PathBuf) {
     if !inside(&app.root, &path) || !path.symlink_metadata().is_ok_and(|m| m.is_file()) {

@@ -264,7 +264,7 @@ fn rule_editor_trust_and_global_pause() -> anyhow::Result<()> {
     press(&mut app, K::Esc);
     std::fs::write(&file, "changed")?;
     assert_eq!(
-        manual(&mut app.roster.automation.rows[0], UiLang::Ru).unwrap_err(),
+        manual(&mut app.roster.automation.rows[0], UiLang::Ru, dir.path()).unwrap_err(),
         "Текст изменился с последнего доверия"
     );
     press(&mut app, K::F(4));

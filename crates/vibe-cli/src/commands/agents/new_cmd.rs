@@ -207,8 +207,11 @@ impl Repo {
         Err(anyhow!("no vacant branch in 100 attempts"))
     }
 }
+mod automation;
 #[derive(Debug, clap::Args)]
 pub struct Options {
+    #[command(flatten)]
+    automation: automation::Automation,
     #[arg(long)]
     pub agent: String,
     /// current, branch:NAME, base ref, pr:NUMBER, or task:ID.
@@ -389,7 +392,7 @@ pub(super) fn start(options: Options, json_mode: bool, root: Option<&Path>) -> R
         .map(Path::to_path_buf)
         .unwrap_or(std::env::current_dir()?);
     let source = Source::parse(options.from.as_deref(), options.branch.as_deref());
-    let r = Request {
+    let mut r = Request {
         source,
         branch: options.branch,
         preferences: Preferences {
@@ -411,6 +414,7 @@ pub(super) fn start(options: Options, json_mode: bool, root: Option<&Path>) -> R
         r.branch.as_deref().is_none_or(source::safe_ref),
         "invalid branch"
     );
+    let reuse = options.automation.apply(root, a, &mut r)?;
     let search = Search::local();
     let exec = LocalProcessExecutor;
     let check = search.check(&exec, &cwd, a);
@@ -493,6 +497,7 @@ pub(super) fn start(options: Options, json_mode: bool, root: Option<&Path>) -> R
         json!({"provider":a.slug(),"cwd":target,"args":spec.args,"env":env,"prompt":prompt,"consented":decision==Some(true) || installed,"installed":installed,"client":root.map(|_|"stage")}),
     )?;
     ensure!(row["id"].is_string(), "{}", row["message"]);
+    automation::remember(reuse, &row);
     Ok(row)
 }
 #[cfg(unix)]

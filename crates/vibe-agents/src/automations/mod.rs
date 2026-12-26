@@ -69,7 +69,11 @@ pub(crate) fn atomic(path: &Path, text: &str, create: bool) -> io::Result<()> {
 pub struct RuleMeta {
     pub name: String,
     pub agent: String,
-    #[serde(default)]
+    #[serde(
+        default,
+        alias = "extra_args",
+        deserialize_with = "preferences::arguments"
+    )]
     pub args: Vec<String>,
     pub target: Option<String>,
     pub tracker: Option<String>,
@@ -183,10 +187,9 @@ impl Rule {
             .map_err(|_| "invalid front matter")?;
         if !safe_name(&meta.name)
             || !safe_name(&meta.agent)
-            || meta
-                .workspace
-                .as_deref()
-                .is_some_and(|s| !matches!(s, "existing" | "new" | "reuse"))
+            || meta.workspace.as_deref().is_some_and(|s| {
+                !matches!(s, "existing" | "new" | "reuse" | "worktree" | "current")
+            })
             || meta
                 .setup
                 .as_deref()

@@ -24,7 +24,9 @@ pub struct Defaults {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Agent {
+    #[serde(alias = "agent_id")]
     agent: String,
+    #[serde(alias = "extra_args", deserialize_with = "arguments")]
     args: Vec<String>,
 }
 #[derive(Deserialize)]
@@ -36,18 +38,63 @@ enum Trigger {
         event: String,
     },
 }
+// Tokenize quoted arguments only; never perform expansion or invoke a shell.
+pub(super) fn arguments<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Input {
+        Tokens(Vec<String>),
+        Text(String),
+    }
+    let input = Input::deserialize(d)?;
+    let text = match input {
+        Input::Tokens(v) => return Ok(v),
+        Input::Text(s) => s,
+    };
+    let mut args = Vec::new();
+    let mut token = String::new();
+    let mut quote = None;
+    let mut started = false;
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if quote != Some('\'') => token.push(
+                chars
+                    .next()
+                    .ok_or_else(|| serde::de::Error::custom("unfinished escape"))?,
+            ),
+            c if quote == Some(c) => quote = None,
+            '\'' | '"' if quote.is_none() => quote = Some(c),
+            c if quote.is_none() && c.is_whitespace() => {
+                if started {
+                    args.push(std::mem::take(&mut token));
+                    started = false;
+                }
+                continue;
+            }
+            _ => token.push(c),
+        }
+        started = true;
+    }
+    if quote.is_some() {
+        return Err(serde::de::Error::custom("unfinished quote"));
+    }
+    if started {
+        args.push(token);
+    }
+    Ok(args)
+}
 impl Defaults {
     pub fn load() -> Self {
-        let agents = global_agents().unwrap_or_default();
-        let automation = agents.get("automations");
-        Self {
-            event_triggers: automation
-                .and_then(|t| t.get("event_triggers")?.clone().try_into().ok()),
-            skip_delete_confirm: automation
-                .and_then(|t| t.get("skip_delete_confirm")?.as_bool())
-                .unwrap_or(false),
-            ..Self::default()
-        }
+        Self::resolved(&global_agents().unwrap_or_default()).unwrap_or_default()
+    }
+    pub fn resolved(agents: &toml::Table) -> Checked<Self> {
+        let Some(t) = agents.get("automations") else {
+            return Ok(Self::default());
+        };
+        t.clone()
+            .try_into()
+            .map_err(|_| "invalid automation defaults")
     }
     pub fn initial_name(&self) -> String {
         self.name
@@ -141,20 +188,36 @@ impl Defaults {
         Ok(text)
     }
 }
+#[test]
+fn local_options_do_not_authorize_remote_targets() {
+    let source = "+++\nname='build'\nagent='codex'\non=['pr.opened']\nextra_args=['--model','demo']\nreuse_session=true\nworkspace_mode={mode='worktree'}\nrun_target={host_id='local'}\n+++\nCompile";
+    let local = Rule::parse(source).unwrap();
+    assert_eq!(local.meta().args, ["--model", "demo"]);
+    assert!(local.meta().reuse_session);
+    assert!(local.local_launch().is_ok());
+    let remote = Rule::parse(&source.replace("'local'", "'ssh'")).unwrap();
+    assert!(remote.local_launch().is_err());
+    assert!(!remote.trusted(&local.trust(Caller::Owner).unwrap()));
+}
 impl Rule {
-    /// A local new-agent launch cannot honor remote routing, setup or session reuse.
-    /// Refuse rather than silently dropping any of these decisions or forwarding raw flags.
     pub fn local_launch(&self) -> Checked<()> {
         let m = self.meta();
-        if self.details.contains_key("target")
-            || m.bot.is_some()
+        if self.details.get("target").is_some_and(|t| {
+            t.iter().any(|(k, v)| {
+                !matches!(k.as_str(), "host" | "host_id") || v.as_str() != Some("local")
+            })
+        }) || m.bot.is_some()
             || m.results_to.is_some()
-            || m.target.as_deref().is_some_and(|s| s != "current")
+            || m.target
+                .as_deref()
+                .is_some_and(|s| !matches!(s, "current" | "local"))
         {
             return Err("Target requires owner host dispatch");
         }
-        if self.details.get("workspace").is_some_and(|v| v.len() > 1)
-            || m.workspace.as_deref().is_some_and(|s| s != "existing")
+        if self.details.get("workspace").is_some_and(|t| {
+            t.keys()
+                .any(|k| !matches!(k.as_str(), "mode" | "base_branch"))
+        }) || m.workspace.as_deref() == Some("reuse")
         {
             return Err("Workspace requires owner host dispatch");
         }
@@ -163,12 +226,6 @@ impl Rule {
             .is_some_and(|s| !matches!(s, "skip" | "inherit"))
         {
             return Err("Setup requires owner host dispatch");
-        }
-        if m.reuse_session {
-            return Err("Reuse requires owner host dispatch");
-        }
-        if !m.args.is_empty() {
-            return Err("Arguments require owner host dispatch");
         }
         Ok(())
     }
