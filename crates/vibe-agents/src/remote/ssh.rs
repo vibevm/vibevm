@@ -1,9 +1,11 @@
 #![deny(unsafe_code)]
 use super::{Caller, Refusal};
+mod record;
 use crate::{
     HostId,
     launch_seam::{EnvPolicy, LaunchSpec, PromptChannel, StdioMode},
 };
+pub use record::HostRecord;
 use std::{collections::BTreeMap, path::PathBuf};
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Platform {
@@ -77,6 +79,9 @@ fn identity(
     }
     let (host, inline) = match host.rsplit_once(':') {
         Some((h, p)) if !h.contains(':') || h.ends_with(']') => {
+            if !p.bytes().all(|c| c.is_ascii_digit()) {
+                return Err(Refusal::Invalid);
+            }
             (h, Some(p.parse::<u16>().map_err(|_| Refusal::Invalid)?))
         }
         _ => (host, None),
@@ -211,6 +216,9 @@ impl Client {
         let ssh = &prefs["ssh"];
         let setting = |key: &str| ssh[key].as_str().filter(|v| !v.is_empty());
         let t = self.targets.get(id).ok_or(Refusal::Invalid)?;
+        let saved = HostRecord::load(&self.state, id)?;
+        let saved_target = saved.as_ref().map(HostRecord::target);
+        let t = saved_target.as_ref().unwrap_or(t);
         if !endpoint(
             t.destination
                 .strip_prefix("ssh://")
@@ -221,11 +229,16 @@ impl Client {
             return Err(Refusal::Invalid);
         }
         let jump = t.jump.as_deref().or_else(|| setting("target_jump_host"));
-        if jump.is_some_and(|j| !endpoint(j)) {
+        if jump.is_some_and(|j| !endpoint(j) || HostRecord::parse(j).is_err()) {
             return Err(Refusal::Invalid);
         }
         let sftp = matches!(mode, Mode::Sftp);
-        let (destination, port) = identity(t, &ssh["target_connection_identity"], sftp)?;
+        let pref = if saved.is_some() {
+            &serde_json::Value::Null
+        } else {
+            &ssh["target_connection_identity"]
+        };
+        let (destination, port) = identity(t, pref, sftp)?;
         let binary = std::env::var("VIBE_SSH_BINARY")
             .unwrap_or_else(|_| setting("native_client_binary").unwrap_or("ssh").into());
         let program = if sftp {
@@ -251,6 +264,9 @@ impl Client {
         let mut args = vec!["-o".into(), "UpdateHostKeys=no".into()];
         let stdio = if let Mode::Plain { rows, cols } = mode {
             caller.person()?;
+            if saved.as_ref().is_some_and(|r| r.strict_host_key) {
+                args.extend(["-o".into(), "StrictHostKeyChecking=yes".into()]);
+            }
             if rows == 0 || cols == 0 {
                 return Err(Refusal::Invalid);
             }
