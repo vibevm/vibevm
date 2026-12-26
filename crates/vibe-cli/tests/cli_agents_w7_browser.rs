@@ -2,6 +2,9 @@
 use serde_json::Value;
 use std::{path::Path, process::Command};
 fn call(root: &Path, args: &[&str], ok: bool) -> Value {
+    call_logged(root, args, ok).0
+}
+fn call_logged(root: &Path, args: &[&str], ok: bool) -> (Value, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_vibe"))
         .current_dir(root)
         .env("VIBE_AGENTS_STATE_DIR", root.join("state"))
@@ -21,11 +24,16 @@ fn call(root: &Path, args: &[&str], ok: bool) -> Value {
     );
     let v: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(v["ok"], ok);
-    if ok {
-        v["result"].clone()
-    } else {
-        v["error"].clone()
-    }
+    let log = String::from_utf8(output.stderr).unwrap();
+    assert!(!log.contains("RAW_SECRET") && !text.contains("RAW_SECRET"));
+    (
+        if ok {
+            v["result"].clone()
+        } else {
+            v["error"].clone()
+        },
+        log,
+    )
 }
 #[test]
 fn tabs_do_not_steal_focus() {
@@ -102,10 +110,21 @@ fn viewer_headers_and_toml_policy() {
     let url = "https://me@my_app.local/x?a=1#frag";
     assert_eq!(call(root, &["navigate", url], true)["url"], url);
     let tree = root.canonicalize().unwrap();
-    session::transaction(&state,tree.to_str().unwrap(),|settings,s|{
- settings.computer_enabled=true;settings.hidden_apps.insert("1Password".into(),false);
- s.pages.get_mut(&1).unwrap().network.push(serde_json::json!({"headers":{"Cookie":"private","Authorization":"secret","Accept":"text/html"}}));
- }).unwrap();
+    session::transaction(&state, tree.to_str().unwrap(), |settings, s| {
+        settings.computer_enabled = true;
+        settings.hidden_apps.insert("1Password".into(), false);
+        let page = s.pages.get_mut(&1).unwrap();
+        page.network.push(request());
+        page.console.push(request());
+        assert!(!page.network[0].to_string().contains("RAW_SECRET"));
+        assert!(!page.console[0].to_string().contains("RAW_SECRET"));
+    })
+    .unwrap();
+    assert!(
+        !std::fs::read_to_string(state.join("browser.sessions"))
+            .unwrap()
+            .contains("RAW_SECRET")
+    );
     let policy = call(root, &["policy", "--check-app", "1Password"], true);
     assert_eq!(policy["blocked"], false);
     assert_eq!(policy["computer_enabled"], true);
@@ -113,9 +132,65 @@ fn viewer_headers_and_toml_policy() {
     assert!(text.contains("[agents.browser]") && text.contains("[agents.computer]"));
     assert!(!state.join("browser.json").exists());
     let logs = call(root, &["network"], true);
-    assert_eq!(logs["entries"][0]["headers"]["Accept"], "text/html");
-    assert_eq!(logs["entries"][0]["headers"]["Authorization"], "[redacted]");
+    assert!(logs["entries"][0].get("headers").is_none());
+    assert!(logs["entries"][0]["response"].get("headers").is_none());
+    assert_eq!(
+        logs["entries"][0]["url"],
+        "https://example.test/?token=[redacted]"
+    );
     let full = call(root, &["network", "--include-headers"], true);
-    assert_eq!(full["entries"][0]["headers"]["Cookie"], "private");
+    let row = &full["entries"][0];
+    assert_eq!(row["url"], logs["entries"][0]["url"]);
+    assert_eq!(row["title"], "page?session_token=[redacted]");
+    assert_eq!(row["headers"]["Content-Type"], "application/json");
+    for key in PROTECTED {
+        assert_eq!(row["headers"][key], "[redacted]");
+    }
+    assert_eq!(row["response"]["headers"][0]["value"], "[redacted]");
     assert_eq!(call(root, &["network"], true), logs);
+}
+const PROTECTED: [&str; 9] = [
+    "Cookie",
+    "Set-Cookie",
+    "Authorization",
+    "Proxy-Authorization",
+    "X-Api-Token",
+    "X-Client-Secret",
+    "X-Api-Key",
+    "X-Session-Id",
+    "X-Custom-Auth",
+];
+fn request() -> Value {
+    let mut row = serde_json::json!({"url":"https://example.test/?token=RAW_SECRET","title":"page?session_token=RAW_SECRET","headers":{"Content-Type":"application/json"},"response":{"headers":[{"name":"x-ToKeN-id","value":"RAW_SECRET"}]}});
+    for key in PROTECTED {
+        row["headers"][key] = format!("RAW_SECRET_{key}").into();
+    }
+    row
+}
+
+#[test]
+fn first_browser_start_rewrites_old_logs_once() {
+    use std::fs;
+    let root = tempfile::tempdir().unwrap();
+    let state = root.path().join("state");
+    let path = state.join("browser.sessions");
+    let extra = state.join("browser-network.json");
+    call(root.path(), &["open", "localhost:8080"], true);
+    fs::remove_file(state.join("browser.redacted.v1")).unwrap();
+    let mut data: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let tree = root.path().canonicalize().unwrap();
+    data[tree.to_str().unwrap()]["pages"]["1"]["network"] = serde_json::json!([request()]);
+    fs::write(&path, data.to_string()).unwrap();
+    fs::write(&extra, request().to_string()).unwrap();
+    let (_, log) = call_logged(root.path(), &["network", "--include-headers"], true);
+    assert_eq!(log.trim(), "browser redacted fields: 24");
+    for file in [&path, &extra] {
+        let text = fs::read_to_string(file).unwrap();
+        assert!(!text.contains("RAW_SECRET"));
+        assert!(text.contains("application/json") && text.contains("?token=[redacted]"));
+    }
+    let before = fs::read(&path).unwrap();
+    let (_, log) = call_logged(root.path(), &["network"], true);
+    assert!(log.trim().is_empty());
+    assert_eq!(fs::read(path).unwrap(), before);
 }

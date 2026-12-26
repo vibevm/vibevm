@@ -187,14 +187,15 @@ fn execute(
         Console { .. } | Network { .. } => {
             let mut result =
                 json!({"id":id,"entries":if kind=="console"{&page.console}else{&page.network}});
-            if !matches!(
+            redact(&mut result);
+            if matches!(
                 cmd,
                 Network {
-                    include_headers: true,
+                    include_headers: false,
                     ..
                 }
             ) {
-                redact(&mut result);
+                omit_headers(&mut result);
             }
             Ok(result)
         }
@@ -208,6 +209,26 @@ fn execute(
             Ok(json!({"closed":id}))
         }
         _ => unreachable!(),
+    }
+}
+fn omit_headers(value: &mut Value) {
+    match value {
+        Value::Object(fields) => {
+            fields.retain(|name, _| {
+                !matches!(
+                    name.to_ascii_lowercase().as_str(),
+                    "headers"
+                        | "requestheaders"
+                        | "responseheaders"
+                        | "headerstext"
+                        | "requestheaderstext"
+                        | "responseheaderstext"
+                )
+            });
+            fields.values_mut().for_each(omit_headers);
+        }
+        Value::Array(rows) => rows.iter_mut().for_each(omit_headers),
+        _ => {}
     }
 }
 fn invoke(cmd: Command, hosts: Vec<String>) -> Result<Value> {

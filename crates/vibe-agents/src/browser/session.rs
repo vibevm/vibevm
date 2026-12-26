@@ -46,8 +46,35 @@ pub struct Session {
 #[derive(Default, Serialize, Deserialize)]
 pub struct Page {
     pub nodes: Vec<Value>,
-    pub console: Vec<Value>,
-    pub network: Vec<Value>,
+    pub console: Capture,
+    pub network: Capture,
+}
+
+/// The only insertion path cleans before retaining an event. Deserialization
+/// goes through the same path even for a restored or imported session.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(from = "Vec<Value>")]
+pub struct Capture(Vec<Value>);
+impl Capture {
+    pub fn push(&mut self, mut row: Value) {
+        super::gate::redact(&mut row);
+        self.0.push(row);
+    }
+}
+impl std::ops::Deref for Capture {
+    type Target = [Value];
+    fn deref(&self) -> &[Value] {
+        &self.0
+    }
+}
+impl From<Vec<Value>> for Capture {
+    fn from(rows: Vec<Value>) -> Self {
+        let mut capture = Self::default();
+        for row in rows {
+            capture.push(row);
+        }
+        capture
+    }
 }
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -103,10 +130,11 @@ fn sessions(dir: &Path) -> io::Result<BTreeMap<String, Session>> {
     }
 }
 pub fn read(dir: &Path, tree: &str) -> io::Result<Session> {
+    let _lock = open_scrubbed(dir)?;
     let mut session = sessions(dir)?.remove(tree).unwrap_or_default();
     session.gate.enable(settings(dir)?.0.agents_enabled);
     for page in session.pages.values_mut() {
-        for row in &mut page.network {
+        for row in &mut page.nodes {
             super::gate::redact(row);
         }
     }
@@ -119,11 +147,46 @@ fn store(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
     tmp.persist(dir.join(name))?;
     Ok(())
 }
-pub fn transaction<T>(
-    dir: &Path,
-    tree: &str,
-    apply: impl FnOnce(&mut Settings, &mut Session) -> T,
-) -> io::Result<T> {
+// Serialize the migration with writers. Do not treat worktree paths as
+// header names: a path containing e.g. ‘key’ is still a valid map key.
+fn scrub_existing_once(dir: &Path) -> io::Result<()> {
+    const MARKER: &str = "browser.redacted.v1";
+    if dir.join(MARKER).try_exists()? {
+        return Ok(());
+    }
+    let mut total = 0;
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let sessions = name == "browser.sessions";
+        if !(sessions || name.starts_with("browser") && name.ends_with(".json")) {
+            continue;
+        }
+        if !entry.file_type()?.is_file() {
+            return Err(io::Error::other("invalid browser state file"));
+        }
+        let mut data: Value = serde_json::from_slice(&fs::read(entry.path())?)?;
+        let count = if sessions {
+            let trees = data
+                .as_object_mut()
+                .ok_or_else(|| io::Error::other("invalid browser sessions"))?;
+            trees.values_mut().map(super::gate::redact_count).sum()
+        } else {
+            super::gate::redact_count(&mut data)
+        };
+        if count > 0 {
+            store(dir, name, &serde_json::to_vec(&data)?)?;
+            total += count;
+        }
+    }
+    store(dir, MARKER, b"1")?;
+    if total > 0 {
+        eprintln!("browser redacted fields: {total}");
+    }
+    Ok(())
+}
+fn open_scrubbed(dir: &Path) -> io::Result<fs::File> {
     fs::create_dir_all(dir)?;
     let mut options = fs::OpenOptions::new();
     options.write(true).create(true);
@@ -134,6 +197,15 @@ pub fn transaction<T>(
     }
     let lock = options.open(dir.join("browser.lock"))?;
     lock.lock()?;
+    scrub_existing_once(dir)?;
+    Ok(lock)
+}
+pub fn transaction<T>(
+    dir: &Path,
+    tree: &str,
+    apply: impl FnOnce(&mut Settings, &mut Session) -> T,
+) -> io::Result<T> {
+    let _lock = open_scrubbed(dir)?;
     let mut trees = sessions(dir)?;
     let (mut policy, local) = settings(dir)?;
     let original = policy.clone();
@@ -157,13 +229,17 @@ pub fn transaction<T>(
                 .ok()
                 .and_then(|v| v["nodes"].as_array().cloned())
                 .unwrap_or_default();
-            for row in &mut page.console {
+            for row in page
+                .console
+                .0
+                .iter_mut()
+                .chain(&mut page.network.0)
+                .chain(&mut page.nodes)
+            {
                 super::gate::redact(row);
             }
         }
     }
-    // Store private runtime data separately; only the admitted Secrets path
-    // may return original network headers. Never persist the gate switch here.
     store(dir, "browser.sessions", &serde_json::to_vec(&trees)?)?;
     if original != policy {
         let config = Config {
@@ -207,4 +283,28 @@ fn local_veto_and_host_veto_both_win() {
             local && host
         );
     }
+}
+
+#[test]
+fn first_read_scrubs_without_replacing_clean_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let tree = "worktree-with-session-key";
+    let mut session = Session::default();
+    session.pages.insert(1, Page::default());
+    let mut data = serde_json::json!({(tree):session});
+    data[tree]["pages"]["1"]["network"] = serde_json::json!([{"headers":{"Cookie":"private"}}]);
+    let file = dir.join("browser.sessions");
+    fs::write(&file, data.to_string()).unwrap();
+    let clean = dir.join("browser-clean.json");
+    fs::write(&clean, "[  ]").unwrap();
+    assert_eq!(
+        read(dir, tree).unwrap().pages[&1].network[0]["headers"]["Cookie"],
+        "[redacted]"
+    );
+    assert!(!fs::read_to_string(&file).unwrap().contains("private"));
+    assert_eq!(fs::read_to_string(clean).unwrap(), "[  ]");
+    let old = fs::metadata(&file).unwrap().modified().unwrap();
+    read(dir, tree).unwrap();
+    assert_eq!(fs::metadata(file).unwrap().modified().unwrap(), old);
 }

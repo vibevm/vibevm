@@ -124,8 +124,9 @@ fn version() -> Value {
     json!({"Browser":"Chromium","Protocol-Version":"1.3","protocolVersion":"1.3","product":"Chromium"})
 }
 pub(super) fn clean(s: &str) -> String {
-    static TOKEN: std::sync::LazyLock<regex::Regex> =
-        std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)([?&]token=)[^&#\s]*").unwrap());
+    static TOKEN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?i)([?&](?:token|session(?:[_-]?(?:token|id))?)=)[^&#\s]*").unwrap()
+    });
     TOKEN.replace_all(s, "${1}[redacted]").into_owned()
 }
 fn valid_host(host: &str, addr: std::net::SocketAddr) -> bool {

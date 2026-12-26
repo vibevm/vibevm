@@ -179,36 +179,46 @@ pub fn confined(
     Ok(resolved)
 }
 fn sensitive(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
     matches!(
-        name.to_ascii_lowercase().as_str(),
-        "cookie"
-            | "set-cookie"
-            | "authorization"
-            | "proxy-authorization"
-            | "headerstext"
-            | "requestheaderstext"
-    )
+        name.as_str(),
+        "cookie" | "set-cookie" | "headerstext" | "requestheaderstext" | "responseheaderstext"
+    ) || ["token", "secret", "key", "session", "auth"]
+        .iter()
+        .any(|part| name.contains(part))
 }
-pub fn redact(headers: &mut serde_json::Value) {
-    match headers {
-        serde_json::Value::Object(o) => {
-            let secret_pair = o
-                .get("name")
-                .and_then(|v| v.as_str())
-                .is_some_and(sensitive);
+
+pub fn redact(value: &mut serde_json::Value) {
+    redact_count(value);
+}
+
+pub(super) fn redact_count(value: &mut serde_json::Value) -> usize {
+    use serde_json::Value;
+    let mut count = 0;
+    match value {
+        Value::Object(o) => {
+            let secret_pair = o.get("name").and_then(Value::as_str).is_some_and(sensitive);
             for (k, v) in o {
                 if sensitive(k) || secret_pair && k == "value" {
-                    *v = "[redacted]".into()
+                    if v != "[redacted]" {
+                        *v = "[redacted]".into();
+                        count += 1;
+                    }
                 } else if matches!(k.as_str(), "url" | "title")
                     && let Some(s) = v.as_str()
                 {
-                    *v = super::cdp::clean(s).into();
+                    let clean = super::cdp::clean(s);
+                    if s != clean {
+                        *v = clean.into();
+                        count += 1;
+                    }
                 } else {
-                    redact(v)
+                    count += redact_count(v);
                 }
             }
         }
-        serde_json::Value::Array(a) => a.iter_mut().for_each(redact),
+        Value::Array(a) => count = a.iter_mut().map(redact_count).sum(),
         _ => {}
     }
+    count
 }
