@@ -148,7 +148,10 @@ fn review_actions_are_consumed() -> anyhow::Result<()> {
     let p = &app.roster.pult;
     assert_eq!(p.conversations[&id].notes.len(), 1);
     let text = &p.stage.message.as_ref().unwrap().draft;
-    assert!(text.contains("new") && text.contains("a.rs") && text.contains('x'));
+    assert!(
+        text.contains("new") && text.contains("a.rs") && text.contains('x'),
+        "{text:?}"
+    );
     let target = tempfile::tempdir()?;
     let dest = target.path().join("review");
     run(&[

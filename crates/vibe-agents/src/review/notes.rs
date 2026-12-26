@@ -91,6 +91,17 @@ impl Snapshot {
             }
         }
     }
+    /// Include the reviewed line in an editable draft, not as Markdown source.
+    pub fn conversation_draft(mut self) -> Option<String> {
+        for note in &mut self.0 {
+            if note.source == Some(Source::Diff)
+                && let Some(line) = note.selected_text.as_deref().filter(|s| !s.is_empty())
+            {
+                note.body = format!("+{line}\n{}", note.body);
+            }
+        }
+        self.prompt(None)
+    }
     /// Folder targets pass the repository root in the target's path dialect.
     pub fn prompt(&self, root: Option<&str>) -> Option<String> {
         if self.is_empty() {

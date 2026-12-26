@@ -110,7 +110,11 @@ pub(super) fn key(s: &mut Pult, k: KeyEvent, rows: &[AgentStatusRecord]) -> bool
                 host: String::new(),
                 scope: Scope::All,
             };
-            if let Some(text) = v.holds.menu(&v.notes, &menu).and_then(|b| b.prompt(None)) {
+            if let Some(text) = v
+                .holds
+                .menu(&v.notes, &menu)
+                .and_then(|b| b.conversation_draft())
+            {
                 s.stage.compose(None);
                 if let Some(m) = s.stage.message.as_mut() {
                     m.draft = text
