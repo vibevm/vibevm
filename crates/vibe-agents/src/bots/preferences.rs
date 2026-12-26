@@ -4,7 +4,7 @@ use super::*;
 use crate::{
     automations::{Rule, Schedule},
     chat::preferences::{Chat, Composer},
-    sessions::history::global_agents,
+    sessions::history::{agents_at, global_agents, layered_agents},
 };
 use toml::{Table, Value};
 
@@ -15,6 +15,54 @@ pub struct Bots {
 impl Bots {
     pub fn load() -> Self {
         Self::resolved(global_agents().unwrap_or_default())
+    }
+    pub fn for_workspace(root: &Path) -> Self {
+        let mut prefs = Self::resolved(layered_agents(Some(root)));
+        let dir = root.join(".vibe");
+        if !dir.is_symlink() {
+            for name in ["settings.toml", "settings.local.toml"] {
+                let file = dir.join(name);
+                if !file.is_symlink()
+                    && file.is_file()
+                    && let Some(layer) = agents_at(&file)
+                {
+                    prefs.overlay(&layer);
+                }
+            }
+        }
+        prefs
+    }
+    // Never import launch, permission or server authority from the checkout.
+    fn overlay(&mut self, layer: &Table) {
+        if let Some(flag) = layer
+            .get("bots")
+            .and_then(|v| v.get("enabled"))
+            .and_then(Value::as_bool)
+        {
+            self.bots.insert("enabled".into(), flag.into());
+        } else if let Some(flag) = layer.get("bots_enabled").and_then(Value::as_bool) {
+            self.agents.insert("bots_enabled".into(), flag.into());
+        }
+        if let Some(review) = layer
+            .get("attention")
+            .and_then(|v| v.get("notify"))
+            .and_then(|v| v.get("review"))
+            .and_then(Value::as_bool)
+            && let Some(attention) = self
+                .agents
+                .entry("attention")
+                .or_insert_with(|| Value::Table(Table::new()))
+                .as_table_mut()
+            && let Some(notify) = attention
+                .entry("notify")
+                .or_insert_with(|| Value::Table(Table::new()))
+                .as_table_mut()
+        {
+            notify.insert("review".into(), review.into());
+        }
+    }
+    pub(crate) fn creation_name(&self) -> Checked<&str> {
+        self.text("bot_name").ok_or("missing name")
     }
     pub fn resolved(mut agents: Table) -> Self {
         let bots = match agents.remove("bots") {
@@ -128,7 +176,7 @@ impl Bots {
         let mut result = Ok(());
         chat.deliver(&mut state, busy, steer, |draft, _| {
             home.thread.draft = draft.into();
-            result = home.send(time);
+            result = home.send_with(time, self);
             result.is_ok()
         });
         home.thread.draft = state.draft;
@@ -156,12 +204,14 @@ impl Bots {
                         == Some(bot)
                 })
             });
-        if rule
+        let events = rule
             .and_then(|r| r.get("notify"))
-            .or_else(|| attention.get("notify"))
-            .and_then(Value::as_array)
-            .is_some_and(|events| events.iter().any(|v| v.as_str() == Some(event)))
-        {
+            .or_else(|| attention.get("notify"));
+        if events.is_some_and(|v| {
+            v.get(event).and_then(Value::as_bool) == Some(true)
+                || v.as_array()
+                    .is_some_and(|events| events.iter().any(|v| v.as_str() == Some(event)))
+        }) {
             notify()
         }
     }
@@ -176,8 +226,20 @@ impl Bots {
         let enabled = self
             .agents
             .get("mcp")
-            .and_then(|v| v.get("per_agent_enablement"))
-            .and_then(|v| v.get(&bot.definition.agent));
+            .and_then(|v| v.get("per_agent_enablement"));
+        // The register stores disabled agent IDs; older tables opt in per server.
+        if let Some(disabled) = enabled.and_then(Value::as_array) {
+            if disabled
+                .iter()
+                .all(|v| v.as_str().is_some_and(|id| id != bot.definition.agent))
+            {
+                for server in authorized {
+                    attach(server);
+                }
+            }
+            return Ok(());
+        }
+        let enabled = enabled.and_then(|v| v.get(&bot.definition.agent));
         for server in authorized {
             if enabled.and_then(|v| v.get(server)).and_then(Value::as_bool) == Some(true) {
                 attach(server)

@@ -4,14 +4,46 @@ use super::*;
 use crate::commands::tree::tui::theme::PaletteName;
 #[test]
 fn checkout_switch_precedes_host_and_legacy() {
-    let mut raw = vibe_settings::loader::LayeredRaw::default();
-    assert!(layered(&raw).enabled().is_ok());
-    raw.l1 = toml::from_str("agents.bots_enabled=false").unwrap();
-    assert!(layered(&raw).enabled().is_err());
-    raw.l2 = toml::from_str("agents.bots.enabled=true").unwrap();
-    assert!(layered(&raw).enabled().is_ok());
-    raw.l3 = toml::from_str("agents.bots.enabled=false").unwrap();
-    assert!(layered(&raw).enabled().is_err());
+    crate::commands::workspace_tui::prefs_effects_tests::World::run(|w| {
+        let dir = w.0.join(".vibe");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("settings.toml"), "agents.bots_enabled=false").unwrap();
+        assert!(settings(&w.0).enabled().is_err());
+        std::fs::write(dir.join("settings.toml"), "agents.bots.enabled=true").unwrap();
+        assert!(settings(&w.0).enabled().is_ok());
+        std::fs::write(dir.join("settings.local.toml"), "agents.bots.enabled=false").unwrap();
+        assert!(settings(&w.0).enabled().is_err());
+    });
+}
+
+#[test]
+fn saved_prompt_and_completion_policy() {
+    crate::commands::workspace_tui::prefs_effects_tests::World::run(|w| {
+        let dir = w.0.join(".vibe/agents/bots");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("demo.md"),
+            "+++\nname='demo'\nagent='codex'\n+++\nHelp",
+        )
+        .unwrap();
+        w.set("bots.bot_permissions", "ask");
+        w.set("bots.bot_proactive_scan_enabled", false);
+        w.set("attention.notify.review", true);
+        let mut chat = Chat::open(&w.0, &w.0).unwrap();
+        assert_eq!(chat.mode, "ask");
+        assert_eq!(chat.prompts.len(), 1);
+        chat.key(KeyEvent::new(K::F(1), M::NONE));
+        assert!(chat.home.thread.draft.starts_with("Review memory"));
+        chat.key(KeyEvent::new(K::Enter, M::NONE));
+        chat.home.reply("12:00", "done".into());
+        chat.key(KeyEvent::new(K::Backspace, M::NONE));
+        assert!(chat.completed);
+        w.set("attention.notify.review", false);
+        w.set("bots.bot_memory_upkeep_enabled", false);
+        chat.key(KeyEvent::new(K::F(1), M::NONE));
+        assert!(!chat.completed);
+        assert!(chat.home.thread.draft.is_empty());
+    });
 }
 
 // witness: SET-BOTS-ENABLED

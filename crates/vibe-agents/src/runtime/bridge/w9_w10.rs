@@ -2,7 +2,7 @@
 use super::*;
 use crate::{
     automations::{self as auto, Checked, Rule, Wait},
-    bots::{Bot, Home, Memory},
+    bots::{Bot, Home, Memory, preferences::Bots},
     remote::{
         Caller::Person,
         pairing::{Capability, Devices},
@@ -240,9 +240,41 @@ impl State {
     }
     fn bots(&mut self, m: &str, p: &Value, c: Caller) -> Checked<Value> {
         let dir = self.dir.join("bots");
-        if m == "bots.list" {
+        let workspace = std::env::current_dir().map_err(|_| "workspace_unavailable")?;
+        let prefs = Bots::for_workspace(&workspace);
+        if m == "bots.list" && p["operation"] != "policy" {
             let bots:Vec<_>=self.index.bots.iter().map(|(name,(receipt,home))|json!({"name":name,"sleeping":home.sleeping,"mail":home.mail.len(),"trusted":read(&self.dir,"bots",name,receipt).is_ok()})).collect();
             return Ok(json!({"bots":bots}));
+        }
+        if m == "bots.create" && p["operation"] == "from_preferences" {
+            prefs.enabled()?;
+            let name = prefs.creation_name()?;
+            if self.index.bots.contains_key(name) {
+                return Err("duplicate_bot");
+            }
+            let receipt = prefs.create(
+                c,
+                &dir,
+                text(p, "seed")?,
+                None,
+                |_, _| false,
+                |def| {
+                    let Some(agent) = crate::Tier1Agent::from_app(&def.agent) else {
+                        return false;
+                    };
+                    let catalog = crate::catalog::preflight::Search::local();
+                    def.profile.is_none()
+                        && !catalog.disabled.contains(&agent)
+                        && catalog
+                            .check(&crate::launch_seam::LocalProcessExecutor, &workspace, agent)
+                            .launchable()
+                },
+            )?;
+            self.index
+                .bots
+                .insert(name.into(), (receipt, Home::default()));
+            self.save()?;
+            return Ok(json!({"name":name}));
         }
         if m == "bots.create" {
             let data = p["text"].as_str().ok_or("invalid_argument")?;
@@ -263,6 +295,57 @@ impl State {
         let data = read(&self.dir, "bots", name, receipt)?;
         let memory = || Memory::open(&self.dir, name);
         match m {
+            // Owner-only policy preview: candidate IDs are filtered, never used
+            // to open projects, start servers or issue launch grants.
+            "bots.list" => {
+                let bot = Bot::parse(&data, true)?;
+                let candidates = |key: &str| -> Checked<Vec<String>> {
+                    if p[key].is_null() {
+                        return Ok(Vec::new());
+                    }
+                    serde_json::from_value(p[key].clone()).map_err(|_| "invalid_argument")
+                };
+                let mut projects = Vec::new();
+                prefs.import_skills(&candidates("projects")?, |id| projects.push(id.to_owned()))?;
+                let mut servers = Vec::new();
+                prefs.attach_servers(&bot, &candidates("servers")?, |id| {
+                    servers.push(id.to_owned())
+                })?;
+                let action = text(p, "action")?;
+                let allowed = prefs
+                    .admit(&bot, p["profile_allows"] == true, action)
+                    .is_ok();
+                return Ok(
+                    json!({"projects":projects,"servers":servers,"mode":prefs.permission_mode()?,"would_allow":allowed,"templates":prefs.templates(c,&bot)?,"agent":bot.definition().agent}),
+                );
+            }
+            "bots.send_mail" if p["operation"] == "submit" => {
+                prefs.enabled()?;
+                if home.sleeping {
+                    return Err("bot sleeping");
+                }
+                let mut next = home.clone();
+                next.thread.draft = text(p, "message")?.into();
+                prefs.submit(
+                    &mut next,
+                    &now().to_string(),
+                    false,
+                    false,
+                    &mut Default::default(),
+                )?;
+                *home = next;
+                let count = home.thread.messages.len();
+                self.save()?;
+                return Ok(json!({"messages":count}));
+            }
+            "bots.send_mail" if p["operation"] == "reply" => {
+                prefs.enabled()?;
+                home.reply(&now().to_string(), text(p, "message")?.into());
+                let mut notify = false;
+                prefs.notify(name, "review", || notify = true);
+                self.save()?;
+                return Ok(json!({"notify":notify}));
+            }
             "bots.sleep" => home.sleep(c)?,
             "bots.wake" => home.sleeping = false,
             "bots.send_mail" => home.receive(text(p, "message")?.into()),

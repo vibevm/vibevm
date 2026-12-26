@@ -22,6 +22,10 @@ pub(in super::super) struct Chat {
     pub failed: bool,
     pub disabled: bool,
     pub root: Option<PathBuf>,
+    pub definition: Option<Bot>,
+    pub mode: String,
+    pub prompts: Vec<String>,
+    pub completed: bool,
 }
 // Apply the same gate to rendering and keyboard navigation. Load settings only
 // for explicit bot identities, never for ordinary chats or worktree pins.
@@ -49,29 +53,31 @@ pub(super) fn roster_filter(rows: &[AgentStatusRecord]) -> impl Fn(&SetMember) -
     }
 }
 fn settings(root: &Path) -> Bots {
-    crate::commands::prefs::load(root)
-        .map(|p| layered(&p.raw))
-        .unwrap_or_else(|_| Bots::load())
-}
-fn layered(raw: &vibe_settings::loader::LayeredRaw) -> Bots {
-    // Check presence before register defaults can mask the legacy switch.
-    let layers = [&raw.l3, &raw.l2, &raw.l1];
-    let enabled = layers
-        .iter()
-        .find_map(|t| t.get("agents")?.get("bots")?.get("enabled")?.as_bool())
-        .or_else(|| {
-            layers
-                .iter()
-                .find_map(|t| t.get("agents")?.get("bots_enabled")?.as_bool())
-        })
-        .unwrap_or(true);
-    let mut agents = toml::Table::new();
-    agents.insert("bots_enabled".into(), enabled.into());
-    Bots::resolved(agents)
+    Bots::for_workspace(root)
 }
 impl Chat {
+    fn refresh(&mut self, prefs: &Bots) {
+        self.mode = prefs.permission_mode().unwrap_or("?").into();
+        self.completed = false;
+        if self.home.thread.messages.last().is_some_and(|msg| msg.bot) {
+            prefs.notify(&self.name, "review", || self.completed = true);
+        }
+        if let Some(bot) = &self.definition {
+            self.prompts = prefs
+                .templates(Caller::Owner, bot)
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|src| {
+                    vibe_agents::automations::Rule::parse(&src)
+                        .ok()
+                        .map(|rule| rule.prompt().to_owned())
+                })
+                .collect();
+        }
+    }
     pub(in super::super) fn open(root: &Path, state: &Path) -> Option<Self> {
-        if settings(root).enabled().is_err() {
+        let prefs = settings(root);
+        if prefs.enabled().is_err() {
             return Some(Self {
                 disabled: true,
                 root: Some(root.into()),
@@ -102,14 +108,17 @@ impl Chat {
                 ..Default::default()
             }
         };
-        Some(Self {
+        let mut chat = Self {
             root: Some(root.into()),
             name: d.name.clone(),
             agent: d.agent.clone(),
             home,
             path: Some(path),
+            definition: Some(bot),
             ..Default::default()
-        })
+        };
+        chat.refresh(&prefs);
+        Some(chat)
     }
     pub(super) fn key(&mut self, k: KeyEvent) -> bool {
         if k.code == K::Esc && (self.disabled || !self.pending) {
@@ -129,6 +138,7 @@ impl Chat {
             return true;
         }
 
+        self.refresh(&prefs);
         if self.pending {
             if k.code == K::Char('1') {
                 let _ = self.home.reset(Caller::Owner, true);
@@ -139,12 +149,21 @@ impl Chat {
                 K::Esc => return false,
                 K::Enter if k.modifiers.contains(M::SHIFT) => self.home.thread.draft.push('\n'),
                 K::Enter => {
-                    if let Err("bots disabled") = self
-                        .home
-                        .send_with(&chrono::Local::now().format("%H:%M").to_string(), &prefs)
+                    // Explicit Enter wakes home; an empty draft must not wake it.
+                    let sleeping = self.home.sleeping;
+                    self.home.sleeping = false;
+                    let time = chrono::Local::now().format("%H:%M").to_string();
+                    if prefs
+                        .submit(&mut self.home, &time, false, false, &mut Default::default())
+                        .is_err()
                     {
-                        self.disabled = true;
-                        return true;
+                        self.home.sleeping = sleeping;
+                    }
+                    self.completed = false;
+                }
+                K::F(n @ 1..=2) if self.home.thread.draft.is_empty() => {
+                    if let Some(prompt) = self.prompts.get(usize::from(n - 1)) {
+                        self.home.thread.draft = prompt.clone();
                     }
                 }
                 K::Backspace => {
@@ -355,7 +374,7 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, full: Rect, rows: &[AgentStatusR
         p.glyph("*", "✦"),
         chat.name,
         l.tr("home chat", "домашний чат"),
-        chat.agent
+        format_args!("{} · {}", chat.agent, chat.mode)
     );
     let inner = Panel::paint_chrome(
         Rect::new(body.x + w, body.y, body.width - w, body.height),
@@ -363,7 +382,20 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, full: Rect, rows: &[AgentStatusR
             left_title: Line::styled(title, t.role_fg_bold(Role::Text)),
             right_title: Some(Line::styled(status, t.role_fg(Role::Foam))),
             bottom_right: Some(Line::styled(
-                l.tr("N — new chat…", "Н — новая беседа…"),
+                format!(
+                    "{} {}",
+                    chat.prompts
+                        .iter()
+                        .enumerate()
+                        .map(|(i, prompt)| format!(
+                            "F{}: {}",
+                            i + 1,
+                            prompt.chars().take(14).collect::<String>()
+                        ))
+                        .collect::<Vec<_>>()
+                        .join(" · "),
+                    l.tr("N — new chat…", "Н — новая беседа…")
+                ),
                 t.key_desc(),
             )),
             border_style: t.role_fg(Role::Iris),
@@ -446,6 +478,8 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, full: Rect, rows: &[AgentStatusR
                 "New chat? 1 Confirm · 3 Cancel",
                 "Новая беседа? 1 Да · 3 Отмена",
             )
+        } else if chat.completed && home.thread.draft.is_empty() {
+            l.tr("Task complete", "Задача выполнена")
         } else {
             l.tr("draft — not sent yet", "черновик — ещё не отправлен")
         };
