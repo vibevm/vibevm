@@ -356,6 +356,9 @@ fn parse(
     for f in flags.split_whitespace().filter_map(|s| s.strip_prefix('!')) {
         text(&p, &f.replace('-', "_"))?;
     }
+    if group == "worktree" && !hosts.is_empty() {
+        p["host_explicit"] = json!(true);
+    }
     let host = match hosts.pop() {
         Some(h) => h,
         None if session()?.is_some()
@@ -385,9 +388,21 @@ pub fn execute(
         return Ok(schema(Some(group)));
     }
     let mut target = "local".to_owned();
+    let mut omitted = false;
     let result = (|| -> Result<Value> {
         let (cmd, p, host) = parse(group, args.args, hosts)?;
         target = host.clone();
+        omitted = group == "worktree"
+            && matches!(cmd.as_str(), "list" | "show" | "current")
+            && p["host_explicit"] != true;
+        if host != "local" && matches!(group, "project" | "repo") {
+            if let Some(path) = p["path"].as_str() {
+                ensure!(
+                    worktree_cmd::remote_absolute(path),
+                    "remote host requires an absolute --path"
+                );
+            }
+        }
         if host != "local"
             && (group != "orchestration" || matches!(cmd.as_str(), "worker-start" | "send"))
         {
@@ -425,7 +440,13 @@ pub fn execute(
             message: "Review the exact plan before applying".into(),
         }
         .into()),
-        Ok(v) => Ok(json!({"ok":true,"host":"local","result":v})),
+        Ok(v) => {
+            let mut envelope = json!({"ok":true,"host":"local","result":v});
+            if omitted {
+                envelope["scope"] = worktree_cmd::local_scope();
+            }
+            Ok(envelope)
+        }
         Err(e)
             if json_mode
                 && !e.is::<crate::exit_code::ForeignConsentRequired>()

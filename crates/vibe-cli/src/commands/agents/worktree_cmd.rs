@@ -63,7 +63,7 @@ fn rows(root: &Path) -> Result<Vec<Value>> {
     if let Ok(repo) = Repo::discover(root) {
         for tree in repo.list_worktrees()? {
             let path = tree.path;
-            all.retain(|v| v["path"] != json!(path));
+            all.retain(|v| !local(v) || v["path"] != json!(path) || v["kind"] == "folder");
             let mut entry = row(&path, tree.branch.as_deref().unwrap_or("detached"), "git");
             entry["branch"] = json!(tree.branch);
             all.push(entry)
@@ -71,30 +71,86 @@ fn rows(root: &Path) -> Result<Vec<Value>> {
     }
     Ok(all)
 }
-pub fn resolve(selector: &str) -> Result<PathBuf> {
-    let cwd = std::env::current_dir()?.canonicalize()?;
-    let mut list = rows(&cwd)?;
-    if matches!(selector, "current" | "active") {
-        list.retain(|v| v["path"].as_str().is_some_and(|s| cwd.starts_with(s)));
-        list.sort_by_key(|v| v["path"].as_str().map(str::len));
-        return Ok(list
-            .last()
-            .and_then(|v| v["path"].as_str())
-            .map(PathBuf::from)
-            .unwrap_or(cwd));
+pub fn remote_absolute(path: &str) -> bool {
+    path.starts_with("/")
+        || path.starts_with(r"\\")
+        || matches!(path.as_bytes(), [drive, 58, 47 | 92, ..] if drive.is_ascii_alphabetic())
+}
+pub fn local_scope() -> Value {
+    json!({"host_omitted":true,"local_only":true})
+}
+fn local(v: &Value) -> bool {
+    v.get("host").is_none_or(|h| h == "local")
+}
+fn matches_selector(v: &Value, selector: &str) -> bool {
+    let fields = ["path", "branch", "name", "id"];
+    if let Some((field, value)) = selector.split_once(':')
+        && fields.contains(&field)
+    {
+        return v[field] == value;
     }
-    let (field, value) = selector.split_once(':').unwrap_or(("", selector));
-    list.retain(|v| {
-        if field.is_empty() {
-            ["path", "branch", "name", "id"]
-                .iter()
-                .any(|key| v[*key] == value)
-        } else {
-            matches!(field, "path" | "branch" | "name" | "id") && v[field] == value
+    fields.iter().any(|key| v[*key] == selector)
+}
+fn select(mut list: Vec<Value>, selector: &str, cwd: &Path, explicit: bool) -> Result<Value> {
+    if explicit {
+        list.retain(local);
+    }
+    let enclosing = matches!(selector, "current" | "active");
+    if enclosing {
+        list.retain(|v| {
+            v["path"]
+                .as_str()
+                .is_some_and(|s| Path::new(s).is_absolute() && cwd.starts_with(s))
+        });
+    } else {
+        list.retain(|v| matches_selector(v, selector));
+    }
+    if let Some(first) = list.first()
+        && list.iter().any(|v| {
+            v.get("host").and_then(Value::as_str).unwrap_or("local")
+                != first.get("host").and_then(Value::as_str).unwrap_or("local")
+        })
+    {
+        anyhow::bail!(
+            "ambiguous cross-host workspace; candidate IDs: {:?}",
+            list.iter().map(|v| &v["id"]).collect::<Vec<_>>()
+        );
+    }
+    ensure!(list.iter().all(local), "workspace host unavailable");
+    if enclosing {
+        if list.is_empty() {
+            return Ok(row(cwd, "current", "folder"));
         }
-    });
+        let depth = |v: &Value| Path::new(v["path"].as_str().unwrap()).components().count();
+        let deepest = list.iter().map(depth).max().unwrap();
+        list.retain(|v| depth(v) == deepest);
+    }
     ensure!(list.len() == 1, "missing or ambiguous workspace: {list:?}");
-    Ok(text(&list[0], "path")?.into())
+    Ok(list.pop().unwrap())
+}
+fn selected(selector: &str, explicit: bool) -> Result<Value> {
+    let cwd = std::env::current_dir()?.canonicalize()?;
+    select(rows(&cwd)?, selector, &cwd, explicit)
+}
+pub fn resolve(selector: &str) -> Result<PathBuf> {
+    Ok(text(&selected(selector, false)?, "path")?.into())
+}
+#[test]
+fn host_scope_and_ambiguity() {
+    let cwd = std::env::current_dir().unwrap();
+    let rows = vec![
+        json!({"id":"here","path":cwd}),
+        json!({"id":"there","path":cwd,"host":"ssh"}),
+    ];
+    let error = select(rows.clone(), "current", &cwd, false)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("here") && error.contains("there"));
+    assert_eq!(select(rows, "active", &cwd, true).unwrap()["id"], "here");
+    assert_eq!(
+        local_scope(),
+        json!({"host_omitted":true,"local_only":true})
+    );
 }
 fn create(root: &Path, p: &Value) -> Result<Value> {
     let name = text(p, "name")?;
@@ -197,6 +253,7 @@ pub fn run(group: &str, cmd: &str, p: Value) -> Result<Value> {
                 .into_iter()
                 .flatten()
                 .filter_map(|(id, v)| {
+                    local(v).then_some(())?;
                     matches!(Path::new(v["path"].as_str()?).try_exists(), Ok(false))
                         .then_some(id.clone())
                 })
@@ -212,21 +269,24 @@ pub fn run(group: &str, cmd: &str, p: Value) -> Result<Value> {
             Ok(json!({"dry_run":!apply,"plan_hash":hash,"unregister":stale}))
         });
     }
-    let root = if let Some(member) = p["member"].as_str().or(p["repo"].as_str()) {
-        resolve(member)?
+    let explicit = p["host_explicit"] == true;
+    if matches!(cmd, "show" | "current") {
+        return selected(p["worktree"].as_str().unwrap_or("current"), explicit);
+    }
+    let member = p["member"].as_str().or(p["repo"].as_str());
+    let root = if cmd == "list" && member.is_none() {
+        std::env::current_dir()?
     } else {
-        resolve("current")?
+        PathBuf::from(text(
+            &selected(member.unwrap_or("current"), explicit)?,
+            "path",
+        )?)
     };
     match cmd {
         "create" => create(&root, &p),
-        "list" => Ok(json!(rows(&root)?)),
-        "show" | "current" => {
-            let path = resolve(p["worktree"].as_str().unwrap_or("current"))?;
-            Ok(rows(&root)?
-                .into_iter()
-                .find(|r| r["path"] == json!(path))
-                .unwrap_or_else(|| row(&path, "current", "folder")))
-        }
+        "list" => Ok(json!(
+            rows(&root)?.into_iter().filter(local).collect::<Vec<_>>()
+        )),
         "ps" => terminal_cmd::list(&p, false),
         "rm" => {
             let id = text(&p, "worktree")?;
@@ -234,7 +294,7 @@ pub fn run(group: &str, cmd: &str, p: Value) -> Result<Value> {
                 !matches!(id, "active" | "current"),
                 "explicit worktree required"
             );
-            let path = resolve(id)?;
+            let path = PathBuf::from(text(&selected(id, explicit)?, "path")?);
             ensure!(
                 !std::env::current_dir()?.starts_with(&path),
                 "cannot remove own workspace"
