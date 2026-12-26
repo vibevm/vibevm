@@ -42,14 +42,14 @@ impl Local {
     }
     pub fn live_port(root: &Path) -> Option<u16> {
         let mut client = Self::open(root, "/health").ok()?;
-        let (status, _) = client
+        let (status, body) = client
             .request(
                 false,
                 &json!({"jsonrpc":"2.0","id":0,"method":"ping"}),
                 Instant::now() + Duration::from_millis(150),
             )
             .ok()?;
-        matches!(status, 200 | 404).then_some(client.port)
+        (status == 200 && body["ok"] == true).then_some(client.port)
     }
     fn request(&mut self, delete: bool, frame: &Value, deadline: Instant) -> Result<(u16, Value)> {
         let remaining = || {

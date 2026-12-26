@@ -86,7 +86,8 @@ impl Listener {
             .private_child_rehardening("mcp", true)?
             .ok_or_else(|| anyhow::anyhow!("private directory unavailable"))?;
         let lease = dir.private_lock("listener.lock")?;
-        Project::open(dir.path())?.write_atomic_in_with_mode(
+        let project = Project::open(dir.path())?;
+        project.write_atomic_in_with_mode(
             &dir,
             "listener.json",
             &serde_json::to_vec(&json!({"port":port,"token":token}))?,
@@ -122,6 +123,8 @@ impl Listener {
                     Err(_) => break,
                 }
             }
+            // Remove discovery while we still hold the exclusive publication lease.
+            let _ = project.remove_file_in(&dir, "listener.json");
         })?;
         Ok(Self {
             port,
