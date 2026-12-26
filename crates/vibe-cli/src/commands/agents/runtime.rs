@@ -453,13 +453,37 @@ pub(crate) fn installed(provider: vibe_agents::Tier1Agent) -> Result<bool> {
         .any(|r| r.provider == provider && r.managed_hooks_present))
 }
 
+fn plugins_allowed(host: &std::path::Path) -> Result<bool> {
+    let doc: toml::Table = match std::fs::read_to_string(host) {
+        Ok(data) => toml::from_str(&data)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(true),
+        Err(e) => return Err(e.into()),
+    };
+    for scope in [doc.get("agents"), doc.get("vibe")].into_iter().flatten() {
+        if let Some(value) = scope.get("plugins").and_then(|p| p.get("enabled"))
+            && value.as_bool() != Some(true)
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+#[test]
+fn plugin_master_switch() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path().join("settings.toml");
+    assert!(plugins_allowed(&p).unwrap());
+    std::fs::write(&p, "agents.plugins.enabled=false").unwrap();
+    assert!(!plugins_allowed(&p).unwrap());
+}
 pub(super) fn claude_plugins(args: &mut Vec<String>, hooks: bool) -> Result<()> {
     let host = vibe_core::settings::settings_toml_path().context("Missing settings directory")?;
     let root = host.parent().context("Missing settings directory")?;
     vibe_agents::orchestration::skills::attach(&host, &root.join("builtin-skills"), args)?;
+    let allowed = plugins_allowed(&host)?;
     if hooks
         && let Some(view) =
-            vibe_agents::chat::view_bridge::configured(&host, &super::state_dir()?, true, true)
+            vibe_agents::chat::view_bridge::configured(&host, &super::state_dir()?, true, allowed)
         && view.plugin.is_dir()
         && !view.plugin.is_symlink()
     {

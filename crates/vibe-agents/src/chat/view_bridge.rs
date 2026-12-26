@@ -161,10 +161,30 @@ pub fn configured(
 ) -> Option<Launch> {
     let a = crate::sessions::history::agents_at(path).unwrap_or_default();
     let enabled = |k: &str| a.get(k).and_then(toml::Value::as_bool).unwrap_or(true);
-    plan(
+    let launch = plan(
         state,
         cli_present,
         enabled("status_hooks"),
         plugins_allowed && enabled("claude_subagent_navigation"),
-    )
+    )?;
+    if state.is_symlink() || launch.plugin.is_symlink() {
+        return None;
+    }
+    std::fs::create_dir_all(&launch.plugin).ok()?;
+    Some(launch)
+}
+
+#[test]
+fn configured_creates_only_permitted_plugin() {
+    let tmp = tempfile::tempdir().unwrap();
+    let host = tmp.path().join("settings.toml");
+    let state = tmp.path().join("state");
+    assert!(configured(&host, &state, true, false).is_none());
+    assert!(!state.exists());
+    assert!(
+        configured(&host, &state, true, true)
+            .unwrap()
+            .plugin
+            .is_dir()
+    );
 }
