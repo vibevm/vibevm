@@ -220,11 +220,13 @@ fn ctrl_and_alt_enter_launch_modes() -> anyhow::Result<()> {
             }
         };
         launch(&mut app, M::CONTROL);
-        if app.roster.pult.consent.is_some() {
-            for code in [K::Enter, K::Esc] {
-                app.agent_input(KeyEvent::new(code, M::NONE), true);
-            }
+        assert!(app.roster.pult.consent.is_some());
+        assert!(app.roster.snapshot.rows.is_empty());
+        // Move off Cancel, approve the hook plan, then dismiss the installation report.
+        for code in [K::Tab, K::Enter, K::Esc] {
+            app.agent_input(KeyEvent::new(code, M::NONE), true);
         }
+        assert!(app.roster.pult.consent.is_none());
         assert!(
             !app.roster.pult.stage.agent,
             "Ctrl+Enter must remain in Desk mode"

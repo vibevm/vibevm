@@ -222,7 +222,7 @@ pub struct Options {
     pub effort: Option<String>,
     #[arg(long)]
     pub speed: Option<String>,
-    #[arg(long,default_value="default",value_parser=["ask","accept-edits","auto","full-access","default"])]
+    #[arg(long,default_value="default",value_parser=["ask","accept-edits","auto","full-access","default","own"])]
     pub permission_mode: String,
     #[arg(long, allow_hyphen_values = true)]
     pub prompt: Option<String>,

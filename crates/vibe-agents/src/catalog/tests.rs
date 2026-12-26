@@ -28,6 +28,20 @@ fn strings(s: &str) -> Vec<String> {
     s.split_whitespace().map(str::to_string).collect()
 }
 #[test]
+fn own_keeps_provider_permissions() {
+    let mut r = Request::default();
+    r.preferences.permission_mode = serde_json::from_str(r#""own""#).unwrap();
+    assert_eq!(r.preferences.permission_mode, PermissionMode::Default);
+    for agent in Agent::ALL {
+        let args = build(agent, &r).spec.args;
+        let expected: &[&str] = match agent {
+            Codex => &["-c", "check_for_update_on_startup=false"],
+            _ => &[],
+        };
+        assert_eq!(args, expected, "{agent:?}");
+    }
+}
+#[test]
 fn approval_catalog() {
     for (a, modes) in [
         (Claude, vec![Ask, AcceptEdits, Auto, FullAccess]),
