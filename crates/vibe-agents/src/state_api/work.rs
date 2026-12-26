@@ -221,7 +221,7 @@ impl WorkApi {
             "trust.entries" => Ok(json!(self.trust.entries())),
             "trust.plan" | "trust.apply" | "trust.undo" => {
                 if r.method != "trust.undo"
-                    && crate::catalog::settings::global()["workspace_trust"] == "untrusted"
+                    && !trust_allowed(&crate::catalog::settings::global()["workspace_trust"])
                 {
                     return Err("workspace_untrusted");
                 }
@@ -372,5 +372,23 @@ fn install_shim(dir: &Path) -> Result<(), Code> {
             }
         }
         Err(_) => Err("shim_install_failed"),
+    }
+}
+
+fn trust_allowed(value: &Value) -> bool {
+    value
+        .as_bool()
+        .unwrap_or(matches!(value.as_str(), Some("ask" | "trusted")))
+}
+#[test]
+fn workspace_trust_modes() {
+    for (v, on) in [
+        (json!(false), false),
+        (json!(true), true),
+        (json!("ask"), true),
+        (json!("do-not-touch"), false),
+        (json!("untrusted"), false),
+    ] {
+        assert_eq!(trust_allowed(&v), on);
     }
 }

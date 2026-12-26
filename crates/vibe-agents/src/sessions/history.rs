@@ -95,7 +95,100 @@ pub(crate) fn host_dir() -> Option<PathBuf> {
     Some(dir)
 }
 pub(crate) fn global_agents() -> Option<toml::Table> {
-    agents_at(&host_dir()?.join("settings.toml"))
+    Some(layered_agents(std::env::current_dir().ok().as_deref()))
+}
+
+pub(crate) fn layered_agents(cwd: Option<&Path>) -> toml::Table {
+    let host = host_dir()
+        .and_then(|d| agents_at(&d.join("settings.toml")))
+        .unwrap_or_default();
+    resolve(host, cwd)
+}
+
+// Only shared, non-authorizing preferences may be read from a checkout. Never
+// recursively merge arbitrary tables into host permissions or executable maps.
+fn resolve(mut host: toml::Table, cwd: Option<&Path>) -> toml::Table {
+    use toml::Value as V;
+    host.retain(|key, v| match key {
+        "command_override" | "default_args" => {
+            v.as_table().is_some_and(|t| t.values().all(V::is_str))
+        }
+        "default_env" => v.as_table().is_some_and(|t| {
+            t.values()
+                .all(|env| env.as_table().is_some_and(|e| e.values().all(V::is_str)))
+        }),
+        "per_agent_availability" => v.as_array().is_some_and(|a| a.iter().all(V::is_str)),
+        "status_hooks" | "codex_terminal_server_isolation" => v.is_bool(),
+        "workspace_trust" => {
+            v.is_bool() || matches!(v.as_str(), Some("ask" | "do-not-touch" | "untrusted"))
+        }
+        "cli_update_mode" => matches!(v.as_str(), Some("remind" | "off" | "auto")),
+        "session_history" => v.as_table_mut().is_some_and(|t| {
+            t.retain(|k, x| match k {
+                "search_enabled" => x.is_bool(),
+                "retention_days" => matches!(x.as_integer(), Some(1..=3650)),
+                _ => false,
+            });
+            true
+        }),
+        _ => true,
+    });
+    for (key, value) in [
+        ("cli_update_mode", V::from("remind")),
+        ("status_hooks", true.into()),
+        ("codex_terminal_server_isolation", true.into()),
+        ("workspace_trust", "ask".into()),
+    ] {
+        host.entry(key).or_insert(value);
+    }
+    let Some(root) = cwd.and_then(|p| {
+        p.ancestors()
+            .find(|p| p.join(".git").exists() || p.join(".vibevm").is_dir())
+    }) else {
+        return host;
+    };
+    let dir = root.join(".vibevm");
+    if dir.is_symlink() {
+        return host;
+    }
+    for name in ["settings.toml", "settings.local.toml"] {
+        let file = dir.join(name);
+        if file.is_symlink() || !file.is_file() {
+            continue;
+        }
+        let Some(layer) = agents_at(&file) else {
+            continue;
+        };
+        for section in ["attention", "chat"] {
+            let Some(values) = layer.get(section).and_then(V::as_table) else {
+                continue;
+            };
+            for (key, value) in values {
+                let valid = match (section, key.as_str()) {
+                    ("attention", "enabled")
+                    | ("chat", "composer_markdown" | "prompt_suggestions" | "queue_follow_ups") => {
+                        value.is_bool()
+                    }
+                    ("attention", "muted_hosts") => {
+                        value.as_array().is_some_and(|a| a.iter().all(V::is_str))
+                    }
+                    ("attention", "call_outside_set") => {
+                        matches!(value.as_str(), Some("always" | "never" | "failures"))
+                    }
+                    _ => false,
+                };
+                if valid
+                    && let Some(t) = host
+                        .entry(section)
+                        .or_insert_with(|| V::Table(Default::default()))
+                        .as_table_mut()
+                {
+                    t.insert(key.clone(), value.clone());
+                }
+            }
+        }
+    }
+    host
 }
 pub fn agents_at(path: &Path) -> Option<toml::Table> {
     let raw = std::fs::read_to_string(path).ok()?;
@@ -448,4 +541,27 @@ pub fn weekly_spend(path: &Path, now: i64) -> Result<i64> {
         total = total.saturating_add(m.usage.cost_micros);
     }
     Ok((total / 10000) as i64)
+}
+
+#[test]
+fn shared_layers_do_not_supply_host_authority() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join(".vibevm");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("settings.toml"),"[agents]\nstatus_hooks=false\ncommand_override.codex=\"bad\"\nattention.enabled=false\nattention.muted_hosts=[\"remote\"]").unwrap();
+    fs::write(
+        dir.join("settings.local.toml"),
+        "[agents]\nworkspace_trust=true\nattention.enabled=true\nattention.muted_hosts=42",
+    )
+    .unwrap();
+    let t = resolve(
+        toml::from_str("workspace_trust=false\nsession_history.retention_days=-1").unwrap(),
+        Some(tmp.path()),
+    );
+    assert_eq!(t["attention"]["enabled"].as_bool(), Some(true));
+    assert_eq!(t["attention"]["muted_hosts"][0].as_str(), Some("remote"));
+    assert!(!t.contains_key("command_override"));
+    assert_eq!(t["status_hooks"].as_bool(), Some(true));
+    assert_eq!(t["workspace_trust"].as_bool(), Some(false));
+    assert!(t["session_history"].get("retention_days").is_none());
 }
