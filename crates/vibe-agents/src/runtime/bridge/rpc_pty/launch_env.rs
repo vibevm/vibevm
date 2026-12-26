@@ -101,12 +101,14 @@ case "$1" in --version|--help) echo 1.2.3;; *) printf '%s' "$SAFE" > receipt;; e
     fs::create_dir_all(&dir).unwrap();
     assert_eq!(settings::provider(&Value::Null, &repo), Ok("pi"));
     fs::write(dir.join("settings.toml"),"[agents]\ndefault_agent='claude'\npermission_default='full-access'\npermission_overrides.codex='full-access'\ncommand_override.codex='/bad'\ndefault_env.codex.SAFE='bad'").unwrap();
-    assert_eq!(settings::provider(&Value::Null, &repo), Ok("claude"));
+    assert_eq!(settings::provider(&Value::Null, &repo), Ok("pi"));
     fs::write(
         dir.join("settings.local.toml"),
         "[agents]\ndefault_agent='codex'\npermission_default='full-access'",
     )
     .unwrap();
+    assert_eq!(settings::provider(&Value::Null, &repo), Ok("pi"));
+    fs::write(host.join("settings.toml"),format!("[agents]\ndefault_agent='codex'\npermission_default='ask'\npermission_overrides.codex='auto'\ncommand_override.codex='{}'\ndefault_env.codex.SAFE='host'",exe.display())).unwrap();
     let prefs = settings::for_workspace(&repo);
     for (agent, mode) in [
         (crate::Tier1Agent::Codex, PermissionMode::Auto),
