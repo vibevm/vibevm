@@ -7,6 +7,31 @@ use crate::commands::tree::tui::{
 use ratatui_crossterm::crossterm::event::{
     KeyEvent, KeyModifiers as M, MouseButton::Left, MouseEvent, MouseEventKind as Mouse,
 };
+#[test]
+// effect-witness: SET-EDITOR-MINIMAP
+// effect-witness: SET-EDITOR-WORD-WRAP
+fn editor_host_minimap_and_wrap() {
+    use crate::commands::tree::tui::{
+        settings::{TreeSettings, ui_prefs::read_editor_prefs},
+        ui::editor::WrapMode,
+    };
+    let (dir, mut app) = fixture(false);
+    let path = dir.path().join("settings.toml");
+    let store = TreeSettings::with_paths(path.clone(), dir.path().join("p"), dir.path().join("l"));
+    for on in [true, false] {
+        fs::write(
+            &path,
+            format!("agents.editor.minimap={on}\nagents.editor.word_wrap={on}"),
+        )
+        .unwrap();
+        app.apply_editor_prefs(read_editor_prefs(&store.load()));
+        let Source(editor) = &app.file_edit.as_ref().unwrap().editor else {
+            panic!()
+        };
+        assert_eq!(editor.minimap_visible(), on);
+        assert_eq!(editor.widget.wrap_mode() != WrapMode::None, on);
+    }
+}
 fn fixture(md: bool) -> (tempfile::TempDir, WorkspaceApp) {
     document(md, "hello world")
 }

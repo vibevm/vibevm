@@ -8,6 +8,7 @@ fn call_logged(root: &Path, args: &[&str], ok: bool) -> (Value, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_vibe"))
         .current_dir(root)
         .env("VIBE_AGENTS_STATE_DIR", root.join("state"))
+        .env("VIBE_SETTINGS", root)
         .env_remove("VIBE_SESSION_TOOL_TOKEN")
         .env_remove("VIBE_LAUNCH_TOKEN")
         .args(["agents", "browser"])
@@ -110,15 +111,20 @@ fn viewer_headers_and_toml_policy() {
     let url = "https://me@my_app.local/x?a=1#frag";
     assert_eq!(call(root, &["navigate", url], true)["url"], url);
     let tree = root.canonicalize().unwrap();
-    session::transaction(&state, tree.to_str().unwrap(), |settings, s| {
-        settings.computer_enabled = true;
-        settings.hidden_apps.insert("1Password".into(), false);
-        let page = s.pages.get_mut(&1).unwrap();
-        page.network.push(request());
-        page.console.push(request());
-        assert!(!page.network[0].to_string().contains("RAW_SECRET"));
-        assert!(!page.console[0].to_string().contains("RAW_SECRET"));
-    })
+    session::transaction_at(
+        &state,
+        &root.join("settings.toml"),
+        tree.to_str().unwrap(),
+        |settings, s| {
+            settings.computer_enabled = true;
+            settings.hidden_apps.insert("1Password".into(), false);
+            let page = s.pages.get_mut(&1).unwrap();
+            page.network.push(request());
+            page.console.push(request());
+            assert!(!page.network[0].to_string().contains("RAW_SECRET"));
+            assert!(!page.console[0].to_string().contains("RAW_SECRET"));
+        },
+    )
     .unwrap();
     assert!(
         !std::fs::read_to_string(state.join("browser.sessions"))
@@ -128,9 +134,10 @@ fn viewer_headers_and_toml_policy() {
     let policy = call(root, &["policy", "--check-app", "1Password"], true);
     assert_eq!(policy["blocked"], false);
     assert_eq!(policy["computer_enabled"], true);
-    let text = std::fs::read_to_string(state.join("browser.toml")).unwrap();
-    assert!(text.contains("[agents.browser]") && text.contains("[agents.computer]"));
+    let text = std::fs::read_to_string(root.join("settings.toml")).unwrap();
+    assert!(text.contains("[agents.browser]") && text.contains("computer_use"));
     assert!(!state.join("browser.json").exists());
+    assert!(!state.join("browser.toml").exists());
     let logs = call(root, &["network"], true);
     assert!(logs["entries"][0].get("headers").is_none());
     assert!(logs["entries"][0]["response"].get("headers").is_none());

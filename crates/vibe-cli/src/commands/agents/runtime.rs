@@ -343,22 +343,104 @@ pub(crate) fn launch_dialog(root: &Path, args: Vec<String>) -> Result<Value> {
 }
 
 pub(crate) fn hooks(provider: vibe_agents::Tier1Agent, save: Option<bool>) -> Result<Option<bool>> {
-    let dir = super::state_dir()?;
-    let path = dir.join("hooks-consent.json");
-    let mut choices = if path.try_exists()? {
-        serde_json::from_slice::<Value>(&std::fs::read(&path)?)?
-    } else {
-        json!({})
+    let host = vibe_core::settings::settings_toml_path().context("Missing settings directory")?;
+    hook_consent(&super::state_dir()?, &host, provider.slug(), save)
+}
+fn hook_consent(
+    dir: &Path,
+    path: &Path,
+    provider: &str,
+    save: Option<bool>,
+) -> Result<Option<bool>> {
+    use vibe_settings::{
+        agents::{Writer, save_setting},
+        loader::{Layer, load_layer},
     };
-    ensure!(choices.is_object(), "Invalid hook preferences");
-    if let Some(value) = save {
-        std::fs::create_dir_all(&dir)?;
-        choices[provider.slug()] = json!(value);
-        let mut file = tempfile::NamedTempFile::new_in(&dir)?;
-        serde_json::to_writer(&mut file, &choices)?;
-        file.persist(path)?;
+    let old = dir.join("hooks-consent.json");
+    let migrating = old.try_exists()?;
+    let _guard = if migrating || save.is_some() {
+        std::fs::create_dir_all(dir)?;
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join("hooks-consent.lock"))?;
+        file.lock()?;
+        Some(file)
+    } else {
+        None
+    };
+    let root = load_layer(path)?;
+    let mut choices = match root.get("agents").and_then(|a| a.get("hook_consent")) {
+        Some(v) => v.as_table().context("Invalid hook consent")?.clone(),
+        None => toml::Table::new(),
+    };
+    let decision = |yes| toml::Value::from(if yes { "granted" } else { "declined" });
+    let migrate = migrating && old.try_exists()?;
+    if migrate {
+        let legacy: std::collections::BTreeMap<String, bool> =
+            serde_json::from_slice(&std::fs::read(&old)?)?;
+        for (key, value) in legacy {
+            choices.entry(key).or_insert(decision(value));
+        }
     }
-    Ok(choices[provider.slug()].as_bool())
+    if let Some(value) = save {
+        choices.insert(provider.into(), decision(value));
+    }
+    let answer = match choices.get(provider).and_then(toml::Value::as_str) {
+        Some("granted") => Some(true),
+        Some("declined") => Some(false),
+        _ => None,
+    };
+    if migrate || save.is_some() {
+        save_setting(
+            path,
+            Layer::L1,
+            Writer::InteractiveTui,
+            "agents.hook_consent",
+            choices.into(),
+        )?;
+        if migrate {
+            std::fs::remove_file(old)?;
+        }
+    }
+    Ok(answer)
+}
+#[test]
+fn hooks_migrate_once_and_keep_host_decisions() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let path = dir.join("settings.toml");
+    let old = dir.join("hooks-consent.json");
+    std::fs::write(&old, r#"{"codex":true,"other":false}"#).unwrap();
+    std::fs::write(&path, "agents.hook_consent.codex=\"declined\"").unwrap();
+    assert_eq!(
+        hook_consent(dir, &path, "codex", None).unwrap(),
+        Some(false)
+    );
+    assert!(!old.exists());
+    assert_eq!(
+        hook_consent(dir, &path, "other", None).unwrap(),
+        Some(false)
+    );
+    hook_consent(dir, &path, "codex", Some(true)).unwrap();
+    assert_eq!(hook_consent(dir, &path, "codex", None).unwrap(), Some(true));
+    assert!(!old.exists());
+}
+#[test]
+// effect-witness: SET-AGENTS-HOOK-CONSENT
+fn hooks_host_consent_controls_admission() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let path = dir.join("settings.toml");
+    assert_eq!(hook_consent(dir, &path, "codex", None).unwrap(), None);
+    for (wire, allowed) in [("granted", true), ("declined", false)] {
+        std::fs::write(&path, format!("agents.hook_consent.codex={wire:?}")).unwrap();
+        assert_eq!(
+            hook_consent(dir, &path, "codex", None).unwrap(),
+            Some(allowed)
+        );
+    }
 }
 pub(crate) fn installed(provider: vibe_agents::Tier1Agent) -> Result<bool> {
     let home = dirs::home_dir().context("Missing home directory")?;

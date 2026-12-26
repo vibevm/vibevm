@@ -144,6 +144,9 @@ pub(super) fn layer_paths(repo_root: &Path) -> Result<LayerPaths> {
 pub(super) fn load(repo_root: &Path) -> Result<Loaded> {
     let paths = layer_paths(repo_root)?;
     let mut warnings = Vec::new();
+    if let Err(error) = crate::commands::tree::tui::settings::editor_migration::migrate(&paths.l1) {
+        warnings.push(format!("editor settings migration failed: {error}"));
+    }
     let l1 = load_or_warn(&paths.l1, Layer::L1, &mut warnings);
     let l2 = load_or_warn(&paths.l2, Layer::L2, &mut warnings);
     let l3 = load_or_warn(&paths.l3, Layer::L3, &mut warnings);

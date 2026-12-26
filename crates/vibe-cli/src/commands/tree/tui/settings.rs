@@ -273,6 +273,9 @@ impl TreeSettings {
         implements = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#settings"
     )]
     pub fn load(&self) -> ResolvedPrefs {
+        if let Err(error) = editor_migration::migrate(&self.l1) {
+            tracing::warn!(%error,"editor settings migration failed");
+        }
         let raw = match load_all(&self.l1, &self.l2, &self.l3) {
             Ok(raw) => raw,
             Err(err) => {
@@ -581,6 +584,7 @@ fn repo_dot_vibe() -> PathBuf {
 #[cfg(test)]
 mod tests;
 
+pub(in crate::commands) mod editor_migration;
 pub(crate) mod page_prefs;
 mod store;
 pub mod ui_prefs;

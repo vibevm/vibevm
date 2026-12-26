@@ -160,10 +160,12 @@ impl Options {
     pub(in super::super) fn diff_prefs(&self) -> DiffPrefs {
         let mut prefs = DiffPrefs::default();
         prefs.view_mode = match self.text("diff_default_view") {
-            Some("split") => DiffViewMode::SideBySide,
-            Some("inline") => DiffViewMode::Unified,
-            _ => prefs.view_mode,
+            Some("split" | "side-by-side") => DiffViewMode::SideBySide,
+            _ => DiffViewMode::Unified,
         };
+        if self.flag("diff_show_whitespace") != Some(true) {
+            prefs.whitespace = crate::commands::tree::tui::ui::diff::WhitespaceMode::All;
+        }
         prefs
     }
     pub(in super::super) fn diff_bytes(&self, text: &str) -> Arc<[u8]> {

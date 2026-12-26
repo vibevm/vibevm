@@ -97,7 +97,7 @@ pub const PAGE_HEADING_RHYTHM: &str = "vibe.editor.page.heading-rhythm";
 pub const PAGE_PARAGRAPH_SPACING: &str = "vibe.editor.page.paragraph-spacing";
 pub const PAGE_SCROLL_OFF: &str = "vibe.editor.page.scroll-off";
 pub const PAGE_SCROLL_OFF_H: &str = "vibe.editor.page.scroll-off-horizontal";
-pub const PAGE_SOFT_WRAP: &str = "vibe.editor.page.soft-wrap";
+pub const PAGE_SOFT_WRAP: &str = "agents.editor.word_wrap";
 pub const PAGE_SPECIAL_CHARS: &str = "vibe.editor.page.special-chars";
 pub const PAGE_CODE_WIDTH: &str = "vibe.editor.page.code-width";
 
@@ -413,7 +413,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
             dir.path().join("settings.toml"),
-            "[vibe.editor.page]\npadding-left = 40\nscroll-off = 5\nsoft-wrap = false\nspecial-chars = \"all\"\ncompact = true\n",
+            "agents.editor.word_wrap=false\n[vibe.editor.page]\npadding-left = 40\nscroll-off = 5\nspecial-chars = \"all\"\ncompact = true\n",
         )
         .unwrap();
         let prefs = read_page_prefs(&resolve(dir.path()));

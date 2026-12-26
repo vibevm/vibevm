@@ -2,6 +2,30 @@
 use super::{PageDecl, default_body};
 use crate::commands::tree::tui::settings::page_prefs::*;
 
+/// Returns false for ordinary form fields handled by the generic layer writer.
+pub(in crate::commands) fn save_editor(
+    path: &std::path::Path,
+    key: &str,
+    value: toml::Value,
+) -> anyhow::Result<bool> {
+    use crate::commands::tree::tui::settings::{editor_migration, ui_prefs::*};
+    use vibe_settings::{
+        agents::{Writer, save_setting},
+        loader::Layer,
+    };
+    if !matches!(
+        key,
+        EDITOR_MINIMAP_VISIBLE | PAGE_SOFT_WRAP | DIFF_VIEW_MODE | DIFF_WHITESPACE
+    ) {
+        return Ok(false);
+    }
+    if editor_migration::needs_compat(path, key, &value)? {
+        editor_migration::write_compat(path, key, value)?;
+    } else {
+        save_setting(path, Layer::L1, Writer::InteractiveTui, key, value)?;
+    }
+    Ok(true)
+}
 pub(super) const GROUP: &str = "vibe.prefs.editor";
 pub(super) const PAGE: &str = "vibe.prefs.editor.appearance";
 pub(super) fn appearance() -> PageDecl {

@@ -17,7 +17,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#registry");
 
 #[path = "settings_editor_pages.rs"]
-mod editor;
+pub(in crate::commands) mod editor;
 #[path = "settings_git_page.rs"]
 pub(crate) mod git;
 use super::form::default_body;

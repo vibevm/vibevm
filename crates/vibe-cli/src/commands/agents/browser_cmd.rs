@@ -248,9 +248,13 @@ fn invoke(cmd: Command, hosts: Vec<String>) -> Result<Value> {
     } else {
         None
     };
-    let result = session::transaction(&super::state_dir()?, tree, |settings, s| {
-        execute(cmd, tree, agent.as_ref(), settings, s)
-    })?;
+    let result = session::transaction_at(
+        &super::state_dir()?,
+        &vibe_core::settings::settings_toml_path()
+            .ok_or_else(|| anyhow::anyhow!("missing settings directory"))?,
+        tree,
+        |settings, s| execute(cmd, tree, agent.as_ref(), settings, s),
+    )?;
     Ok(match result {
         Ok(result) => json!({"ok":true,"host":"local","result":result}),
         Err(e) => {
