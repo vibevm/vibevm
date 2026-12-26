@@ -219,7 +219,7 @@ pub(crate) const SETTINGS: &[Descriptor] = &[
         id: Passthrough,
         key: "allow-passthrough",
         tmux_option: Some("allow-passthrough"),
-        scope: "-w",
+        scope: "-p",
         quick: false,
         command: 13,
         category: 6,

@@ -5,9 +5,16 @@ use super::*;
 fn prefix_command_opens_settings() {
     for cmd in ["settings", ":settings"] {
         let mut live = super::super::s1_acceptance_frames::s2::Live::new(false);
-        for byte in format!("\x02:{cmd}\r").bytes() {
+        for byte in format!("\x02:{cmd}").bytes() {
             live.tick(&[byte]);
         }
+        let out = live.tick(b"\r");
+        assert_eq!(out.script.as_deref(), Some("show-options -H"));
+        assert!(
+            live.rows[0].contains("Настройки") && live.rows[0].contains("Внешний вид"),
+            "{}",
+            live.rows[0]
+        );
         assert_eq!(live.views.page, "settings");
         assert_eq!(live.views.settings.as_ref().unwrap().selected, Theme);
     }
@@ -44,10 +51,13 @@ fn filter_matches_labels_descriptions_and_option_names() {
         for c in lang.tr("/THEMEx", "/ТЕМАx").chars() {
             press(K::Char(c));
         }
+        let empty = press(K::Enter).1;
+        assert!(empty.contains(lang.tr("No matches", "Нет совпадений")));
+        let footer = &empty.chars().skip(120 * 35).collect::<String>();
         assert!(
-            press(K::Enter)
-                .1
-                .contains(lang.tr("No matches", "Нет совпадений"))
+            footer.contains(lang.tr("reset", "сбросить"))
+                && footer.contains(lang.tr("back", "назад")),
+            "{footer}"
         );
         assert_eq!(press(K::Backspace).0, Theme);
         assert_eq!(press(K::Enter).2, settings::Appearance::Dark);

@@ -71,13 +71,12 @@ mod live {
         use crate::shell::desktop::slim_bar;
         for lang in [UiLang::En, UiLang::Ru] {
             let tmp = tempfile::tempdir().unwrap();
-            let path = tmp.path().join("vibemux.conf");
             let capture = Capture::default();
             let server = Server::start_with_config(
                 &tmp.path().join("ipc"),
                 vec![],
                 Box::new(capture.clone()),
-                Some(path.clone()),
+                None,
             )
             .unwrap();
             let mut ctl = Client::connect(&server.endpoint).unwrap();
@@ -100,13 +99,40 @@ mod live {
             let mut v = Views::default();
             v.load_path(d, None);
             let mut b = Buffer::empty(Rect::new(0, 0, d.width, d.height));
+            for (value, origin, label) in [
+                ("top", "default", lang.tr("default", "по умолчанию")),
+                ("bottom", "runtime", lang.tr("runtime", "во время работы")),
+            ] {
+                if value == "bottom" {
+                    client
+                        .execute("set-option -gw pane-border-status bottom")
+                        .unwrap();
+                }
+                let rows = client.execute("show-options -H").unwrap();
+                assert!(
+                    rows.contains(&format!("\t{origin}\tpane-border-status {value}")),
+                    "{rows}"
+                );
+                v.config.options.load(&rows);
+                v.open(Some("settings"));
+                v.settings.as_mut().unwrap().selected = settings::Setting::Border;
+                v.settings_page(d, None, &mut b);
+                let text: String = b.content.iter().map(|c| c.symbol()).collect();
+                assert!(
+                    text.contains(&format!("tmux: pane-border-status -w · {label}")),
+                    "{text}"
+                );
+            }
+            client
+                .execute("set-option -gwu pane-border-status")
+                .unwrap();
             for (category, row, key, new, flag) in [
                 (7, 0, "window-size", "manual", "-gw"),
                 (7, 1, "window-size", "manual", "-gw"),
                 (5, 1, "focus-follows-mouse", "on", "-g"),
                 (3, 0, "base-index", "2", "-g"),
                 (3, 1, "pane-border-status", "bottom", "-gw"),
-                (6, 0, "allow-passthrough", "on", "-gw"),
+                (6, 0, "allow-passthrough", "on", "-gp"),
                 (6, 1, "history-limit", "512", "-g"),
             ] {
                 v.open(Some("settings"));
@@ -166,10 +192,39 @@ mod live {
                     );
                     assert!(bar.cells.content.iter().any(|c| c.symbol().contains("🔒")));
                 }
+                if flag == "-gp" {
+                    client
+                        .execute("set-option -p allow-passthrough all")
+                        .unwrap();
+                    assert_eq!(
+                        client
+                            .execute("show-options -pv allow-passthrough")
+                            .unwrap()
+                            .trim(),
+                        "all"
+                    );
+                }
                 press(K::Delete);
                 press(K::Tab);
                 let reset = press(K::Enter).unwrap();
+                if flag == "-gp" {
+                    let text: String = b.content.iter().map(|c| c.symbol()).collect();
+                    assert!(text.contains("tmux: allow-passthrough -p"), "{text}");
+                    assert_eq!(
+                        reset,
+                        "set-option -pu allow-passthrough; set-option -gpu allow-passthrough"
+                    );
+                }
                 client.execute(&reset).unwrap();
+                if flag == "-gp" {
+                    assert_eq!(
+                        client
+                            .execute("show-options -pv allow-passthrough")
+                            .unwrap()
+                            .trim(),
+                        "off"
+                    );
+                }
                 let default = vibe_mux::model::options::list_all()
                     .find(|(k, _)| *k == key)
                     .unwrap()
@@ -474,11 +529,7 @@ fn every_registered_local_option_edits_and_resets() {
                     && row.contains(&format!("default: {default:?}")),
                 "{row}"
             );
-            assert_eq!(
-                row.contains("settings.toml:"),
-                stage == 1 || (name == "agents.launch.show" && stage == 2),
-                "{row}"
-            );
+            assert_eq!(row.contains("settings.toml:"), stage == 1, "{row}");
             if stage == 0 {
                 press(K::Enter);
                 for _ in default.chars() {
@@ -492,6 +543,7 @@ fn every_registered_local_option_edits_and_resets() {
                 assert!(row.contains(value), "{row}");
                 press(K::Delete);
             } else {
+                assert!(row.contains(" default ·"), "{row}");
                 assert!(row.contains(&format!("{default:16} ")), "{row}");
             }
         }

@@ -259,6 +259,17 @@ impl Settings {
                 row(i as u16,key.descriptor().label(l),value,key==self.selected);
             }
         }
+        c.footer(
+            PANEL,
+            &[
+                ("↑↓", l.tr("select", "выбор")),
+                ("Enter", if self.sidebar {l.tr("open", "открыть")} else {l.tr("edit", "изменить")}),
+                ("Tab", if self.sidebar {l.tr("controls", "к параметрам")} else {l.tr("categories", "к разделам")}),
+                ("/", l.tr("filter", "фильтр")),
+                ("Del", l.tr("reset", "сбросить")),
+                ("Esc", l.tr("back", "назад")),
+            ],
+        );
         if self.filter.is_some() && self.visible().is_empty(){
             c.text(x+1,9,l.tr("No matches","Нет совпадений"),DIM,PANEL,false);return;
         }
@@ -278,17 +289,6 @@ impl Settings {
         c.text(2,h-3,&format!("{name} · {source}"),DIM,BAR,false);
         c.fill(Rect::new(0, h - 2, w, 1), BAR);
         c.text(2,h-2, item.explanation(l),TXT,BAR,false);
-        c.footer(
-            PANEL,
-            &[
-                ("↑↓", l.tr("select", "выбор")),
-                ("Enter", if self.sidebar {l.tr("open", "открыть")} else {l.tr("edit", "изменить")}),
-                ("Tab", if self.sidebar {l.tr("controls", "к параметрам")} else {l.tr("categories", "к разделам")}),
-                ("/", l.tr("filter", "фильтр")),
-                ("Del", l.tr("reset", "сбросить")),
-                ("Esc", l.tr("back", "назад")),
-            ],
-        );
         self.reset_modal(&mut c, l);
     }
     #[rustfmt::skip]

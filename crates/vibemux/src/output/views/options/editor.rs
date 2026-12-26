@@ -18,10 +18,8 @@ impl Editor {
         self.values.get(key).map(String::as_str)
     }
     pub(in crate::output::views) fn origin(&self, key: &str, default: &str) -> Option<&str> {
-        if let Some((_, source)) = self.origins.get(key)
-            && source != "default"
-        {
-            return Some(source);
+        if let Some((_, source)) = self.origins.get(key) {
+            return (source != "default").then_some(source);
         }
         self.values
             .get(key)
@@ -100,11 +98,6 @@ impl Views {
         self.update_local(key, value)
     }
     fn update_local(&mut self, key: &str, value: serde_json::Value) -> Result<(), String> {
-        let value = if key == "launch.show" && value.is_null() {
-            serde_json::json!("terminal")
-        } else {
-            value
-        };
         let mut prefs = self.preferences.clone().ok_or("missing settings")?;
         let mouse = value.as_bool();
         if key == "mouse" {

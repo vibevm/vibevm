@@ -77,7 +77,15 @@ impl Views {
     ) -> bool {
         match self.page {
             "options" => self.option_page(d, code, b, out),
-            "command" if code != Some(K::Esc) => self.command_prompt(d, code, b),
+            "command" if code != Some(K::Esc) => {
+                self.command_prompt(d, code, b);
+                if self.page == "settings" {
+                    self.settings_page(d, None, b);
+                    self.config.requested_origins = true;
+                    out.script = Some("show-options -H".into());
+                    out.refresh = true;
+                }
+            }
             "settings" | "quick" => {
                 if code == Some(K::Esc)
                     && !self.settings.as_ref().is_some_and(|s| {

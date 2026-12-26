@@ -168,15 +168,18 @@ impl Actor {
                                 vec![p.to_string(), w.to_string(), s.to_string(), String::new()]
                             })
                             .unwrap_or_else(|| vec![String::new()]);
-                        let origin = scopes
-                            .into_iter()
-                            .find(|scope| {
-                                self.cli
-                                    .options
-                                    .get(scope)
-                                    .is_some_and(|o| o.contains_key(&n))
-                            })
-                            .unwrap_or_default();
+                        let origin = scopes.into_iter().find(|scope| {
+                            self.cli
+                                .options
+                                .get(scope)
+                                .is_some_and(|o| o.contains_key(&n))
+                        });
+                        let fallback = if origin.is_some() {
+                            "runtime"
+                        } else {
+                            "default"
+                        };
+                        let origin = origin.unwrap_or_default();
                         let flag = if origin.starts_with('%') {
                             "-p"
                         } else if c.has('s') || config::server(&n) {
@@ -189,7 +192,7 @@ impl Actor {
                             .get(&(origin, n.clone()))
                             .zip(self.config.as_ref())
                             .map_or_else(
-                                || "default".into(),
+                                || fallback.into(),
                                 |(line, path)| format!("{}:{line}", path.display()),
                             );
                         text.push_str(&format!("{flag}\t{source}\t"));

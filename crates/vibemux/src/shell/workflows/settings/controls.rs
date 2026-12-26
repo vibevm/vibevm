@@ -58,6 +58,8 @@ impl Controls {
         let key = item.tmux_option.unwrap_or(item.key);
         self.script = Some(if item.scope == "-w" {
             format!("set-option -wu {key}; set-option -gwu {key}")
+        } else if item.scope == "-p" {
+            format!("set-option -pu {key}; set-option -gpu {key}")
         } else {
             format!("set-option -gu {key}")
         });
@@ -68,7 +70,11 @@ impl Controls {
             self.values.insert(item.key, value.into());
             return;
         }
-        let flag = if item.scope == "-w" { "-gw" } else { "-g" };
+        let flag = match item.scope {
+            "-w" => "-gw",
+            "-p" => "-gp",
+            _ => "-g",
+        };
         self.script = Some(format!("set-option {flag} {} {value}", item.key));
     }
     pub fn activate(&mut self, setting: Setting) {

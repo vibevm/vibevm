@@ -13,7 +13,7 @@ pub(in crate::output::views) struct Live {
     host: ShellHost,
     router: InputRouter,
     pub(in crate::output::views) views: Views,
-    rows: Vec<String>,
+    pub(in crate::output::views) rows: Vec<String>,
     ansi: Vec<u8>,
 }
 impl Live {

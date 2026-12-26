@@ -289,9 +289,12 @@ impl VibemuxSettings {
             .and_then(|v| v.get("show"))
             .and_then(|v| v.as_str());
         let mut next = self.raw.l1.clone();
-        if (previous.is_some() || self.has_local("launch.show"))
-            && previous != Some(self.launch_filter())
-        {
+        if previous.is_some() && !self.has_local("launch.show") {
+            return Writer::InteractiveTui
+                .clear(path, Layer::L1, "agents.launch.show")
+                .map_err(|e| e.to_string());
+        }
+        if self.has_local("launch.show") && previous != Some(self.launch_filter()) {
             save_setting(
                 path,
                 Layer::L1,
