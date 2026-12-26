@@ -39,6 +39,10 @@ impl Preview {
             self.selected = self.button.contains((x, y).into());
             return;
         }
+        self.window.tools_focus = self.window.tools.contains((x, y).into());
+        if self.window.tools_focus {
+            return;
+        }
         if let Some((_, key)) = self
             .window
             .controls

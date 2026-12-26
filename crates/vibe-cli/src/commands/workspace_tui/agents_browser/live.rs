@@ -148,6 +148,7 @@ impl Preview {
         let id = s.tabs.current()?;
         if self.live.displayed != Some(id) {
             self.selected = false;
+            self.window.tools_focus = false;
             self.live.displayed = Some(id);
         }
         if !s.tabs.page(id).ok()?.entered && matches!(key, "Ctrl+Tab" | "Ctrl+Shift+Tab") {
@@ -211,11 +212,21 @@ impl Preview {
             tab.submit_address(&self.live.preferences()).ok()?;
             Route::Handled
         } else {
-            tab.key_in(key, true, self.inspector && tab.inspector_on_stage, tree)
+            tab.key_in(
+                key,
+                true,
+                self.window.tools_focus && tab.inspector_on_stage,
+                tree,
+            )
         };
         s.gate.entered = tab.entered;
         self.live.replace = key == "Ctrl+L";
         self.inspector = tab.inspector_on_stage;
+        if !self.inspector || matches!(key, "Ctrl+F" | "F7" | "Ctrl+L") {
+            self.window.tools_focus = false;
+        } else if matches!(key, "Shift+F12" | "Ctrl+Z") {
+            self.window.tools_focus = true;
+        }
         if finding && matches!(key, "Enter" | "Shift+Enter" | "Up" | "F3" | "Ctrl+G") {
             self.live.cycling = true;
             let find = tab.find.as_mut()?;
@@ -260,6 +271,7 @@ impl Preview {
                 tab.inspector = true;
                 tab.inspector_on_stage = true;
                 self.inspector = true;
+                self.window.tools_focus = true;
                 Some(Intent::Elements)
             }
             _ => None,
@@ -276,6 +288,7 @@ impl Preview {
         let id = s.tabs.current();
         if self.live.displayed != id {
             self.window.scroll = 0;
+            self.window.tools_focus = false;
             self.live.displayed = id;
             self.selected = false;
         }
@@ -422,6 +435,11 @@ fn history_paging_reload_and_tools() {
     assert!(!s.pages.contains_key(&id));
     v.route(&mut s, "Shift+F12");
     assert!(v.inspector);
+    v.click(0, 0);
+    v.route(&mut s, "Ctrl+W");
+    assert!(v.inspector);
+    v.window.tools = Rect::new(1, 1, 5, 2);
+    v.click(2, 1);
     v.route(&mut s, "Ctrl+W");
     assert!(!v.inspector);
     s.gate.driver = Some("Alex".into());

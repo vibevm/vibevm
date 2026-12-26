@@ -10,6 +10,8 @@ pub(super) struct Window {
     pub picked: Option<String>,
     pub controls: Vec<(Rect, String)>,
     pub editing: bool,
+    pub tools: Rect,
+    pub tools_focus: bool,
     pub driver: Option<String>,
     pub scroll: usize,
     pub max_scroll: usize,
@@ -68,6 +70,7 @@ impl Preview {
         w.driver = driver.map(str::to_owned);
         w.hits.clear();
         w.controls.clear();
+        w.tools = Rect::default();
         w.editing = false;
         let profile = format!("{} {profile}", l.tr("profile", "профиль"));
         let r = Panel::paint_chrome(
@@ -240,6 +243,10 @@ impl Preview {
         }
         if self.inspector && bottom >= 5 {
             bottom -= 2;
+            w.tools = Rect {
+                height: 2,
+                ..row(bottom)
+            };
             let net = page.map_or(0, |p| p.network.len());
             let missing = page.map_or(0, |p| {
                 p.network

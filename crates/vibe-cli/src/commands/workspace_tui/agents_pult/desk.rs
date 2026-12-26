@@ -497,7 +497,7 @@ pub(super) fn browser(s: &mut Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusR
                 ..pane
             };
             let link = s.stage.link.take();
-            panels::draw(s, p, left, body, rows, true);
+            super::panels::draw(s, p, left, body, rows, true);
             s.stage.link = link;
             pane.x += left.width;
             pane.width -= left.width;
