@@ -376,6 +376,33 @@
         </list>
       </W5-ACC-SET-007-S1>
     </W5-ACC-SET-007>
+    <W5-ACC-SET-008 title="Agents list compact single-line row density setting (`SET-AGENTS-LIST-COMPACT-MODE`)" kind="req" key="W5-ACC-SET-008">
+      <p><W5-ACC-SET-008-RULE fact="true" status="spec/plan">Agents list settings MUST persist `SET-AGENTS-LIST-COMPACT-MODE` (boolean `true` | `false`, default `true`, global, editable in the settings file and on the "0 Settings ▸ Agents" / «0 Настройки ▸ Агенты» page). When `true` (default), agent session rows in the "Agents" / «Агенты» list render at compact single-line density; when `false`, rows expand into multi-line cards showing fuller session detail.</W5-ACC-SET-008-RULE></p>
+      <W5-ACC-SET-008-S1 title="Default `SET-AGENTS-LIST-COMPACT-MODE` to single-line rows and toggle expanded cards via Settings page and file" kind="scenario" key="W5-ACC-SET-008-S1">
+        <list ordered="false">
+          <item>**WHEN** Open the "Agents" / «Агенты» list with two active sessions `planner-4` and `reviewer-7`: (a) on a fresh profile before changing `SET-AGENTS-LIST-COMPACT-MODE`; (b) set `SET-AGENTS-LIST-COMPACT-MODE` to `false` on the "0 Settings ▸ Agents" / «0 Настройки ▸ Агенты» page and reload; (c) set `SET-AGENTS-LIST-COMPACT-MODE` back to `true` in the settings file and reload.</item>
+          <item>**THEN** (a) `SET-AGENTS-LIST-COMPACT-MODE` defaults to `true`, rendering `planner-4` and `reviewer-7` as compact single-line rows; (b) the "Agents" / «Агенты» list switches to expanded multi-line cards and keeps `false` across reload; (c) reloading after the file edit restores compact single-line rows.</item>
+        </list>
+      </W5-ACC-SET-008-S1>
+    </W5-ACC-SET-008>
+    <W5-ACC-SET-009 title="Agents list session grouping dimension setting (`SET-AGENTS-LIST-GROUP-BY`)" kind="req" key="W5-ACC-SET-009">
+      <p><W5-ACC-SET-009-RULE fact="true" status="spec/plan">Agents list settings MUST persist `SET-AGENTS-LIST-GROUP-BY` (enum `none` | `status` | `project` | `workspace` | `agent`, default `"status"`, global, editable in the settings file and on the "0 Settings ▸ Agents" / «0 Настройки ▸ Агенты» page). The setting controls how sessions are organized in the "Agents" / «Агенты» list: ungrouped flat order (`none`), grouped by attention status (`status`, default), by project (`project`), by workspace (`workspace`), or by agent kind (`agent`). Unrecognized persisted values MUST fall back to `"status"` without dropping or hiding sessions.</W5-ACC-SET-009-RULE></p>
+      <W5-ACC-SET-009-S1 title="Group &quot;Agents&quot; / «Агенты» rows by default status, switch through all five enum values, and fall back on invalid file value" kind="scenario" key="W5-ACC-SET-009-S1">
+        <list ordered="false">
+          <item>**WHEN** Open the "Agents" / «Агенты» list with sessions spanning two projects (`ledger-core`, `docs-hub`), two workspaces (`wt-birch`, `wt-cedar`), and two agent kinds (`claude`, `codex`): (a) on a fresh profile before editing `SET-AGENTS-LIST-GROUP-BY`; (b) switch `SET-AGENTS-LIST-GROUP-BY` sequentially to `"project"`, `"workspace"`, `"agent"`, and `"none"` on the "0 Settings ▸ Agents" / «0 Настройки ▸ Агенты» page and reload after the final change; (c) write unrecognized value `"tier-rank"` into the settings file and reload.</item>
+          <item>**THEN** (a) Defaults to `"status"`, grouping sessions by attention status; (b) each valid choice regroups the "Agents" / «Агенты» list accordingly and persists `"none"` across reload; (c) the invalid value falls back to `"status"` grouping while keeping all sessions visible.</item>
+        </list>
+      </W5-ACC-SET-009-S1>
+    </W5-ACC-SET-009>
+    <W5-ACC-SET-010 title="Include orchestration child subagent sessions in the main Agents list (`SET-AGENTS-LIST-SHOW-SUBAGENTS`)" kind="req" key="W5-ACC-SET-010">
+      <p><W5-ACC-SET-010-RULE fact="true" status="spec/plan">Agents list settings MUST persist `SET-AGENTS-LIST-SHOW-SUBAGENTS` (boolean `true` | `false`, default `false`, global, editable in the settings file and on the "0 Settings ▸ Agents" / «0 Настройки ▸ Агенты» page). When `false` (default), orchestration-dispatched child subagent sessions remain nested under their coordinator instead of appearing as top-level entries in the main "Agents" / «Агенты» list; when `true`, those child subagent sessions are included directly in the main "Agents" / «Агенты» list.</W5-ACC-SET-010-RULE></p>
+      <W5-ACC-SET-010-S1 title="Hide child subagents under their coordinator by default and reveal them in the main list when enabled" kind="scenario" key="W5-ACC-SET-010-S1">
+        <list ordered="false">
+          <item>**WHEN** Coordinator session `lead-orch-1` dispatches two child subagent sessions `helper-scan-1` and `helper-lint-2`: (a) inspect the main "Agents" / «Агенты» list on a fresh profile with default `SET-AGENTS-LIST-SHOW-SUBAGENTS`; (b) set `SET-AGENTS-LIST-SHOW-SUBAGENTS` to `true` on the "0 Settings ▸ Agents" / «0 Настройки ▸ Агенты» page and reload; (c) set `SET-AGENTS-LIST-SHOW-SUBAGENTS` back to `false` in the settings file and reload.</item>
+          <item>**THEN** (a) Defaults to `false`, showing `lead-orch-1` in the main "Agents" / «Агенты» list while keeping `helper-scan-1` and `helper-lint-2` hidden under their coordinator; (b) includes `helper-scan-1` and `helper-lint-2` directly in the main "Agents" / «Агенты» list and persists `true` across reload; (c) hides both child subagent sessions back under `lead-orch-1`.</item>
+        </list>
+      </W5-ACC-SET-010-S1>
+    </W5-ACC-SET-010>
   </W5-ACC-SET-SEC>
   <W5-ACC-USG-SEC title="Aggregate agent/PR usage statistics collector and per-provider usage dashboard">
     <p><W5-ACC-USG-SEC-RULE fact="true" status="spec/plan">Durable debounced aggregate stats collector with PR deduplication and shutdown flush, plus per-provider usage dashboard and share-card export.</W5-ACC-USG-SEC-RULE></p>
