@@ -43,6 +43,7 @@ impl Settings {
         self.selected = rows(index)[0];
     }
     pub(crate) fn leave_sidebar(&mut self) {
+        self.controls.editing = None;
         self.filter = None;
         self.category = None;
         self.sidebar = false;
@@ -96,6 +97,10 @@ impl Settings {
         true
     }
     pub(crate) fn navigate(&mut self, key: K) -> bool {
+        if self.controls.editing.is_some() {
+            self.controls.input(key, self.selected);
+            return true;
+        }
         if self.filter.is_some() {
             return self.filter_key(key);
         }
@@ -132,7 +137,11 @@ impl Settings {
             * count
     }
     pub(crate) fn click(&mut self, x: u16, y: u16, w: u16, h: u16) {
-        if self.confirm_reset.is_some() || w < 10 || y >= h.saturating_sub(3) {
+        if self.controls.editing.is_some()
+            || self.confirm_reset.is_some()
+            || w < 10
+            || y >= h.saturating_sub(3)
+        {
             return;
         }
         if w >= 84 && (1..29).contains(&x) {
@@ -240,6 +249,9 @@ impl Settings {
             let start=self.scroll(h,&rows);
             for (i,key) in rows.iter().copied().skip(start).enumerate() {
                 let value=match key {
+                    ConfigFile=>"prefix",
+                    _ if key.control() && key==self.selected=>self.controls.editing.as_deref().unwrap_or_else(||self.controls.value(key)),
+                    _ if key.control()=>self.controls.value(key),
                     Restore=>self.program.as_str(),
                     Grids=>l.tr("Grid Editor","Редактор сеток"),
                     _=>self.draft.label(key,l),
@@ -250,11 +262,13 @@ impl Settings {
         if self.filter.is_some() && self.visible().is_empty(){
             c.text(x+1,9,l.tr("No matches","Нет совпадений"),DIM,PANEL,false);return;
         }
+        if self.selected==ConfigFile {c.text(x+1,7,&self.controls.config,DIM,PANEL,false);}
         let item=self.selected.descriptor();
         let source=match origin {
             "" | "L1" | "default" if self.selected==Leader && w>=100 => l.tr(
                 "default · ~/.config/vibemux/vibemux.conf does not set it",
                 "по умолчанию · ~/.config/vibemux/vibemux.conf не задаёт"),
+            "default" if self.selected==ConfigFile=> l.tr("default · does not set it","по умолчанию · не задаёт"),
             "" | "L1" | "default" => l.tr("default","по умолчанию"),
             "runtime"=>l.tr("runtime","во время работы"),
             other=>other,

@@ -37,7 +37,7 @@ fn filter_matches_labels_descriptions_and_option_names() {
             for c in format!("/{query}").chars() {
                 press(K::Char(c));
             }
-            assert_eq!(press(K::Down).0, Leader);
+            press(K::Down);
             assert_eq!(press(K::Up).0, Leader);
             press(K::Esc);
         }

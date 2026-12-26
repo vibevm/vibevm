@@ -48,11 +48,18 @@ pub enum Setting {
     Mouse,
     Slim,
     Broadcast,
+    BaseIndex,
+    Border,
+    Passthrough,
+    History,
+    WindowSize,
+    ConfigFile,
 }
 use super::sessions::Canvas;
 use Setting::*;
 mod registry;
 pub(crate) use registry::SETTINGS;
+mod controls;
 mod page;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +70,7 @@ pub enum SettingsIntent {
 }
 
 pub struct Settings {
+    pub(crate) controls: controls::Controls,
     pub repeat_ms: u64,
     pub direct: bool,
     pub program: String,
@@ -128,7 +136,8 @@ impl Preview {
             Mouse => self.mouse,
             Slim => self.slim,
             Broadcast => self.broadcast,
-            All | Grids | Restore => return "Enter",
+            All | Grids | Restore | BaseIndex | Border | Passthrough | History | WindowSize
+            | ConfigFile => return "Enter",
         };
         if on {
             l.tr("On", "Вкл.")
@@ -158,7 +167,8 @@ impl Settings {
             return None;
         }
         let Some(setting) = self.confirm_reset else {
-            if key.code == K::Delete && !matches!(self.selected, All | Grids | Restore) {
+            if key.code == K::Delete && !matches!(self.selected, All | Grids | Restore | ConfigFile)
+            {
                 self.confirm_reset = Some(self.selected);
                 self.confirm_yes = false;
             }
@@ -191,7 +201,8 @@ impl Settings {
             Mouse => self.draft.mouse = true,
             Slim => self.draft.slim = true,
             Broadcast => self.draft.broadcast = false,
-            All | Grids | Restore => (),
+            All | Grids | Restore | ConfigFile => (),
+            _ => self.controls.reset(setting),
         }
     }
     #[rustfmt::skip]
@@ -212,7 +223,11 @@ impl Settings {
             for yy in y+1..y+h-1 { for xx in [x, x+w-1] { c.text(xx, yy, "|", RED, CARD, true); } }
         }
         c.text(x+2, y+1, &format!("{} {}", if ascii { "!" } else { "⚠" }, l.tr("Reset setting?", "Сбросить настройку?")), RED, CARD, true);
-        c.text(x+2, y+3, &format!("{name}: {} -> {}", self.draft.label(setting,l), defaults.draft.label(setting,l)), TXT, CARD, true);
+        let (current,default)=if setting.control(){
+            let default=vibe_mux::model::options::list_all().find(|(k,_)|*k==setting.descriptor().key).map_or("",|(_,v)|v);
+            (self.controls.value(setting),default)
+        }else{(self.draft.label(setting,l),defaults.draft.label(setting,l))};
+        c.text(x+2, y+3, &format!("{name}: {current} -> {default}"), TXT, CARD, true);
         c.text(x+2, y+4, l.tr("The default value will replace the current value.", "Текущее значение будет заменено значением по умолчанию."), DIM, CARD, false);
         if setting == Leader { c.text(x+2,y+5,l.tr("Commands will start with Ctrl+B.", "Команды теперь будут начинаться с Ctrl+B."), RED,CARD,true); }
         for (dx, yes, label) in [(2,false,l.tr("Cancel","Отмена")),(24,true,l.tr("Reset","Сбросить"))] {
@@ -224,6 +239,7 @@ impl Settings {
     pub fn new(draft: Preview, terminal: Terminal) -> Self {
         Self {
             draft,
+            controls: Default::default(),
             repeat_ms: 500,
             direct: false,
             program: String::new(),
@@ -275,6 +291,7 @@ impl Settings {
             Broadcast => d.broadcast = !d.broadcast,
             Grids => return SettingsIntent::OpenGridEditor,
             All | Restore => return SettingsIntent::OpenPage,
+            _ => self.controls.activate(option),
         }
         SettingsIntent::Preview(option, *d)
     }
@@ -394,6 +411,7 @@ impl Settings {
                     c.text(81,4,l.tr("⚙ All settings…","⚙ Все настройки…"),ACC,CARD,true);
                     (81,4,c.badge(99,4,","))
                 }
+                BaseIndex|Border|History|Passthrough|WindowSize|ConfigFile=>continue,
                 Dock | Restore => (81,1,c.text(81,1,&format!("{label}: {}",d.label(key,l)),TXT,CARD,false)),
             };
             hit(RibbonTarget::Command(item.command),x,y,end);

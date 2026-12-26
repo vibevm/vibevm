@@ -32,6 +32,7 @@ pub(super) fn root() -> Option<PathBuf> {
 }
 #[derive(Default)]
 pub(crate) struct Config {
+    pub(super) conf: Option<PathBuf>,
     pub(super) path: Option<PathBuf>,
     pub(super) source: String,
     pub(super) requested_origins: bool,
@@ -139,6 +140,7 @@ impl Views {
         self.load_path(d, path);
     }
     pub(super) fn load_path(&mut self, d: Display, path: Option<PathBuf>) {
+        self.config.conf = vibe_mux::model::options::config_path();
         self.config.path = path.filter(|p| p.is_absolute());
         if let Some(p) = &self.config.path {
             match fs::read_to_string(p) {
@@ -398,6 +400,7 @@ impl Views {
     pub(super) fn settings_page(&mut self, d: Display, key: Option<KeyEvent>, b: &mut Buffer) {
         let quick = self.page == "quick";
         let page = self.settings.as_mut().unwrap();
+        self.config.populate(page);
         // Preserve the original cross-category shortcuts until sidebar navigation.
         let options = settings::SETTINGS;
         let i = options.iter().position(|v| v.id == page.selected).unwrap();
@@ -446,16 +449,20 @@ impl Views {
             self.config.hits = page.ribbon(d.lang, b.area, b);
         } else if self.page == "settings" {
             let item = page.selected.descriptor();
-            let saved = self.preferences.as_ref().and_then(|prefs| {
-                prefs.setting_origin(item.key, &self.config.source, self.config.path.as_deref())
-            });
+            let saved = if item.id == ConfigFile {
+                self.config.prefix(page)
+            } else {
+                self.preferences.as_ref().and_then(|prefs| {
+                    prefs.setting_origin(item.key, &self.config.source, self.config.path.as_deref())
+                })
+            };
             let origin = saved
                 .as_deref()
                 .or_else(|| {
                     let key = item.tmux_option?;
                     self.config
                         .options
-                        .origin(key, if key == "prefix" { "C-b" } else { "on" })
+                        .origin(key, categories::default_value(key))
                 })
                 .unwrap_or("default");
             page.page(d.lang, origin, &[], b.area, b);
@@ -510,3 +517,5 @@ fn preview(
 
 #[cfg(test)]
 mod filter_tests;
+
+mod categories;

@@ -179,21 +179,14 @@ impl Views {
         } else {
             code
         };
-        if self.page == "options" {
-            self.option_page(d, code, b, out);
+        if self.settings_surface(d, key, code, b, out) {
             return;
         }
         if code == Some(K::Esc) && self.page == "search" && self.search.actions_open() {
             self.search.tab();
             return;
         }
-        if code == Some(K::Esc)
-            && !(matches!(self.page, "settings" | "quick")
-                && self
-                    .settings
-                    .as_ref()
-                    .is_some_and(|s| s.confirm_reset.is_some() || s.filter.is_some()))
-        {
+        if code == Some(K::Esc) {
             self.close();
             return;
         }
@@ -477,18 +470,6 @@ impl Views {
                         d.width as usize,
                         style,
                     );
-                }
-            }
-            "command" => self.command_prompt(d, code, b),
-            "settings" | "quick" => {
-                self.settings_page(d, key, b);
-                if self.page == "options"
-                    || (self.page == "settings"
-                        && !self.config.requested_origins
-                        && out.script.is_none())
-                {
-                    self.config.requested_origins = true;
-                    out.script = Some("show-options -H".into());
                 }
             }
             _ => {

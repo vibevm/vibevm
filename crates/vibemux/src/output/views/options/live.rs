@@ -67,6 +67,122 @@ mod live {
         }
     }
     #[test]
+    fn categories_edit_and_reset_live_options_and_lock_the_desktop() {
+        use crate::shell::desktop::slim_bar;
+        for lang in [UiLang::En, UiLang::Ru] {
+            let tmp = tempfile::tempdir().unwrap();
+            let path = tmp.path().join("vibemux.conf");
+            let capture = Capture::default();
+            let server = Server::start_with_config(
+                &tmp.path().join("ipc"),
+                vec![],
+                Box::new(capture.clone()),
+                Some(path.clone()),
+            )
+            .unwrap();
+            let mut ctl = Client::connect(&server.endpoint).unwrap();
+            ctl.execute("new-session -s desk").unwrap();
+            let (mut client, _) = Client::attach(
+                &server.endpoint,
+                SessionId(0),
+                ClientCapabilities {
+                    size: TermSize::cells(120, 36),
+                    read_only: false,
+                    ignore_size: false,
+                    tier_t3: true,
+                    is_ui_client: true,
+                    label: String::new(),
+                },
+            )
+            .unwrap();
+
+            let d = Display { lang, ..display() };
+            let mut v = Views::default();
+            v.load_path(d, None);
+            let mut b = Buffer::empty(Rect::new(0, 0, d.width, d.height));
+            for (category, row, key, new, flag) in [
+                (7, 0, "window-size", "manual", "-gw"),
+                (3, 0, "base-index", "2", "-g"),
+                (3, 1, "pane-border-status", "bottom", "-gw"),
+                (6, 0, "allow-passthrough", "on", "-gw"),
+                (6, 1, "history-limit", "512", "-g"),
+            ] {
+                v.open(Some("settings"));
+                v.config
+                    .options
+                    .load(&client.execute("show-options -H").unwrap());
+                let mut press = |k| {
+                    let mut out = Pending::default();
+                    v.settings_surface(d, Some(KeyEvent::from(k)), Some(k), &mut b, &mut out);
+                    out.script
+                };
+                press(K::Tab);
+                for _ in 0..category {
+                    press(K::Down);
+                }
+                press(K::Right);
+                for _ in 0..row {
+                    press(K::Down);
+                }
+                let mut script = press(K::Enter);
+                if flag == "-g" {
+                    for _ in 0..10 {
+                        press(K::Backspace);
+                    }
+                    for c in new.chars() {
+                        press(K::Char(c));
+                    }
+                    script = press(K::Enter);
+                }
+                let script = script.unwrap();
+                assert_eq!(script, format!("set-option {flag} {key} {new}"));
+                client.execute(&script).unwrap();
+                assert_eq!(
+                    client
+                        .execute(&format!("show-options -v {key}"))
+                        .unwrap()
+                        .trim(),
+                    new
+                );
+                if key == "window-size" {
+                    client.input(b"\x02r").unwrap();
+                    let snapshot = || capture.0.lock().unwrap().clone().unwrap();
+                    let initial = snapshot();
+                    let wid = initial.sessions[&SessionId(0)].active_window.unwrap();
+                    let size = initial.windows[&wid].sizing().size();
+                    client.resize(TermSize::cells(92, 30)).unwrap();
+                    let m = snapshot();
+                    assert_eq!(m.windows[&wid].sizing().size(), size);
+                    let bar = slim_bar::render(
+                        d,
+                        &m,
+                        slim_bar::Context {
+                            session: SessionId(0),
+                            client: *m.clients.keys().next().unwrap(),
+                            time: "12:00",
+                        },
+                    );
+                    assert!(bar.cells.content.iter().any(|c| c.symbol().contains("🔒")));
+                }
+                press(K::Delete);
+                press(K::Tab);
+                let reset = press(K::Enter).unwrap();
+                client.execute(&reset).unwrap();
+                let default = vibe_mux::model::options::list_all()
+                    .find(|(k, _)| *k == key)
+                    .unwrap()
+                    .1;
+                assert_eq!(
+                    client
+                        .execute(&format!("show-options -gv {key}"))
+                        .unwrap()
+                        .trim(),
+                    default
+                );
+            }
+        }
+    }
+    #[test]
     fn editor_updates_live_session_and_survives_restart_and_reset() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("vibemux.conf");

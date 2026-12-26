@@ -14,6 +14,9 @@ pub(crate) struct Editor {
     filtering: bool,
 }
 impl Editor {
+    pub(in crate::output::views) fn value(&self, key: &str) -> Option<&str> {
+        self.values.get(key).map(String::as_str)
+    }
     pub(in crate::output::views) fn origin(&self, key: &str, default: &str) -> Option<&str> {
         if let Some((_, source)) = self.origins.get(key)
             && source != "default"
