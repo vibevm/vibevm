@@ -76,6 +76,7 @@ pub(super) fn register(rpc: &mut Dispatcher) -> io::Result<()> {
         )
         .map_err(io::Error::other)?;
     }
+    rpc.register_host_services().map_err(io::Error::other)?;
     rpc.gates.open(Phase::Accounts);
     rpc.gates.open(Phase::UnshownPlacement);
     Ok(())

@@ -1,0 +1,355 @@
+#![deny(unsafe_code)]
+use super::*;
+use crate::{
+    automations::{self as auto, Checked, Rule, Wait},
+    bots::{Bot, Home, Memory},
+    remote::{
+        Caller::Person,
+        pairing::{Capability, Devices},
+        relay, wsl_vm,
+    },
+    state_api::{
+        w5::text,
+        w9_w10::{Hosts, private},
+    },
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    path::PathBuf,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+#[derive(Default, Serialize, Deserialize)]
+struct Index {
+    rules: BTreeMap<String, (String, bool)>,
+    bots: BTreeMap<String, (String, Home)>,
+    waits: Vec<Wait>,
+}
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
+}
+fn read(dir: &Path, kind: &str, name: &str, receipt: &str) -> Checked<String> {
+    if !auto::safe_name(name) {
+        return Err("invalid_name");
+    }
+    let path = dir.join(kind).join(format!("{name}.md"));
+    if path.is_symlink() {
+        return Err("storage");
+    }
+    let data = fs::read_to_string(path).map_err(|_| "storage")?;
+    if auto::digest(&data) != receipt {
+        return Err("Trust this text");
+    }
+    Ok(data)
+}
+pub(super) struct State {
+    dir: PathBuf,
+    hosts: Hosts,
+    index: Index,
+    scheduler: auto::Host,
+    devices: Option<Devices>,
+    vm: wsl_vm::Vm,
+    relay: Option<relay::Splice>,
+    webhook: auto::Webhook,
+}
+impl State {
+    pub(super) fn open(root: &Path) -> io::Result<Self> {
+        let dir = root.canonicalize()?;
+        for sub in ["automations", "bots", "workflows"] {
+            private(&dir.join(sub))?;
+        }
+        let file = dir.join("workflows/index.json");
+        if file.is_symlink() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let index: Index = match fs::read(file) {
+            Ok(bytes) => serde_json::from_slice(&bytes)?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Index::default(),
+            Err(e) => return Err(e),
+        };
+        let mut scheduler = auto::Host::default();
+        for (name, (receipt, enabled)) in &index.rules {
+            if let Ok(data) = read(&dir, "automations", name, receipt) {
+                scheduler
+                    .install(Caller::Owner, &data, receipt, now())
+                    .map_err(io::Error::other)?;
+                scheduler
+                    .pause(Caller::Owner, Some(name), !*enabled)
+                    .map_err(io::Error::other)?;
+            }
+        }
+        Ok(Self {
+            hosts: Hosts::open(&dir)?,
+            dir,
+            index,
+            scheduler,
+            devices: None,
+            vm: Default::default(),
+            relay: None,
+            webhook: Default::default(),
+        })
+    }
+    fn save(&self) -> Checked<()> {
+        auto::atomic(
+            &self.dir.join("workflows/index.json"),
+            &serde_json::to_string(&self.index).map_err(|_| "storage")?,
+            false,
+        )
+        .map_err(|_| "storage")
+    }
+    fn remote(&mut self, m: &str, p: &Value) -> Checked<Value> {
+        match m {
+            "remote.pair.create" => {
+                if p["tty"] != true {
+                    return Err("console_required");
+                }
+                let mut pin = [0; 32];
+                getrandom::fill(&mut pin).map_err(|_| "entropy")?;
+                let mut d = Devices::new("local".into(), pin);
+                let code = d
+                    .issue(
+                        Person,
+                        true,
+                        crate::remote::Caller::Mobile,
+                        [Capability::View].into(),
+                        now() as u64,
+                    )
+                    .map_err(|_| "pair_denied")?;
+                self.devices = Some(d);
+                Ok(json!({"code":code.qr_payload(),"expires_in":600}))
+            }
+            "remote.pair.verify" => {
+                let device =
+                    serde_json::from_value(p["device"].clone()).map_err(|_| "invalid_device")?;
+                self.devices
+                    .as_mut()
+                    .ok_or("pair_denied")?
+                    .exchange(text(p, "code")?, device, now() as u64)
+                    .map_err(|_| "pair_denied")?;
+                Ok(json!({"verified":true}))
+            }
+            "remote.vm.status" => {
+                Ok(json!({"state":format!("{:?}",self.vm.state()).to_lowercase()}))
+            }
+            "remote.relay.status" => Ok(json!({"connected":self.relay.is_some()})),
+            "remote.wsl.list" => Ok(json!({"distributions":distributions()?})),
+            _ => self.hosts.call(m, p),
+        }
+    }
+    fn automations(&mut self, m: &str, p: &Value, c: Caller, paused: bool) -> Checked<Value> {
+        let t = now();
+        match m {
+            "automations.list" => {
+                let rules:Vec<_>=self.index.rules.iter().map(|(name,(hash,enabled))|json!({"name":name,"enabled":enabled,"trusted":read(&self.dir,"automations",name,hash).is_ok()})).collect();
+                Ok(json!({"rules":rules}))
+            }
+            "automations.toggle" => {
+                let name = text(p, "name")?;
+                let old = self.index.rules.get(name).cloned();
+                let enabled = p["enabled"]
+                    .as_bool()
+                    .unwrap_or_else(|| !old.as_ref().is_some_and(|v| v.1));
+                let (data, receipt) = if let Some(data) = p["text"].as_str() {
+                    let rule = Rule::parse(data)?;
+                    if rule.meta().name != name || p["trust"] != true {
+                        return Err("Trust this text");
+                    }
+                    let receipt =
+                        Rule::save(&self.dir.join("automations"), c, data, old.is_none())?;
+                    (data.into(), receipt)
+                } else {
+                    let (receipt, _) = old.ok_or("unknown rule")?;
+                    (read(&self.dir, "automations", name, &receipt)?, receipt)
+                };
+                self.scheduler.install(c, &data, &receipt, t)?;
+                self.scheduler.pause(c, Some(name), !enabled)?;
+                self.index.rules.insert(name.into(), (receipt, enabled));
+                self.save()?;
+                Ok(json!({"enabled":enabled}))
+            }
+            "automations.run_now" => {
+                let name = text(p, "name")?;
+                let (receipt, enabled) = self.index.rules.get(name).ok_or("unknown rule")?;
+                if paused || !*enabled {
+                    return Err("paused");
+                }
+                read(&self.dir, "automations", name, receipt)?;
+                let (run, _) = self.scheduler.manual(c, name)?;
+                Ok(json!({"queued":true,"run":run}))
+            }
+            "automations.waits.list" => Ok(json!({"waits":self.index.waits})),
+            "automations.waits.add" => {
+                let target = text(p, "target")?;
+                let by = serde_json::from_value(p["by"].clone()).map_err(|_| "invalid_time")?;
+                let wait = Wait::create(
+                    c,
+                    target,
+                    "",
+                    target,
+                    text(p, "pr")?,
+                    t,
+                    p["once"] == true,
+                    by,
+                )?;
+                self.index.waits.push(wait);
+                self.save()?;
+                Ok(json!({"added":true}))
+            }
+            "automations.tick" => {
+                self.scheduler.pause(c, None, paused)?;
+                for (name, (receipt, enabled)) in &self.index.rules {
+                    let trusted = read(&self.dir, "automations", name, receipt).is_ok();
+                    if trusted {
+                        self.scheduler.pause(c, Some(name), !*enabled)?;
+                    } else {
+                        let _ = self.scheduler.pause(c, Some(name), true);
+                    }
+                }
+                self.scheduler.tick(t, true);
+                Ok(json!({"missed":self.scheduler.inbox().len(),"paused":paused}))
+            }
+            "automations.webhook.verify" => {
+                let key = self.dir.join("workflows/webhook.key");
+                if key.is_symlink() {
+                    return Err("webhook refused");
+                }
+                let secret = fs::read(key).map_err(|_| "webhook refused")?;
+                let headers: Vec<(String, String)> =
+                    serde_json::from_value(p["headers"].clone()).map_err(|_| "webhook refused")?;
+                let headers: Vec<_> = headers
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), v.as_str()))
+                    .collect();
+                self.webhook.verify(
+                    &secret,
+                    &headers,
+                    p["body"].as_str().ok_or("webhook refused")?.as_bytes(),
+                    t,
+                    60,
+                )?;
+                Ok(json!({"verified":true}))
+            }
+            _ => Err("unknown_method"),
+        }
+    }
+    fn bots(&mut self, m: &str, p: &Value, c: Caller) -> Checked<Value> {
+        let dir = self.dir.join("bots");
+        if m == "bots.list" {
+            let bots:Vec<_>=self.index.bots.iter().map(|(name,(receipt,home))|json!({"name":name,"sleeping":home.sleeping,"mail":home.mail.len(),"trusted":read(&self.dir,"bots",name,receipt).is_ok()})).collect();
+            return Ok(json!({"bots":bots}));
+        }
+        if m == "bots.create" {
+            let data = p["text"].as_str().ok_or("invalid_argument")?;
+            let bot = Bot::parse(data, true)?;
+            let name = &bot.definition().name;
+            if self.index.bots.contains_key(name) {
+                return Err("duplicate_bot");
+            }
+            let receipt = Bot::save(&dir, c, data, true, true, |_| true)?;
+            self.index
+                .bots
+                .insert(name.clone(), (receipt, Home::default()));
+            self.save()?;
+            return Ok(json!({"name":name}));
+        }
+        let name = text(p, "name")?;
+        let (receipt, home) = self.index.bots.get_mut(name).ok_or("unknown_bot")?;
+        let data = read(&self.dir, "bots", name, receipt)?;
+        let memory = || Memory::open(&self.dir, name);
+        match m {
+            "bots.sleep" => home.sleep(c)?,
+            "bots.wake" => home.sleeping = false,
+            "bots.send_mail" => home.receive(text(p, "message")?.into()),
+            "bots.memory.list" => {
+                let mem = memory()?;
+                return Ok(json!({"text":mem.load(c,name,None)?,"history":mem.history(c,now())?}));
+            }
+            "bots.memory.forget" => memory()?.forget(c, name, now(), text(p, "line")?)?,
+            "bots.memory.undo" => {
+                memory()?.undo(c, now(), p["id"].as_u64().ok_or("missing_id")?)?
+            }
+            "bots.delete" => {
+                let bot = p["delete_bot"] == true;
+                let notes = p["delete_memory"] == true;
+                if !bot && !notes {
+                    return Err("confirmation_required");
+                }
+                if bot {
+                    Bot::parse(&data, true)?.delete(
+                        &dir,
+                        c,
+                        true,
+                        !home.thread.draft.is_empty(),
+                    )?;
+                    self.index.bots.remove(name);
+                    self.save()?;
+                }
+                if notes {
+                    memory()?.delete_memory(c, true)?;
+                }
+                return Ok(json!({"bot_deleted":bot,"memory_deleted":notes}));
+            }
+            _ => return Err("unknown_method"),
+        }
+        self.save()?;
+        Ok(json!({"ok":true}))
+    }
+}
+impl Bridge {
+    pub(super) fn extension_call(&mut self, r: &Request, c: Caller) -> Checked<Value> {
+        if c != Caller::Owner {
+            return Err("forbidden");
+        }
+        let paused = self.host.admission.paused();
+        let m = r.method.as_str();
+        let p = &r.params;
+        if m == "automations.pause_status" {
+            return Ok(
+                json!({"paused":paused.is_some(),"reason":paused,"pending":self.skipped_while_paused}),
+            );
+        }
+        let state = self.extensions.as_mut().ok_or("state_unavailable")?;
+        if m.starts_with("remote.") {
+            state.remote(m, p)
+        } else if m.starts_with("bots.") {
+            state.bots(m, p, c)
+        } else {
+            state.automations(m, p, c, paused.is_some())
+        }
+    }
+}
+#[cfg(not(windows))]
+fn distributions() -> Checked<Vec<String>> {
+    Ok(vec![])
+}
+#[cfg(windows)]
+fn distributions() -> Checked<Vec<String>> {
+    let sys = PathBuf::from(std::env::var_os("SYSTEMROOT").ok_or("system_root")?).join("System32");
+    let installed = std::process::Command::new(sys.join("reg.exe"))
+        .args([
+            "query",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss",
+        ])
+        .output()
+        .map_err(|_| "registry")?
+        .status
+        .success();
+    if !installed {
+        return Ok(vec![]);
+    }
+    let plan = wsl_vm::Discovery::default()
+        .probe(true, Some(installed), false, sys)
+        .map_err(|_| "unavailable")?;
+    let out = std::process::Command::new(plan.program)
+        .args(plan.args)
+        .output()
+        .map_err(|_| "unavailable")?;
+    if !out.status.success() {
+        return Err("unavailable");
+    }
+    wsl_vm::distributions(&out.stdout, None).map_err(|_| "invalid_distribution")
+}
