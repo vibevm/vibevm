@@ -2,7 +2,7 @@
 mod clicks;
 use super::{hint_mode::Hit, *};
 pub(super) use clicks::click_mode;
-use vibe_agents::term::links::{safety, unc};
+use vibe_agents::term::links::safety;
 const WEB_LABELS_RU: [&str; 5] = [
     "Enter Открыть в браузере",
     "В Взять в Карман",
@@ -114,38 +114,17 @@ impl Stage {
         if !self.valid(&hit.target) {
             return;
         }
-        if !confirmed
-            && let Some(host) = unc::host(&hit.raw)
-            && !host.eq_ignore_ascii_case("wsl$")
-            && !host.eq_ignore_ascii_case("wsl.localhost")
-            && !self
-                .unc_session
-                .iter()
-                .any(|v| v.eq_ignore_ascii_case(host))
-            && !self
-                .settings
-                .unc_hosts
-                .split([',', ' '])
-                .any(|v| v.eq_ignore_ascii_case(&host))
-        {
-            self.unc_choice = 0;
-            self.preview = None;
-            self.link = Some(hit);
-            self.link_popup = true;
-            self.unc = true;
-            self.normal_focus = Some(DangerModalState::new());
+        if !self.check_share(&hit, confirmed) {
             return;
         }
         let s = &self.sessions[&hit.target.0];
         if let Some(target) = links::resolve(&hit.raw, &s.cwd, &s.root, hit.slot) {
             let root = s.link_root();
             if let links::Target::Editor { path, .. } = &target
-                && !confirmed
+                && !unc_prompt::network(&hit.raw)
                 && safety::inspect(path, root) == safety::Action::Reveal
             {
-                if unc::host(&hit.raw).is_none()
-                    && let Some(local) = links::reveal_path(root, path)
-                {
+                if let Some(local) = links::reveal_path(root, path) {
                     self.requests.push_back(Request::Reveal(local));
                 }
                 self.status = if self.ru {
@@ -268,7 +247,7 @@ impl Stage {
                     'с' if self.ru => self.copy_text(h.raw),
                     'c' if !self.ru => self.copy_text(h.raw),
                     'ф' | 'a' | 'ж' | ';' => {
-                        if unc::host(&h.raw).is_some() {
+                        if unc_prompt::network(&h.raw) {
                             self.open_hit(h, false);
                             return true;
                         }

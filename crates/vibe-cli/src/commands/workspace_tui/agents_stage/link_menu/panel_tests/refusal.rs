@@ -15,6 +15,7 @@ fn unsafe_files_are_selected_without_opening() {
         for ru in [false, true] {
             let mut p = fixture();
             let st = &mut p.stage;
+            st.requests.clear();
             st.ru = ru;
             let mut h = st.hits(false)[0].clone();
             let s = st.sessions.get_mut(&h.target.0).unwrap();

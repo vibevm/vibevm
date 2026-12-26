@@ -60,6 +60,15 @@ pub(super) fn at_in(g: &Grid, mut x: usize, y: usize, cwd: &Path, root: &Path) -
             Link::Web(u) | Link::Mail(u) => return Some(u),
             Link::File(f) => {
                 let mut raw = f.path;
+                // The file parser can interpret a rejected scheme as a diagnostic
+                // prefix and emit the remaining //authority as a network path.
+                let (row, col) = link.start;
+                if raw.starts_with("//")
+                    && g.rows[row].cells[col].text != "/"
+                    && cell.link.is_none()
+                {
+                    continue;
+                }
                 match f.origin {
                     // Keep the repository origin across the string-based menu boundary.
                     file::Origin::Repository => raw = root.join(raw).to_str()?.to_owned(),
@@ -316,7 +325,7 @@ mod pointer {
     fn grid(text: &str) -> Grid {
         let mut term = Terminal::new(80, 32, 0);
         term.feed(text.as_bytes());
-        term.grid().viewport(0)
+        term.grid().viewport(0).into_owned()
     }
     #[test]
     fn wrapped_and_markdown_urls() {
