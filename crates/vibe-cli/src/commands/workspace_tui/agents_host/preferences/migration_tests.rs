@@ -1,6 +1,7 @@
 #![deny(unsafe_code)]
 use super::*;
 use crate::commands::workspace_tui::agents_stage::Stage;
+use crate::commands::workspace_tui::prefs_effects_tests::World;
 use std::{fs, path::Path};
 use vibe_agents::state_api::w9_w10::Hosts;
 fn open(root: &Path) -> Result<(Stage, Preferences)> {
@@ -9,10 +10,6 @@ fn open(root: &Path) -> Result<(Stage, Preferences)> {
     Ok((st, prefs))
 }
 #[test]
-// effect-witness: SET-SSH-TARGET-CONNECTION-IDENTITY
-// effect-witness: SET-TERMINAL-WORD-SEPARATORS
-// effect-witness: SET-TERMINAL-WINDOWS-SHELL
-// effect-witness: SET-TERMINAL-WINDOWS-POWERSHELL-VERSION
 fn migrate_then_edit_and_reopen() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
@@ -92,8 +89,6 @@ ssh_hosts=['example.test:22','other.test:2222','ssh://user@other.test:2222','[::
     Ok(())
 }
 #[test]
-// effect-witness: SET-EXPERIMENTAL-IDLE-AGENT-SLEEP
-// effect-witness: SET-EXPERIMENTAL-IDLE-AGENT-SLEEP-MINUTES
 fn canonical_wins_and_parking_delay_is_editable() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
@@ -116,38 +111,37 @@ fn canonical_wins_and_parking_delay_is_editable() -> Result<()> {
 #[test]
 // effect-witness: SET-TERMINAL-PER-WORKSPACE-HISTORY
 // effect-witness: SET-TERMINAL-DEFAULT-SHELL-ARGS
-// effect-witness: SET-TERMINAL-SCROLLBACK-ROWS
-fn history_environment_not_scrollback() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let root = dir.path();
-    for (name, key) in [
-        ("bash", "HISTFILE"),
-        ("zsh", "HISTFILE"),
-        ("fish", "fish_history"),
-    ] {
-        for on in [true, false] {
-            fs::write(
-                root.join("settings.toml"),
-                format!(
-                    "[agents]\nshell='{name}'\nscrollback=4321\nterminal.per_workspace_history={on}\n"
-                ),
-            )?;
-            let (st, _) = open(root)?;
-            let s = &st.settings;
-            let req = effects::shell(s, "test", root, false, || false);
-            assert_eq!(s.history_capacity(), 4321);
-            assert_eq!(req["env"][key].is_string(), on);
-            if on {
-                assert_ne!(
-                    req["env"][key],
-                    effects::shell(s, "test", &root.join("other"), false, || false)["env"][key]
-                );
+fn history_environment_not_scrollback() {
+    World::run(|w| {
+        let root = &w.0;
+        w.set("scrollback", 4321);
+        for (name, key) in [
+            ("bash", "HISTFILE"),
+            ("zsh", "HISTFILE"),
+            ("fish", "fish_history"),
+        ] {
+            w.set("shell", name);
+            for on in [true, false] {
+                w.set("terminal.per_workspace_history", on);
+                for arg in ["-l", "-i"] {
+                    w.set("shell_args", format!("['{arg}']"));
+                    let st = reopen(&w);
+                    let s = &st.settings;
+                    let req = effects::shell(s, "test", root, false, || false);
+                    assert_eq!(s.history_capacity(), 4321);
+                    assert_eq!(req["env"][key].is_string(), on);
+                    if on {
+                        assert_ne!(
+                            req["env"][key],
+                            effects::shell(s, "test", &root.join("other"), false, || false)["env"]
+                                [key]
+                        );
+                    }
+                    assert_eq!(req["args"], json!([arg]));
+                }
             }
-            #[cfg(not(windows))]
-            assert_eq!(req["args"], json!(["-l"]));
         }
-    }
-    Ok(())
+    });
 }
 
 #[test]
@@ -191,4 +185,69 @@ newMenuHidden=["claude"]"#
         assert_eq!(saved, std::fs::read(path)?);
     }
     Ok(())
+}
+
+fn reopen(w: &World) -> Stage {
+    let mut st = Stage::default();
+    let global = vibe_core::settings::settings_dir().unwrap();
+    Preferences::open_stage(&mut st, &w.0, false, Some(&global), &w.0.join("state")).unwrap();
+    st
+}
+#[test]
+// effect-witness: SET-EXPERIMENTAL-IDLE-AGENT-SLEEP
+// effect-witness: SET-EXPERIMENTAL-IDLE-AGENT-SLEEP-MINUTES
+fn saved_parking_deadline() {
+    World::run(|w| {
+        for minutes in [2, 8] {
+            w.set("workspaces.sleep_minutes", minutes);
+            for enabled in [true, false] {
+                w.set("workspaces.sleep", enabled);
+                let st = reopen(&w);
+                let deadline = minutes * 60000;
+                assert!(!effects::due(&st.settings, deadline - 1));
+                assert_eq!(effects::due(&st.settings, deadline), enabled);
+            }
+        }
+    });
+}
+#[test]
+// effect-witness: SET-SSH-TARGET-CONNECTION-IDENTITY
+fn saved_identity_selects_destination() {
+    use vibe_agents::remote::{
+        Caller,
+        ssh::{Client, Mode, Platform, Target},
+    };
+    World::run(|w| {
+        let client = Client {
+            platform: Platform::Linux,
+            reuse: Some(false),
+            state: w.0.join("state"),
+            targets: [(
+                "test".into(),
+                Target {
+                    destination: "example.test".into(),
+                    unclaimed_hostname: None,
+                    port: None,
+                    identity_file: None,
+                    jump: None,
+                },
+            )]
+            .into(),
+        };
+        for user in ["one", "two"] {
+            w.set(
+                "ssh.target_connection_identity",
+                format!("{{host='example.test',username='{user}',port=22}}"),
+            );
+            let plan = client
+                .plan(
+                    "test",
+                    Caller::Person,
+                    Mode::Plain { rows: 24, cols: 80 },
+                    "test".into(),
+                )
+                .unwrap();
+            assert!(plan.args.contains(&format!("{user}@example.test")));
+        }
+    });
 }

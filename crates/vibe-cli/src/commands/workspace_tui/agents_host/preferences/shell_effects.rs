@@ -1,13 +1,12 @@
 #![deny(unsafe_code)]
 use super::*;
 use crate::commands::workspace_tui::agents_stage::{Session, Stage, hint_mode::Hit};
+use crate::commands::workspace_tui::prefs_effects_tests::World;
 use vibe_agents::sets::{HostQualifiedId, SetMember};
-fn stage(text: &str) -> (Stage, SetMember) {
-    let dir = tempfile::tempdir().unwrap();
-    let global = dir.path();
-    std::fs::write(global.join("settings.toml"), text).unwrap();
+fn stage(w: &World) -> (Stage, SetMember) {
+    let global = vibe_core::settings::settings_dir().unwrap();
     let mut st = Stage::default();
-    Preferences::open_stage(&mut st, &global.join("repo"), false, Some(global), global).unwrap();
+    Preferences::open_stage(&mut st, &w.0, false, Some(&global), &w.0.join("state")).unwrap();
     let id = SetMember::Agent(HostQualifiedId {
         host: "local".into(),
         id: "test".into(),
@@ -28,59 +27,87 @@ fn stage(text: &str) -> (Stage, SetMember) {
 #[test]
 // effect-witness: SET-GENERAL-CONFIRM-CLOSE-RUNNING
 fn close_running() {
-    let close = |value| {
-        let (mut st, id) = stage(&format!("agents.closeGuard={value}"));
-        st.confirm(&id, false);
-        (st.dialog.is_some(), st.requests.len())
-    };
-    assert_eq!(close(true), (true, 0));
-    assert_eq!(close(false), (false, 1));
+    World::run(|w| {
+        let close = |value| {
+            w.set("closeGuard", value);
+            let (mut st, id) = stage(&w);
+            st.confirm(&id, false);
+            (st.dialog.is_some(), st.requests.len())
+        };
+        assert_eq!(close(true), (true, 0));
+        assert_eq!(close(false), (false, 1));
+    });
 }
 #[test]
 // effect-witness: SET-GENERAL-TRUSTED-UNC-SHARES
 fn unc() {
-    use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-    let asks = |host: &str| {
-        let (mut st, id) = stage(&format!("agents.links.unc_hosts=['{host}']"));
-        st.link = Some(Hit {
-            target: st.target(&id),
-            raw: r"\\server\share\main.rs".into(),
-            slot: 1,
-            x: 0,
-            y: 0,
-            label: String::new(),
-            picked: false,
-        });
-        assert!(st.key(
-            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
-            &vibe_actions::Keymap::new(),
-            Some(id)
-        ));
-        st.unc
-    };
-    assert!(asks("other"));
-    assert!(!asks("server"));
+    World::run(|w| {
+        use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let asks = |host: &str| {
+            w.set("links.unc_hosts", format!("['{host}']"));
+            let (mut st, id) = stage(&w);
+            st.link = Some(Hit {
+                target: st.target(&id),
+                raw: r"\\server\share\main.rs".into(),
+                slot: 1,
+                x: 0,
+                y: 0,
+                label: String::new(),
+                picked: false,
+            });
+            assert!(st.key(
+                KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+                &vibe_actions::Keymap::new(),
+                Some(id)
+            ));
+            st.unc
+        };
+        assert!(asks("other"));
+        assert!(!asks("server"));
+    });
 }
 
 #[test]
 // effect-witness: SET-GENERAL-TERMINAL-SHORTCUT-POLICY
 fn mode_routing() {
-    use crate::commands::workspace_tui::{
-        actions_catalog::WorkspaceActionBundle, agents_stage::Request,
-    };
-    use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-    let (mut st, id) = stage("");
-    let keys = WorkspaceActionBundle::build().keymap;
-    st.sessions.get_mut(&id).unwrap().terminal = Some(std::sync::Arc::new(std::sync::Mutex::new(
-        vibe_agents::term::Terminal::new(40, 8, 1),
-    )));
-    st.place(id, 1, true);
-    st.requests.clear();
-    let ctrl = |ch| KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL);
-    st.key(ctrl('c'), &keys, None);
-    assert!(matches!(st.requests.pop_front(),Some(Request::Write(_,v)) if v.concat()==[3]));
-    st.key(ctrl(']'), &keys, None);
-    assert!(!st.agent);
-    st.key(ctrl('c'), &keys, None);
-    assert!(!st.requests.iter().any(|r| matches!(r, Request::Write(..))));
+    World::run(|w| {
+        use crate::commands::workspace_tui::{
+            actions_catalog::WorkspaceActionBundle, agents_stage::Request,
+        };
+        use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let (mut st, id) = stage(&w);
+        let keys = WorkspaceActionBundle::build().keymap;
+        st.sessions.get_mut(&id).unwrap().terminal = Some(std::sync::Arc::new(
+            std::sync::Mutex::new(vibe_agents::term::Terminal::new(40, 8, 1)),
+        ));
+        st.place(id, 1, true);
+        st.requests.clear();
+        let ctrl = |ch| KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL);
+        st.key(ctrl('c'), &keys, None);
+        assert!(matches!(st.requests.pop_front(),Some(Request::Write(_,v)) if v.concat()==[3]));
+        st.key(ctrl(']'), &keys, None);
+        assert!(!st.agent);
+        st.key(ctrl('c'), &keys, None);
+        assert!(!st.requests.iter().any(|r| matches!(r, Request::Write(..))));
+    });
+}
+
+#[test]
+// effect-witness: SET-TERMINAL-WINDOWS-CONPTY-LIBRARY
+fn conpty_library() {
+    use vibe_agents::launch_seam::terminal::TerminalPlan;
+    World::run(|w| {
+        let path = vibe_core::settings::settings_toml_path().unwrap();
+        for dll in [r"C:\bin\conpty.dll", r"D:\tools\conpty.dll"] {
+            w.set("terminal.windows_conpty_library", dll);
+            let plan = TerminalPlan::read(&path, "windows").unwrap();
+            assert_eq!(plan.conpty_library.as_deref(), Some(dll));
+            assert!(
+                TerminalPlan::read(&path, "linux")
+                    .unwrap()
+                    .conpty_library
+                    .is_none()
+            );
+        }
+    });
 }
