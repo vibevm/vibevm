@@ -257,8 +257,52 @@ impl DeclaredSkillProjection {
         Ok(rows)
     }
 
+    /// Never silently apply only the resolvable subset of an explicit batch.
+    pub fn validate_uninstall_selection(&self, names: &[String]) -> Result<()> {
+        crate::skills::validate_uninstall(names)?;
+        for name in names {
+            if !self.tasks.iter().any(|t| &t.name == name) {
+                bail!("missing uninstall target: {name}");
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_placements(&self) -> Result<()> {
+        let mut names = BTreeMap::new();
+        for task in &self.tasks {
+            if names
+                .insert(&task.name, &task.provider)
+                .is_some_and(|p| p != &task.provider)
+            {
+                bail!("ambiguous skill provider for {}", task.name);
+            }
+        }
+        crate::skills::validate_uninstall(&names.into_keys().cloned().collect::<Vec<_>>())?;
+        let dirs = crate::agents::AgentUserDirectories::ambient();
+        for task in &self.tasks {
+            let Some(root) =
+                task.agent
+                    .skills_root_with_dirs(task.scope, Some(&self.project_root), &dirs)?
+            else {
+                continue;
+            };
+            let anchor = if task.scope == Scope::Project {
+                &self.project_root
+            } else {
+                dirs.home.as_ref().context("missing user home")?
+            };
+            crate::skills::uninstall_placement(anchor, &root, &task.name)?;
+        }
+        Ok(())
+    }
+
     #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-018#CMD-SKILL-UNINSTALL")]
     pub fn uninstall(&self, dry_run: bool) -> Result<Vec<PackageSkillReport>> {
+        self.validate_placements()?;
+        if !dry_run {
+            self.uninstall(true)?;
+        }
         let mut reports = Vec::with_capacity(self.tasks.len());
         let mut processed = std::collections::BTreeSet::new();
         for task in &self.tasks {

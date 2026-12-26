@@ -12,6 +12,66 @@ pub fn name_ok(name: &str) -> bool {
             .bytes()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
 }
+/// Validate raw selectors before discovery or any disk access.
+pub fn validate_uninstall(names: &[String]) -> Result<()> {
+    ensure!(
+        (1..=512).contains(&names.len()),
+        "skill uninstall requires 1 to 512 --skill targets"
+    );
+    let mut seen = BTreeSet::new();
+    for name in names {
+        ensure!(name_ok(name), "invalid skill uninstall target: {name:?}");
+        ensure!(seen.insert(name), "duplicate uninstall target: {name}");
+    }
+    Ok(())
+}
+
+/// Resolve the trusted anchor (which may itself be a symlink), but never
+/// accept redirects below it, even at a provider loader or file alias.
+pub(crate) fn uninstall_placement(anchor: &Path, root: &Path, name: &str) -> Result<PathBuf> {
+    ensure!(name_ok(name), "unsafe skill name");
+    let target = root.join(name);
+    vibe_safefs::ensure_no_follow_walk(anchor, &target.join("SKILL.md"), true)?;
+    let real = fs::canonicalize(anchor)?.join(target.strip_prefix(anchor)?);
+    match fs::canonicalize(&target) {
+        Ok(actual) => ensure!(actual == real, "skill placement escaped loader root"),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+        Err(e) => return Err(e.into()),
+    }
+    Ok(real)
+}
+
+#[test]
+fn uninstall_batch_bounds_and_identity() {
+    let mut batch: Vec<_> = (0..512).map(|i| format!("skill-{i}")).collect();
+    assert!(validate_uninstall(&[]).is_err());
+    assert!(validate_uninstall(&batch).is_ok());
+    batch.push("extra".into());
+    assert!(validate_uninstall(&batch).is_err());
+    assert!(validate_uninstall(&["demo".into(), "demo".into()]).is_err());
+    assert!(validate_uninstall(&["../demo".into()]).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn uninstall_allows_linked_home_but_not_loader_or_file_redirects() -> Result<()> {
+    use std::os::unix::fs::symlink;
+    let temp = tempfile::tempdir()?;
+    let home = temp.path().join("home");
+    symlink(temp.path(), &home)?;
+    let root = home.join("skills");
+    fs::create_dir_all(root.join("demo"))?;
+    assert_eq!(
+        uninstall_placement(&home, &root, "demo")?,
+        fs::canonicalize(root.join("demo"))?
+    );
+    symlink("/outside", root.join("demo/SKILL.md"))?;
+    assert!(uninstall_placement(&home, &root, "demo").is_err());
+    symlink(&root, home.join("alias"))?;
+    assert!(uninstall_placement(&home, &home.join("alias"), "other").is_err());
+    Ok(())
+}
+
 pub fn validate(
     name: &str,
     size: u64,

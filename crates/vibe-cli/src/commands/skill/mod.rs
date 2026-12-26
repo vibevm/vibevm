@@ -241,6 +241,7 @@ fn run_install(ctx: &output::Context, args: SkillInstallArgs, offline: bool) -> 
 // ---------------------------------------------------------------------------
 
 fn run_uninstall(ctx: &output::Context, args: SkillUninstallArgs, offline: bool) -> Result<()> {
+    vibe_agent_projection::skills::validate_uninstall(&args.skills)?;
     let project_root = super::resolve_project_root(&args.path)?;
     let scope = resolve_scope(&args.scope)?;
     let filter =
@@ -248,6 +249,7 @@ fn run_uninstall(ctx: &output::Context, args: SkillUninstallArgs, offline: bool)
     let plan = prepare_declared_skill_projection(&project_root, &filter, scope)?;
 
     ctx.rule("skill uninstall plan");
+    plan.validate_uninstall_selection(&args.skills)?;
     let previews = plan.uninstall(true)?;
     for r in &previews {
         render(ctx, r);
@@ -275,6 +277,7 @@ fn run_uninstall(ctx: &output::Context, args: SkillUninstallArgs, offline: bool)
     }
 
     let plan = prepare_declared_skill_projection(&project_root, &filter, scope)?;
+    plan.validate_uninstall_selection(&args.skills)?;
     let previews = plan.uninstall(true)?;
     consent.revalidate(
         "skill:uninstall",

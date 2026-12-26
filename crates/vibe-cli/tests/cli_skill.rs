@@ -241,6 +241,8 @@ fn apply_is_idempotent_and_uninstall_keeps_the_standalone_contract() {
         &user,
         &[
             "uninstall",
+            "--skill",
+            "demo",
             "--agent",
             "claude",
             "--scope",
@@ -444,4 +446,89 @@ fn discard_without_tty_refuses_even_with_no_pending_changes() {
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(8), "{out:?}");
+}
+
+#[test]
+fn uninstall_rejects_empty_oversized_and_duplicate_batches_before_discovery() {
+    let user = UserScratch::new();
+    let tmp = tempfile::tempdir().unwrap();
+    for (count, reason) in [(0, "1 to 512"), (513, "1 to 512"), (2, "duplicate")] {
+        let mut cmd = user.vibe();
+        cmd.args(["skill", "uninstall", "--dry-run", "--path"])
+            .arg(tmp.path().join("missing"));
+        for _ in 0..count {
+            cmd.args(["--skill", "demo"]);
+        }
+        let out = cmd.output().unwrap();
+        assert!(!out.status.success());
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains(reason), "{err}");
+    }
+}
+
+fn batch_project() -> tempfile::TempDir {
+    let p = project();
+    let manifest = p.path().join("vibe.toml");
+    let mut text = fs::read_to_string(&manifest).unwrap();
+    text.push_str("\n[[skill]]\nname = \"second\"\npath = \"skills/second\"\ndescription = \"Second skill\"\n");
+    fs::write(manifest, text).unwrap();
+    let source = p.path().join("skills/second");
+    fs::create_dir(&source).unwrap();
+    fs::write(source.join("SKILL.md"), "second body").unwrap();
+    p
+}
+
+const BATCH: [&str; 7] = [
+    "uninstall",
+    "--agent",
+    "claude",
+    "--skill",
+    "demo",
+    "--skill",
+    "second",
+];
+
+#[test]
+fn uninstall_multiple_explicit_targets_preserves_siblings() {
+    let user = UserScratch::new();
+    let p = batch_project();
+    run_json(&user, &["install", "--agent", "claude"], p.path());
+    let root = p.path().join(".claude/skills");
+    fs::write(root.join("demo/local"), "mine").unwrap();
+    let result = run_json(&user, &BATCH, p.path());
+    assert_eq!(result["results"].as_array().unwrap().len(), 2);
+    assert!(!root.join("demo/SKILL.md").exists());
+    assert!(!root.join("second").exists());
+    assert_eq!(fs::read(root.join("demo/local")).unwrap(), b"mine");
+}
+
+#[cfg(unix)]
+#[test]
+fn uninstall_refuses_redirected_provider_root() {
+    let user = UserScratch::new();
+    let p = project();
+    let outside = tempfile::tempdir().unwrap();
+    fs::create_dir(p.path().join(".agents")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), p.path().join(".agents/skills")).unwrap();
+    let out = user
+        .vibe()
+        .args([
+            "skill",
+            "uninstall",
+            "--skill",
+            "demo",
+            "--agent",
+            "codex",
+            "--dry-run",
+            "--path",
+        ])
+        .arg(p.path())
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("symlink"),
+        "{out:?}"
+    );
+    assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
 }
