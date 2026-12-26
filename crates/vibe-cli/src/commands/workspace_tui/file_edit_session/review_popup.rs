@@ -160,10 +160,12 @@ impl FileEditSession {
             label: name.into(),
             bytes: self.review_view.options.diff_bytes(text),
         };
+        let mut prefs = self.review_view.options.diff_prefs();
+        prefs.wrap = self.review_view.options.flag("diff_word_wrap") == Some(true);
         let view = file_manager::PairViewer::start_pair(
             side(l.tr("Base", "База"), &self.live.base_text),
             side(l.tr("Buffer", "Буфер"), &self.live.snapshot.to_string()),
-            self.review_view.options.diff_prefs(),
+            prefs,
         );
         self.review_anchor = n;
         self.compare = Some(view);

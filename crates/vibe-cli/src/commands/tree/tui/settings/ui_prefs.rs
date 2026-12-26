@@ -244,6 +244,7 @@ wire_enum!(WhitespaceMode { None => "none", Trailing => "trailing", All => "all"
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DiffPrefs {
     pub view_mode: DiffViewMode,
+    pub wrap: bool,
     pub word_diff: bool,
     pub whitespace: WhitespaceMode,
     pub context_lines: usize,
@@ -252,6 +253,7 @@ impl Default for DiffPrefs {
     fn default() -> Self {
         Self {
             view_mode: DiffViewMode::Auto,
+            wrap: false,
             word_diff: true,
             whitespace: WhitespaceMode::None,
             context_lines: 3,
@@ -265,6 +267,10 @@ pub fn read_diff_prefs(prefs: &ResolvedPrefs) -> DiffPrefs {
             Some("split" | "side-by-side") => DiffViewMode::SideBySide,
             _ => DiffViewMode::Unified,
         },
+        wrap: prefs
+            .get("agents.editor.diff_word_wrap")
+            .and_then(toml::Value::as_bool)
+            .unwrap_or(false),
         word_diff: prefs
             .get(DIFF_WORD_DIFF)
             .and_then(toml::Value::as_bool)

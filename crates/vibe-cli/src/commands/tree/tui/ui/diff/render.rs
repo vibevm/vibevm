@@ -162,6 +162,7 @@ pub(crate) struct LinePainter<'a> {
     cursor: CursorState,
     pub buf: &'a mut Buffer,
     pan: usize,
+    pub(super) fragment: Option<Range<usize>>,
 }
 impl<'a> LinePainter<'a> {
     /// Paint one pane with the same gutter, syntax and byte spans as the diff viewer.
@@ -176,6 +177,7 @@ impl<'a> LinePainter<'a> {
             cursor,
             buf,
             pan,
+            fragment: None,
         }
     }
 
@@ -225,11 +227,14 @@ impl<'a> LinePainter<'a> {
         let mut run = String::new();
         let mut style = base;
         let mut x = area.x;
-        let mut skip = self.pan;
+        let mut skip = if self.fragment.is_some() { 0 } else { self.pan };
         let mut syntax = syntax.iter().peekable();
         let mut words = words.iter().peekable();
         let mut width = 0;
-        'body: for (i, g) in text.grapheme_indices(true) {
+        let range = self.fragment.clone().unwrap_or(0..text.len());
+        let fragment = &text[range.start.min(text.len())..range.end.min(text.len())];
+        'body: for (i, g) in fragment.grapheme_indices(true) {
+            let i = i + range.start;
             while syntax.peek().is_some_and(|s| s.0.end <= i) {
                 syntax.next();
             }
@@ -259,8 +264,11 @@ impl<'a> LinePainter<'a> {
                 width = 0;
             }
             style = ink;
-            let start = self.pal.mono() && word.is_some_and(|r| r.start == i);
-            let end = self.pal.mono() && word.is_some_and(|r| r.end == i + g.len());
+            let start =
+                self.fragment.is_none() && self.pal.mono() && word.is_some_and(|r| r.start == i);
+            let end = self.fragment.is_none()
+                && self.pal.mono()
+                && word.is_some_and(|r| r.end == i + g.len());
             let safe = if g == "\t" {
                 "    "
             } else if g.chars().any(char::is_control) {

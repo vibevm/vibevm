@@ -189,3 +189,55 @@ fn revision_pair_is_read_only() {
         assert!(d.prompt.is_none() && d.take_edit().is_none() && d.notice.is_some());
     }
 }
+
+#[test]
+fn saved_diff_word_wrap_changes_pair_output() {
+    use crate::commands::tree::tui::settings::ui_prefs::read_diff_prefs;
+    use vibe_settings::{
+        agents::{self, Writer, save_setting},
+        loader::{Layer, LayeredRaw, load_layer},
+        resolver,
+        schema::Schema,
+    };
+    let mut schema = Schema::new();
+    agents::register(&mut schema).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
+    for wrap in [false, true] {
+        save_setting(
+            &path,
+            Layer::L1,
+            Writer::InteractiveTui,
+            "agents.editor.diff_word_wrap",
+            wrap.into(),
+        )
+        .unwrap();
+        let raw = LayeredRaw {
+            l1: load_layer(&path).unwrap(),
+            ..Default::default()
+        };
+        let prefs = read_diff_prefs(&resolver::resolve(
+            raw,
+            &schema,
+            Default::default(),
+            Default::default(),
+        ));
+        for mode in [DiffViewMode::Unified, DiffViewMode::SideBySide] {
+            let side = |s: String| DiffSideSpec::Snapshot {
+                label: "line".into(),
+                bytes: s.into_bytes().into(),
+            };
+            let mut viewer = PairViewer::start_pair(
+                side("old".into()),
+                side(format!("{}TAIL", "x".repeat(125))),
+                DiffPrefs {
+                    view_mode: mode,
+                    ..prefs
+                },
+            );
+            viewer.wait_ready();
+            let painted = paint(&viewer, 100);
+            assert_eq!(painted.contains("TAIL"), wrap, "{painted}");
+        }
+    }
+}
