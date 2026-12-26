@@ -82,6 +82,7 @@ pub fn save_setting(
             _ => {}
         }
     }
+    value = super::layers::normalize(row, &value);
     let base = patch::read(path)?;
     let raw = base.0.as_deref().unwrap_or_default();
     let mut doc = raw

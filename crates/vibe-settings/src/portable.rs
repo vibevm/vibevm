@@ -17,7 +17,6 @@ cursorStyle="block"
 cursorBlink=true
 bell=false
 wrap=true
-language="system"
 inactiveDim=20
 boldBright=true
 copyOnSelect=false
@@ -26,8 +25,8 @@ focusFollowsMouse=false
 wordSeparators=" ,:;()[]{}"
 linkOpenMode="ask"
 closeGuard=true
-keepAwake="off"
-keepDisplayOn=false
+keep_awake="off"
+keep_display_on=false
 hibernation="off"
 terminalLimit=256
 terminalFontSize=14
@@ -47,6 +46,14 @@ quickCommands=[]
     defaults
 }
 /// Quick commands reference built-in actions, never shell text.
+pub(crate) fn awake(v: &Value) -> Value {
+    match (v.as_str(), v.as_bool()) {
+        (Some("while-working"), _) | (_, Some(true)) => "auto".into(),
+        (Some("always"), _) => "on".into(),
+        (_, Some(false)) => "off".into(),
+        _ => v.clone(),
+    }
+}
 pub fn valid(key: &str, v: &Value) -> bool {
     let range = |a, b| v.as_integer().is_some_and(|n| (a..=b).contains(&n));
     let one = |list: &[&str]| v.as_str().is_some_and(|s| list.contains(&s));
@@ -88,7 +95,7 @@ pub fn valid(key: &str, v: &Value) -> bool {
         ]),
         "scrollback" => range(0, 1_000_000),
         "scrollSpeed" => range(1, 100),
-        "terminalLimit" => range(16, 1024),
+        "terminalLimit" => range(1, 4096),
         "terminalFontSize" => range(6, 96),
         "inactiveDim" => range(0, 100),
         "cursorStyle" => one(&["block", "bar", "underline"]),
@@ -120,11 +127,10 @@ pub fn valid(key: &str, v: &Value) -> bool {
                     )
                 })
         }),
-        "language" => one(&["system", "ru", "en"]),
         "bell" | "wrap" | "boldBright" | "copyOnSelect" | "trimGutter" | "rightClickPaste"
-        | "middleClickPaste" | "focusFollowsMouse" | "closeGuard" | "keepDisplayOn"
+        | "middleClickPaste" | "focusFollowsMouse" | "closeGuard" | "keep_display_on"
         | "cursorBlink" => v.is_bool(),
-        "keepAwake" => v.is_bool() || one(&["off", "while-working", "always"]),
+        "keep_awake" => one(&["off", "auto", "on"]),
         _ => false,
     }
 }
@@ -322,6 +328,17 @@ impl LayerFile {
                     .and_then(Value::as_table)
                     .cloned()
                     .unwrap_or_default();
+                for (old, new) in [
+                    ("keepAwake", "keep_awake"),
+                    ("keepDisplayOn", "keep_display_on"),
+                ] {
+                    if let Some(v) = self.observed.remove(old) {
+                        self.observed.entry(new).or_insert(v);
+                    }
+                }
+                if let Some(v) = self.observed.get_mut("keep_awake") {
+                    *v = awake(v);
+                }
                 if !missing {
                     self.values.retain(|k, _| self.observed.contains_key(k));
                     let keys = defaults();
@@ -463,7 +480,7 @@ fn platform_paste_and_explicit_preferences() -> io::Result<()> {
         d["middleClickPaste"].as_bool(),
         Some(cfg!(target_os = "linux"))
     );
-    assert_eq!(d["keepDisplayOn"].as_bool(), Some(false));
+    assert_eq!(d["keep_display_on"].as_bool(), Some(false));
     let root = tempfile::tempdir()?;
     let path = root.path().join("settings.toml");
     std::fs::write(
@@ -478,19 +495,19 @@ fn platform_paste_and_explicit_preferences() -> io::Result<()> {
     let result = LayerFile::resolve(&[&layer]);
     assert_eq!(result["rightClickPaste"].as_bool(), Some(!cfg!(windows)));
     assert_eq!(result["middleClickPaste"].as_bool(), Some(cfg!(windows)));
-    assert_eq!(result["keepAwake"].as_str(), Some("always"));
-    assert_eq!(result["keepDisplayOn"].as_bool(), Some(true));
+    assert_eq!(result["keep_awake"].as_str(), Some("on"));
+    assert_eq!(result["keep_display_on"].as_bool(), Some(true));
     Ok(())
 }
 #[test]
 fn awake_modes_and_legacy_booleans() {
     for flag in [true, false] {
-        assert!(valid("keepAwake", &Value::Boolean(flag)));
-        assert!(valid("keepDisplayOn", &Value::Boolean(flag)));
+        assert!(valid("keep_awake", &awake(&Value::Boolean(flag))));
+        assert!(valid("keep_display_on", &Value::Boolean(flag)));
     }
     for mode in ["off", "while-working", "always"] {
-        assert!(valid("keepAwake", &Value::String(mode.into())));
+        assert!(valid("keep_awake", &awake(&Value::String(mode.into()))));
     }
-    assert!(!valid("keepAwake", &Value::String("sometimes".into())));
-    assert!(!valid("keepDisplayOn", &Value::String("true".into())));
+    assert!(!valid("keep_awake", &Value::String("sometimes".into())));
+    assert!(!valid("keep_display_on", &Value::String("true".into())));
 }

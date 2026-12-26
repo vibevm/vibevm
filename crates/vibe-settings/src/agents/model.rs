@@ -6,6 +6,7 @@ use toml::Value;
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Preferences {
+    #[serde(skip)]
     pub language: String,
     pub theme: String,
     pub pane_theme: String,
@@ -32,7 +33,9 @@ pub struct Preferences {
     pub focus_follows_mouse: bool,
     pub close_guard: bool,
     pub terminal_limit: u16,
+    #[serde(rename = "keep_awake", alias = "keepAwake")]
     pub keep_awake: String,
+    #[serde(rename = "keep_display_on", alias = "keepDisplayOn")]
     pub keep_display_on: bool,
     pub hibernation: Value,
     #[serde(rename = "agent_teams_mode")]
@@ -40,7 +43,7 @@ pub struct Preferences {
     #[serde(rename = "workspace_trust")]
     pub workspace_trust: String,
     #[serde(rename = "hook_consent")]
-    pub hook_consent: String,
+    pub hook_consent: std::collections::BTreeMap<String, String>,
     pub terminal: Terminal,
     pub links: LinksSettings,
     pub attention: Attention,
@@ -60,7 +63,12 @@ impl Default for Preferences {
 }
 impl Preferences {
     pub(super) fn from_values(values: &toml::Table) -> Result<Self, toml::de::Error> {
-        Value::Table(values.clone()).try_into()
+        let mut prefs: Self = Value::Table(values.clone()).try_into()?;
+        prefs.language = values["vibe"]["ui"]["language"]
+            .as_str()
+            .unwrap_or("system")
+            .to_owned();
+        Ok(prefs)
     }
 }
 macro_rules! group {
@@ -98,7 +106,7 @@ group!(Hosts {
     ssh_reconnect_on_launch: bool,
     forge_repos: ForgeRepos
 });
-group!(ForgeRepos { sign_in: bool });
+group!(ForgeRepos { sign_in: Vec<toml::Table> });
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Cleanup {

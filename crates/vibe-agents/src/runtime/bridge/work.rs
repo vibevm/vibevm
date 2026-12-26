@@ -193,10 +193,35 @@ fn worker_launch_auth_and_replay() {
 }
 #[test]
 fn bridge_work_roundtrip() {
+    // Isolate host settings without mutating process-global environment in a test.
+    if std::env::var_os("VIBE_TEST_ISOLATED_HOST").is_none() {
+        let host = tempfile::tempdir().unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "runtime::bridge::work::bridge_work_roundtrip"])
+            .env("VIBE_TEST_ISOLATED_HOST", "1")
+            .env("VIBE_SETTINGS", host.path())
+            .current_dir(host.path())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    let settings = std::env::current_dir().unwrap().join("settings.toml");
+    std::fs::File::create_new(&settings).unwrap();
+
     let dir = tempfile::tempdir().unwrap();
     let mut b = Bridge::new_with_state(dir.path(), "owner", Limit::resolve(None).unwrap()).unwrap();
     b.work.as_mut().unwrap().trust.home = dir.path().canonicalize().unwrap();
     b.work.as_mut().unwrap().trust.claude_dir = None;
+    #[cfg(unix)]
+    {
+        let disabled=b.dispatch(serde_json::from_value(json!({"id":"disabled","authToken":"owner","method":"teams.provision","params":{"request":"default","cwd":dir.path(),"shim_dir":dir.path()}})).unwrap());
+        assert_eq!(disabled["error"]["code"], "teams_disabled");
+        std::fs::write(&settings, "agents.agent_teams_mode='in-process'").unwrap();
+        let local=b.dispatch(serde_json::from_value(json!({"id":"local","authToken":"owner","method":"teams.provision","params":{"request":"local","cwd":dir.path()}})).unwrap());
+        assert_eq!(local["result"]["mode"], "in-process", "{local}");
+        std::fs::write(&settings, "agents.agent_teams_mode='native-panes'").unwrap();
+    }
     let mut call = |method: &str, mut params: Value| {
         params["request"] = json!(method);
         let result = b.dispatch(

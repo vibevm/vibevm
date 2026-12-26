@@ -17,11 +17,16 @@ pub const CARD_ORDER: &[&str] = &[
     "inline-agents",
     "host",
 ];
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rule {
     Flag(bool),
     Number(i64, i64, i64),
     Choice(&'static [&'static str]),
+    // TOML represents null by absence, never by a sentinel scalar.
+    OptionalChoice(&'static [&'static str]),
+    OptionalNumber(i64, i64),
+    Consent,
+    ForgeAccounts,
     Text,
     Strings,
     Records,
@@ -51,28 +56,37 @@ impl Rule {
     pub fn kind(self) -> KeyType {
         match self {
             Flag(_) | LinuxPaste | WindowsPaste | Reuse => KeyType::Bool,
-            Number(..) => KeyType::Int,
-            Choice(_) => KeyType::Enum,
-            Strings | Records | Events | Card | Indicators | Launchers => KeyType::Array,
-            Object | Retention(_) | Auth => KeyType::Table,
+            Number(..) | OptionalNumber(..) => KeyType::Int,
+            Choice(_) | OptionalChoice(_) => KeyType::Enum,
+            ForgeAccounts | Strings | Records | Events | Card | Indicators | Launchers => {
+                KeyType::Array
+            }
+            Consent | Object | Retention(_) | Auth => KeyType::Table,
             _ => KeyType::String,
         }
     }
     pub fn default_for(self, p: Platform) -> Option<Value> {
         Some(match self {
-            Secret | Unavailable | CleanupOverride | Chord => return None,
+            OptionalChoice(_) | OptionalNumber(..) | Secret | Unavailable | CleanupOverride
+            | Chord => return None,
             Flag(b) => b.into(),
             Number(_, _, d) => d.into(),
             Choice(c) => c[0].into(),
             Text | Hours => "".into(),
-            Strings | Records => list(&[]),
-            Object => Value::Table(Table::new()),
+            ForgeAccounts | Strings | Records => list(&[]),
+            Consent | Object => Value::Table(Table::new()),
             Auth => Value::Table(Table::from_iter([(
                 "method".into(),
                 "oauth-personal".into(),
             )])),
             Separators => " ,:;()[]{}".into(),
-            Card => list(CARD_ORDER),
+            Card => list(
+                &CARD_ORDER
+                    .iter()
+                    .copied()
+                    .filter(|s| !matches!(*s, "ci" | "branch"))
+                    .collect::<Vec<_>>(),
+            ),
             Indicators => list(&["attention"]),
             Events => list(&["asking", "failed", "review"]),
             Retention(days) => Value::Table(Table::from_iter([
@@ -105,11 +119,23 @@ impl Rule {
             CleanupOverride => v.is_table() || v.as_str() == Some("off"),
             Secret | Unavailable => false,
             Flag(_) | LinuxPaste | WindowsPaste | Reuse => v.is_bool(),
-            Number(a, b, _) => range(a, b),
-            Choice(c) => v.as_str().is_some_and(|s| c.contains(&s)),
+            OptionalNumber(a, b) | Number(a, b, _) => range(a, b),
+            OptionalChoice(c) | Choice(c) => v.as_str().is_some_and(|s| c.contains(&s)),
             Text => v.is_str(),
             Strings => v.as_array().is_some_and(|a| a.iter().all(Value::is_str)),
             Records => v.as_array().is_some_and(|a| a.iter().all(Value::is_table)),
+            Consent => v.as_table().is_some_and(|t| {
+                t.iter().all(|(agent, decision)| {
+                    !agent.trim().is_empty()
+                        && matches!(decision.as_str(), Some("granted" | "declined"))
+                })
+            }),
+            ForgeAccounts => v.as_array().is_some_and(|rows| {
+                rows.iter().all(|row| {
+                    row.as_table()
+                        .is_some_and(|t| nonblank(t, "repo") && nonblank(t, "sign_in"))
+                })
+            }),
             Object => v.is_table(),
             Auth => v
                 .as_table()
@@ -127,7 +153,15 @@ impl Rule {
                     })
             }
             Separators => crate::portable::valid("wordSeparators", v),
-            Card => strings(CARD_ORDER),
+            Card => {
+                strings(CARD_ORDER)
+                    && ["status", "unread"].iter().all(|k| {
+                        v.as_array()
+                            .unwrap()
+                            .iter()
+                            .any(|item| item.as_str() == Some(k))
+                    })
+            }
             Indicators => strings(&[]),
             Events => strings(&[
                 "asking",

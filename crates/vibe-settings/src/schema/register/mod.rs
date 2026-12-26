@@ -149,7 +149,7 @@ const EXTRA: &[Row]=&[
  ("NATIVE-AUTOMATIONS-LIMIT",Native,"automations.concurrency_limit",Number(1,1024,4),Host,""),
  ("NATIVE-BROWSER-DESKTOP",Native,"browser.computer_use",Flag(false),Host,""),
  ("NATIVE-BROWSER-HIDDEN",Native,"browser.hidden_apps",Strings,Host,""),
- ("NATIVE-FORGE-SIGN-IN",Native,"hosts.forge_repos.sign_in",Flag(false),Host,""),
+ ("NATIVE-FORGE-SIGN-IN",Native,"hosts.forge_repos.sign_in",ForgeAccounts,Host,""),
 ];
 fn row(
     id: &'static str,
@@ -159,7 +159,7 @@ fn row(
     access: Access,
     localized: &str,
 ) -> Descriptor {
-    let key = if path == "worktree_path_template" {
+    let key = if matches!(path, "worktree_path_template" | "vibe.ui.language") {
         path.to_owned()
     } else {
         format!("agents.{path}")
@@ -230,3 +230,6 @@ pub fn inventory() -> impl Iterator<Item = &'static Descriptor> {
 pub fn descriptor(key: &str) -> Option<&'static Descriptor> {
     REGISTER.iter().find(|r| r.key == key)
 }
+
+#[cfg(test)]
+mod contract;

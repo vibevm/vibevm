@@ -136,6 +136,32 @@ fn valid(row: &Descriptor, v: &Value) -> bool {
             _ => true,
         }
 }
+pub(super) fn normalize(row: &Descriptor, v: &Value) -> Value {
+    use crate::schema::register::{CARD_ORDER, Rule};
+    match (row.relative(), row.rule) {
+        ("keep_awake", _) => crate::portable::awake(v),
+        ("git.worktree_create_timeout", Rule::Number(min, max, _)) if v.is_integer() => {
+            v.as_integer().unwrap().clamp(min, max).into()
+        }
+        (
+            "list_group_by" | "workspaces.inline_agent_detail" | "workspaces.project_order_by",
+            Rule::Choice(choices),
+        ) if v.is_str() && !row.rule.valid(v) => choices[0].into(),
+        (_, Rule::Card) if row.rule.valid(v) => Value::Array(
+            CARD_ORDER
+                .iter()
+                .filter(|&&key| {
+                    v.as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|x| x.as_str() == Some(key))
+                })
+                .map(|&s| Value::from(s))
+                .collect(),
+        ),
+        _ => v.clone(),
+    }
+}
 fn overlay(
     out: &mut Table,
     layer: Layer,
@@ -150,6 +176,10 @@ fn overlay(
         let canonical = match key.as_str() {
             "agents.load_link_preview" | "agents.links.load_link_preview" => {
                 "agents.links.load_preview"
+            }
+            "agents.keepAwake" if !table.contains_key("keep_awake") => "agents.keep_awake",
+            "agents.keepDisplayOn" if !table.contains_key("keep_display_on") => {
+                "agents.keep_display_on"
             }
             _ => &key,
         };
@@ -193,12 +223,7 @@ fn overlay(
                 format!("allowed: {:?}", row.access.layers()),
             ));
         }
-        let mut v = value.clone();
-        if canonical == "agents.keepAwake"
-            && let Some(flag) = v.as_bool()
-        {
-            v = if flag { "while-working" } else { "off" }.into()
-        }
+        let mut v = normalize(row, value);
         if !valid(row, &v) {
             return Err(SettingsIssue::new(
                 layer,
@@ -237,6 +262,23 @@ impl AgentSettings {
                 })?;
                 overlay(&mut values, layer, t, "agents")?;
             }
+        }
+        if let Some(lang) = raw
+            .l1
+            .get("vibe")
+            .and_then(|x| x.get("ui"))
+            .and_then(|x| x.get("language"))
+        {
+            let key = "vibe.ui.language";
+            if !descriptor(key).unwrap().rule.valid(lang) {
+                return Err(SettingsIssue::new(
+                    Layer::L1,
+                    key,
+                    Problem::InvalidValue,
+                    "system, en or ru",
+                ));
+            }
+            insert(&mut values, key, lang.clone());
         }
         let mut result = Self::legacy(raw).map_err(|key| {
             let layer = [Layer::L1, Layer::L2, Layer::L3]

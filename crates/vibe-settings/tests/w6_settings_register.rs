@@ -69,6 +69,8 @@ fn every_writable_row_roundtrips() {
         let sample = row
             .default_for(Platform::current())
             .unwrap_or_else(|| match row.rule {
+                Rule::OptionalChoice(c) => c[0].into(),
+                Rule::OptionalNumber(min, _) => min.into(),
                 Rule::Chord => false.into(),
                 Rule::CleanupOverride => "off".into(),
                 _ => panic!("{}", row.key),
@@ -121,7 +123,14 @@ fn platform_defaults() {
         assert!(!s.bell && !s.attention.bell);
         assert_eq!(s.keep_awake, "off");
         assert_eq!(s.word_separators, " ,:;()[]{}");
-        assert_eq!(s.workspaces.card_properties, CARD_ORDER);
+        assert_eq!(
+            s.workspaces.card_properties,
+            CARD_ORDER
+                .iter()
+                .copied()
+                .filter(|s| !matches!(*s, "ci" | "branch"))
+                .collect::<Vec<_>>()
+        );
         assert_eq!(s.attention.snooze_minutes, 15);
         assert!(!s.orchestration.coordinator_approvals);
         assert_eq!(s.orchestration.worker_nesting_limit, 4);
@@ -171,8 +180,8 @@ fn layering_and_rules() {
 #[test]
 fn fail_closed() {
     for setting in [
-        "terminalLimit=15",
-        "terminalLimit=1025",
+        "terminalLimit=0",
+        "terminalLimit=4097",
         "keepAwake='sometimes'",
         "editor.auto_save_delay=249",
         "attention.digest_minutes=1",
@@ -227,7 +236,7 @@ fn atomic_leaf_writes() {
                 "agents.orchestration.coordinator_approvals",
                 true.into(),
             ),
-            (Writer::InteractiveTui, "agents.terminalLimit", 1.into()),
+            (Writer::InteractiveTui, "agents.terminalLimit", 0.into()),
             (Writer::Script, "agents.unknown", true.into()),
         ] {
             assert!(save_setting(&path, layer, writer, key, value).is_err());

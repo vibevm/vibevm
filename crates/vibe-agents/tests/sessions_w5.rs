@@ -238,6 +238,22 @@ fn trusted_dated_rollout_and_twins() -> Result<()> {
 }
 #[test]
 fn opt_in_redacted_fts_retention_and_weekly_cost() -> Result<()> {
+    // Isolate host settings without mutating process-global environment in a test.
+    if std::env::var_os("VIBE_TEST_ISOLATED_HOST").is_none() {
+        let host = tempfile::tempdir().unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "opt_in_redacted_fts_retention_and_weekly_cost"])
+            .env("VIBE_TEST_ISOLATED_HOST", "1")
+            .env("VIBE_SETTINGS", host.path())
+            .current_dir(host.path())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return Ok(());
+    }
+    let settings = std::env::current_dir().unwrap().join("settings.toml");
+    std::fs::File::create_new(&settings).unwrap();
+
     let d = tempfile::tempdir()?;
     let p = d.path().join("search");
     assert!(Index::open(&p, false)?.is_none() && !p.exists());
@@ -257,6 +273,9 @@ fn opt_in_redacted_fts_retention_and_weekly_cost() -> Result<()> {
         })?;
     }
     assert_eq!(index.weekly_cents(now)?, 41);
+    assert_eq!(index.retain_month(now)?, 0);
+    assert_eq!(index.search("ретраи", now)?.len(), 3);
+    std::fs::write(&settings, "agents.session_history.retention_days=30")?;
     assert_eq!(index.retain_month(now)?, 1);
     let hits = index.search("repo:main path:docs ретраи auth please", now)?;
     assert_eq!(hits.len(), 2);

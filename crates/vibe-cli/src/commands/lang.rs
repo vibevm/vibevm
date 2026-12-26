@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Short, global language selector sharing the prefs writer.
 use super::tg_i18n::{UiLang, current_lang};
 use crate::output::{
@@ -7,6 +8,9 @@ use crate::output::{
 use anyhow::Result;
 pub(crate) fn parse_language_spec(raw: &str) -> Option<&'static str> {
     let raw = raw.trim();
+    if raw.eq_ignore_ascii_case("system") {
+        return Some("system");
+    }
     let base = if let Some((base, enc)) = raw.split_once('.') {
         if enc.is_empty()
             || !enc
@@ -45,6 +49,15 @@ fn table(l: UiLang) -> String {
             .map(String::from)
             .into(),
     )
+    .row(
+        [
+            "system",
+            l.tr("System", "Системный"),
+            "LC_ALL, LC_MESSAGES, LANG",
+        ]
+        .map(String::from)
+        .into(),
+    )
     .render()
 }
 pub(crate) fn run(ctx: &Context, raw: Option<&str>) -> Result<()> {
@@ -68,14 +81,14 @@ pub(crate) fn run(ctx: &Context, raw: Option<&str>) -> Result<()> {
             return ctx
                 .emit_json(&serde_json::json!({"ok":true,"language":code,"key":key,"path":path}));
         }
-        let new = if code == "ru" { UiLang::Ru } else { UiLang::En };
+        let new = current_lang();
         super::tg_ui::done(
             ctx,
             new.tr("Interface language changed", "Язык интерфейса изменён"),
             &[(new.tr("Language", "Язык"), code.into())],
         );
     } else if ctx.is_json() {
-        return ctx.emit_json(&serde_json::json!({"language":current,"supported":[{"code":"en","name":"English","aliases":["en_EN","en_US","en_GB","english"]},{"code":"ru","name":"Русский","aliases":["ru_RU","russian"]}]}));
+        return ctx.emit_json(&serde_json::json!({"language":current,"supported":[{"code":"system","name":"System","aliases":[]},{"code":"en","name":"English","aliases":["en_EN","en_US","en_GB","english"]},{"code":"ru","name":"Русский","aliases":["ru_RU","russian"]}]}));
     } else {
         super::tg_ui::done(
             ctx,
@@ -95,6 +108,7 @@ mod tests {
         for s in ["en", "en_EN", "en-us", "en_GB", "English"] {
             assert_eq!(parse_language_spec(s), Some("en"));
         }
+        assert_eq!(parse_language_spec("System"), Some("system"));
         for s in ["ru", "rU_Ru", "ru-RU.UTF-8", "Russian"] {
             assert_eq!(parse_language_spec(s), Some("ru"));
         }

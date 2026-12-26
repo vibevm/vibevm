@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! `vibe prefs set <key> <value> [--layer]` — write one key to a layer.
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-040#prefs-command");
@@ -73,7 +74,7 @@ pub(super) fn write(
                 .and_then(crate::commands::lang::parse_language_spec)
                 .ok_or_else(|| {
                     anyhow::anyhow!(
-                        "vibe.ui.language accepts only en or ru (or their locale aliases)"
+                        "vibe.ui.language accepts only system, en or ru (or their locale aliases)"
                     )
                 })?
                 .into(),

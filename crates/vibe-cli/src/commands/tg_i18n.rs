@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Language of human-facing Spot output; wire data and command spellings never change.
 use std::path::Path;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,24 +30,69 @@ pub(crate) fn ru_plural(
 }
 pub(crate) fn from_path(path: &Path) -> UiLang {
     let raw = vibe_settings::loader::load_layer(path).ok();
-    if raw
+    let configured = raw
         .as_ref()
         .and_then(|r| r.get("vibe"))
         .and_then(|v| v.get("ui"))
         .and_then(|v| v.get("language"))
-        .and_then(toml::Value::as_str)
-        .is_some_and(|v| v.eq_ignore_ascii_case("ru"))
+        .and_then(toml::Value::as_str);
+    resolve_language(configured, |key| std::env::var(key).ok())
+}
+fn resolve_language(configured: Option<&str>, read: impl Fn(&str) -> Option<String>) -> UiLang {
+    match configured {
+        Some(code) if code.eq_ignore_ascii_case("ru") => return UiLang::Ru,
+        Some(code) if !code.eq_ignore_ascii_case("system") => return UiLang::En,
+        _ => {}
+    }
+    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .filter_map(read)
+        .find(|s| !s.trim().is_empty())
+        .unwrap_or_default();
+    if locale
+        .trim()
+        .split(['_', '-', '.', '@'])
+        .next()
+        .is_some_and(|s| s.eq_ignore_ascii_case("ru"))
     {
         UiLang::Ru
     } else {
         UiLang::En
     }
 }
+#[test]
+fn locale_precedence() {
+    let ru = |k: &str| {
+        Some(
+            match k {
+                "LC_ALL" => "",
+                "LC_MESSAGES" => "ru_RU.UTF-8",
+                _ => "en_US",
+            }
+            .into(),
+        )
+    };
+    assert_eq!(resolve_language(None, ru), UiLang::Ru);
+    assert_eq!(resolve_language(Some("system"), ru), UiLang::Ru);
+    assert_eq!(resolve_language(Some("en"), ru), UiLang::En);
+    assert_eq!(
+        resolve_language(None, |k| if k == "LC_ALL" {
+            Some("C".into())
+        } else {
+            ru(k)
+        }),
+        UiLang::En
+    );
+    assert_eq!(
+        resolve_language(None, |k| (k == "LANG").then(|| "ru-RU".into())),
+        UiLang::Ru
+    );
+}
 pub(crate) fn current_lang() -> UiLang {
     vibe_core::settings::settings_toml_path()
         .as_deref()
         .map(from_path)
-        .unwrap_or(UiLang::En)
+        .unwrap_or_else(|| resolve_language(None, |key| std::env::var(key).ok()))
 }
 pub(crate) fn tr<'a>(en: &'a str, ru: &'a str) -> &'a str {
     current_lang().tr(en, ru)

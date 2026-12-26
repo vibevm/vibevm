@@ -104,7 +104,22 @@ impl WorkApi {
         match r.method.as_str() {
             "teams.provision" => {
                 let cwd = Path::new(text("cwd")?);
-                let shim = Path::new(text("shim_dir")?);
+                use crate::teams::Mode;
+                let settings = crate::sessions::history::global_agents();
+                let mode = match settings
+                    .as_ref()
+                    .and_then(|s| s.get("agent_teams_mode"))
+                    .and_then(|s| s.as_str())
+                {
+                    Some("native-panes") if !cfg!(windows) => Mode::NativePanes,
+                    Some("in-process" | "native-panes") => Mode::InProcess,
+                    _ => return Err("teams_disabled"),
+                };
+                let shim = if matches!(mode, Mode::InProcess) {
+                    cwd
+                } else {
+                    Path::new(text("shim_dir")?)
+                };
                 if !cwd.is_absolute() || !cwd.is_dir() || !shim.is_dir() {
                     return Err("invalid_directory");
                 }
@@ -113,12 +128,15 @@ impl WorkApi {
                     .filter_map(|k| Some((k.to_owned(), std::env::var(k).ok()?)))
                     .collect();
                 let env = crate::teams::environment(
-                    crate::teams::Mode::NativePanes,
+                    mode,
                     base,
                     shim,
                     p["binary"].as_str().map(Path::new),
                 )
                 .map_err(code)?;
+                if !env.contains_key("VIBE_TEAM_ID") {
+                    return Ok(json!({"env":env,"mode":"in-process"}));
+                }
                 let id = env.get("VIBE_TEAM_ID").ok_or("unsupported_platform")?;
                 let team = Team::new(
                     env.clone(),

@@ -78,6 +78,38 @@ impl Entry {
     }
 }
 pub struct Index(Connection);
+
+// Only the user-machine settings file can authorize deletion or team provisioning.
+// This crate cannot depend on the settings resolver.
+pub(crate) fn global_agents() -> Option<toml::Table> {
+    let dir = std::env::var_os("VIBE_SETTINGS")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
+            Some(PathBuf::from(home).join(".vibe"))
+        })?;
+    if !dir.is_absolute() {
+        return None;
+    }
+    let raw = std::fs::read_to_string(dir.join("settings.toml")).ok()?;
+    let mut root: toml::Table = toml::from_str(&raw).ok()?;
+    match root.remove("agents")? {
+        toml::Value::Table(t) => Some(t),
+        _ => None,
+    }
+}
+fn retention_days() -> Option<i64> {
+    global_agents()?
+        .get("session_history")?
+        .get("retention_days")?
+        .as_integer()
+        .filter(|d| (1..=3650).contains(d))
+}
+fn cutoff(now: i64, days: Option<i64>) -> i64 {
+    days.map_or(i64::MIN, |d| now.saturating_sub(d * DAY))
+}
+
 impl Index {
     pub fn open(path: &Path, enabled: bool) -> Result<Option<Self>> {
         if !enabled {
@@ -122,15 +154,18 @@ impl Index {
             "SELECT h.body FROM history h JOIN search ON h.rowid=search.rowid WHERE h.started BETWEEN ?1 AND ?2 AND search MATCH ?3 ORDER BY h.started DESC,h.id"
         };
         let mut st = self.0.prepare(sql)?;
-        let rows = st.query_map(params![now.saturating_sub(30 * DAY), now, filter], |r| {
+        let rows = st.query_map(params![cutoff(now, retention_days()), now, filter], |r| {
             r.get::<_, Vec<u8>>(0)
         })?;
         rows.map(|row| serde_json::from_slice(&row?).map_err(|_| Error::Unreadable))
             .collect()
     }
     pub fn retain_month(&mut self, now: i64) -> Result<usize> {
+        let Some(days) = retention_days() else {
+            return Ok(0);
+        };
+        let cutoff = cutoff(now, Some(days));
         let tx = self.0.transaction()?;
-        let cutoff = now.saturating_sub(30 * DAY);
         tx.execute(
             "DELETE FROM search WHERE rowid IN (SELECT rowid FROM history WHERE started<?)",
             [cutoff],
@@ -272,7 +307,7 @@ pub fn native(path: &Path, now: i64, full: bool) -> Result<Vec<Entry>> {
     let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     db.busy_timeout(std::time::Duration::from_millis(250))?;
     let mut st=db.prepare("SELECT id,CAST(record AS BLOB),started,last FROM sessions JOIN activity ON session=id WHERE last>=? ORDER BY last DESC")?;
-    let mut rows = st.query([now.saturating_sub(30 * DAY)])?;
+    let mut rows = st.query([cutoff(now, retention_days())])?;
     let has_metrics = db.table_exists(None, "metrics")?;
     let mut result = Vec::new();
     while let Some(row) = rows.next()? {
