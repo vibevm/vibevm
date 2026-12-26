@@ -6,16 +6,17 @@ use crate::commands::workspace_tui::prefs_effects_tests::World;
 #[test]
 fn grouping() {
     World::run(|w| {
-        w.set("workspaces.multi_checkout_grouping", "repository");
-        for (mode, order) in [
-            ("separate", ["a", "b", "c"]),
-            ("repository", ["a", "c", "b"]),
+        w.set("workspaces.multi_checkout_grouping", "separate");
+        for (host, checkout, order) in [
+            ("other", "c", ["a", "c", "b"]),
+            ("local", "d", ["a", "c", "b"]),
+            ("local", "c", ["a", "b", "c"]),
         ] {
-            let path = w.0.join("c");
+            let path = w.0.join(checkout);
             w.set(
                 "workspaces.checkout_group_overrides",
                 format!(
-                    "{{ \"local:{}\" = \"{mode}\" }}",
+                    "{{ \"{REMOTE}\" = \"repository\", \"{host}:{}\" = \"separate\" }}",
                     path.display().to_string().replace("\\", "\\\\")
                 ),
             );
@@ -27,11 +28,13 @@ fn grouping() {
     })
 }
 
+const REMOTE: &str = "https://example.invalid/team/shared.git";
+
 fn projects(w: &World) -> [Project; 3] {
     ["a", "b", "c"].map(|id| {
         let mut p = Project::new(&w.0.join(id), Kind::Git, "local");
         p.id = id.into();
-        p.remote = Some(if id == "b" { "other" } else { "shared" }.into());
+        p.remote = Some(if id == "b" { "other" } else { REMOTE }.into());
         p
     })
 }
