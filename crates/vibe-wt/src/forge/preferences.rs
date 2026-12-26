@@ -26,7 +26,7 @@ pub struct GitPreferences {
     pr_default_draft: bool,
     pr_default_open_after_create: bool,
     pr_default_use_template: bool,
-    pr_auto_refresh: String,
+    pr_auto_refresh: Cadence,
     pr_bot_author_overrides: Vec<String>,
     source_control_view_mode: String,
     #[serde(alias = "group_order")]
@@ -37,6 +37,29 @@ pub struct GitPreferences {
     skip_background_ref_pack: bool,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum Cadence {
+    Mode(String),
+    Seconds(u64),
+    Enabled(bool),
+}
+impl Default for Cadence {
+    fn default() -> Self {
+        Self::Mode("normal".into())
+    }
+}
+impl Cadence {
+    fn interval(&self) -> Option<u64> {
+        match self {
+            Self::Mode(m) if matches!(m.as_str(), "off" | "disabled") => Some(0),
+            Self::Mode(m) => m.parse().ok(),
+            Self::Seconds(n) => Some(*n),
+            Self::Enabled(false) => Some(0),
+            Self::Enabled(true) => None,
+        }
+    }
+}
 #[derive(serde::Deserialize)]
 #[serde(untagged)]
 enum GroupOrder {
@@ -112,6 +135,7 @@ impl GitPreferences {
             "bypass_concurrency_queue",
             "skip_background_ref_pack",
             "pr_bot_author_overrides",
+            "pr_auto_refresh",
         ] {
             if let Some(value) = settings.get("git", k) {
                 table.insert(k.into(), value.clone());
@@ -341,10 +365,16 @@ impl GitPreferences {
         watched: bool,
         settled: bool,
     ) -> Option<Duration> {
-        if self.pr_auto_refresh == "off" && !watched || state == State::Merged && settled {
+        let interval = self.pr_auto_refresh.interval();
+        if interval == Some(0) && !watched || state == State::Merged && settled {
             return None;
         }
-        let factor = if matches!(self.pr_auto_refresh.as_str(), "off" | "minimal") {
+        if let Some(n @ 1..) = interval {
+            return Some(Duration::from_secs(n.clamp(15, 86400)));
+        }
+        let factor = if interval == Some(0)
+            || matches!(&self.pr_auto_refresh,Cadence::Mode(m) if m=="minimal")
+        {
             10
         } else {
             1
@@ -408,5 +438,34 @@ impl GitPreferences {
 impl CliTransport for GitPreferences {
     fn run(&self, program: &str, args: &[String]) -> Result<Vec<u8>, ForgeError> {
         self.dispatch_cli(program, args, ProcessCli::run_bounded)
+    }
+}
+
+#[test]
+fn forge_refresh_modes_and_bounds() {
+    for (raw, expected) in [
+        ("'normal'", Some(60)),
+        ("'minimal'", Some(600)),
+        ("'off'", None),
+        ("0", None),
+        ("false", None),
+        ("1", Some(15)),
+        ("45", Some(45)),
+        ("999999", Some(86400)),
+    ] {
+        let prefs: GitPreferences = toml::from_str(&format!("pr_auto_refresh={raw}")).unwrap();
+        assert_eq!(
+            prefs
+                .next_poll(State::Ready, true, false, false)
+                .map(|d| d.as_secs()),
+            expected
+        );
+        if expected.is_none() {
+            assert_eq!(
+                prefs.next_poll(State::Ready, true, true, false),
+                Some(Duration::from_secs(600))
+            );
+        }
+        assert_eq!(prefs.next_poll(State::Merged, true, true, true), None);
     }
 }

@@ -13,6 +13,7 @@ use std::{
     sync::mpsc::{self, Receiver},
 };
 use vibe_wt::forge::{
+    watch::{self, Transition},
     workflow::{State, Status},
     workspace::{self, Snapshot},
 };
@@ -36,13 +37,20 @@ impl Preview {
 pub(super) struct Strip {
     current: Option<Snapshot>,
     painted: std::cell::Cell<Option<std::time::Instant>>,
-    watched: std::collections::HashSet<(String, u64)>,
+    watched: bool,
+    transition: Option<Transition>,
+    watch_error: bool,
     rx: Option<Receiver<Option<Snapshot>>>,
     preview: Option<Preview>,
     checking: Option<(Snapshot, Preview, UiLang)>,
     notice: Option<String>,
     next_poll: Option<std::time::Instant>,
     preferences: vibe_wt::forge::preferences::GitPreferences,
+}
+fn watch_dir() -> std::io::Result<std::path::PathBuf> {
+    vibe_core::settings::settings_dir()
+        .map(|p| p.join("state/forge"))
+        .ok_or_else(|| std::io::ErrorKind::NotFound.into())
 }
 fn next(s: &Snapshot, l: UiLang) -> String {
     let r = &s.review;
@@ -122,6 +130,37 @@ fn breakdown(s: &Snapshot, l: UiLang) -> String {
     }
     lines.concat()
 }
+fn preferences(
+    mut raw: vibe_settings::loader::LayeredRaw,
+) -> Option<vibe_wt::forge::preferences::GitPreferences> {
+    // The registered selector accepts only named modes. Normalize the
+    // numeric file form in the layered host table before validation,
+    // then restore seconds only for the scheduler.
+    let cadence = raw
+        .l1
+        .get_mut("agents")?
+        .get_mut("git")?
+        .get_mut("pr_auto_refresh")?;
+    let seconds = cadence
+        .as_integer()
+        .and_then(|n| u64::try_from(n).ok())
+        .or_else(|| cadence.as_str()?.parse::<u64>().ok())
+        .or_else(|| {
+            (cadence.as_bool() == Some(false) || cadence.as_str() == Some("disabled")).then_some(0)
+        });
+    if let Some(n) = seconds {
+        *cadence = if n == 0 { "off" } else { "normal" }.into();
+    }
+    let mut git = vibe_settings::agents::AgentSettings::resolve_checked(&raw)
+        .ok()?
+        .values
+        .remove("git")?;
+    if let Some(n) = seconds {
+        git.as_table_mut()?
+            .insert("pr_auto_refresh".into(), (n.min(86400) as i64).into());
+    }
+    git.try_into().ok()
+}
 impl Strip {
     pub(super) fn active(&self) -> bool {
         self.preview.is_some()
@@ -133,11 +172,7 @@ impl Strip {
         self.next_poll = None;
         self.preferences = crate::commands::prefs::load(root)
             .ok()
-            .and_then(|loaded| {
-                vibe_settings::agents::AgentSettings::resolve_checked(&loaded.raw).ok()
-            })
-            .and_then(|mut s| s.values.remove("git"))
-            .and_then(|v| v.try_into().ok())
+            .and_then(|loaded| preferences(loaded.raw))
             .unwrap_or_default();
         let (tx, rx) = mpsc::channel();
         self.rx = Some(rx);
@@ -183,6 +218,34 @@ impl Strip {
                             Err(reason) => reason,
                         });
                     }
+                    if let Some(snapshot) = &s {
+                        match watch_dir().and_then(|dir| watch::observe(&dir, snapshot)) {
+                            Ok((active, event)) => {
+                                self.watch_error = false;
+                                if self.watched != active {
+                                    self.notice = None;
+                                }
+                                self.watched = active;
+                                if event.is_some()
+                                    || !active
+                                    || matches!(
+                                        snapshot.review.checks.state(),
+                                        vibe_wt::forge::ci::Check::Queued
+                                            | vibe_wt::forge::ci::Check::Running
+                                    )
+                                    || self.current.as_ref().is_none_or(|old| {
+                                        watch::Key::from(old) != watch::Key::from(snapshot)
+                                    })
+                                {
+                                    self.transition = event;
+                                }
+                            }
+                            Err(_) => self.watch_error = true,
+                        }
+                    } else {
+                        self.transition = None;
+                        self.watched = false;
+                    }
                     self.current = s;
                 }
                 Err(mpsc::TryRecvError::Empty) => return changed,
@@ -201,12 +264,9 @@ impl Strip {
                             .painted
                             .get()
                             .is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(2));
-                        let watched = self
-                            .watched
-                            .contains(&(s.repository.clone(), s.review.number));
                         self.next_poll = self
                             .preferences
-                            .next_poll(s.review.state, selected, watched, settled)
+                            .next_poll(s.review.state, selected, self.watched, settled)
                             .map(|d| std::time::Instant::now() + d);
                     }
                     if let Some((_, _, l)) = self.checking.take() {
@@ -235,11 +295,16 @@ impl Strip {
             return false;
         }
         if key.code == KeyCode::Char('w') {
-            let id = (s.repository.clone(), s.review.number);
-            let watching = self.watched.insert(id.clone());
-            if !watching {
-                self.watched.remove(&id);
+            if s.review.state == State::Merged {
+                return false;
             }
+            let Ok(watching) = watch_dir().and_then(|dir| watch::toggle(&dir, s)) else {
+                self.watch_error = true;
+                return true;
+            };
+            self.transition = None;
+            self.watched = watching;
+            self.watch_error = false;
             self.notice = Some(
                 if watching {
                     l.tr("Watching PR", "Отслеживание PR")
@@ -252,6 +317,7 @@ impl Strip {
             return true;
         }
         self.notice = None;
+        self.transition = None;
         self.preview = match key.code {
             KeyCode::Char('g') if !matches!(s.review.state, State::Closed | State::Merged) => {
                 Some(Preview::Merge)
@@ -304,8 +370,8 @@ impl Strip {
                 State::Closed => l.tr("Ctrl+J Reopen", "Ctrl+J Открыть снова"),
                 State::Merged => "",
                 _ => l.tr(
-                    "Ctrl+G Merge · Ctrl+J Close",
-                    "Ctrl+G Слить · Ctrl+J Закрыть",
+                    "Ctrl+G Merge · Ctrl+J Close · Ctrl+W Watch",
+                    "Ctrl+G Слить · Ctrl+J Закрыть · Ctrl+W Следить",
                 ),
             }
         };
@@ -334,7 +400,15 @@ impl Strip {
                 } else {
                     String::new()
                 },
-                self.notice.as_deref().unwrap_or(controls)
+                if self.watch_error {
+                    l.tr("CI watch unavailable", "Отслеживание CI недоступно")
+                } else {
+                    match self.transition {
+                        Some(Transition::Passed(_)) => l.tr("CI passed", "Проверки CI прошли"),
+                        Some(Transition::Failed(_)) => l.tr("CI failed", "Проверки CI не прошли"),
+                        None => self.notice.as_deref().unwrap_or(controls),
+                    }
+                }
             )
         };
         Paragraph::new(lines)
@@ -453,6 +527,26 @@ mod tests {
             strip.paint(area, &mut buf, &Theme::default(), lang);
             let text = buf.content().iter().map(|c| c.symbol()).collect::<String>();
             assert!(text.contains(failed) && text.contains(pending) && !text.contains("docs"));
+        }
+    }
+
+    #[test]
+    fn layered_forge_refresh() {
+        for (value, expected) in [
+            ("'minimal'", Some(600)),
+            ("'off'", None),
+            ("0", None),
+            ("31", Some(31)),
+        ] {
+            let mut raw = vibe_settings::loader::LayeredRaw::new();
+            raw.l1 = toml::from_str(&format!("agents.git.pr_auto_refresh={value}")).unwrap();
+            let prefs = preferences(raw).unwrap();
+            assert_eq!(
+                prefs
+                    .next_poll(State::Ready, true, false, false)
+                    .map(|d| d.as_secs()),
+                expected
+            );
         }
     }
 }

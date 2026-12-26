@@ -17,6 +17,7 @@ pub mod preferences;
 pub(crate) mod registered;
 pub mod trackers;
 mod transport;
+pub mod watch;
 pub mod workflow;
 pub mod workspace;
 use crate::env::resolve_forge_token;
