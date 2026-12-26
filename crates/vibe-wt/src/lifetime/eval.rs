@@ -200,21 +200,11 @@ pub(crate) fn evaluate_loaded_worktree_lifetime(
                     project = bound;
                     &project
                 };
-                #[cfg(feature = "forge-http")]
-                let owned_http = if http.is_none() {
-                    let prefs = crate::config::load_user_prefs(env)?;
-                    Some(
-                        crate::forge::ConfiguredReqwestTransport::from_env_and_prefs(
-                            env,
-                            &prefs,
-                            env.offline,
-                        ),
-                    )
-                } else {
-                    None
-                };
-                #[cfg(feature = "forge-http")]
-                let http = http.or_else(|| owned_http.as_ref().map(|t| t as &dyn HttpTransport));
+                if http.is_none() {
+                    return unknown(format!(
+                        "pr-closed (review #{n}: vibe-net transport unavailable)"
+                    ));
+                }
                 match provider.review_state(n, false, cli, http) {
                     Ok(ReviewState::ClosedOrMerged) => {
                         expired(format!("review #{n} is closed or merged"))

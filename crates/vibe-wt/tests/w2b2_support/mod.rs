@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use std::{
     ffi::OsStr,
     fs,
@@ -141,15 +142,7 @@ pub fn files(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
 }
 #[cfg(feature = "forge-http")]
 pub fn proxy(r: &Repo) {
-    use std::{
-        io::{ErrorKind, Write},
-        net::TcpListener,
-        sync::{
-            Arc,
-            atomic::{AtomicBool, Ordering::SeqCst},
-            mpsc,
-        },
-    };
+    use std::{io::ErrorKind, net::TcpListener};
     let home = r.0.path();
     let m = &r.1;
     let bin = home.join("git_only_bin");
@@ -194,61 +187,13 @@ pub fn proxy(r: &Repo) {
     for l in [&reject, &route] {
         assert_eq!(l.accept().unwrap_err().kind(), ErrorKind::WouldBlock)
     }
-    struct Done(Arc<AtomicBool>);
-    impl Drop for Done {
-        fn drop(&mut self) {
-            self.0.store(true, SeqCst)
-        }
-    }
-    let done = Done(Arc::new(AtomicBool::new(false)));
-    let deadline = Instant::now() + Duration::from_secs(6);
-    let start = |l: TcpListener, proxy: bool| {
-        let (tx, rx) = mpsc::channel();
-        let flag = done.0.clone();
-        let join = thread::spawn(move || {
-            let mut count = 0;
-            let mut line = vec![];
-            while Instant::now() < deadline && !flag.load(SeqCst) {
-                match l.accept() {
-                    Ok((mut s, _)) => {
-                        count += 1;
-                        if proxy {
-                            let timeout = Some(Duration::from_millis(500));
-                            s.set_read_timeout(timeout).unwrap();
-                            s.set_write_timeout(timeout).unwrap();
-                            for byte in (&mut s).take(4096).bytes() {
-                                let Ok(b) = byte else { break };
-                                if b == 10 || Instant::now() >= deadline {
-                                    break;
-                                }
-                                line.push(b)
-                            }
-                            let _=s.write_all(b"HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-                        }
-                    }
-                    Err(e) if e.kind() == ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(15))
-                    }
-                    Err(e) => panic!("{e}"),
-                }
-            }
-            let _ = tx.send((count, line));
-        });
-        (rx, join)
-    };
-    let (a, t) = start(reject, false);
-    let (b, u) = start(route, true);
-    let routed = run_bounded(cmd().args(["switch", "pr:42"]), limit);
-    done.0.store(true, SeqCst);
-    let ar = a.recv_timeout(limit);
-    let br = b.recv_timeout(limit);
-    let joins = (t.join(), u.join());
-    joins.0.unwrap();
-    joins.1.unwrap();
-    assert!(!routed.status.success());
-    assert_eq!(ar.unwrap().0, 0);
+    let review = run_bounded(cmd().args(["switch", "pr:42"]), limit);
+    assert!(!review.status.success());
     assert!(
-        br.unwrap().1.starts_with(b"CONNECT api.github.com:443 "),
-        "{routed:?}"
+        String::from_utf8_lossy(&review.stderr).contains("vibe-net transport unavailable"),
+        "{review:?}"
     );
+    for l in [&reject, &route] {
+        assert_eq!(l.accept().unwrap_err().kind(), ErrorKind::WouldBlock)
+    }
 }

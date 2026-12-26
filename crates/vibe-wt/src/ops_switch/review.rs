@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use super::{SwitchOptions, branch_exists};
@@ -137,6 +138,9 @@ pub(super) fn fetch_verified_review<'a>(
         return Err(invalid(
             "omit --base: the verified review head supplies the base",
         ));
+    }
+    if rt.http.is_none() {
+        return Err(invalid("vibe-net transport unavailable for review lookup"));
     }
     let owned;
     let provider = if let Some(p) = rt.provider {
