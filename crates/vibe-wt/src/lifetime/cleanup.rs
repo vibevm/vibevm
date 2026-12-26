@@ -72,7 +72,12 @@ impl Policy {
     pub fn with_repository(mut self, repo: &str, env: &crate::WtEnv) -> Result<Self, Refusal> {
         let path = Path::new(repo);
         let root = if path.is_absolute() {
-            Some(path)
+            // The common Git directory identifies the member, not the settings directory.
+            Some(if path.ends_with(".git") {
+                path.parent().unwrap_or(path)
+            } else {
+                path
+            })
         } else {
             env.repo_root_hint.as_deref()
         };

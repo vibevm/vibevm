@@ -516,3 +516,7 @@ mod tests {
         assert!(!check(Some(id)));
     }
 }
+
+#[cfg(test)]
+#[path = "cleanup_prune_tests.rs"]
+mod cleanup_prune_tests;

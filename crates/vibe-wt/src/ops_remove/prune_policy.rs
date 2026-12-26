@@ -31,15 +31,33 @@ impl WorkspaceEvidence<'_> {
                 member.holds.insert(Hold::UnknownGit);
             }
         }
+        use crate::lifetime::{WorktreeOrigin::*, cleanup_origin};
+        let origin = if member.git_verified {
+            match cleanup_origin(&self.repo.git_common_dir, &self.tree.path) {
+                Ok(origin) => origin,
+                Err(_) => {
+                    member.git_verified = false;
+                    member.holds.insert(Hold::UnknownGit);
+                    None
+                }
+            }
+        } else {
+            None
+        };
         let visibility = picker(true, &member.holds);
         let candidate = Candidate {
             id: self.id,
             created_ms: self.created_ms,
             active_ms: self.active_ms,
             members: vec![member],
+            automation: origin == Some(AutomationRun),
+            worker: origin == Some(OrchestrationWorker),
+            bot: origin == Some(BotWorkspace),
             ..Default::default()
         };
-        let verdict = evaluate_cleanup_plan(&[candidate], policy, now_ms, false).remove(0);
+        let verdict =
+            evaluate_cleanup_plan(&[candidate], policy, now_ms, origin == Some(BotWorkspace))
+                .remove(0);
         (verdict, visibility)
     }
 }
