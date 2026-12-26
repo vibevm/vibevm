@@ -135,22 +135,23 @@ pub(crate) fn body(
         );
         let leader = Field::Leader.value(&state.draft, l);
         for (y, text) in [
-            format!(
-                "{} {leader}",
-                l.tr("Press to test:", "Нажмите для проверки:")
-            ),
+            if state.received {
+                l.tr(
+                    "Terminal delivers the key (tested by pressing)",
+                    "Терминал доставляет его (проверено нажатием)",
+                )
+                .into()
+            } else {
+                l.tr("Press {key} to test", "Нажмите {key} для проверки")
+                    .replace("{key}", &leader)
+            },
             l.tr(
                 "Testing does not enable the backup key.",
                 "Проверка не включает запасной вход.",
             )
             .into(),
-            if state.received {
-                l.tr("Received by the terminal.", "Терминал доставил клавишу.")
-                    .into()
-            } else {
-                l.tr("Waiting for a key press.", "Ожидание нажатия клавиши.")
-                    .into()
-            },
+            l.tr("No catalogue conflicts", "Конфликтов в каталоге нет")
+                .into(),
             if leader == "Ctrl+B" {
                 l.tr(
                     "Outer tmux may intercept Ctrl+B.",

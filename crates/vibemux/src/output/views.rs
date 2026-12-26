@@ -28,6 +28,7 @@ mod config;
 mod history;
 mod launch;
 mod local;
+pub(super) mod options;
 mod pointer;
 pub(super) use history::History;
 mod overlays;
@@ -179,6 +180,10 @@ impl Views {
         } else {
             code
         };
+        if self.page == "options" {
+            self.option_page(d, code, b, out);
+            return;
+        }
         if code == Some(K::Esc) && self.page == "search" && self.search.actions_open() {
             self.search.tab();
             return;
@@ -475,7 +480,12 @@ impl Views {
                     );
                 }
             }
-            "settings" | "quick" => self.settings_page(d, key, b),
+            "settings" | "quick" => {
+                self.settings_page(d, key, b);
+                if self.page == "options" {
+                    out.script = Some("show-options".into());
+                }
+            }
             _ => self.grids(d, b, key, out, &w.name),
         }
     }

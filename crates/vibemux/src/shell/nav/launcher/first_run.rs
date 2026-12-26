@@ -47,9 +47,13 @@ pub(in crate::shell::nav::launcher) fn draw(
     p.text(
         57,
         8,
-        l.tr("☆ No favorites yet", "☆ Избранное пока пусто"),
+        l.tr("+ add", "+ добавить"),
         TXT,
-        CARD,
+        if selected + 1 == hits.len() {
+            SEL
+        } else {
+            CARD
+        },
         true,
     );
     let x = p.text(
@@ -76,18 +80,18 @@ pub(in crate::shell::nav::launcher) fn draw(
         false,
     );
     for (local, y, title) in [
-        (false, 14, l.tr("FOUND ON SYSTEM", "НАЙДЕНО В СИСТЕМЕ")),
+        (false, 14, l.tr("Found on system", "В системе")),
         (
             true,
             21,
-            l.tr("INSTALLED VIA VIBE", "УСТАНОВЛЕНО ЧЕРЕЗ VIBE"),
+            l.tr("Installed with vibe", "Установлено через vibe"),
         ),
     ] {
         let rows: Vec<_> = hits
             .iter()
             .enumerate()
             .skip(1)
-            .filter(|(_, r)| r.local == local)
+            .filter(|(_, r)| r.local == local && r.intent != super::Intent::AddFavorite)
             .collect();
         let x = p.text(3, y, title, FAINT, CARD, true);
         let n = rows.len();
@@ -100,10 +104,8 @@ pub(in crate::shell::nav::launcher) fn draw(
                 " терминальные программы",
                 " терминальных программ",
             )
-        } else if n == 1 {
-            l.tr(" terminal program", " терминальная программа")
         } else {
-            l.tr(" terminal programs", " терминальные программы")
+            " terminal apps"
         };
         p.text(
             x + if local { 2 } else { 1 },
@@ -184,11 +186,11 @@ pub(in crate::shell::nav::launcher) fn draw(
             "команды",
             "команд",
         );
-        format!("В PATH ещё {n} {noun} — ищутся по имени")
+        format!("{n} {noun} в PATH — находятся поиском")
     } else {
-        format!("{n} more PATH commands — search by name")
+        format!("{n} PATH commands — use search")
     };
-    if !app.show_all {
+    if !app.show_all && app.hidden_graphical > 0 {
         line += l.tr(
             " · Graphical apps hidden",
             " · Графические приложения скрыты",
@@ -226,10 +228,11 @@ fn first_launch_in_both_languages() {
         let text: String = layer.cells.content.iter().map(|c| c.symbol()).collect();
         for label in [
             l.tr("START WITH", "НАЧНИТЕ С"),
-            l.tr("FOUND ON SYSTEM", "НАЙДЕНО В СИСТЕМЕ"),
-            l.tr("INSTALLED VIA VIBE", "УСТАНОВЛЕНО ЧЕРЕЗ VIBE"),
+            l.tr("Found on system", "В системе"),
+            l.tr("Installed with vibe", "Установлено через vibe"),
             "vibe add",
-            l.tr("open terminal", "открыть терминал"),
+            l.tr("open in new window", "открыть в новом окне"),
+            l.tr("+ add", "+ добавить"),
         ] {
             assert!(text.contains(label), "{label}");
         }

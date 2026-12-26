@@ -73,7 +73,7 @@ fn discovery() -> LauncherService {
         settings,
     )
 }
-fn quote(s: &str) -> String {
+pub(super) fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 fn command(entry: &launcher::Entry, action: Action) -> Option<String> {
@@ -248,7 +248,10 @@ impl Views {
         if self.launching || (!launch && self.search.scope() == Scope::Launch) {
             self.launching = false;
             let desktop = self.search.launcher.desktop;
-            self.search.launcher = Launcher::open(self.catalog.get_or_insert_with(discovery));
+            let service = self.catalog.get_or_insert_with(discovery);
+            service.show_all = self.config.extra.launcher.show == "all";
+            self.search.launcher = Launcher::open(service);
+            self.search.launcher.overrides = self.config.extra.launcher.kind_override.clone();
             self.search.launcher.desktop = desktop;
             self.search.set(Scope::Launch, &self.query, items, lang);
         }
@@ -263,6 +266,20 @@ impl Views {
     }
     fn toggle_filter(&mut self, items: &[search::Item], lang: UiLang) {
         self.search.launcher.toggle(self.catalog.as_mut());
+        if self.preferences.is_some()
+            && self
+                .save_extra(
+                    "launcher.show",
+                    if self.catalog.as_ref().is_some_and(|s| s.show_all) {
+                        "all"
+                    } else {
+                        "terminal"
+                    },
+                )
+                .is_err()
+        {
+            self.config.error = true;
+        }
         self.search.refresh(items, lang);
     }
 }
@@ -431,6 +448,38 @@ mod tests {
                 .count(),
             2
         );
+    }
+    // effect-witness: SET-VIBEMUX-LAUNCH-SHOW
+    // effect-witness: vibemux.launcher.kind_override
+    #[test]
+    fn persisted_filters_change_fresh_launch_results() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let path = dir.join("settings.toml");
+        let fresh = || {
+            let mut v = open(dir);
+            v.load_path(
+                Display {
+                    width: 120,
+                    height: 36,
+                    tier: vibe_tui_kit::UiTier::T3,
+                    lang: UiLang::En,
+                },
+                Some(path.clone()),
+            );
+            v.launching = true;
+            v.query = "Managed".into();
+            v.search_input(None, &[], UiLang::En, &mut Pending::default());
+            v
+        };
+        let mut v = fresh();
+        assert!(v.search.activate().is_some());
+        v.save_extra("launcher.kind_override", r#"{"installed":"gui"}"#)
+            .unwrap();
+        let mut v = fresh();
+        assert!(v.search.activate().is_none());
+        v.toggle_filter(&[], UiLang::En);
+        assert!(fresh().search.activate().is_some());
     }
     #[test]
     fn live_gallery_discovery_and_drawer_round_trip() {

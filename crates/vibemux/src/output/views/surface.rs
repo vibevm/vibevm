@@ -162,12 +162,27 @@ fn paint_panes(
         };
         let pane = &m.panes[&pid];
         let r = t.rect();
+        let badge = pane.exit_code.filter(|c| *c != 0).map(|c| format!("× {c}"));
         let area = Rect::new(0, 0, r.width, r.height);
         let mut b = Buffer::empty(area);
         let title = if pane.title.is_empty() {
             &w.name
         } else {
             &pane.title
+        };
+        use vibe_mux::model::options::PaneBorderStatus::*;
+        let border = m
+            .sessions
+            .values()
+            .find(|s| s.links.iter().any(|link| link.window == pane.window))
+            .map_or(&m.options, |s| &s.options)
+            .pane_border_status();
+        let header;
+        let title = if border == Top {
+            header = format!("%{} {title}", pid.0);
+            &header
+        } else {
+            title
         };
         if matches!(t, ProjectedTile::Stack { .. }) {
             let mut full = Buffer::empty(Rect::new(r.x, r.y, r.width, r.height));
@@ -217,9 +232,9 @@ fn paint_panes(
                         d.lang,
                         area,
                         &mut b,
-                        pane.exit_code
-                            .filter(|c| *c != 0)
-                            .map(|_| ("× 1", vibe_tui_kit::theme::palette::RED)),
+                        badge
+                            .as_deref()
+                            .map(|text| (text, vibe_tui_kit::theme::palette::RED)),
                     );
                 }
                 1
@@ -252,6 +267,15 @@ fn paint_panes(
             && r.height > 2
         {
             chrome::exit_footer(&mut b, d.tier, d.lang, code);
+        }
+        if border == Bottom && r.width > 4 && r.height > 3 {
+            b.set_stringn(
+                1,
+                r.height - 1,
+                format!(" %{} {title} ", pid.0),
+                (r.width - 2) as usize,
+                vibe_tui_kit::UiTokens::for_tier(d.tier).ribbon,
+            );
         }
         buffers.push((
             WindowPlacement {

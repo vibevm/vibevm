@@ -226,7 +226,23 @@ impl Peer {
             frame!(self.client.input(bytes));
         }
         if let Some(script) = effects.script {
-            self.client.execute(&script)?;
+            if script == "show-options"
+                || script.starts_with("set-option -g ")
+                || script.starts_with("set-option -gu ")
+            {
+                let result = if script == "show-options" {
+                    Ok(String::new())
+                } else {
+                    self.client.execute(&script)
+                };
+                let text = match result.and_then(|_| self.client.execute("show-options")) {
+                    Ok(text) => text,
+                    Err(e) => format!("Error: {e}"),
+                };
+                self.mail()?.lock().unwrap().options = Some(text);
+            } else {
+                self.client.execute(&script)?;
+            }
             if script.starts_with("switch-client") {
                 self.defaults(false)?;
             }

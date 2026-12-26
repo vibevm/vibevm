@@ -163,7 +163,7 @@ impl Field {
             KeySet => l.tr("Key set", "Набор клавиш"),
             Theme => l.tr("Theme", "Тема"),
             Ribbon => l.tr("Ribbon mode", "Режим ленты"),
-            Dock => l.tr("Dock", "Док"),
+            Dock => "Dock",
             Motion => l.tr("Reduce motion", "Меньше движения"),
             Mouse => l.tr("Mouse", "Мышь"),
             Slim => l.tr("Slim bar", "Тонкая строка"),

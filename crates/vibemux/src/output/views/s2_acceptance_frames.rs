@@ -323,7 +323,7 @@ fn gallery(installed: bool) {
     if installed {
         let text = live.rows.join("\n");
         assert!(
-            text.contains("УСТАНОВЛЕНО ЧЕРЕЗ VIBE  · 1")
+            text.contains("Установлено через vibe  · 1")
                 && text.contains("Editor")
                 && !text.contains("Internal"),
             "{text}"
@@ -343,3 +343,6 @@ fn gallery(installed: bool) {
         }
     }
 }
+
+#[path = "shell_effects.rs"]
+mod shell_effects;

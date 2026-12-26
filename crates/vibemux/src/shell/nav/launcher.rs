@@ -38,6 +38,7 @@ pub struct Launcher {
     pub recent_commands: HashMap<String, String>,
     pub accelerators: HashMap<String, char>,
     pub alternate_versions: HashMap<String, String>,
+    pub(crate) overrides: std::collections::BTreeMap<String, String>,
     show_all: bool,
     pub(crate) picking: bool,
 }
@@ -114,7 +115,10 @@ impl Launcher {
         for entry in self.entries.iter().filter(|e| {
             (!self.picking || !e.favorite)
                 && (self.show_all
-                    || e.terminal
+                    || self
+                        .overrides
+                        .get(&e.key)
+                        .map_or(e.terminal, |k| k != "gui")
                     || e.favorite
                     || e.last_started.is_some()
                     || (e.path_command() && !needle.is_empty()))
@@ -138,7 +142,13 @@ impl Launcher {
                     .get(&entry.key)
                     .map_or("system", String::as_str)
             };
-            let kind = if !entry.terminal && !entry.path_command() {
+            let kind = if let Some(k) = self.overrides.get(&entry.key) {
+                match k.as_str() {
+                    "gui" => "GUI",
+                    "tui" => "TUI",
+                    _ => "command",
+                }
+            } else if !entry.terminal && !entry.path_command() {
                 "GUI"
             } else if entry.is_tui() || info.is_some_and(|d| d.tui) {
                 "tui"
@@ -219,7 +229,7 @@ impl Launcher {
                 system.push(hit);
             }
         }
-        if gallery && !hits.is_empty() {
+        if gallery && (!hits.is_empty() || !recent.is_empty()) {
             gallery::add_tile(hits, l);
         }
         recent.sort_by(|a, b| b.0.cmp(a.0));

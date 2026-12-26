@@ -199,7 +199,7 @@ impl Settings {
         defaults.reset(setting);
         let name = match setting {
             Leader => l.tr("Leader key", "Клавиша входа"), Ribbon => l.tr("Ribbon", "Лента"),
-            Dock => l.tr("Dock", "Док"), Motion => l.tr("Reduce motion", "Меньше движения"),
+            Dock => "Dock", Motion => l.tr("Reduce motion", "Меньше движения"),
             Theme => l.tr("Theme", "Тема"), Mouse => l.tr("Mouse", "Мышь"),
             Slim => l.tr("Slim bar", "Тонкая строка"), Broadcast => l.tr("Broadcast", "Ввод во все окна"), _ => "",
         };
@@ -442,7 +442,7 @@ impl Settings {
         let category = GROUPS
             .iter()
             .position(|g| g.contains(&self.selected))
-            .unwrap_or(0);
+            .unwrap_or(11);
         let title = if category == 1 {
             l.tr("Leader", "Вход")
         } else {
@@ -509,6 +509,7 @@ impl Settings {
             };
             c.fill(Rect::new(0, h - 3, w, 1), BAR);
             c.text(2, h - 3, &format!("tmux: prefix · {}: {} · {source}", l.tr("current", "сейчас"), self.draft.leader()), DIM, BAR, false);
+        } else if category==11 {row(0,cats[11].1,"Enter",true);
         } else if category == 2 {
             row(0, l.tr("Desktop grids", "Сетки столов"), l.tr("Grid Editor", "Редактор сеток"), true);
         } else {
@@ -540,10 +541,10 @@ impl Settings {
         let audit = self.audit(extra);
         c.panel(Rect::new(x, 22, c.0.width - x - 2, 9), FAINT, CARD, false);
         c.text(x+2, 23, &format!("{} · {}",l.tr("Key check", "Проверка клавиши"),self.draft.leader()), TXT,CARD,true);
-        let prompt = format!("{} {}", l.tr("Press to test:","Нажмите для проверки:"), self.draft.leader());
+        let prompt = l.tr("Press {key} to test", "Нажмите {key} для проверки").replace("{key}", self.draft.leader());
         let checks = [
             if audit.errors.is_empty() { l.tr("No catalogue conflicts", "Конфликтов в каталоге нет") } else { l.tr("Key conflicts", "Конфликты клавиш") },
-            if self.received { l.tr("Terminal delivers this key (tested)", "Терминал доставляет эту клавишу (проверено)") } else { &prompt },
+            if self.received { l.tr("Terminal delivers the key (tested by pressing)", "Терминал доставляет его (проверено нажатием)") } else { &prompt },
             l.tr("Testing does not enable the backup key.", "Проверка не включает запасной вход."),
             if self.draft.leader == LeaderKey::CtrlB { l.tr("Inside tmux: Ctrl+B may be intercepted", "Внутри tmux: Ctrl+B может перехватываться") } else { l.tr("F12 is the active leader key", "F12 — активная клавиша входа") },
         ];

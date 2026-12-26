@@ -7,6 +7,7 @@ use vibe_tui_kit::theme::palette::{AMBER, GREEN, RED};
 struct Preview {
     cells: Buffer,
     status: String,
+    badge: Option<String>,
 }
 fn snapshot(
     v: desktops::View,
@@ -21,7 +22,7 @@ fn snapshot(
     let l = v.lang;
     let status = if let Some(code) = p.exit_code {
         let msg = format!("{} {code}", l.tr("code", "код"));
-        let footer = l.tr("Restart · Remove", "Перезапустить · Убрать");
+        let footer = l.tr("Restart · Dismiss", "Перезапустить · Убрать");
         let used = cells
             .content
             .chunks(v.width.max(1) as usize)
@@ -47,23 +48,28 @@ fn snapshot(
     } else {
         l.tr("running", "идёт").into()
     };
-    Preview { cells, status }
+    Preview {
+        cells,
+        status,
+        badge: p.exit_code.filter(|c| *c != 0).map(|c| format!("× {c}")),
+    }
 }
 fn pane_info<'a>(
     m: &'a ModelSnapshot,
     p: &'a vibe_mux::model::Pane,
     s: &vibe_mux::model::Session,
-    status: &'a str,
+    preview: &'a Preview,
     l: UiLang,
 ) -> windows::Info<'a> {
+    let status = preview.status.as_str();
     let w = &m.windows[&p.window];
     let title = if p.title.is_empty() {
         &w.name
     } else {
         &p.title
     };
-    let mark = if p.exit_code.is_some_and(|c| c != 0) {
-        Some(("× 1", RED))
+    let mark = if let Some(badge) = preview.badge.as_deref() {
+        Some((badge, RED))
     } else if p.bell {
         Some(("!", RED))
     } else if p.activity {
@@ -140,7 +146,7 @@ impl Views {
                 .find(|(_, s)| s.links.iter().any(|a| a.window == p.window))
                 .unwrap()
                 .1;
-            pane_info(m, p, session, &previews[&pid].status, v.lang)
+            pane_info(m, p, session, &previews[&pid], v.lang)
         };
         let groups: BTreeMap<_, Vec<_>> = m
             .windows

@@ -32,8 +32,10 @@ pub(super) fn root() -> Option<PathBuf> {
 }
 #[derive(Default)]
 pub(crate) struct Config {
-    path: Option<PathBuf>,
+    pub(super) path: Option<PathBuf>,
     source: String,
+    pub extra: super::options::Extra,
+    pub options: super::options::Editor,
     pub error: bool,
     pub hits: Vec<(RibbonTarget, Rect)>,
 }
@@ -45,6 +47,9 @@ impl Views {
         let path = env::var_os("VIBEMUX_SETTINGS")
             .map(PathBuf::from)
             .or_else(|| root().map(|p| p.join("settings.toml")));
+        self.load_path(d, path);
+    }
+    pub(super) fn load_path(&mut self, d: Display, path: Option<PathBuf>) {
         self.config.path = path.filter(|p| p.is_absolute());
         if let Some(p) = &self.config.path {
             match fs::read_to_string(p) {
@@ -58,6 +63,8 @@ impl Views {
             VibemuxSettings::load("", "", "", "").unwrap()
         });
         let p = prefs.effective();
+        let values = serde_json::to_value(p).unwrap_or_default();
+        self.config.extra = serde_json::from_value(values.clone()).unwrap_or_default();
         self.settings = Some(settings::Settings::new(
             settings::Preview {
                 ribbon: match p.ribbon_mode {
@@ -76,10 +83,14 @@ impl Views {
                 },
                 reduce_motion: p.reduced_motion,
                 tier: d.tier,
-                mouse: true,
-                slim: true,
-                broadcast: false,
-                theme: settings::Appearance::System,
+                mouse: values["mouse"].as_bool().unwrap_or(true),
+                slim: values["slim"].as_bool().unwrap_or(true),
+                broadcast: values["broadcast"].as_bool().unwrap_or(false),
+                theme: match values["theme"].as_str() {
+                    Some("dark") => settings::Appearance::Dark,
+                    Some("light") => settings::Appearance::Light,
+                    _ => settings::Appearance::System,
+                },
             },
             vibe_tui_kit::collision::Terminal {
                 macos: cfg!(target_os = "macos"),
@@ -98,27 +109,41 @@ impl Views {
             DockMode::Off => DockVisibility::Off,
         }
     }
-    fn save(&mut self) -> Result<(), String> {
+    fn save(&mut self, field: settings::Setting) -> Result<(), String> {
         let draft = self.draft();
         let prefs = self.preferences.as_mut().unwrap();
-        prefs.edit(|p| {
-            p.reduced_motion = draft.reduce_motion;
-            p.leader = if draft.leader == LeaderKey::F12 {
-                Leader::F12
-            } else {
-                Leader::CtrlB
-            };
-            p.ribbon_mode = match draft.ribbon {
-                RibbonMode::Expanded => Mode::Expanded,
-                RibbonMode::TabsOnly => Mode::TabsOnly,
-                _ => Mode::AutoHide,
-            };
-            p.dock_visibility = match draft.dock {
-                DockMode::Always => Dock::Always,
-                DockMode::Hide => Dock::AutoHide,
-                DockMode::Off => Dock::Off,
-            };
-        })?;
+        use serde_json::json;
+        match field {
+            Mouse => prefs.set_local(&["mouse"], json!(draft.mouse))?,
+            Slim => prefs.set_local(&["slim"], json!(draft.slim))?,
+            Broadcast => prefs.set_local(&["broadcast"], json!(draft.broadcast))?,
+            Theme => prefs.set_local(
+                &["theme"],
+                json!(match draft.theme {
+                    settings::Appearance::System => "system",
+                    settings::Appearance::Dark => "dark",
+                    settings::Appearance::Light => "light",
+                }),
+            )?,
+            _ => prefs.edit(|p| {
+                p.reduced_motion = draft.reduce_motion;
+                p.leader = if draft.leader == LeaderKey::F12 {
+                    Leader::F12
+                } else {
+                    Leader::CtrlB
+                };
+                p.ribbon_mode = match draft.ribbon {
+                    RibbonMode::Expanded => Mode::Expanded,
+                    RibbonMode::TabsOnly => Mode::TabsOnly,
+                    _ => Mode::AutoHide,
+                };
+                p.dock_visibility = match draft.dock {
+                    DockMode::Always => Dock::Always,
+                    DockMode::Hide => Dock::AutoHide,
+                    DockMode::Off => Dock::Off,
+                };
+            })?,
+        }
         self.persist_preferences()
     }
     pub(super) fn persist_preferences(&mut self) -> Result<(), String> {
@@ -155,14 +180,19 @@ impl Views {
     }
     fn apply_setting(&mut self, intent: SettingsIntent) {
         match intent {
-            SettingsIntent::OpenPage => self.page = "settings",
+            SettingsIntent::OpenPage => {
+                self.page = if self.page == "settings" {
+                    "options"
+                } else {
+                    "settings"
+                }
+            }
             SettingsIntent::OpenGridEditor => self.page = "grids",
-            SettingsIntent::Preview(Ribbon | Dock | Motion | Leader, _) => {
-                if self.save().is_err() {
+            SettingsIntent::Preview(field, _) => {
+                if self.save(field).is_err() {
                     self.config.error = true;
                 }
             }
-            _ => (),
         }
     }
     pub(super) fn settings_page(&mut self, d: Display, key: Option<KeyEvent>, b: &mut Buffer) {

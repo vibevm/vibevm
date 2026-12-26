@@ -36,6 +36,7 @@ pub(super) struct Mail {
     pub frame: String,
     pub effects: Pending,
     pub name: String,
+    pub options: Option<String>,
     pub counts: (usize, usize),
 }
 pub(super) type Mailbox = Arc<Mutex<Mail>>;
@@ -106,6 +107,9 @@ impl ClientHost for Host {
             lang: if m.russian { UiLang::Ru } else { UiLang::En },
         };
         self.views.load_config(d);
+        if let Some(text) = m.options.take() {
+            self.views.config.options.load(&text);
+        }
         self.history
             .lock()
             .unwrap()
@@ -193,7 +197,7 @@ pub(super) fn dispatch(
     use crate::{
         compositor::{CompositorLayer, LayerSurface},
         input::{InputRoute, KeyCode as K, KeyTable, ShellAction as A},
-        shell::desktop::{dock, resize_ui, slim_bar},
+        shell::desktop::{dock, resize_ui},
     };
     use ratatui_core::layout::Rect;
     use vibe_mux::{
@@ -248,7 +252,9 @@ pub(super) fn dispatch(
             && router.table() == KeyTable::Root
             && let Some(k) = key
         {
-            let script = views.desktop_key(k, m, window, pane);
+            let script = views
+                .direct(bytes)
+                .or_else(|| views.desktop_key(k, m, window, pane));
             if script.is_some() {
                 key = None;
                 out.script = script;
@@ -296,7 +302,7 @@ pub(super) fn dispatch(
                     views.local.enter(pane, len)
                 }
                 InputRoute::Command(cmd) => f.commands.push(cmd),
-                InputRoute::PaneBytes(b) => out.bytes = b,
+                InputRoute::PaneBytes(b) => views.route_bytes(m, pane, b, out),
                 InputRoute::Shell(A::GreenMenu(w)) => {
                     state.green_menu = Some(w);
                     state.selected = 0;
@@ -317,29 +323,11 @@ pub(super) fn dispatch(
             .panes
             .values()
             .any(|p| p.window == wid && p.floating && !p.minimized);
-        let mut bar = slim_bar::live(
-            d,
-            m,
-            slim_bar::Context {
-                session: sid,
-                client: id,
-                time: &{
-                    let minutes = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_secs()
-                        / 60;
-                    format!("{:02}:{:02}", minutes / 60 % 24, minutes % 60)
-                },
-            },
-            None,
-            &mut views.pointer.layers,
-        );
-        if floating {
-            crate::shell::desktop::floating::mode_chip(&mut bar.cells, d.tier, d.lang, true);
+        if views.draft().slim {
+            let bar = views.bar(d, m, sid, id, floating);
+            f.zones = bar.exclusive_zone;
+            f.layers.push(bar);
         }
-        f.zones = bar.exclusive_zone;
-        f.layers.push(bar);
         let ribbon_area = if views.draft().ribbon.reserved_rows() == 0 {
             rect
         } else {
@@ -419,6 +407,10 @@ pub(super) fn dispatch(
         if remote {
             zones.top = 1;
         }
+        if Views::needs_strip(size, intention) {
+            zones.bottom = zones.bottom.max(1);
+            f.zones.bottom = zones.bottom;
+        }
         let local_layers = f.layers.len();
         let mut projection = vibe_mux::wm::project(
             intention,
@@ -492,7 +484,7 @@ pub(super) fn dispatch(
                 Rect::new(0, 0, canvas.width, canvas.height),
                 d.tier,
                 d.lang,
-                &window.name,
+                &m.panes[&pane].title,
                 projection.summary.tiny_hidden_count,
             ));
         }
@@ -573,10 +565,14 @@ pub(super) fn dispatch(
         if std::mem::take(&mut views.enter_move_table) {
             router.enter_move();
         }
+        if !readonly {
+            views.child_path(out);
+        }
         if readonly && out.script.take().is_some() {
             views.local.blocked();
         }
         views.local.paint(d, pane, &mut scene);
+        views.appearance(&mut scene, d);
         out.refresh = out.script.is_some();
         f.layers = vec![LayerSurface {
             id: 0,

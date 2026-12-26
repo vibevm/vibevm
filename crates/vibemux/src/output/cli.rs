@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::{
     relay::{self, Link},
     terminal,
@@ -139,7 +140,14 @@ pub fn run(args: Vec<String>) -> io::Result<()> {
             )
         } else {
             fresh = true;
-            "new-session".into()
+            let mut views = super::views::Views::default();
+            views.load_config(crate::shell::host::Display {
+                width: 0,
+                height: 0,
+                tier: vibe_tui_kit::UiTier::T0,
+                lang: vibe_tui_kit::UiLang::En,
+            });
+            views.fresh_session()
         }
     } else {
         fresh = first.spec.name == "new-session" && !first.has('d');

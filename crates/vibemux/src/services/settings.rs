@@ -1,5 +1,6 @@
+#![deny(unsafe_code)]
 //! Edit only L1. Never serialize the composed view back into a trusted layer.
-use std::{fs, path::Path};
+use std::path::Path;
 pub use vibe_settings::vibemux::{DockVisibility, Grid, Leader, Preferences, RibbonMode};
 use vibe_settings::{
     loader::LayeredRaw,
@@ -45,6 +46,39 @@ impl VibemuxSettings {
         self.effective = effective;
         Ok(())
     }
+    /// Update one standalone L1 field without copying repository overrides into L1.
+    pub(crate) fn set_local(
+        &mut self,
+        path: &[&str],
+        value: serde_json::Value,
+    ) -> Result<(), String> {
+        let mut raw = self.raw.clone();
+        let mut table = &mut raw.l1;
+        let (key, parents) = path.split_last().ok_or("empty key")?;
+        for part in std::iter::once(&"vibemux").chain(parents) {
+            table = table
+                .entry((*part).to_owned())
+                .or_insert_with(|| vibe_settings::vibemux::parse("").unwrap().into())
+                .as_table_mut()
+                .ok_or("invalid settings table")?;
+        }
+        table.insert(
+            (*key).into(),
+            serde_json::from_value(value).map_err(|e| e.to_string())?,
+        );
+        let user = resolve(
+            LayeredRaw {
+                l1: raw.l1.clone(),
+                ..LayeredRaw::new()
+            },
+            "",
+        )?;
+        let effective = resolve(raw.clone(), &self.repo)?;
+        self.user = user;
+        self.effective = effective;
+        self.raw = raw;
+        Ok(())
+    }
     pub fn put_grid(&mut self, id: String, grid: Grid) -> Result<(), String> {
         if id.trim().is_empty() {
             return Err("empty grid id".into());
@@ -59,6 +93,7 @@ impl VibemuxSettings {
         })
     }
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        fs::write(path, render(self.raw.l1.clone(), &self.user)?).map_err(|e| e.to_string())
+        vibe_settings::persist::write_layer(path, &self.raw.l1, vibe_settings::loader::Layer::L1)
+            .map_err(|e| e.to_string())
     }
 }

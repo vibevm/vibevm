@@ -174,7 +174,7 @@ fn search_over_ribbon_and_launch_footer() {
         let mut s = Search::default();
         s.set(Scope::Launch, "", &[], lang);
         let launch = s.compose(b.clone(), T3, lang);
-        assert!(text(&launch).contains(lang.tr("open terminal", "открыть терминал")));
+        assert!(text(&launch).contains(lang.tr("open in new window", "открыть в новом окне")));
         let mut items = vec![];
         search::options(
             &mut items,
@@ -252,7 +252,7 @@ fn command_footer_after_tui_exit() {
     assert!(
         l.rows
             .join("")
-            .contains("Код выхода 101 · Enter — закрыть · R — повторить")
+            .contains("Код выхода 101 · R — перезапустить · Enter — убрать")
     );
     save(&l, "03-command-footer-vs-tui-closed");
 }

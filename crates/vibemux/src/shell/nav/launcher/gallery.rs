@@ -42,6 +42,7 @@ pub(super) fn populate(
         });
         hits.extend(system);
         hits.extend(installed);
+        add_tile(hits, l);
     } else {
         hits.extend(installed);
         hits.extend(system);
@@ -49,6 +50,9 @@ pub(super) fn populate(
 }
 pub(super) fn sections(l: UiLang, hits: &[Hit]) -> (u16, Vec<(Section, &'static str, u16)>) {
     use Section::*;
+    if hits.first().is_some_and(|h| h.kind == "shell") {
+        return (28, vec![]);
+    }
     let favorites = l.tr("Favorites", "Избранное");
     let recent = l.tr("Recent", "Недавние");
     let mut y = if hits
@@ -211,6 +215,9 @@ impl super::Launcher {
         width: u16,
         l: UiLang,
     ) -> Option<Rect> {
+        if hits.first().is_some_and(|h| h.kind == "shell") {
+            return Some(Rect::new(57, 8, 12, 1));
+        }
         let (_, group, y) = sections(l, hits)
             .1
             .into_iter()
