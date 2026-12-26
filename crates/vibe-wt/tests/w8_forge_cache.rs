@@ -122,3 +122,15 @@ fn jira_list_and_detail_are_scoped() {
     assert!(tracker.detail("../DEV-1", &mut |_, _| panic!()).is_err());
     assert!(Tracker::Jira("http://site.example").parse(&item).is_err());
 }
+
+#[cfg(feature = "forge-http")]
+#[test]
+fn host_route_refusal_stops_transport() {
+    use vibe_wt::forge::{ForgeError, HttpTransport, ReqwestTransport};
+    let http = ReqwestTransport::routed(|_| Err(ForgeError::Offline));
+    let url = "https://example.invalid/".parse().unwrap();
+    assert!(matches!(
+        http.get(&url, "application/json", None),
+        Err(ForgeError::Offline)
+    ));
+}

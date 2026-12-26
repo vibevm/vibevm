@@ -156,13 +156,21 @@ fn origins() {
     )
 }
 #[test]
-fn etag_free() {
+fn transient_reads_retry_then_revalidate() {
     let mut first = ok(json!([1]));
     first.etag = Some("abc".into());
     first.remaining = Some(88);
     run(
         "github.com",
         vec![
+            Response {
+                status: 500,
+                ..Default::default()
+            },
+            Response {
+                status: 429,
+                ..Default::default()
+            },
             first,
             Response {
                 status: 304,
@@ -173,7 +181,7 @@ fn etag_free() {
             for _ in 0..2 {
                 assert_eq!(c.json(Verb::Get, "issues", None).unwrap(), json!([1]))
             }
-            assert_eq!(f.calls.lock().unwrap()[1].2.as_deref(), Some("abc"));
+            assert_eq!(f.calls.lock().unwrap()[3].2.as_deref(), Some("abc"));
             assert_eq!(c.circuit.remaining(c.identity, Bucket::Core), Some(88))
         },
     )
@@ -185,6 +193,7 @@ fn scope_and_probe() {
         vec![
             Response {
                 status: 429,
+                retry_after: Some(60),
                 ..Default::default()
             },
             ok(json!({"resources":{"search":{"remaining":0,"reset":124}}})),

@@ -149,6 +149,38 @@ pub fn resolve_net_route(
     }
 }
 
+/// A host-routed builder, created lazily after offline/cache checks.
+#[cfg(feature = "forge-http")]
+pub struct Routed<F>(F);
+#[cfg(feature = "forge-http")]
+impl<F> HttpTransport for Routed<F>
+where
+    F: Fn(reqwest::blocking::ClientBuilder) -> Result<reqwest::blocking::ClientBuilder, ForgeError>
+        + Send
+        + Sync,
+{
+    fn get(&self, url: &Url, accept: &str, bearer: Option<&SecretToken>) -> GetResult {
+        send_get(self.client()?, url, accept, bearer.map(ForgeAuth::Bearer))
+    }
+    fn execute(&self, r: Request) -> Result<Response, ForgeError> {
+        execute(self.client()?, r)
+    }
+}
+#[cfg(feature = "forge-http")]
+impl<F> Routed<F>
+where
+    F: Fn(reqwest::blocking::ClientBuilder) -> Result<reqwest::blocking::ClientBuilder, ForgeError>,
+{
+    fn client(&self) -> Result<reqwest::blocking::Client, ForgeError> {
+        (self.0)(reqwest::blocking::Client::builder())?
+            .https_only(true)
+            .user_agent("vwt")
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(std::time::Duration::from_secs(30))
+            .build()
+            .map_err(|_| ForgeError::Transport)
+    }
+}
 /// Lazy standalone transport with explicit routing and trust settings.
 /// ```
 /// let _ = vibe_wt::forge::ConfiguredReqwestTransport::from_env_and_prefs;
@@ -490,4 +522,18 @@ pub(super) fn json_with_auth(
         }
     }
     Err(ForgeError::Invalid)
+}
+
+#[cfg(feature = "forge-http")]
+impl ReqwestTransport {
+    pub fn routed<F>(route: F) -> impl HttpTransport
+    where
+        F: Fn(
+                reqwest::blocking::ClientBuilder,
+            ) -> Result<reqwest::blocking::ClientBuilder, ForgeError>
+            + Send
+            + Sync,
+    {
+        Routed(route)
+    }
 }

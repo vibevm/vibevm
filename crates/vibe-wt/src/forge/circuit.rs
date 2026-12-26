@@ -195,11 +195,16 @@ impl Client<'_> {
                 }),
                 token_scheme: p.kind == Forge::Gitea,
             });
-            if read
-                && attempt < 2
-                && (matches!(result, Err(E::Transport | E::Timeout))
-                    || matches!(&result,Ok(r) if matches!(r.status,502..=504)&&r.retry_after.unwrap_or(0)<=30))
-            {
+            let transient = match &result {
+                Err(E::Transport | E::Timeout) => true,
+                Ok(r) => match r.status {
+                    429 => r.retry_after.is_none(),
+                    500 | 502..=504 => r.retry_after.unwrap_or(0) <= 30,
+                    _ => false,
+                },
+                _ => false,
+            };
+            if read && attempt < 2 && transient {
                 let delay = result
                     .as_ref()
                     .ok()

@@ -101,32 +101,24 @@ fn floors_and_access() {
     fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap()
 }
 #[test]
-fn forge_fallback() {
+fn forge_readiness_uses_only_scoped_state() {
     let d = tempfile::tempdir().unwrap();
-    let dir = d.path();
-    for (name, status, want) in [
-        ("gh", "ETIMEDOUT", true),
-        ("gh", "You are not logged into any hosts", false),
-        ("glab", "No token provided", false),
-        ("glab", "timed out", true),
-    ] {
+    for name in ["gh", "glab"] {
         script(
-            dir,
+            d.path(),
             name,
-            &format!(
-                r#"case "$*" in
- --version) exit 0;;
- 'auth status') printf '%s' '{status}' >&2;;
- 'config get host') printf 'https://GitLab.Example.com/gitlab/';;
- 'config get token --host gitlab.com') exit 0;;
- 'auth token'|'config get token --host gitlab.example.com') printf private;;
- *) exit 3;; esac"#
-            ),
+            r#"case "$*" in --version) exit 0;; *) touch "$0.inspected";; esac"#,
         );
-        let f = search(dir).hosted(&LocalProcessExecutor, name == "glab", &Forge::default(), 0);
-        assert!(f.installed);
-        assert_eq!(f.authenticated, want);
-        assert!(!serde_json::to_string(&f).unwrap().contains("private"))
+        for authenticated in [false, true] {
+            let prior = Forge {
+                authenticated,
+                ..Default::default()
+            };
+            let f = search(d.path()).hosted(&LocalProcessExecutor, name == "glab", &prior, 0);
+            assert!(f.installed);
+            assert_eq!(f.authenticated, authenticated);
+            assert!(!d.path().join(format!("{name}.inspected")).exists());
+        }
     }
 }
 #[test]

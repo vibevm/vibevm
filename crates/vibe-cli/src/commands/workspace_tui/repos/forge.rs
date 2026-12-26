@@ -103,8 +103,13 @@ impl Strip {
         let (tx, rx) = mpsc::channel();
         self.rx = Some(rx);
         let root = root.to_owned();
+        let network = vibe_net::current();
         let _ = std::thread::Builder::new().spawn(move || {
-            let _ = workspace::refresh(&root, offline, |s| {
+            let http = vibe_wt::forge::ReqwestTransport::routed(|builder| {
+                vibe_net::http::route_in(&network, builder, vibe_net::http::Ambient::Refuse)
+                    .map_err(|_| vibe_wt::forge::ForgeError::Transport)
+            });
+            let _ = workspace::refresh(&root, offline, &http, |s| {
                 let _ = tx.send(s);
             });
         });

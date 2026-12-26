@@ -34,6 +34,7 @@ impl Credentials for Token {
 pub fn refresh(
     root: &Path,
     offline: bool,
+    http: &dyn super::HttpTransport,
     mut emit: impl FnMut(Option<Snapshot>),
 ) -> Result<(), E> {
     let repo = crate::git::RepoContext::discover(root).map_err(|_| E::NotFound)?;
@@ -60,11 +61,9 @@ pub fn refresh(
     if let Some((review, age)) = cache.review(&repository, &branch, now(), 600) {
         emit(Some(snapshot(review, Some(age))))
     }
-    if offline {
+    if offline || env.offline {
         return Ok(());
     }
-    let prefs = crate::config::load_user_prefs(&env).map_err(|_| E::Invalid)?;
-    let http = super::ConfiguredReqwestTransport::from_env_and_prefs(&env, &prefs, false);
     // Never forward public-host environment credentials to a custom API or account binding.
     let token = match (project.host().as_str(), project.api_url().as_str()) {
         ("github.com", "https://api.github.com/") => super::resolve_forge_token("GITHUB_TOKEN"),
@@ -94,7 +93,7 @@ pub fn refresh(
         project: &project,
         identity: &identity,
         credentials: token.as_ref().map(|t| t as &dyn Credentials),
-        http: &http,
+        http,
         circuit: &mut Default::default(),
         now: now(),
     };
