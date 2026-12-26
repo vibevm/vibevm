@@ -18,6 +18,26 @@ pub enum Osc {
     Nine,
     SevenSevenSeven,
 }
+impl Osc {
+    /// Frame only after local policy gates. Bound both input scanning and output.
+    pub fn format_notification(self, title: &str, body: &str) -> String {
+        fn field(value: &str, limit: usize) -> String {
+            value
+                .chars()
+                .take(4096)
+                .filter(|c| !c.is_control())
+                .take(limit)
+                .map(|c| if c == ';' { ',' } else { c })
+                .collect()
+        }
+        let title = field(title, 96);
+        let body = field(body, 180);
+        match self {
+            Self::Nine => format!("\x1b]9;{title}: {body}\x1b\\"),
+            Self::SevenSevenSeven => format!("\x1b]777;notify;{title};{body}\x1b\\"),
+        }
+    }
+}
 #[derive(Default, Debug, Clone, Copy)]
 pub struct DeliveryConfig {
     pub language: Language,
@@ -45,6 +65,7 @@ pub struct Context {
     pub list_only: bool,
     pub outside_set: bool,
     pub muted: bool,
+    /// Local silence, including terminal Do Not Disturb. Does not mute remote fan-out.
     pub local_muted: bool,
     pub on_stage: bool,
     pub focused: bool,
@@ -167,11 +188,57 @@ pub const DELIVERY_CAPACITY: usize = 256;
 pub struct Router {
     pub config: DeliveryConfig,
     policy: Option<super::policy::Policy>,
+    notified: Option<NotifiedTarget>,
     pending: VecDeque<PendingDelivery>,
     recent: VecDeque<(Target, AttentionState, u64)>,
     bells: BTreeMap<AgentId, u64>,
 }
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotifiedTarget {
+    pub target: Target,
+    pub state: AttentionState,
+    pub at_ms: u64,
+}
+
 impl Router {
+    pub fn last_notified(&self) -> Option<&NotifiedTarget> {
+        self.notified.as_ref()
+    }
+
+    /// A delayed acknowledgement must not erase a newer alert.
+    pub fn acknowledge(&mut self, notified: &NotifiedTarget) -> bool {
+        self.notified.take_if(|last| last == notified).is_some()
+    }
+
+    /// First backtick or ё consumes the alert; never jump across sets or to a replaced turn.
+    pub fn take_waiting_target(
+        &mut self,
+        snapshot: &StatusSnapshot,
+        scope: Option<&super::SetScope>,
+    ) -> Option<Target> {
+        if let Some(last) = self.notified.take()
+            && scope.is_none_or(|set| set.contains(&last.target.agent_id))
+            && snapshot
+                .rows
+                .iter()
+                .any(|r| r.attention_state == last.state && Target::from(r) == last.target)
+        {
+            return Some(last.target);
+        }
+        let id = super::waiting_order(snapshot, scope).into_iter().next()?;
+        snapshot
+            .rows
+            .iter()
+            .find(|r| r.owner.id == id)
+            .map(Target::from)
+    }
+
+    fn retire(&mut self, id: &AgentId) {
+        self.notified.take_if(|last| &last.target.agent_id == id);
+        self.pending
+            .retain(|entry| &entry.notification.target.agent_id != id);
+    }
+
     /// Oldest first. Overflow evicts the oldest entry, never the durable unread mark.
     pub fn drain_deliveries(&mut self) -> Vec<PendingDelivery> {
         self.pending.drain(..).collect()
@@ -185,6 +252,7 @@ impl Router {
         self.policy = Some(policy);
         self.bells.clear();
         self.pending.clear();
+        self.notified = None;
     }
     pub fn window_title(&self, summary: &super::BadgeSummary) -> Option<String> {
         super::format_window_title(summary, self.config.language, self.config.title)
@@ -195,6 +263,7 @@ impl Router {
         self.recent.clear();
         self.bells.clear();
         self.pending.clear();
+        self.notified = None;
         for row in &snapshot.rows {
             if actionable(row) {
                 self.remember(row, now)
@@ -223,6 +292,7 @@ impl Router {
             StatusEvent::Upsert(row) => self.route(row, c, already_read, now),
             StatusEvent::Removed(id) => {
                 self.forget(id);
+                self.retire(id);
                 self.bells.remove(id);
                 Delivery::default()
             }
@@ -238,6 +308,13 @@ impl Router {
         now: u64,
     ) -> Delivery {
         let mut out = Delivery::default();
+        if already_read
+            || !actionable(r)
+            || (c.on_stage && c.focused)
+            || c.surface == Surface::Superseded
+        {
+            self.retire(&r.owner.id);
+        }
         if let Err(reason) = c.gate() {
             out.rejection = Some(reason);
             return out;
@@ -298,11 +375,8 @@ impl Router {
         } else if !c.local_muted {
             out.bell = self.config.bell.then_some('\x07');
             out.osc = self.config.osc.map(|protocol| {
-                let text = body.replace(';', ",");
-                match protocol {
-                    Osc::Nine => format!("\x1b]9;{summary}: {text}\x1b\\"),
-                    Osc::SevenSevenSeven => format!("\x1b]777;notify;{summary};{text}\x1b\\"),
-                }
+                let agent: String = target.agent_id.0.chars().take(48).collect();
+                protocol.format_notification(&format!("{agent} · {summary}"), &body)
             });
         }
         let notification = AttentionNotification {
@@ -317,6 +391,11 @@ impl Router {
             if self.pending.len() == DELIVERY_CAPACITY {
                 self.pending.pop_front();
             }
+            self.notified = Some(NotifiedTarget {
+                target: notification.target.clone(),
+                state: notification.attention_state,
+                at_ms: now,
+            });
             self.pending.push_back(PendingDelivery {
                 notification: notification.clone(),
                 at_ms: now,

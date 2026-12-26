@@ -2,6 +2,107 @@
 use super::*;
 
 #[test]
+fn first_jump_and_ack_are_turn_specific() {
+    let mut r = router();
+    let mut snap = engine().snapshot();
+    snap.rows = vec![row("urgent", Asking), row("recent", Failed)];
+    let c = Context::default();
+    for (i, record) in snap.rows.iter().enumerate() {
+        r.route(record, c, false, i as u64);
+    }
+    let old = r.last_notified().unwrap().clone();
+    assert_eq!(old.at_ms, 1);
+    assert_eq!(r.drain_deliveries().len(), 2);
+    assert_eq!(
+        r.take_waiting_target(&snap, None),
+        Some(Target::from(&snap.rows[1]))
+    );
+    assert_eq!(
+        r.take_waiting_target(&snap, None),
+        Some(Target::from(&snap.rows[0]))
+    );
+    snap.rows[1].turn_id = Some("new".into());
+    r.route(&snap.rows[1], c, false, 2);
+    assert!(!r.acknowledge(&old));
+    let latest = r.last_notified().unwrap().clone();
+    assert_eq!(latest.target.turn_id, Some("new".into()));
+    assert!(r.acknowledge(&latest));
+    assert!(r.last_notified().is_none());
+    assert_eq!(
+        r.take_waiting_target(&snap, None),
+        Some(Target::from(&snap.rows[0]))
+    );
+    r.route(&snap.rows[1], c, false, 6000);
+    snap.rows[1].turn_id = Some("replacement".into());
+    assert_eq!(
+        r.take_waiting_target(&snap, None),
+        Some(Target::from(&snap.rows[0]))
+    );
+}
+
+#[test]
+fn osc_bounds_both_fields_and_excludes_controls() {
+    let input = format!("a;\x1b]9;\x07\x1b\\\n\r\0\u{9c}\u{9d}{}", "🦀".repeat(500));
+    for (osc, prefix, separator) in [
+        (Osc::Nine, "\x1b]9;", ": "),
+        (Osc::SevenSevenSeven, "\x1b]777;notify;", ";"),
+    ] {
+        let output = osc.format_notification(&input, &input);
+        let payload = output
+            .strip_prefix(prefix)
+            .unwrap()
+            .strip_suffix("\x1b\\")
+            .unwrap();
+        assert!(!payload.chars().any(char::is_control));
+        let (title, body) = payload.split_once(separator).unwrap();
+        assert!(!title.contains(';') && !body.contains(';'));
+        assert_eq!(title.chars().count(), 96);
+        assert_eq!(body.chars().count(), 180);
+    }
+}
+
+#[test]
+fn only_local_alerts_win_and_name_the_agent_and_state() {
+    let mut r = router();
+    r.config.suppress_when_focused = false;
+    r.config.language = Language::En;
+    let output = r.route(&row("named", Failed), Context::default(), false, 1);
+    assert!(output.osc.unwrap().contains("named · failed"));
+    let mut silent = row("bot", Review);
+    silent.lead.details.last_assistant_message = Some("VIBE_SILENT".into());
+    for c in [
+        Context {
+            local_muted: true,
+            ..Default::default()
+        },
+        Context {
+            focused: true,
+            on_stage: true,
+            ..Default::default()
+        },
+        Context {
+            bot: true,
+            ..Default::default()
+        },
+    ] {
+        let out = r.route(&silent, c, false, 6000);
+        assert!(out.bell.is_none() && out.osc.is_none());
+    }
+    assert_eq!(
+        r.last_notified().unwrap().target.agent_id,
+        AgentId::from("named")
+    );
+    assert_eq!(r.drain_deliveries().len(), 1);
+    r.event(
+        &StatusEvent::Removed("named".into()),
+        Context::default(),
+        false,
+        7000,
+    );
+    assert!(r.last_notified().is_none());
+}
+
+#[test]
 fn independent_flags_and_legacy_events() {
     for key in ["asking", "review", "failed", "shell-bell"] {
         for enabled in [false, true] {
