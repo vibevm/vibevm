@@ -99,6 +99,34 @@ fn palette_slots() {
     });
 }
 #[test]
+fn wcag_palette() {
+    World::run(|w| {
+        let set_gray = |hex: &str| {
+            w.set(
+                "terminal.color_overrides",
+                format!(r##"{{dark={{foreground="#{hex}",background="#{hex}"}}}}"##),
+            )
+        };
+        let gray = || {
+            let Color::Rgb(r, g, b) = fg(&w, false) else {
+                panic!("expected truecolor")
+            };
+            assert_eq!((r, g), (g, b));
+            r
+        };
+        // First passing sRGB grays on black (3 and 7) and white (4.5).
+        set_gray("000000");
+        assert_eq!(gray(), 90);
+        set_gray("ffffff");
+        assert_eq!(gray(), 118);
+        set_gray("000000");
+        w.set("terminal.color_contrast", "7.0");
+        assert_eq!(gray(), 149);
+        w.set("terminal.color_contrast", "1.0");
+        assert_eq!(gray(), 0);
+    });
+}
+#[test]
 fn palette_colors() {
     World::run(|w| {
         let colors = ["21.0", "1.0"].map(|ratio| {

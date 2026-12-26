@@ -242,11 +242,11 @@ impl Options {
                     .and_then(rgb)
             })
     }
-    fn floor(&self, light: bool) -> f64 {
+    fn floor(&self, background: [u8; 3]) -> f64 {
         match self.color_contrast {
             1.0 => 1.0,
             n if (1.1..=21.0).contains(&n) => n,
-            _ if light => 4.5,
+            _ if prefers_black(background) => 4.5,
             _ => 3.0,
         }
     }
@@ -262,6 +262,11 @@ fn luminance(rgb: [u8; 3]) -> f64 {
     });
     0.2126 * r + 0.7152 * g + 0.0722 * b
 }
+// Compare black and white against the actual background, including overrides.
+fn prefers_black(bg: [u8; 3]) -> bool {
+    let base = luminance(bg) + 0.05;
+    base / 0.05 >= 1.05 / base
+}
 fn adjust(fg: [u8; 3], bg: [u8; 3], floor: f64) -> [u8; 3] {
     if floor == 1.0 {
         return fg;
@@ -274,7 +279,10 @@ fn adjust(fg: [u8; 3], bg: [u8; 3], floor: f64) -> [u8; 3] {
     if meets(fg) {
         return fg;
     }
-    let target = if base * base > 0.0525 { 0.0 } else { 255.0 };
+    let target = if prefers_black(bg) { 0.0 } else { 255.0 };
+    if !meets([target as u8; 3]) {
+        return [target as u8; 3];
+    }
     let mix = |n: f64| fg.map(|v| (f64::from(v) * (1.0 - n) + target * n).round() as u8);
     let (mut lo, mut hi) = (0., 1.);
     for _ in 0..12 {
@@ -299,7 +307,7 @@ impl Display {
         let fg = Some(adjust(
             o.component(light, "foreground", 0).unwrap_or(default_fg),
             bg.unwrap_or(default_bg),
-            o.floor(light_theme),
+            o.floor(bg.unwrap_or(default_bg)),
         ));
         let project = |[r, g, b]: [u8; 3], role| project_color(Rgb(r, g, b), role, tier, light);
         self.palette = Palette {
@@ -328,12 +336,16 @@ mod tests {
     #[test]
     fn contrast_floors() {
         let options = Options::initial();
-        assert_eq!(options.floor(false), 3.0);
-        assert_eq!(options.floor(true), 4.5);
-        for ratio in [1.1, 3.0, 4.5, 9.7, 21.0] {
+        assert_eq!(options.floor([0; 3]), 3.0);
+        assert_eq!(options.floor([255; 3]), 4.5);
+        for ratio in [1.1, 3.0, 4.5, 7.0, 9.7, 21.0] {
+            let darkened = adjust([255; 3], [255; 3], ratio);
+            assert!(1.05 / (luminance(darkened) + 0.05) >= ratio);
             let out = adjust([0; 3], [0; 3], ratio);
             assert!((luminance(out) + 0.05) / 0.05 >= ratio);
         }
+        assert_eq!(adjust([128; 3], [128; 3], 21.0), [0; 3]);
+        assert_eq!(luminance([0, 255, 0]), 0.7152);
         assert_eq!(adjust([1; 3], [0; 3], 1.0), [1; 3]);
         assert_eq!(adjust([255; 3], [0; 3], 4.5), [255; 3]);
     }
