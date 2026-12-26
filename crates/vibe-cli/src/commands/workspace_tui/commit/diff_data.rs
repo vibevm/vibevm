@@ -11,6 +11,7 @@ pub(crate) struct LoadedDiff {
     pub view: RefCell<dv::DiffViewState>,
     pub whitespace: dv::WhitespaceMode,
     pub show: bool,
+    pub wrap: bool,
     pub bytes: Arc<(Vec<u8>, Vec<u8>)>,
 }
 
@@ -104,6 +105,7 @@ pub(super) fn load(
             Some(Path::new(&rel_path)),
         ));
         let diff = LoadedDiff {
+            wrap: wrap_enabled(vibe_core::settings::settings_dir().as_deref()),
             key,
             partial,
             rel_path: rel_path.clone(),
@@ -388,4 +390,15 @@ pub(super) fn recovery(error: &str, l: UiLang) -> Recovery {
         reason: format!("{}: {reason}", l.tr("Why", "Причина")),
         fix,
     }
+}
+pub(super) fn wrap_enabled(root: Option<&std::path::Path>) -> bool {
+    root.and_then(|r| std::fs::read_to_string(r.join("settings.toml")).ok())
+        .and_then(|s| s.parse::<toml::Table>().ok())
+        .and_then(|t| {
+            t.get("agents")?
+                .get("editor")?
+                .get("diff_word_wrap")?
+                .as_bool()
+        })
+        .unwrap_or(false)
 }

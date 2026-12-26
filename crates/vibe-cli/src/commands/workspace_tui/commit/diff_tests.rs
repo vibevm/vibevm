@@ -223,3 +223,23 @@ fn disabled_confirmation_rechecks_file_and_preferences() {
         assert_eq!(fs::read(path).unwrap(), before);
     }
 }
+
+// SET-EDITOR-DIFF-WORD-WRAP
+#[test]
+fn diff_wrap_from_register_shows_clipped_suffix() {
+    let (dir, mut state, _rx) = fixture();
+    let theme = Theme::new(PaletteName::MisanthropicDark, Tier::T0);
+    for enabled in [false, true] {
+        fs::write(
+            dir.path().join("settings.toml"),
+            format!("[agents.editor]\ndiff_word_wrap={enabled}"),
+        )
+        .unwrap();
+        state.diff.as_mut().unwrap().wrap = super::diff_data::wrap_enabled(Some(dir.path()));
+        let area = Rect::new(0, 0, 45, 36);
+        let mut buf = Buffer::empty(area);
+        state.draw_diff(area, &mut buf, &theme, UiLang::En, false);
+        let text = buf.content.iter().map(|c| c.symbol()).collect::<String>();
+        assert_eq!(text.contains("Strict"), enabled, "{text}");
+    }
+}

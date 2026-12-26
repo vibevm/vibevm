@@ -45,7 +45,9 @@ pub(super) fn short_label(path: &str, lang: UiLang) -> &str {
         "vibe.editor.page.scroll-off-horizontal" => {
             return lang.tr("Scroll margin (columns)", "Запас прокрутки по горизонтали");
         }
-        "vibe.editor.page.soft-wrap" => return lang.tr("Soft wrap", "Перенос по словам"),
+        "agents.editor.word_wrap" | "vibe.editor.page.soft-wrap" => {
+            return lang.tr("Soft wrap", "Перенос по словам");
+        }
         "vibe.editor.page.special-chars" => {
             return lang.tr("Special characters", "Непечатаемые знаки");
         }
