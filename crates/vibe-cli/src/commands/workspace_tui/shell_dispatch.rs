@@ -305,6 +305,23 @@ pub(super) fn captures(app: &WorkspaceApp) -> bool {
     }
 }
 
+pub(super) fn owns_capture(app: &WorkspaceApp, name: &str) -> bool {
+    let p = &app.roster.pult;
+    let s = &p.stage;
+    if s.agent {
+        return !s.pass_all
+            && matches!(
+                name,
+                "chat.terminal" | "pane.paste" | "pane.select.all" | "pane.copy.session.id"
+            );
+    }
+    matches!(name, "chat.find" | "chat.terminal")
+        && s.layout
+            .current()
+            .and_then(|id| p.conversations.get(id))
+            .is_some_and(|v| v.open && v.shortcut_ready(app.lang))
+}
+
 // Only intercept commands with a direct executor. Legacy commands already use
 // the effective keymap in their screen; replaying their own key would recurse.
 pub(super) fn personal(event: &Event, app: &mut WorkspaceApp) -> Option<Result<Control<AppEvent>>> {
@@ -398,16 +415,7 @@ pub(super) fn personal(event: &Event, app: &mut WorkspaceApp) -> Option<Result<C
                 || s.dialog.is_some()
                 || s.page.is_some()
                 || s.recovery.is_some()
-                || (s.agent
-                    && (plain
-                        || id.is_none()
-                        || !matches!(
-                            addr.name(),
-                            "chat.terminal"
-                                | "pane.paste"
-                                | "pane.select.all"
-                                | "pane.copy.session.id"
-                        )))
+                || (s.agent && (plain || id.is_none() || !owns_capture(app, addr.name())))
                 || (p.browser_active()
                     && (plain
                         || !(addr.name().starts_with("browser.")

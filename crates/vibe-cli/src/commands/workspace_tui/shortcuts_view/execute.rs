@@ -49,7 +49,18 @@ pub(super) fn run(app: &mut WorkspaceApp, addr: &ActionAddr, other_screen: bool)
         app.navigate(target, NavIntent::Plain);
         return changed;
     }
-    if !a.evaluate(&WorkspaceActionCtx::live(app)).enabled {
+    let mut context = WorkspaceActionCtx::live(app);
+    // The local owner can handle its own shortcuts while unrelated actions stay blocked.
+    if addr.group() == "vibe.agents"
+        && !app.help.open
+        && app.active == Screen::Agents
+        && super::super::shell_dispatch::owns_capture(app, addr.name())
+    {
+        let mut local = WorkspaceActionCtx::capture(app);
+        local.captures_keys = false;
+        context.insert(local);
+    }
+    if !a.evaluate(&context).enabled {
         return changed;
     }
     app.help.open = false;
