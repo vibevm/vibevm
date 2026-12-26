@@ -51,11 +51,21 @@ use vibe_actions::Key;
 // effect-witness: KEY-SIDEBAR-SHOW-EXPLORER
 // effect-witness: KEY-SIDEBAR-SHOW-SEARCH
 // effect-witness: KEY-SIDEBAR-SHOW-SOURCE-CONTROL
+// effect-witness: KEY-EDITOR-TOGGLE-INLINE-DIFF
+// effect-witness: KEY-GLOBAL-TOGGLE-QUICK-COMMANDS
+// effect-witness: KEY-SIDEBAR-TOGGLE-CHILD-WORKSPACES
+// effect-witness: KEY-SIDEBAR-TOGGLE-LEFT
+// effect-witness: KEY-TABS-PREV-RECENT
+// effect-witness: KEY-TABS-REOPEN-CLOSED
+// effect-witness: KEY-TERMINAL-COPY-SELECTION
+// effect-witness: KEY-NAV-PALETTE-CLOSE
+// effect-witness: KEY-NAV-PALETTE-NAVIGATE
+// effect-witness: KEY-GLOBAL-FORM-SUBMIT
 #[test]
 fn changing_a_shortcut_moves_live_dispatch() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = WorkspaceApp::new(Screen::Settings, None, dir.path().to_owned(), None, true);
-    let mut failures = Vec::new();
+    use vibe_settings::schema::register::{Access, inventory};
     for &(id, group, name) in aliases::ACTIONS {
         let mut view = ShortcutsView::new(&app, ShortcutsHost::SettingsPage);
         view.query = id.into();
@@ -77,24 +87,36 @@ fn changing_a_shortcut_moves_live_dispatch() {
         };
         let a = Key::parse("Ctrl+Alt+F7").unwrap();
         let b = Key::parse("Ctrl+Alt+F8").unwrap();
-        app.user_keymap = user_keymap::UserKeymapState::from_path(
-            dir.path().join(format!("{id}.toml")),
-            &app.actions,
-        );
-        if let Err(e) = app
-            .user_keymap
-            .replace_primary(&app.actions, &addr, a, false)
-        {
-            failures.push(format!("{id}: {e:?}"));
-            continue;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("keymap.toml");
+        let settings = dir.path().join("settings.toml");
+        let row = inventory().find(|r| r.id == id).unwrap();
+        for (key, other, text) in [(a, b, "Ctrl+Alt+F7"), (b, a, "Ctrl+Alt+F8")] {
+            std::fs::write(&settings, format!("{} = \"{text}\"\n", row.key)).unwrap();
+            app.user_keymap = user_keymap::UserKeymapState::from_path(path.clone(), &app.actions);
+            assert!(app.user_keymap.issues().is_empty(), "{id}");
+            if row.access == Access::Personal {
+                assert_eq!(dispatch(&app, key).as_ref(), Some(&addr), "{id}");
+            } else {
+                assert_ne!(dispatch(&app, key).as_ref(), Some(&addr), "{id}");
+                assert!(
+                    !app.user_keymap.is_modified(&addr, &app.actions.keymap),
+                    "{id}"
+                );
+            }
+            assert_ne!(dispatch(&app, other).as_ref(), Some(&addr), "{id}");
         }
-        assert_eq!(dispatch(&app, a).as_ref(), Some(&addr), "{id}");
-        assert_ne!(dispatch(&app, b).as_ref(), Some(&addr), "{id}");
-        app.user_keymap
-            .replace_primary(&app.actions, &addr, b, false)
-            .unwrap();
-        assert_ne!(dispatch(&app, a).as_ref(), Some(&addr), "{id}");
-        assert_eq!(dispatch(&app, b).as_ref(), Some(&addr), "{id}");
+        if row.access == Access::Personal {
+            app.user_keymap
+                .replace_primary(&app.actions, &addr, a, false)
+                .unwrap();
+            assert!(!path.exists(), "{id}");
+            let restarted = user_keymap::UserKeymapState::from_path(path, &app.actions);
+            assert_eq!(
+                restarted.effective_keymap().primary_label(&addr).as_deref(),
+                Some("Ctrl+Alt+F7"),
+                "{id}"
+            );
+        }
     }
-    assert!(failures.is_empty(), "{failures:?}");
 }

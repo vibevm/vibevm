@@ -8,7 +8,7 @@ use ratatui_crossterm::crossterm::event::{
 };
 use std::time::{Duration, Instant};
 use vibe_actions::{ActionAddr, Capability, Ctx, format_chord, normalize_key_query};
-mod aliases;
+pub(super) mod aliases;
 mod edit;
 mod edit_render;
 mod execute;

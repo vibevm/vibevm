@@ -3,9 +3,7 @@
 use super::{ActionAddr, Keymap, UiLang, WorkspaceActionBundle as Bundle};
 use std::{collections::BTreeSet, path::PathBuf};
 use vibe_actions::{BindingValidationError, Key, KeymapOverlay, OverlayIssueKind, RawBindingEntry};
-use vibe_core::keymap_store::{
-    KeymapFileIssueKind, LoadedKeymapFile, load_keymap_file, save_keymap_file,
-};
+use vibe_core::keymap_store::{KeymapFileIssueKind, LoadedKeymapFile, load_keymap_file};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeymapDiagnostic {
@@ -33,6 +31,7 @@ impl KeymapDiagnostic {
 }
 
 pub struct UserKeymapState {
+    register: super::register_keymap::RegisterMap,
     path: PathBuf,
     // None means no settings root (also used for hermetic test fixtures).
     loaded: Option<LoadedKeymapFile>,
@@ -77,12 +76,12 @@ impl EditError {
                 lang.tr("Shortcut already in use", "Сочетание уже используется")
             }
             Self::Save(error) if error.kind() == std::io::ErrorKind::PermissionDenied => lang.tr(
-                "No permission to save keymap.toml",
-                "Нет прав на запись keymap.toml",
+                "No permission to save shortcuts",
+                "Нет прав на запись сочетаний",
             ),
             Self::Save(_) => lang.tr(
-                "Cannot save keymap.toml; check the file and reload",
-                "Не удалось сохранить keymap.toml; проверьте и перечитайте файл",
+                "Cannot save shortcuts; check settings.toml and keymap.toml and reload",
+                "Не удалось сохранить сочетания; проверьте settings.toml и keymap.toml",
             ),
         }
     }
@@ -100,6 +99,7 @@ impl UserKeymapState {
     }
     pub fn default_in_memory(bundle: &Bundle) -> Self {
         Self {
+            register: Default::default(),
             path: PathBuf::new(),
             loaded: None,
             overlay: Default::default(),
@@ -110,7 +110,7 @@ impl UserKeymapState {
         }
     }
     pub fn from_path(path: PathBuf, bundle: &Bundle) -> Self {
-        let loaded = load_keymap_file(&path);
+        let mut loaded = load_keymap_file(&path);
         let mut raw = loaded
             .entries
             .iter()
@@ -145,7 +145,7 @@ impl UserKeymapState {
             }
         }
         let (mut overlay, invalid) = KeymapOverlay::from_raw_bindings(&raw, &bundle.registry);
-        overlay.prune_defaults(&bundle.keymap);
+
         let mut issues = Vec::new();
         for issue in &loaded.issues {
             use KeymapFileIssueKind::*;
@@ -209,8 +209,20 @@ impl UserKeymapState {
         }
         issues.sort_by_key(|i| i.line);
         let preserve_keys = issues.iter().filter_map(|i| i.entry.clone()).collect();
+        let register =
+            super::register_keymap::RegisterMap::load(&path, &mut loaded, &mut overlay, bundle);
+        for key in &register.warnings {
+            issues.push(KeymapDiagnostic {
+                line: None,
+                entry: Some(key.clone()),
+                text_en: format!("settings.toml: cannot load or migrate {key}"),
+                text_ru: format!("settings.toml: не удалось загрузить или перенести {key}"),
+            });
+        }
+        overlay.prune_defaults(&bundle.keymap);
         let effective = overlay.apply(&bundle.keymap, &bundle.registry);
         Self {
+            register,
             path,
             loaded: Some(loaded),
             overlay,
@@ -266,20 +278,26 @@ impl UserKeymapState {
         lang: UiLang,
     ) -> Option<String> {
         (!self.issues.is_empty()).then(|| {
-            format!("{} {}", lang.tr("File:", "Файл:"), self.path.display())
+            let path = if self.issues[0].text_en.starts_with("settings.toml:") {
+                self.path.with_file_name("settings.toml")
+            } else {
+                self.path.clone()
+            };
+            format!("{} {}", lang.tr("File:", "Файл:"), path.display())
                 .replace(char::is_control, "�")
         })
     }
     fn save(&mut self, b: &Bundle, next: KeymapOverlay) -> Result<(), EditError> {
         let revision = self.revision + 1;
         if let Some(prev) = &self.loaded {
-            save_keymap_file(
-                &self.path,
-                prev,
-                &next.to_raw_bindings(),
-                &self.preserve_keys,
-            )
-            .map_err(EditError::Save)?;
+            self.register
+                .save(
+                    &self.path,
+                    prev,
+                    next.to_raw_bindings(),
+                    &self.preserve_keys,
+                )
+                .map_err(EditError::Save)?;
             *self = Self::from_path(self.path.clone(), b);
         } else {
             self.effective = next.apply(&b.keymap, &b.registry);

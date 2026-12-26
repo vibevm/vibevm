@@ -1,0 +1,96 @@
+#![deny(unsafe_code)]
+use super::{WorkspaceActionBundle, user_keymap::UserKeymapState};
+use std::fs;
+use vibe_actions::{ActionAddr, Key};
+
+#[test]
+fn migrate_valid_only_once_and_keep_canonical_precedence() {
+    let b = WorkspaceActionBundle::build();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("keymap.toml");
+    let settings = dir.path().join("settings.toml");
+    fs::write(
+        &settings,
+        "[other]\nkeep=42\n[agents.keybindings.common]\neditor_save='Ctrl+F8'\n",
+    )
+    .unwrap();
+    fs::write(
+        &path,
+        r#"schema=1
+[bindings]
+"action://vibe.editor/save"=["Ctrl+F9"]
+"action://vibe.prefs/search"=["F7","F8"]
+"action://core/zen"=["F5"]
+"action://vibe.editor/find"=["Ctrl+Bogus"]
+"#,
+    )
+    .unwrap();
+    let state = UserKeymapState::from_path(path.clone(), &b);
+    assert_eq!(state.issues().len(), 1);
+    assert_eq!(state.issues()[0].line, Some(6));
+    let old = fs::read_to_string(&path).unwrap();
+    assert!(!old.contains("/save") && !old.contains("/search"));
+    assert!(old.contains("/zen") && old.contains("Ctrl+Bogus"));
+    let text = fs::read_to_string(&settings).unwrap();
+    let table: toml::Table = toml::from_str(&text).unwrap();
+    assert_eq!(table["other"]["keep"].as_integer(), Some(42));
+    assert_eq!(
+        table["agents"]["keybindings"]["common"]["global_settings_search"].as_str(),
+        Some("F7, F8")
+    );
+    let save = ActionAddr::new("vibe.editor", "save").unwrap();
+    let search = ActionAddr::new("vibe.prefs", "search").unwrap();
+    let mut restarted = UserKeymapState::from_path(path.clone(), &b);
+    assert_eq!(fs::read_to_string(&settings).unwrap(), text);
+    assert_eq!(
+        restarted.effective_keymap().primary_label(&save).as_deref(),
+        Some("Ctrl+F8")
+    );
+    assert_eq!(restarted.effective_keymap().bindings_for(&search).len(), 2);
+    restarted.unbind_all(&b, &search).unwrap();
+    assert!(
+        restarted
+            .effective_keymap()
+            .bindings_for(&search)
+            .is_empty()
+    );
+    assert!(
+        fs::read_to_string(&settings)
+            .unwrap()
+            .contains("global_settings_search = false")
+    );
+    restarted.reset_one(&b, &search).unwrap();
+    assert!(
+        !fs::read_to_string(&settings)
+            .unwrap()
+            .contains("global_settings_search")
+    );
+    assert!(!restarted.is_modified(&search, &b.keymap));
+}
+
+#[test]
+fn stale_or_corrupt_settings_cannot_be_overwritten() {
+    let b = WorkspaceActionBundle::build();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("keymap.toml");
+    let settings = dir.path().join("settings.toml");
+    let save = ActionAddr::new("vibe.editor", "save").unwrap();
+    let mut state = UserKeymapState::from_path(path.clone(), &b);
+    fs::write(&settings, "[broken").unwrap();
+    for _ in 0..2 {
+        assert!(
+            state
+                .replace_primary(&b, &save, Key::parse("Ctrl+F8").unwrap(), false)
+                .is_err()
+        );
+        assert_eq!(fs::read_to_string(&settings).unwrap(), "[broken");
+        assert!(!state.is_modified(&save, &b.keymap));
+        state = UserKeymapState::from_path(path.clone(), &b);
+        assert!(
+            state
+                .issue_banner(super::UiLang::En)
+                .unwrap()
+                .contains("settings.toml")
+        );
+    }
+}

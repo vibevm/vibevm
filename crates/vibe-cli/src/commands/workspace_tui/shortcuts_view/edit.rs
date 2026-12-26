@@ -154,17 +154,17 @@ pub(super) fn reset_message(n: usize, preserve: bool, l: UiLang) -> String {
             _ => "изменённых сочетаний",
         };
         let outcome = if preserve {
-            "Ваши правки в keymap.toml будут очищены."
+            "Ваши настройки сочетаний будут очищены."
         } else {
-            "Файл keymap.toml будет удалён."
+            "Ваши настройки сочетаний будут удалены."
         };
         format!("Сбросить {n} {plural} к стандартным? {outcome}")
     } else {
         let noun = if n == 1 { "shortcut" } else { "shortcuts" };
         let outcome = if preserve {
-            "Your overrides in keymap.toml will be cleared."
+            "Your shortcut overrides will be cleared."
         } else {
-            "keymap.toml will be deleted."
+            "Your shortcut overrides will be deleted."
         };
         format!("Reset {n} modified {noun} to defaults? {outcome}")
     }

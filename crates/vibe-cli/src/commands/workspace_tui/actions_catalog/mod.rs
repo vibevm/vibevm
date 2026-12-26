@@ -10,6 +10,9 @@ mod scopes;
 pub use scopes::*;
 mod context;
 mod dispatch;
+mod register_keymap;
+#[cfg(test)]
+mod register_keymap_tests;
 pub(super) mod sync;
 pub(in crate::commands::workspace_tui) mod terminal_check;
 pub(super) mod user_keymap;

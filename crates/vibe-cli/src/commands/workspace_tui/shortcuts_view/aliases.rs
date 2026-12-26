@@ -1,6 +1,6 @@
 #![deny(unsafe_code)]
 //! Stable settings search terms for the workspace keymap editor. Aliases share one binding.
-pub(super) const ACTIONS: &[(&str, &str, &str)] = &[
+pub(in crate::commands::workspace_tui) const ACTIONS: &[(&str, &str, &str)] = &[
     (
         "KEY-EDITOR-COPY-CONTEXT",
         "vibe.editor",
@@ -82,4 +82,28 @@ pub(super) const ACTIONS: &[(&str, &str, &str)] = &[
     ("KEY-SIDEBAR-SHOW-EXPLORER", "core", "screen.files"),
     ("KEY-SIDEBAR-SHOW-SEARCH", "core", "search"),
     ("KEY-SIDEBAR-SHOW-SOURCE-CONTROL", "core", "screen.commit"),
+    ("KEY-EDITOR-TOGGLE-INLINE-DIFF", "vibe.diff", "mode.toggle"),
+    (
+        "KEY-GLOBAL-TOGGLE-QUICK-COMMANDS",
+        "vibe.agents",
+        "agents.presets.open",
+    ),
+    (
+        "KEY-SIDEBAR-TOGGLE-CHILD-WORKSPACES",
+        "vibe.worktrees",
+        "family",
+    ),
+    ("KEY-SIDEBAR-TOGGLE-LEFT", "vibe.worktrees", "files"),
+    ("KEY-TABS-PREV-RECENT", "vibe.agents", "agents.recent"),
+    ("KEY-TABS-REOPEN-CLOSED", "vibe.agents", "stage.undo"),
+    (
+        "KEY-TERMINAL-COPY-SELECTION",
+        "vibe.agents",
+        "pane.copy.clean",
+    ),
+    ("KEY-NAV-PALETTE-CLOSE", "vibe.modals", "close"),
+    ("KEY-NAV-PALETTE-NAVIGATE", "vibe.modals", "next"),
+    ("KEY-GLOBAL-FORM-SUBMIT", "vibe.modals", "confirm"),
+    ("KEY-WORKSPACE-TOGGLE-AGENT-BOARD", "core", "screen.agents"),
+    ("KEY-GLOBAL-PAGE-SEARCH", "core", "search"),
 ];
