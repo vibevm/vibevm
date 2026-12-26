@@ -79,7 +79,7 @@ pub struct RuleMeta {
     pub reuse_session: bool,
     pub schedule: Option<String>,
     pub timezone: Option<String>,
-    #[serde(default)]
+    #[serde(default, rename = "trigger", alias = "on")]
     pub on: Vec<String>,
     #[serde(default)]
     pub grace_minutes: u32,

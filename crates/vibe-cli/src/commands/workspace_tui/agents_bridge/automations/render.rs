@@ -59,12 +59,26 @@ fn activate(b: &mut Buffer, a: Rect, t: &Theme, l: UiLang) {
         }
     }
 }
-pub(in super::super) fn draw(a: Rect, b: &mut Buffer, v: &StateView, t: &Theme, l: UiLang) {
-    let a = a.intersection(b.area);
+pub(in super::super) fn draw(
+    a: Rect,
+    b: &mut Buffer,
+    v: &StateView,
+    t: &Theme,
+    l: UiLang,
+    paused: Option<&str>,
+) {
+    let mut a = a.intersection(b.area);
+    activate(b, a, t, l);
+    if let Some(reason) = paused
+        && !a.is_empty()
+    {
+        draw_pause_banner(a, reason, l.tr("K", "Л"), l, t, b);
+        a.y += 1;
+        a.height -= 1;
+    }
     if a.width < 24 || a.height < 12 {
         return;
     }
-    activate(b, a, t, l);
     b.set_style(a, t.base());
     let rh = agents_ribbon_height(a.width, a.height, v.expanded);
     let title = l.tr("Automations", "Автоматизации");
@@ -266,7 +280,7 @@ pub(in super::super) fn draw(a: Rect, b: &mut Buffer, v: &StateView, t: &Theme, 
     } else if !v.notice.is_empty() {
         &v.notice
     } else {
-        l.tr("Automations: ↑↓ rule · Enter run now · N new · Space toggle · K pause/resume","Автоматизации: ↑↓ — правило · Enter — запустить сейчас · N — новое · Пробел — вкл/выкл · Л — пауза/возобновить")
+        l.tr("Automations: ↑↓ rule · Enter run now · N new · Space toggle · K pause/resume","Автоматизации: ↑↓ — правило · Enter — запустить сейчас · Т — новое · Пробел — вкл/выкл · Л — пауза/возобновить")
     };
     footer(
         a,

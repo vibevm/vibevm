@@ -160,6 +160,21 @@ fn frame_and_input() -> anyhow::Result<()> {
             let b = export(&mut app, "22-automation", tier)?;
             let text: String = b.content.iter().map(|c| c.symbol()).collect();
             assert!(text.contains("nightly-review") && text.contains("#4130"));
+            if l == UiLang::Ru {
+                assert!(
+                    text.contains(if tier == Tier::T0 {
+                        "Т - новое"
+                    } else {
+                        "Т — новое"
+                    }),
+                    "{text}"
+                );
+            }
+            app.roster.pult.stage.paused = Some("manual".into());
+            let paused = export(&mut app, "22-automation-paused", tier)?;
+            let banner: String = paused.content.iter().map(|c| c.symbol()).collect();
+            assert!(banner.contains(l.tr("Automations paused:", "Автоматизации на паузе:")));
+            app.roster.pult.stage.paused = None;
             for code in [K::Down, K::Char(' ')] {
                 app.agent_input(KeyEvent::new(code, M::NONE), false);
             }
@@ -216,6 +231,14 @@ fn rule_editor_trust_and_global_pause() -> anyhow::Result<()> {
     }
     assert!(app.active == Screen::Files);
     let file = dir.path().join(".vibe/agents/automations/a.md");
+    let saved = std::fs::read_to_string(&file)?;
+    assert!(saved.lines().any(|line| line.starts_with("trigger =")));
+    assert!(!saved.lines().any(|line| line.starts_with("on =")));
+    assert!(
+        Rule::parse(&saved)
+            .unwrap()
+            .trusted(&std::fs::read_to_string(file.with_extension("trust"))?)
+    );
     assert!(
         !Rule::parse(&std::fs::read_to_string(&file)?)
             .unwrap()

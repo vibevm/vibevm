@@ -116,7 +116,16 @@ impl Roster {
     }
     pub fn draw(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
         if self.tab == Tab::Automation && self.pult.stage.page.is_none() {
-            automations::draw(area, buf, &self.automation, theme, lang);
+            let stage = &mut self.pult.stage;
+            stage.ru = lang == UiLang::Ru;
+            automations::draw(
+                area,
+                buf,
+                &self.automation,
+                theme,
+                lang,
+                stage.paused.as_ref().map(|_| stage.pause_reason()),
+            );
             return;
         }
         if self.tab == Tab::History && self.pult.stage.page.is_none() {

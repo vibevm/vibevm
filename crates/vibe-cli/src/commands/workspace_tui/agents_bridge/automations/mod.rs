@@ -112,6 +112,17 @@ impl StateView {
         self.delete = false;
     }
 }
+// A local receipt records the exact saved text. Never use a workspace file
+// as authority to bypass the manual review gate.
+fn save_draft(dir: &std::path::Path, name: &str, source: &str) -> anyhow::Result<()> {
+    use std::io::Write;
+    let mut receipt = tempfile::NamedTempFile::new_in(dir)?;
+    let digest = Rule::save(dir, Caller::Owner, source, true).map_err(anyhow::Error::msg)?;
+    receipt.write_all(digest.as_bytes())?;
+    receipt.as_file().sync_all()?;
+    receipt.persist(dir.join(format!("{name}.trust")))?;
+    Ok(())
+}
 pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEvent>> {
     let l = app.lang;
     let v = &mut app.roster.automation;
@@ -141,7 +152,7 @@ pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEv
                 let dir = app.root.join(".vibe/agents/automations");
                 if std::fs::create_dir_all(&dir).is_ok()
                     && inside(&app.root, &dir)
-                    && Rule::save(&dir, Caller::Owner, &source, true).is_ok()
+                    && save_draft(&dir, &name, &source).is_ok()
                 {
                     v.load(&app.root, l);
                     v.cursor = v
