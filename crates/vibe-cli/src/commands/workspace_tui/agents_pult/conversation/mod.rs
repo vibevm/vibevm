@@ -2,6 +2,7 @@
 use super::*;
 mod actions;
 mod composer;
+mod find;
 #[cfg(test)]
 mod input_tests;
 use crate::commands::tree::tui::ui::{
@@ -37,6 +38,7 @@ pub struct ViewState {
     pub status: String,
     pub stats: String,
     pub request: Option<Action>,
+    pub find: Option<String>,
     input: composer::Input,
     interaction: actions::Interaction,
     changes: bool,
@@ -58,6 +60,14 @@ pub(super) fn key(s: &mut Pult, k: KeyEvent, rows: &[AgentStatusRecord]) -> bool
     let Some(id) = s.stage.layout.current().cloned() else {
         return false;
     };
+    if let Some(v) = s
+        .conversations
+        .get_mut(&id)
+        .filter(|v| v.open && v.find.is_some())
+    {
+        v.find_key(k);
+        return true;
+    }
     let Some(row) = rows.iter().find(|r| SetMember::agent(r) == id) else {
         return false;
     };
@@ -248,7 +258,14 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, body: Rect, rows: &[AgentSt
         let latest = r
             .and_then(|r| r.lead.details.last_assistant_message.as_deref())
             .unwrap_or(&v.summary);
-        chat_column(p, left, v, count, latest, &s.query)
+        chat_column(
+            p,
+            left,
+            v,
+            count,
+            latest,
+            v.find.as_deref().unwrap_or(&s.query),
+        )
     }
     if !narrow || v.changes {
         changes(p, right, v)
@@ -303,6 +320,7 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, body: Rect, rows: &[AgentSt
     if !hint.is_empty() {
         p.line(footer, 2, hint, t.role_fg_bold(Role::Gold));
     }
+    v.draw_find(p, footer);
     if v.input.active {
         v.input.draw(p, footer, provider);
     }
@@ -409,10 +427,12 @@ fn chat_column(p: &mut Paint, a: Rect, v: &ViewState, count: usize, latest: &str
             .to_lowercase()
             .contains(&query.to_lowercase());
     let lines = crate::commands::tree::tui::ui::markdown_editor::render_safe(prefix, width, t);
-    let offset = lines
-        .len()
-        .saturating_sub(summary.height as usize)
-        .saturating_sub(v.input.back);
+    let offset = v.match_offset(&lines).unwrap_or_else(|| {
+        lines
+            .len()
+            .saturating_sub(summary.height as usize)
+            .saturating_sub(v.input.back)
+    });
     for (row, line) in lines
         .into_iter()
         .skip(offset)

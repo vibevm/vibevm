@@ -335,6 +335,11 @@ impl Sidebar {
     }
 }
 impl WorkspaceApp {
+    #[cfg(test)]
+    pub(in crate::commands::workspace_tui) fn sleeping_hidden(&self) -> bool {
+        self.worktrees.sidebar.hide_sleeping
+    }
+
     pub(super) fn update_sidebar(&mut self) {
         let w = &mut self.worktrees;
         let frozen = w.has_blocking_overlay();
@@ -374,7 +379,7 @@ impl WorkspaceApp {
             vibe_wt::lifetime::now_epoch_secs().saturating_mul(1000),
         );
     }
-    pub(super) fn sidebar_key(&mut self, code: K) -> bool {
+    pub(in crate::commands::workspace_tui) fn sidebar_key(&mut self, code: K) -> bool {
         let w = &mut self.worktrees;
         let l = self.lang;
         match code {

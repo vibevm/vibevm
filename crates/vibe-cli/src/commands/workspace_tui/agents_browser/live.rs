@@ -19,7 +19,7 @@ impl Pane {
             .map(|(_, tree)| vibe_agents::browser::preferences_for(tree.as_ref()))
             .unwrap_or_else(vibe_agents::browser::preferences)
     }
-    fn root(&self) -> Option<(PathBuf, String)> {
+    pub(super) fn root(&self) -> Option<(PathBuf, String)> {
         if self.root.is_some() {
             return self.root.clone();
         }
@@ -99,8 +99,11 @@ impl Preview {
         })
         .unwrap_or(false)
     }
-    fn route(&mut self, s: &mut Session, key: &str) -> Option<Intent> {
+    pub(super) fn route(&mut self, s: &mut Session, key: &str) -> Option<Intent> {
         use vibe_agents::browser::gate::{Approval, Caller};
+        if matches!(key, "Esc" | "Enter" | "Ctrl+L") {
+            self.history = false;
+        }
         if matches!(key, "1" | "2" | "3")
             && let Some((a, class, kind)) = s.pending.take()
         {
@@ -293,6 +296,7 @@ impl Preview {
             self.selected = false;
         }
         self.render_session(&s, &tree, b, t, l, a, ascii);
+        self.draw_history(&s, b, t, l, a);
     }
 }
 #[cfg(test)]

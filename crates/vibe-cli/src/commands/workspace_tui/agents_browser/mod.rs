@@ -17,10 +17,12 @@ mod capture;
 mod events;
 mod footer;
 mod live;
+mod shortcuts;
 mod window;
 #[derive(Default)]
 pub(super) struct Preview {
     fixture: bool,
+    history: bool,
     window: window::Window,
     live: live::Pane,
     selected: bool,

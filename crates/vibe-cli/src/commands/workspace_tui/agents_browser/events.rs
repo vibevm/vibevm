@@ -66,7 +66,7 @@ impl Pult {
                     self.browser = Preview::default();
                     return true;
                 }
-                if let Some(key) = mapped {
+                if let Some(key) = mapped.filter(|_| !v.shortcut_captured()) {
                     key.to_owned()
                 } else {
                     match k.code {
@@ -160,7 +160,7 @@ fn shortcut(name: &str) -> Option<&'static str> {
         "browser.find" => "Ctrl+F",
         "browser.back" => "Backspace",
         "browser.forward" => "Shift+Backspace",
-        "browser.reload" | "browser.hard.reload" => "Ctrl+R",
+        "browser.reload" => "Ctrl+R",
         "tabs.close" => "Close",
         _ => return None,
     })

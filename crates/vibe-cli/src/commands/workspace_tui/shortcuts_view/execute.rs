@@ -1,6 +1,7 @@
 #![deny(unsafe_code)]
 use super::super::{NavIntent, keyboard_modal::KeyboardModal, shell};
 use super::*;
+mod stage;
 type Result = anyhow::Result<Control<AppEvent>>;
 pub(super) fn apply(app: &mut WorkspaceApp, effect: Effect, modal: bool) -> Result {
     let changed = Ok(Control::Changed);
@@ -155,31 +156,30 @@ pub(super) fn run(app: &mut WorkspaceApp, addr: &ActionAddr, other_screen: bool)
                     .into();
             }
         }
-        ("vibe.agents", "chat.find") => {
-            let s = &mut app.roster.pult.stage;
-            if let Some(session) = s.layout.current().and_then(|id| s.sessions.get_mut(id)) {
-                s.layout.rail = false;
-                session.display.find.get_or_insert_with(Default::default);
-            } else {
-                s.status = app
-                    .lang
-                    .tr("Select a chat to search", "Выберите чат для поиска")
-                    .into();
-            }
-        }
-        ("vibe.agents", "chat.terminal") => {
-            let s = &mut app.roster.pult.stage;
-            if s.agent {
-                s.agent = false;
-                s.pass_all = false;
-            } else if s.layout.current().is_some() {
-                s.enter();
-            } else {
-                s.status = app
-                    .lang
-                    .tr("Select a chat first", "Сначала выберите чат")
-                    .into();
-            }
+        (
+            "vibe.agents",
+            "tabs.new.browser"
+            | "browser.find"
+            | "browser.back"
+            | "browser.forward"
+            | "browser.reload"
+            | "browser.hard.reload"
+            | "browser.show.history",
+        ) => app.roster.pult.browser_command(addr.name()),
+        (
+            "vibe.agents",
+            "chat.find"
+            | "chat.terminal"
+            | "stage.split.down"
+            | "stage.split.right"
+            | "stage.pane.title.set"
+            | "stage.pane.title.clear"
+            | "pane.paste"
+            | "pane.select.all"
+            | "pane.copy.session.id",
+        ) => stage::run(app, addr.name()),
+        ("vibe.worktrees", "sleeping") => {
+            app.sidebar_key(K::Char('b'));
         }
         ("core", "zen") => app.toggle_mode(),
         ("core", "cache") => app.open_cache(),

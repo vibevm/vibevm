@@ -155,6 +155,10 @@ impl Pult {
                 .current()
                 .and_then(|id| self.conversations.get(id))
                 .is_some_and(|v| v.open))
+            || self.overlay_open()
+    }
+    pub(super) fn overlay_open(&self) -> bool {
+        self.bot.is_some()
             || self.search
             || self.manager.is_some()
             || self.new_dialog.is_some()

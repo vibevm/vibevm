@@ -321,8 +321,9 @@ pub(super) fn personal(event: &Event, app: &mut WorkspaceApp) -> Option<Result<C
         || app.composer_open()
         || app.project_picker.is_some()
         || app.keyboard_modal.is_some()
-        || captures(app)
+        || (app.active != Screen::Agents && captures(app))
         || app.embedded_focused()
+        || (app.active == Screen::Worktrees && app.worktrees.has_blocking_overlay())
         || super::compare_ui::current(app).is_some_and(|c| c.listing())
     {
         return None;
@@ -350,31 +351,76 @@ pub(super) fn personal(event: &Event, app: &mut WorkspaceApp) -> Option<Result<C
     match (addr.group(), addr.name()) {
         (
             "vibe.agents",
-            "browser.address" | "chat.find" | "chat.terminal" | "workspace.toggle.board",
+            "browser.address"
+            | "browser.find"
+            | "browser.back"
+            | "browser.forward"
+            | "browser.reload"
+            | "browser.hard.reload"
+            | "browser.show.history"
+            | "tabs.new.browser"
+            | "chat.find"
+            | "chat.terminal"
+            | "workspace.toggle.board"
+            | "stage.split.down"
+            | "stage.split.right"
+            | "stage.pane.title.set"
+            | "stage.pane.title.clear"
+            | "pane.paste"
+            | "pane.select.all"
+            | "pane.copy.session.id",
         ) => {
             let p = &app.roster.pult;
+            let s = &p.stage;
+            let id = s.layout.current();
+            let chat = matches!(addr.name(), "chat.find" | "chat.terminal");
+            let plain = matches!(k.code, KeyCode::Char(_))
+                && !k
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
             if app.roster.active_tab() != 0
-                || p.stage.hints.is_some()
-                || p.stage.link_popup
-                || p.stage.pass_all
+                || p.overlay_open()
+                || s.hints.is_some()
+                || s.link_popup
+                || s.pass_all
+                || s.prefix
+                || s.consent_choice.is_some()
+                || id
+                    .and_then(|id| s.sessions.get(id))
+                    .is_some_and(|v| v.display.find.is_some() || v.consent.is_some())
+                || id
+                    .and_then(|id| p.conversations.get(id))
+                    .is_some_and(|v| v.open && (!chat || !v.shortcut_ready(app.lang)))
+                || s.message.is_some()
+                || s.pause_details
+                || s.confirm_resume
+                || s.unc
+                || s.dialog.is_some()
+                || s.page.is_some()
+                || s.recovery.is_some()
+                || (s.agent
+                    && (plain
+                        || id.is_none()
+                        || !matches!(
+                            addr.name(),
+                            "chat.terminal"
+                                | "pane.paste"
+                                | "pane.select.all"
+                                | "pane.copy.session.id"
+                        )))
                 || (p.browser_active()
-                    && (addr.name() != "browser.address"
-                        || matches!(k.code, KeyCode::Char(_))
-                            && !k
-                                .modifiers
-                                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)))
-                || p.stage
-                    .layout
-                    .current()
-                    .and_then(|id| p.stage.sessions.get(id))
-                    .is_some_and(|s| s.display.find.is_some())
+                    && (plain
+                        || !(addr.name().starts_with("browser.")
+                            || addr.name() == "tabs.new.browser")
+                        || p.browser.shortcut_captured()))
+                || (s.link.is_some() && !p.browser_active())
             {
                 return None;
             }
         }
         ("vibe.editor.shell", "symbol.workspace" | "review.note")
         | ("vibe.files", "markdown.new" | "markdown.open")
-        | ("vibe.worktrees", "sidebar.right" | "checks")
+        | ("vibe.worktrees", "sidebar.right" | "checks" | "sleeping")
         | ("vibe.prefs", "keyboard.probe" | "keyboard.assistant") => {}
         _ => return None,
     }
