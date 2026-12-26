@@ -3,9 +3,10 @@ use super::*;
 use crate::{orchestration::Engine, trust::Profile};
 
 pub(super) fn handles(method: &str) -> bool {
-    ["orch.", "teams.", "trust."]
-        .iter()
-        .any(|prefix| method.starts_with(prefix))
+    method == "chat.history.delete"
+        || ["orch.", "teams.", "trust."]
+            .iter()
+            .any(|prefix| method.starts_with(prefix))
 }
 impl Bridge {
     pub(super) fn configure_work(&mut self, dir: &Path, owner: &str) -> io::Result<()> {
@@ -26,6 +27,34 @@ impl Bridge {
         Ok(())
     }
     pub(super) fn work_request(&mut self, r: &Request, caller: Caller) -> Result<Value, Code> {
+        if r.method == "chat.history.delete" {
+            if caller != Caller::Owner {
+                return Err("forbidden");
+            }
+            let id = r.params["id"]
+                .as_str()
+                .filter(|id| !id.is_empty())
+                .ok_or("invalid_argument")?;
+            let path = self
+                .transfers
+                .root
+                .as_ref()
+                .ok_or("offline")?
+                .join("history.db");
+            if !path.try_exists().map_err(|_| "storage")? {
+                return Ok(json!({"removed":false}));
+            }
+            let mut index = crate::sessions::history::Index::open(&path, true)
+                .map_err(|_| "storage")?
+                .ok_or("storage")?;
+            return match crate::chat::preferences::Chat::load()
+                .delete_history(&mut index, id, r.params["confirmed"] == true)
+                .map_err(|_| "storage")?
+            {
+                None => Ok(json!({"confirmation_required":true})),
+                Some(removed) => Ok(json!({"removed":removed})),
+            };
+        }
         let work = self.work.as_ref().ok_or("offline")?;
         if caller == Caller::Agent {
             let (id, _) = self
@@ -358,4 +387,31 @@ fn bridge_work_roundtrip() {
         )["applied"],
         true
     );
+}
+
+#[test]
+fn owner_deletes_history_only_after_confirmation() {
+    use crate::sessions::history::{Entry, Index};
+    let dir = tempfile::tempdir().unwrap();
+    let mut b = Bridge::base("owner", Limit::resolve(None).unwrap()).unwrap();
+    b.configure_transfer_store(dir.path()).unwrap();
+    let path = dir.path().join("history.db");
+    let mut index = Index::open(&path, true).unwrap().unwrap();
+    index
+        .put(Entry {
+            id: "chat".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    let call = |token: &str, confirmed: bool| {
+        serde_json::from_value(json!({"id":"a","authToken":token,"method":"chat.history.delete","params":{"id":"chat","confirmed":confirmed}})).unwrap()
+    };
+    b.rpc.tokens.launched("child").unwrap();
+    assert!(b.handle(&call("child", true)).is_err());
+    assert_eq!(
+        b.handle(&call("owner", false)).unwrap()["confirmation_required"],
+        true
+    );
+    assert_eq!(b.handle(&call("owner", true)).unwrap()["removed"], true);
+    assert_eq!(b.handle(&call("owner", true)).unwrap()["removed"], false);
 }

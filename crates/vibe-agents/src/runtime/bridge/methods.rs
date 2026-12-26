@@ -20,6 +20,7 @@ pub(super) fn register(rpc: &mut Dispatcher) -> io::Result<()> {
         "presets.upsert",
         "presets.delete",
         "session.call",
+        "chat.history.delete",
         "service.health",
         "vibe.limit.set",
         "service.shutdown",
