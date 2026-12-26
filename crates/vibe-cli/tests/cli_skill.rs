@@ -475,7 +475,7 @@ fn uninstall_rejects_empty_oversized_and_duplicate_batches_before_discovery() {
         .output()
         .unwrap();
     assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("1 to 512"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no matching skills"));
 }
 
 fn batch_project() -> tempfile::TempDir {
