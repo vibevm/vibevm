@@ -20,7 +20,7 @@ fn resume_confirmation() -> anyhow::Result<()> {
     for (name, expected) in [
         (
             "01-paused-banner-ru-T3",
-            "Автоматизации на паузе: высокая нагрузка · К — возобновить",
+            "Автоматизации на паузе: высокая нагрузка · пропущено 3 запуска",
         ),
         (
             "02-resume-confirm-ru-T3",
@@ -35,13 +35,19 @@ fn resume_confirmation() -> anyhow::Result<()> {
             std::fs::create_dir_all(&dir)?;
             std::fs::write(dir.join(format!("{name}.ansi")), ansi(&b))?;
         }
-        key(&mut app, K::Char('К'))?;
+        if !app.roster.pult.stage.confirm_resume {
+            assert!(text.contains("К — возобновить  Ф — подробнее"), "{text}");
+            key(&mut app, K::Char('К'))?;
+        }
+        assert!(app.roster.pult.stage.confirm_resume);
+        assert!(app.roster.pult.stage.requests.is_empty());
     }
-    for cancel in [K::Esc, K::Char('n')] {
+    for cancel in [K::Esc, K::Char('n'), K::Char('т')] {
         key(&mut app, cancel)?;
         assert!(!app.roster.pult.stage.confirm_resume);
         assert!(app.roster.pult.stage.requests.is_empty());
-        app.roster.pult.stage.action("resume", None);
+        key(&mut app, K::Char('К'))?;
+        assert!(app.roster.pult.stage.confirm_resume);
     }
     key(&mut app, K::Enter)?;
     assert!(matches!(
