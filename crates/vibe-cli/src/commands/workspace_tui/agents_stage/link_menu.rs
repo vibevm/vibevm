@@ -138,23 +138,24 @@ impl Stage {
         }
         let s = &self.sessions[&hit.target.0];
         if let Some(target) = links::resolve(&hit.raw, &s.cwd, &s.root, hit.slot) {
+            let root = s.link_root();
             if let links::Target::Editor { path, .. } = &target
                 && !confirmed
-                && safety::inspect(
-                    path,
-                    if s.root.as_os_str().is_empty() {
-                        &s.cwd
-                    } else {
-                        &s.root
-                    },
-                ) == safety::Action::Reveal
+                && safety::inspect(path, root) == safety::Action::Reveal
             {
+                if unc::host(&hit.raw).is_none()
+                    && let Some(local) = links::reveal_path(root, path)
+                {
+                    self.requests.push_back(Request::Reveal(local));
+                }
                 self.status = if self.ru {
                     "Файл недоступен для открытия"
                 } else {
                     "Cannot open this file"
                 }
                 .into();
+                self.link = None;
+                self.link_popup = false;
                 return;
             }
             if matches!(target, links::Target::Editor { .. })
@@ -276,11 +277,7 @@ impl Stage {
                             if let Some(links::Target::Editor { path, line, .. }) =
                                 links::resolve(&h.raw, &s.cwd, &s.root, h.slot)
                             {
-                                let root = if s.root.as_os_str().is_empty() {
-                                    &s.cwd
-                                } else {
-                                    &s.root
-                                };
+                                let root = s.link_root();
                                 if let Ok(path) = path.canonicalize()
                                     && let Ok(root) = root.canonicalize()
                                     && path.starts_with(&root)
@@ -591,6 +588,7 @@ mod panel_tests {
         }
     }
     mod network;
+    mod refusal;
     #[test]
     fn fold21_frames() {
         super::super::vis1b_m4_m9_frames::fold21(fixture);

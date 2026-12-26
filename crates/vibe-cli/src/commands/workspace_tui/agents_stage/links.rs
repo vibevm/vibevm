@@ -121,6 +121,26 @@ pub(super) fn contained(root: &Path, path: &Path) -> Option<PathBuf> {
     )
 }
 
+impl super::Session {
+    pub(super) fn link_root(&self) -> &Path {
+        if self.root.as_os_str().is_empty() {
+            &self.cwd
+        } else {
+            &self.root
+        }
+    }
+}
+
+// Files opens the parent and focuses the leaf. Do not follow a refused leaf.
+pub(super) fn reveal_path(root: &Path, path: &Path) -> Option<PathBuf> {
+    let path = contained(root, path)?;
+    let parent = path.parent()?.canonicalize().ok()?;
+    if !parent.starts_with(root.canonicalize().ok()?) || !parent.is_dir() {
+        return None;
+    }
+    Some(parent.join(path.file_name()?))
+}
+
 pub fn resolve(raw: &str, cwd: &Path, root: &Path, slot: u32) -> Option<Target> {
     if url::scheme(raw) {
         let (span, target) = url::scan(raw).into_iter().next()?;
