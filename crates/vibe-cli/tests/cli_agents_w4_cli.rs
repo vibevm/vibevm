@@ -153,22 +153,28 @@ fn live_socket_work() {
             cmd.args(["--apply", hash]);
         }
         let o = cmd.output().unwrap();
+        if apply.is_none() {
+            assert_eq!(o.status.code(), Some(8), "{o:?}");
+            let refusal: Value = serde_json::from_slice(&o.stderr).unwrap();
+            assert_eq!(refusal["code"], "foreign_consent_required");
+            return refusal;
+        }
         assert!(o.status.success(), "{o:?}");
         let response: Value = serde_json::from_slice(&o.stdout).unwrap();
         response["result"].clone()
     };
     let home_plan = trust("trust-plan", "HOME", None);
-    assert_eq!(
-        home_plan["file"],
-        serde_json::json!(child.join(".claude.json"))
-    );
     let plan = trust("trust-plan", "CLAUDE_CONFIG_DIR", None);
-    assert_eq!(plan["file"], serde_json::json!(child.join(".claude.json")));
+    assert_eq!(home_plan["plan_hash"], plan["plan_hash"]);
     assert!(!child.join(".claude.json").exists());
-    trust(
+    let applied = trust(
         "trust-apply",
         "CLAUDE_CONFIG_DIR",
         Some(plan["plan_hash"].as_str().unwrap()),
+    );
+    assert_eq!(
+        applied["file"],
+        serde_json::json!(child.join(".claude.json"))
     );
     assert!(child.join(".claude.json").is_file());
     assert_eq!(fs::read_to_string(ambient).unwrap(), "{}");
