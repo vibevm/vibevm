@@ -208,6 +208,7 @@ impl Repo {
 }
 mod automation;
 mod theme;
+mod view;
 #[derive(Debug, clap::Args)]
 pub struct Options {
     #[command(flatten)]
@@ -471,33 +472,29 @@ pub(super) fn start(options: Options, json_mode: bool, root: Option<&Path>) -> R
     runtime::ensure_running()?;
     let target = checkout(&cwd, &r, a)?;
     let mut spec = launch.spec;
-    if a.slug() == "claude" {
-        theme::apply(&cwd, &mut spec.args);
-        runtime::claude_plugins(&mut spec.args, decision == Some(true) || installed)?;
-    }
-    let mut prompt = vec![];
-    if let PromptChannel::Argument { flag, text } = spec.prompt {
-        prompt.extend(flag);
-        prompt.push(text);
-    }
-    let env: std::collections::BTreeMap<_, _> = spec
-        .env
-        .into_iter()
-        .filter(|(k, _)| {
-            matches!(
-                k.as_str(),
-                "DISABLE_AUTOUPDATER"
-                    | "OPENCODE_DISABLE_AUTOUPDATE"
-                    | "AGY_CLI_DISABLE_AUTO_UPDATE"
-                    | "PI_SKIP_VERSION_CHECK"
-            )
-        })
-        .collect();
+    let view = view::prepare(a, &cwd, &mut spec.args, decision == Some(true) || installed)?;
+    let prompt = match spec.prompt {
+        PromptChannel::Argument { flag, text } => {
+            flag.into_iter().chain([text]).collect::<Vec<_>>()
+        }
+        _ => vec![],
+    };
+    let mut env = spec.env;
+    env.retain(|k, _| {
+        matches!(
+            k.as_str(),
+            "DISABLE_AUTOUPDATER"
+                | "OPENCODE_DISABLE_AUTOUPDATE"
+                | "AGY_CLI_DISABLE_AUTO_UPDATE"
+                | "PI_SKIP_VERSION_CHECK"
+        )
+    });
     let row = runtime::request(
         "pty.open",
         json!({"provider":a.slug(),"cwd":target,"args":spec.args,"env":env,"prompt":prompt,"consented":decision==Some(true) || installed,"installed":installed,"client":root.map(|_|"stage")}),
     )?;
     ensure!(row["id"].is_string(), "{}", row["message"]);
+    view::register(view, &row);
     automation::remember(reuse, &row);
     Ok(row)
 }

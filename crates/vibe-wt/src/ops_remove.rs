@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Worktree removal (`vwt remove`) and integrated-branch pruning (`vwt prune`).
 //!
 //! Enforces all 6 unconditional safety gates immediately before staging to trash:
@@ -9,7 +10,6 @@
 //! 6. Dirty worktree check — with `--force`, commits dirty tree into
 //!    `refs/vwt-backup/<branch>` via a temporary index first (refusing removal on failure).
 
-#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 pub(crate) mod branch_delete;

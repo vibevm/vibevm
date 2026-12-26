@@ -144,12 +144,74 @@ pub fn plan(state: &Path, cli_present: bool, status: bool, navigation: bool) -> 
         wait_ms: 200,
     })
 }
-impl Launch {
-    pub fn attach(&self, cmd: &mut std::process::Command) {
-        cmd.arg("--plugin-dir")
-            .arg(&self.plugin)
+/// Standalone commands own the overlay. PTY launches instead let the daemon
+/// install the consented settings with the live session token.
+pub trait LaunchArgs {
+    fn add_view(&mut self, launch: &Launch);
+}
+impl LaunchArgs for std::process::Command {
+    fn add_view(&mut self, launch: &Launch) {
+        self.arg("--plugin-dir")
+            .arg(&launch.plugin)
             .arg("--settings")
-            .arg(&self.overlay);
+            .arg(&launch.overlay);
+    }
+}
+impl LaunchArgs for Vec<String> {
+    fn add_view(&mut self, launch: &Launch) {
+        if let Some(plugin) = launch.plugin.to_str() {
+            self.extend(["--plugin-dir".into(), plugin.into()]);
+        }
+    }
+}
+impl Launch {
+    pub fn attach(&self, args: &mut impl LaunchArgs) {
+        args.add_view(self);
+    }
+
+    /// Publish only an acknowledged PTY. Use one registry file per session so
+    /// simultaneous launches cannot overwrite each other’s observations.
+    pub fn register_pty(&self, row: &serde_json::Value) -> io::Result<()> {
+        let id = row["tab_id"].as_str().ok_or(io::ErrorKind::InvalidData)?;
+        let session = row["id"].as_str().ok_or(io::ErrorKind::InvalidData)?;
+        let nonce = session
+            .strip_prefix("local:")
+            .ok_or(io::ErrorKind::InvalidData)?;
+        if nonce.is_empty()
+            || nonce.len() > 128
+            || !nonce
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, 45 | 95))
+            || id.is_empty()
+            || row["provider"] != "claude"
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let mut registry = Registry::default();
+        let pane = Pane {
+            session: session.into(),
+            chord: None,
+            config: Some(self.plugin.clone()),
+            revision: 0,
+            subagent: None,
+        };
+        registry
+            .register(id.into(), pane, |tab, key| {
+                row["tab_id"] == tab && row["id"] == key
+            })
+            .map_err(|_| io::ErrorKind::InvalidData)?;
+        if let Some(revision) = row["revision"].as_u64().filter(|n| *n > 0) {
+            registry
+                .observe(
+                    id,
+                    session,
+                    revision,
+                    row["subagent"].as_str().map(String::from),
+                )
+                .map_err(|_| io::ErrorKind::InvalidData)?;
+        }
+        let state = self.plugin.parent().ok_or(io::ErrorKind::InvalidData)?;
+        registry.save(&state.join(format!("agent-view-{nonce}.json")))
     }
 }
 

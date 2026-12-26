@@ -527,7 +527,10 @@ fn plugin_master_switch() {
     std::fs::write(&p, "agents.plugins.enabled=false").unwrap();
     assert!(!plugins_allowed(&p).unwrap());
 }
-pub(super) fn claude_plugins(args: &mut Vec<String>, hooks: bool) -> Result<()> {
+pub(super) fn claude_plugins(
+    args: &mut Vec<String>,
+    hooks: bool,
+) -> Result<Option<vibe_agents::chat::view_bridge::Launch>> {
     let host = vibe_core::settings::settings_toml_path().context("Missing settings directory")?;
     let root = host.parent().context("Missing settings directory")?;
     vibe_agents::orchestration::skills::attach(&host, &root.join("builtin-skills"), args)?;
@@ -538,11 +541,9 @@ pub(super) fn claude_plugins(args: &mut Vec<String>, hooks: bool) -> Result<()> 
         && view.plugin.is_dir()
         && !view.plugin.is_symlink()
     {
-        // pty.open owns the consented hook overlay; never replace it with a second --settings.
-        args.extend([
-            "--plugin-dir".into(),
-            view.plugin.to_str().context("Invalid plugin path")?.into(),
-        ]);
+        view.plugin.to_str().context("Invalid plugin path")?;
+        view.attach(args);
+        return Ok(Some(view));
     }
-    Ok(())
+    Ok(None)
 }
