@@ -123,9 +123,6 @@ pub(super) fn run(
                     ),
                     status.code.or(status.signal).unwrap_or(-1)
                 );
-                writer.join().map_err(|_| {
-                    anyhow!(lang.tr("Formatter input failed", "Ошибка передачи текста"))
-                })??;
                 let output = String::from_utf8(out.take().unwrap())?;
                 ensure!(
                     text.is_empty() || !output.trim().is_empty(),
@@ -133,6 +130,10 @@ pub(super) fn run(
                         "Formatter returned nothing — file unchanged",
                         "Форматировщик ничего не вернул — файл не изменён"
                     )
+                );
+                ensure!(
+                    matches!(writer.join(), Ok(Ok(()))),
+                    lang.tr("Formatter input failed", "Ошибка передачи текста")
                 );
                 return Ok(output);
             }

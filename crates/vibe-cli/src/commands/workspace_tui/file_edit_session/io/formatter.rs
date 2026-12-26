@@ -76,12 +76,20 @@ impl Formatter {
         let root = self.root.canonicalize()?;
         let file = match path.canonicalize() {
             Ok(p) => p,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound && !path.is_symlink() => {
-                parent(path)?.canonicalize()?.join(
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && !path.is_symlink() => path
+                .parent()
+                .and_then(|p| p.canonicalize().ok())
+                .ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "{}: {}",
+                        lang.tr("Cannot resolve file", "Не удалось определить путь к файлу"),
+                        diagnostic(path)
+                    )
+                })?
+                .join(
                     path.file_name()
                         .ok_or_else(|| anyhow::anyhow!("Missing filename"))?,
-                )
-            }
+                ),
             Err(_) if path.is_symlink() => anyhow::bail!(
                 "{}: {}",
                 lang.tr(
