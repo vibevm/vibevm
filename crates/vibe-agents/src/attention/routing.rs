@@ -43,6 +43,7 @@ pub struct Context {
     pub no_live_or_fresh_evidence: bool,
     pub surface: Surface,
     pub list_only: bool,
+    pub outside_set: bool,
     pub muted: bool,
     pub local_muted: bool,
     pub on_stage: bool,
@@ -154,10 +155,23 @@ pub fn plain_text(input: &str, bot: bool, fallback: &str) -> String {
 #[derive(Default)]
 pub struct Router {
     pub config: DeliveryConfig,
+    policy: Option<super::policy::Policy>,
     recent: VecDeque<(Target, AttentionState, u64)>,
     bells: BTreeMap<AgentId, u64>,
 }
 impl Router {
+    pub fn apply_preferences(&mut self, agents: &toml::Table) {
+        let policy = super::policy::Policy::read(agents);
+        self.config.bell = policy.bell;
+        self.config.title = policy.title;
+        self.config.suppress_when_focused = true;
+        self.policy = Some(policy);
+        self.bells.clear();
+    }
+    pub fn window_title(&self, summary: &super::BadgeSummary) -> Option<String> {
+        super::format_window_title(summary, self.config.language, self.config.title)
+    }
+
     /// Bootstrap without replaying prior notifications. Route subsequent upserts only.
     pub fn seed(&mut self, snapshot: &StatusSnapshot, now: u64) {
         self.recent.clear();
@@ -225,7 +239,14 @@ impl Router {
         out.unread = !already_read && !c.list_only && !(c.on_stage && c.focused);
         out.rejection = if already_read {
             Some(Rejection::AlreadyRead)
-        } else if c.muted {
+        } else if self.policy.is_some() && c.focused && c.on_stage {
+            Some(Rejection::Focused)
+        } else if c.muted
+            || self
+                .policy
+                .as_ref()
+                .is_some_and(|p| !p.allows(r, c.outside_set))
+        {
             Some(Rejection::Muted)
         } else if c.bot && message.trim() == "VIBE_SILENT" {
             Some(Rejection::Quiet)
@@ -280,7 +301,12 @@ impl Router {
         if c.gate().is_err() || c.on_stage || c.list_only {
             return false;
         }
-        if !c.muted {
+        if !c.muted
+            && self
+                .policy
+                .as_ref()
+                .is_none_or(|p| p.notifies("shell-bell"))
+        {
             self.bells.entry(id.clone()).or_insert(now);
         }
         true

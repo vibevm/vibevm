@@ -401,7 +401,11 @@ impl WorkspaceApp {
     }
     pub(super) fn new_hosted(&mut self, args: Vec<String>, enter: bool) -> anyhow::Result<()> {
         use crate::commands::agents::runtime;
-        let destination = &self.roster.pult.stage.settings.launch_host;
+        let stage = &self.roster.pult.stage;
+        let destination = launch_destination(
+            &stage.settings.launch_host,
+            &crate::commands::tree::tui::settings::TreeSettings::new().load(),
+        );
         if !destination.is_empty() {
             anyhow::bail!(
                 "{}: {destination}",
@@ -431,4 +435,40 @@ impl WorkspaceApp {
         let _ = self.focus_agent(id.key().id.as_str().into(), enter);
         Ok(())
     }
+}
+
+fn launch_destination(explicit: &str, prefs: &vibe_settings::resolver::ResolvedPrefs) -> String {
+    let host = if explicit.is_empty() {
+        prefs
+            .get("agents.hosts.default_host")
+            .and_then(toml::Value::as_str)
+            .unwrap_or_default()
+    } else {
+        explicit
+    };
+    if host == "local" {
+        String::new()
+    } else {
+        host.to_owned()
+    }
+}
+#[test]
+// effect-witness: SET-GENERAL-DEFAULT-WORKTREE-HOST
+fn shell_default_host() {
+    let target = |host: &str| {
+        launch_destination(
+            "",
+            &vibe_settings::resolver::resolve(
+                vibe_settings::loader::LayeredRaw {
+                    l1: toml::from_str(&format!("agents.hosts.default_host='{host}'")).unwrap(),
+                    ..Default::default()
+                },
+                &crate::commands::tree::tui::settings::build_schema(),
+                Default::default(),
+                Default::default(),
+            ),
+        )
+    };
+    assert_eq!(target("local"), "");
+    assert_eq!(target("remote"), "remote");
 }

@@ -6,6 +6,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#settings");
 
+mod appearance_theme;
 use std::path::PathBuf;
 
 use vibe_settings::loader::{Layer, LayeredRaw, load_all};
@@ -299,7 +300,7 @@ impl TreeSettings {
                     .and_then(tier_from_int)
             })
             .unwrap_or_else(detect_env_tier);
-        Theme::new_with_syntax(palette, syntax_theme(prefs), tier)
+        appearance_theme::resolve(prefs, palette, syntax_theme(prefs), tier)
     }
 
     /// Project the resolved prefs onto the typed UI snapshot ([`TreePrefs`]).

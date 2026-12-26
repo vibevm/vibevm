@@ -155,6 +155,7 @@ impl AgentsService {
             return Err(io::Error::other("status cache busy or invalid"));
         }
         let mut router = Router::default();
+        router.apply_preferences(&crate::sessions::history::global_agents().unwrap_or_default());
         router.seed(&engine.snapshot(), t);
         for owner in owners {
             if engine

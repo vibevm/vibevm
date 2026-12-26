@@ -9,6 +9,7 @@ mod dialog;
 mod history_ux;
 mod hotlist;
 mod input;
+mod launchers;
 mod live_keys;
 mod menu;
 mod modals_render;
@@ -79,6 +80,8 @@ pub(super) struct FileManagerWidget {
     sizing: Option<(PathBuf, std::thread::JoinHandle<anyhow::Result<u64>>)>,
     shell: Option<(String, Receiver<anyhow::Result<Vec<u8>>>)>,
     preview: Option<char>,
+    preview_tabs: bool,
+    launchers: Vec<launchers::Launcher>,
     quick: Option<(PathBuf, Receiver<anyhow::Result<viewer::Viewer>>, String)>,
     mode: FileManagerMode,
     panes: [Pane; 2],
@@ -157,6 +160,8 @@ impl FileManagerWidget {
             sizing: None,
             shell: None,
             preview: None,
+            preview_tabs: true,
+            launchers: Vec::new(),
             quick: None,
             mode,
             owners: [Some(ProbeOwner::FilesLeft), Some(ProbeOwner::FilesRight)],
@@ -242,6 +247,25 @@ impl FileManagerWidget {
             || self.transfer.is_some()
             || !matches!(self.modal, Modal::None)
     }
+    pub(super) fn configure_preview(&mut self, prefs: &vibe_settings::resolver::ResolvedPrefs) {
+        self.launchers = launchers::local(prefs);
+        self.preview_tabs = prefs
+            .get("agents.general.preview_tabs")
+            .and_then(toml::Value::as_bool)
+            .unwrap_or(true);
+    }
+    fn preview_click(&mut self, dir: bool) {
+        if !dir && self.preview_tabs && self.preview.is_none() {
+            self.preview = Some('q');
+        }
+    }
+    pub(super) fn appearance(&mut self, hidden: bool, ignored: bool, follow: bool) {
+        for p in &mut self.panes {
+            p.hidden = hidden;
+            p.hide_ignored = !ignored;
+            p.follow_dirs = follow;
+        }
+    }
     pub fn refresh(&mut self) {
         for p in &mut self.panes {
             if p.panelized {
@@ -261,7 +285,11 @@ impl FileManagerWidget {
             if p.pending
                 && (i == 0 || self.mode == FileManagerMode::DualPane)
                 && let Some(owner) = self.owners[i]
-                && prober.submit(owner, p.generation, Listing::Directory(p.root.clone()))
+                && prober.submit(
+                    owner,
+                    p.generation,
+                    Listing::Explorer(p.root.clone(), p.hide_ignored, p.follow_dirs),
+                )
             {
                 p.pending = false;
             }
@@ -566,3 +594,6 @@ impl FileManagerWidget {
         }
     }
 }
+
+#[cfg(test)]
+mod shell_tests;

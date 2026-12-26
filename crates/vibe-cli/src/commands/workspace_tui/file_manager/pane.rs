@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use super::super::dir_prober::FileEntryMeta;
 use std::{
@@ -38,6 +39,8 @@ pub(super) struct Pane {
     pub marks: BTreeSet<PathBuf>,
     pub filter: String,
     pub hidden: bool,
+    pub hide_ignored: bool,
+    pub follow_dirs: bool,
     pub generation: u64,
     pub listing_rev: u64,
     pub pending: bool,

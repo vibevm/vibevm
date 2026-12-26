@@ -1,5 +1,7 @@
+#![deny(unsafe_code)]
 //! Two shared workers. Dropping/replacing a pane generation cancels backpressure and Git.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
+mod explorer;
 mod phase_a;
 mod phase_b;
 mod worktree_inventory;
@@ -32,9 +34,11 @@ pub(crate) enum Listing {
         reason = "Directory requests are the VFS-04 Files receiver interface"
     )]
     Directory(PathBuf),
+    Explorer(PathBuf, bool, bool),
 }
 #[derive(Default, Debug)]
 pub(crate) struct FileEntryMeta {
+    pub ignored: bool,
     pub size: u64,
     pub mtime_secs: u64,
     pub is_symlink: bool,
@@ -59,6 +63,7 @@ impl FileEntryMeta {
         Some((
             path.clone(),
             Self {
+                ignored: false,
                 size: m.len(),
                 mtime_secs: m
                     .modified()
@@ -237,6 +242,10 @@ fn work(job: Job, out: &SyncSender<Reply>) {
         false
     };
     let mut snapshot = phase_a::Snapshot::default();
+    let (hide, follow) = match &job.listing {
+        Listing::Explorer(_, h, f) => (*h, *f),
+        _ => (false, false),
+    };
     let listing: anyhow::Result<Vec<PathBuf>> = (|| match job.listing {
         Listing::Worktrees(root) => {
             let inventory = WorktreeInventorySnapshot::load(&root, &mut snapshot)?;
@@ -244,7 +253,7 @@ fn work(job: Job, out: &SyncSender<Reply>) {
             send(Update::WorktreeInventory(inventory));
             Ok(paths)
         }
-        Listing::Directory(root) => {
+        Listing::Directory(root) | Listing::Explorer(root, _, _) => {
             let mut rows = Vec::new();
             let mut iter = std::fs::read_dir(&root)?;
             for e in iter.by_ref().take(4096) {
@@ -254,6 +263,7 @@ fn work(job: Job, out: &SyncSender<Reply>) {
                 let e = e?;
                 rows.push((e.path(), e.file_type()?.is_dir()));
             }
+            let ignored = explorer::filter(&root, &mut rows, hide, follow, live);
             let paths = std::iter::once(root)
                 .chain(rows.iter().filter(|(_, dir)| *dir).map(|(p, _)| p.clone()))
                 .collect();
@@ -263,6 +273,10 @@ fn work(job: Job, out: &SyncSender<Reply>) {
                     .iter()
                     .take_while(|_| live())
                     .filter_map(|(p, _)| FileEntryMeta::read(p))
+                    .map(|(p, mut m)| {
+                        m.ignored = ignored.contains(&p);
+                        (p, m)
+                    })
                     .collect();
                 if !send(Update::EntryMeta(meta)) {
                     break;

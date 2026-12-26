@@ -342,3 +342,5 @@ fn trusted_presence_and_manual_unread() {
 }
 
 mod marks;
+
+mod effect_witness_notifications;

@@ -250,7 +250,7 @@ impl FileManagerWidget {
                     Some(m) if m.broken_link => theme.danger(),
                     Some(m) if m.is_symlink => theme.warning(),
                     Some(m) if m.executable && !dir => theme.success(),
-                    Some(m) if m.readonly => theme.dim(),
+                    Some(m) if m.readonly || m.ignored => theme.dim(),
                     _ => theme.panel_body(focused),
                 };
                 let mut prefix = String::new();

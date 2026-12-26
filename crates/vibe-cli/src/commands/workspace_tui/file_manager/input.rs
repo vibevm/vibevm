@@ -155,8 +155,11 @@ impl FileManagerWidget {
                         .take()
                         .is_some_and(|(t, v)| v == path && t.elapsed().as_millis() < 450);
                     self.last_click = Some((Instant::now(), path));
+                    let dir = p.selected()?.1;
                     if double {
                         self.open_selected()
+                    } else {
+                        self.preview_click(dir);
                     }
                 }
                 MouseEventKind::ScrollDown => {
@@ -194,6 +197,7 @@ impl FileManagerWidget {
                 menu::MenuDispatch::Key(code, mods) => {
                     self.handle_inner(&Event::Key(KeyEvent::new(code, mods)), cache)
                 }
+                menu::MenuDispatch::Launch(cmd) => Some(A::LaunchApp(cmd)),
                 menu::MenuDispatch::Shell(code, mods) => Some(A::DispatchShellKey(code, mods)),
             };
         }

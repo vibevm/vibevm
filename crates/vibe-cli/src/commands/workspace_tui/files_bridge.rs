@@ -45,6 +45,7 @@ impl WorkspaceApp {
             action,
             Some(
                 A::RunExternalEditor(_)
+                    | A::LaunchApp(_)
                     | A::EditFile(..)
                     | A::RequestFsOp(_)
                     | A::RequestTransfer(_)
@@ -103,6 +104,17 @@ impl WorkspaceApp {
             Some(A::Notify(s)) => widget.status = s,
             _ if operational && lifecycle_busy => {
                 widget.status = "Worktree operation in progress; Files operation refused".into()
+            }
+            Some(A::LaunchApp(mut cmd)) => {
+                if !lifecycle_busy
+                    && let Err(e) = std::thread::Builder::new()
+                        .name("open-in-app".into())
+                        .spawn(move || {
+                            let _ = cmd.status();
+                        })
+                {
+                    widget.status = e.to_string();
+                }
             }
             Some(A::RunExternalEditor(p)) => return self.open_editor(origin, p, None),
             Some(A::EditFile(p, line)) => return self.open_editor(origin, p, line),

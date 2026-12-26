@@ -594,3 +594,6 @@ fn native_settings_screen_restart() -> Result<()> {
         Ok(())
     })
 }
+
+#[cfg(test)]
+mod shell_effects;

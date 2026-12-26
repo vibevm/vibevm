@@ -151,6 +151,7 @@ pub(crate) struct WorkspaceApp {
     tg: tg::TgState,
     settings: Option<super::prefs::tui::state::PrefsApp>,
     pub theme: Theme,
+    view_prefs: shell::ViewPrefs,
     pub lang: UiLang,
     pub flash: Option<crate::commands::tree::tui::ui::Toast>,
     mouse: mouse::MouseState,
@@ -313,6 +314,7 @@ impl WorkspaceApp {
             tree,
             repos,
             theme,
+            view_prefs: shell::ViewPrefs::read(&prefs),
             lang: super::tree::tui::settings::ui_prefs::env_ui_lang().unwrap_or_else(current_lang),
             projects: Default::default(),
             roster: Default::default(),
@@ -348,6 +350,10 @@ impl WorkspaceApp {
             last_draw_skipped_background: false,
             fatal: None,
         };
+        app.view_prefs
+            .apply(&mut app.files, &mut app.embedded_files, &app.root);
+        app.files.configure_preview(&prefs);
+        app.embedded_files.configure_preview(&prefs);
         app.commit.diff_prefs = super::tree::tui::settings::ui_prefs::read_diff_prefs(&prefs);
         app.set_history_sink(app.history_sink.clone());
         if let Err(e) = search_providers::prepare_settings(&mut app) {

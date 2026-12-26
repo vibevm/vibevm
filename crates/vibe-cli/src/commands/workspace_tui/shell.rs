@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 //! Screen tabs and input arbitration, shared by live and headless rendering.
+mod view_prefs;
 use anyhow::Result;
 use rat_salsa::Control;
 use ratatui_core::{
@@ -7,11 +8,11 @@ use ratatui_core::{
     layout::{Constraint, Direction, Layout, Rect},
 };
 use ratatui_crossterm::crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers};
+pub(super) use view_prefs::ViewPrefs;
 
 use super::{AppEvent, Screen, WorkspaceApp};
 use crate::commands::tree::tui;
 use tui::settings::physical_input::PhysicalKeyHint;
-
 pub(super) fn sync_workspace_cache(app: &mut WorkspaceApp) -> bool {
     let Some(worker) = &mut app.workspace_worker else {
         return false;
@@ -29,6 +30,7 @@ pub(super) fn sync_workspace_cache(app: &mut WorkspaceApp) -> bool {
 
 pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
     app.roster.refresh();
+    app.view_prefs.group(&mut app.roster.pult.sets);
     app.sync_stage_search();
     if app.omni.search.is_open() {
         app.sync_agent_hits();
@@ -65,6 +67,7 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
             app.draw_chrome(r[0], buf);
             r[1]
         };
+        let content = view_prefs::status(app, content, buf);
         let content = app.selector_frame(content, buf);
         let theme = app.tree.as_ref().map_or(&app.theme, |tree| &tree.theme);
         if app.active != Screen::Tree {
@@ -175,6 +178,7 @@ pub(super) fn handle_with_hint(
     }
     let action = handle_input(event, hint, app);
     app.roster.refresh();
+    app.view_prefs.group(&mut app.roster.pult.sets);
     if app.omni.search.is_open() {
         app.sync_agent_hits();
     }
