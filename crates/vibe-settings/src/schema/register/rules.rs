@@ -290,3 +290,20 @@ fn memory_limits(s: &str) -> bool {
     let (ram, swap) = s.split_once(':').unwrap_or((s, "0"));
     size(ram).is_some_and(|n| n >= 256 << 20) && size(swap).is_some()
 }
+
+#[test]
+fn card_and_middle_click_register_domains() {
+    assert!(Card.valid(&list(&["pr", "future", "pr"])));
+    assert!(Card.valid(&list(&[])));
+    assert!(!Card.valid(&Value::Array(vec![false.into()])));
+    for (platform, expected) in [
+        (Platform::Mac, true),
+        (Platform::Linux, true),
+        (Platform::Windows, false),
+    ] {
+        assert_eq!(
+            LinuxPaste.default_for(platform),
+            Some(Value::Boolean(expected))
+        );
+    }
+}
