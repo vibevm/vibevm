@@ -61,7 +61,15 @@ impl PrefsApp {
 }
 pub(super) fn language(r: Rect, b: &mut Buffer, a: &PrefsApp) {
     let (l, t) = (a.lang, &a.theme);
-    let ru = l == crate::commands::tg_i18n::UiLang::Ru;
+    let choice = a
+        .form
+        .as_ref()
+        .and_then(|f| f.focused_field())
+        .map(|field| field.control.current_value());
+    let selected = choice
+        .as_ref()
+        .and_then(toml::Value::as_str)
+        .unwrap_or(l.tr("en", "ru"));
     if r.height > 3 {
         b.set_style(Rect::new(r.x, r.y + 3, r.width, 1), t.surface_raised());
     }
@@ -88,28 +96,32 @@ pub(super) fn language(r: Rect, b: &mut Buffer, a: &PrefsApp) {
         l.tr("Interface language", "Язык интерфейса"),
         t.role_fg_bold(Role::Text),
     );
-    put(
-        3,
-        col,
-        if ru {
-            "● русский    ○ English"
+    let mut x = col;
+    for (value, label) in [
+        ("ru", l.tr("Русский", "русский")),
+        ("en", "English"),
+        ("auto", l.tr("System default", "как в системе")),
+    ] {
+        let (mark, style) = if selected == value {
+            ("●", t.role_fg_bold(Role::Text))
         } else {
-            "○ русский    ● English"
-        },
-        t.settings_accent(),
-    );
+            ("○", t.role_fg(Role::Subtext))
+        };
+        put(3, x, &format!("{mark} {label}"), style);
+        x += label.chars().count() as u16 + 5;
+    }
     put(5, 2, l.tr("Date format", "Формат дат"), t.text());
     put(
         5,
         col,
-        l.tr("Dec 25 14:32", "25 дек 14:32"),
+        l.tr(" Dec 25 14:32 ▾ ", " 25 дек 14:32 ▾ "),
         t.surface_band(),
     );
     put(6, 2, l.tr("Key names", "Названия клавиш"), t.text());
     put(
         6,
         col,
-        l.tr("Latin letters (U)", "русские буквы рядом (Г / U)"),
+        l.tr(" Latin letters (U) ▾ ", " русские буквы рядом (Г / U) ▾ "),
         t.surface_band(),
     );
     put(

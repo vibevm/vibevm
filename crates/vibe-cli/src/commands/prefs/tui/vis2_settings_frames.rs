@@ -10,7 +10,20 @@ use ratatui_crossterm::crossterm::event::KeyCode as K;
 pub(crate) fn prepare(s: &mut PrefsApp, idx: usize) {
     match idx {
         2 => {
+            // The start-page target has an explicit language, not system default.
+            let lang = s.lang.tr("en", "ru");
+            let l1 = toml::from_str(&format!("vibe.ui.language='{lang}'")).unwrap();
+            s.prefs = vibe_settings::resolver::resolve(
+                vibe_settings::loader::LayeredRaw {
+                    l1,
+                    ..Default::default()
+                },
+                &s.schema,
+                Default::default(),
+                Default::default(),
+            );
             s.select_first();
+            s.form.as_mut().unwrap().reset(&s.prefs);
             assert_eq!(
                 s.open_page.as_deref(),
                 Some("vibe.prefs.appearance.language")
@@ -134,5 +147,47 @@ fn clear_is_modal_and_mux_writes_only_user_preferences() -> anyhow::Result<()> {
     let saved = load_layer(&path)?;
     assert_eq!(saved["other"].as_integer(), Some(42));
     assert_eq!(saved["vibemux"]["leader"].as_str(), Some("f12"));
+    Ok(())
+}
+
+#[test]
+fn system_language_removes_only_the_user_override() -> anyhow::Result<()> {
+    use vibe_settings::{
+        loader::{load_all, load_layer},
+        resolver::resolve,
+    };
+    let dir = tempfile::tempdir()?;
+    let user = dir.path().join("user.toml");
+    let shared = dir.path().join("shared.toml");
+    let local = dir.path().join("local.toml");
+    std::fs::write(&user, "vibe.ui.language=\"ru\"\nother=42\n")?;
+    let schema = crate::commands::tree::tui::settings::build_schema();
+    let prefs = resolve(
+        load_all(&user, &shared, &local)?,
+        &schema,
+        Default::default(),
+        Default::default(),
+    );
+    let mut s = PrefsApp::new(prefs, schema, super::state::PrefsCtx::new(false));
+    s.bind_paths(user.clone(), shared, local);
+    s.select_first();
+    key(&mut s, K::Tab);
+    key(&mut s, K::Left);
+    assert!(s.has_unsaved_changes());
+    key(&mut s, K::F(2));
+    let saved = load_layer(&user)?;
+    assert_eq!(saved["other"].as_integer(), Some(42));
+    assert!(
+        saved
+            .get("vibe")
+            .and_then(|v| v.get("ui"))
+            .and_then(|v| v.get("language"))
+            .is_none()
+    );
+    assert!(!s.has_unsaved_changes());
+    assert_eq!(
+        s.form.unwrap().fields[0].control.current_value().as_str(),
+        Some("auto")
+    );
     Ok(())
 }

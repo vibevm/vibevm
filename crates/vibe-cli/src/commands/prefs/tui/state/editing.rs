@@ -113,10 +113,10 @@ impl PrefsApp {
                     }
                 }
                 "vibe.ui.language" => {
-                    self.lang = if v.as_str() == Some("ru") {
-                        UiLang::Ru
-                    } else {
-                        UiLang::En
+                    self.lang = match v.as_str() {
+                        Some("ru") => UiLang::Ru,
+                        Some("en") => UiLang::En,
+                        _ => crate::commands::tg_i18n::current_lang(),
                     }
                 }
                 _ => {}

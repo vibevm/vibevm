@@ -351,6 +351,7 @@ fn render_tree(area: Rect, buf: &mut Buffer, app: &mut PrefsApp) {
     {
         app.rebuild();
     }
+    let cursor = app.table.selected();
     if let Some(index) = app
         .rows
         .iter()
@@ -361,9 +362,8 @@ fn render_tree(area: Rect, buf: &mut Buffer, app: &mut PrefsApp) {
             .iter()
             .position(|r| Some(r.id.as_str()) == app.parent())
             .unwrap_or(index);
-        if app.form_focused || app.table.selected() != Some(parent) {
-            app.table.select(Some(index));
-        }
+        // Paint the open leaf, even when navigation rests on its group.
+        app.table.select(Some(index));
         let low = (index + 1).saturating_sub(inner.height as usize);
         app.table
             .set_row_offset(app.table.row_offset().clamp(low, parent.max(low)));
@@ -379,6 +379,13 @@ fn render_tree(area: Rect, buf: &mut Buffer, app: &mut PrefsApp) {
             SystemStyle(&app.theme).active()
         }));
     StatefulWidget::render(table, inner, buf, &mut app.table);
+    if !app.form_focused
+        && cursor
+            .and_then(|i| app.rows.get(i))
+            .is_some_and(|r| Some(r.id.as_str()) == app.parent())
+    {
+        app.table.select(cursor);
+    }
     for y in inner.y..inner.bottom() {
         for x in inner.x..inner.right() {
             if buf[(x, y)].bg == ratatui_core::style::Color::Reset {
@@ -407,11 +414,7 @@ fn build_rows(app: &PrefsApp, width: u16) -> Vec<Row<'static>> {
             let name = super::settings::localized_page_name(&r.id, &r.display_name, app.lang);
             let style = SystemStyle(&app.theme);
             let text = truncate_tail(&format!("{prefix}{name}"), width as usize, app.theme.tier());
-            let mut line = if Some(&r.id) == app.open_page.as_ref() {
-                Line::styled(format!("▌{text}"), app.theme.settings_accent())
-            } else {
-                Line::raw(text)
-            };
+            let mut line = Line::raw(text);
             if !hint.is_empty() && line.width() + 2 + hint.len() <= width as usize {
                 line.spans
                     .push(Span::styled(format!("  {hint}"), style.muted()));
@@ -433,7 +436,7 @@ fn render_open_page(area: Rect, buf: &mut Buffer, app: &mut PrefsApp, hits: &mut
     let mut title = open_title(app);
     if let Some(repo) = app.form.as_ref().and_then(|form| form.git_repo_name()) {
         title = truncate_tail(
-            &format!("{title} · {repo}"),
+            &format!("Git · {repo}"),
             usize::from(area.width.saturating_sub(6).min(76)),
             app.theme.tier(),
         );

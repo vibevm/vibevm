@@ -4,7 +4,7 @@ use crate::commands::{
     prefs::tui::{
         settings::{
             builtin_registry,
-            git::{ID, KEYS},
+            git::{GROUP, ID, KEYS},
         },
         state::{PrefsApp, PrefsCtx},
     },
@@ -55,7 +55,7 @@ fn fixture() -> (tempfile::TempDir, PrefsApp, PathBuf) {
 fn git_leaf_loads_only_l1_and_common_and_resets_to_inherit() {
     let r = builtin_registry();
     let page = r.pages().iter().find(|p| p.id == ID).unwrap();
-    assert!(page.parent_id.is_none());
+    assert_eq!(page.parent_id.as_deref(), Some(GROUP));
     assert_eq!(page.keys, KEYS);
     let (_tmp, mut app, common) = fixture();
     let f = app.form.as_mut().unwrap();

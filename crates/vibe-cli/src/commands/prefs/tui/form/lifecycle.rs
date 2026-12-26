@@ -144,7 +144,9 @@ impl Form {
         })?;
         for field in changed {
             let current = field.value();
-            if field.key == "vibe.tree.tier" && current.as_str() == Some("auto") {
+            if matches!(field.key.as_str(), "vibe.tree.tier" | "vibe.ui.language")
+                && current.as_str() == Some("auto")
+            {
                 super::provenance_edit::remove_dotted(&mut table, &field.key);
             } else {
                 let current = if field.key == "vibe.tree.tier" {

@@ -140,6 +140,7 @@ pub fn builtin_pages() -> Vec<PageDecl> {
             body.form.write_layer = vibe_settings::loader::Layer::L1;
             body
         }),
+        PageDecl::new(git::GROUP, "Git", "").with_weight(35),
         git::page(l),
         PageDecl::new(editor::GROUP, "Editor", "").with_weight(14),
         editor::appearance(),
@@ -364,7 +365,7 @@ pub(crate) fn localized_page_name<'a>(
     }
     match (id, name) {
         (GENERAL, _) => lang.tr("General", "Общие"),
-        (git::ID, _) => "Git",
+        (git::ID, _) => lang.tr("Commits", "Коммиты"),
         ("vibe.prefs.appearance.startup-mode", "Startup mode" | "Режим запуска") => {
             lang.tr("Startup mode", "Режим запуска")
         }
@@ -450,19 +451,15 @@ mod tests {
     }
 
     #[test]
-    fn builtin_registry_has_nine_groups_and_thirty_five_leaf_pages() {
+    fn builtin_registry_has_ten_groups_and_thirty_five_leaf_pages() {
         let r = builtin_registry();
-        assert_eq!(r.pages().len(), 44);
-        let leaves = r
-            .pages()
-            .iter()
-            .filter(|d| d.parent_id.is_some() || d.id == git::ID)
-            .count();
+        assert_eq!(r.pages().len(), 45);
+        let leaves = r.pages().iter().filter(|d| d.parent_id.is_some()).count();
         assert_eq!(leaves, 35);
     }
 
     #[test]
-    fn builtin_tree_resolves_nine_groups_with_their_children() {
+    fn builtin_tree_resolves_ten_groups_with_their_children() {
         let r = builtin_registry();
         let roots = r.tree(true);
         // No unresolved parents → no synthetic "Other".
@@ -470,6 +467,7 @@ mod tests {
             !roots.iter().any(|n| n.id == OTHER_GROUP_ID),
             "built-in pages resolve cleanly, no Other group"
         );
+        assert!(roots.iter().all(|n| n.is_group));
         let group_ids: Vec<&str> = roots.iter().map(|n| n.id.as_str()).collect();
         assert_eq!(
             group_ids,
@@ -482,7 +480,7 @@ mod tests {
                 GROUP_AGENTS,
                 super::super::vibemux_pages::GROUP_VIBEMUX,
                 GROUP_SPOT,
-                git::ID,
+                git::GROUP,
                 GROUP_WORKTREES
             ]
         );

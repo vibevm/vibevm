@@ -3,6 +3,7 @@ use super::PageDecl;
 use crate::commands::prefs::tui::form::git;
 use crate::commands::tg_i18n::UiLang;
 
+pub(crate) const GROUP: &str = "vibe.prefs.git";
 pub(crate) const ID: &str = "vibe.git";
 pub(crate) const KEYS: [&str; 5] = [
     "vibe.git.commit-mode",
@@ -27,13 +28,13 @@ pub(crate) fn label(i: usize, l: UiLang) -> &'static str {
 pub(super) fn page(l: UiLang) -> PageDecl {
     PageDecl::new(
         ID,
-        "Git",
+        "Commits",
         l.tr(
             "Commit preparation and changelists",
             "Подготовка коммита и списки изменений",
         ),
     )
-    .with_weight(35)
+    .with_parent(GROUP)
     .with_keys(&KEYS)
     .with_body(git::body)
 }

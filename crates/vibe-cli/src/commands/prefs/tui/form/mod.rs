@@ -243,7 +243,11 @@ pub fn default_body(decl: &PageDecl, ctx: &BodyCtx<'_>) -> PageBody {
 
 // Never prefill an executable command from a project-controlled layer.
 fn field_value(prefs: &vibe_settings::resolver::ResolvedPrefs, key: &str) -> Option<toml::Value> {
-    if key == DIFF_EXTERNAL_TOOL {
+    if key == "vibe.ui.language" {
+        // System default means no explicit user language override.
+        let user = prefs.inspect(key).and_then(|v| v.l1);
+        Some(user.unwrap_or_else(|| "auto".into()))
+    } else if key == DIFF_EXTERNAL_TOOL {
         prefs.inspect(key)?.l1
     } else {
         prefs.get(key).cloned()
