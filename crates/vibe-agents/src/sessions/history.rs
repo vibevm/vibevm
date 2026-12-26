@@ -132,8 +132,15 @@ fn resolve(mut host: toml::Table, cwd: Option<&Path>) -> toml::Table {
             t.retain(|k, x| match k {
                 "search_enabled" => x.is_bool(),
                 "retention_days" => {
-                    matches!(x.as_integer(), Some(1..=3650))
-                        || x.as_float().is_some_and(|n| n > 0.0 && n <= 3650.0)
+                    let Some(n) = x
+                        .as_float()
+                        .or_else(|| x.as_integer().map(|n| n as f64))
+                        .filter(|n| n.is_finite() && *n > 0.0)
+                    else {
+                        return false;
+                    };
+                    *x = V::Integer(n.floor().clamp(1.0, 3650.0) as i64);
+                    true
                 }
                 _ => false,
             });
