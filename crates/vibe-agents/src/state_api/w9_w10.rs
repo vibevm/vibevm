@@ -87,7 +87,7 @@ impl Saved {
         if path.is_symlink() {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        let data: Self = match fs::read(path) {
+        let mut data: Self = match fs::read(path) {
             Ok(bytes) => serde_json::from_slice(&bytes)?,
             Err(e) if e.kind() == io::ErrorKind::NotFound => Self::default(),
             Err(e) => return Err(e),
@@ -100,7 +100,23 @@ impl Saved {
         {
             return Err(io::ErrorKind::InvalidData.into());
         }
+        data.sync_runtime(dir, false)?;
         Ok(data)
+    }
+    fn sync_runtime(&mut self, dir: &Path, publish: bool) -> io::Result<()> {
+        let root = crate::sessions::history::host_dir()
+            .ok_or_else(|| io::Error::other("missing absolute settings directory"))?;
+        // Standalone catalogs without a configured host must not modify the user profile.
+        let configured = std::env::var_os("VIBE_SETTINGS").is_some_and(|p| !p.is_empty())
+            || dir == root.join("agents/state")
+            || std::env::var_os("VIBE_AGENTS_STATE_DIR").as_deref() == Some(dir.as_os_str());
+        let settings_path = if configured { &root } else { dir }.join("settings.toml");
+        crate::remote::hosts::active_runtime(
+            &settings_path,
+            &self.hosts,
+            &mut self.default,
+            publish,
+        )
     }
 }
 pub struct Hosts {
@@ -169,6 +185,7 @@ impl Hosts {
             let guard = options.open(lock)?;
             guard.lock()?;
             let mut next = Saved::load(&self.dir)?;
+            let previous = next.default.clone();
             match operation {
                 "add" | "rename" => {
                     if let Some(old) = old {
@@ -199,6 +216,9 @@ impl Hosts {
                 "default_set" if host == "here" => next.default = None,
                 "default_set" if next.hosts.contains(host) => next.default = Some(host.into()),
                 _ => return Ok(Err("unknown_host")),
+            }
+            if operation == "default_set" || next.default != previous {
+                next.sync_runtime(&self.dir, true)?;
             }
             atomic(
                 &self.dir.join("hosts.json"),

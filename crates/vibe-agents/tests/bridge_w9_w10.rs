@@ -22,6 +22,59 @@ fn call(b: &mut Bridge, m: &str, p: Value) -> Value {
 const BOT: &str = "+++\nname='helper'\nagent='shell'\n+++\nCollect summaries.";
 const RULE: &str =
     "+++\nname='daily'\nagent='shell'\non=['webhook']\nenabled=true\n+++\nReview changes.";
+// SET-REMOTE-ACTIVE-RUNTIME-ENVIRONMENT
+#[test]
+fn active_runtime_migrates_once_and_tracks_host_settings() {
+    if std::env::var_os("VIBE_RUNTIME_TEST_CHILD").is_none() {
+        let host = tempfile::tempdir().unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "active_runtime_migrates_once_and_tracks_host_settings",
+            ])
+            .env("VIBE_SETTINGS", host.path())
+            .env("VIBE_RUNTIME_TEST_CHILD", "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let path =
+        std::path::PathBuf::from(std::env::var_os("VIBE_SETTINGS").unwrap()).join("settings.toml");
+    let selected = || {
+        let root: toml::Table = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        root["agents"]["remote"]["active_runtime_environment"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    std::fs::write(
+        tmp.path().join("hosts.json"),
+        r#"{"hosts":["build","dev"],"default":"build"}"#,
+    )
+    .unwrap();
+    let mut b = open(&tmp);
+    assert_eq!(selected(), "build");
+    call(&mut b, "remote.hosts.default_set", json!({"host":"dev"}));
+    assert_eq!(selected(), "dev");
+    drop(b);
+    std::fs::write(
+        &path,
+        "[agents.remote]\nactive_runtime_environment = 'build'\n",
+    )
+    .unwrap();
+    assert_eq!(
+        call(&mut open(&tmp), "remote.hosts.list", json!({}))["default"],
+        "build"
+    );
+    std::fs::write(&path, "").unwrap();
+    assert_eq!(
+        call(&mut open(&tmp), "remote.hosts.list", json!({}))["default"],
+        "here"
+    );
+}
+
 #[test]
 fn reopen_catalog_rules_waits_and_mail() {
     let tmp = tempfile::tempdir().unwrap();
