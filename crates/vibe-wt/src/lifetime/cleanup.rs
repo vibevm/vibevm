@@ -70,11 +70,46 @@ pub enum Refusal {
 }
 impl Policy {
     pub fn with_repository(mut self, repo: &str, env: &crate::WtEnv) -> Result<Self, Refusal> {
-        let settings =
-            crate::repo_settings::Settings::load(env).map_err(|_| Refusal::UnsupportedPolicy)?;
+        let path = Path::new(repo);
+        let root = if path.is_absolute() {
+            Some(path)
+        } else {
+            env.repo_root_hint.as_deref()
+        };
+        let settings = match root {
+            Some(root) => crate::repo_settings::Settings::for_checkout(env, root),
+            None => crate::repo_settings::Settings::load(env),
+        }
+        .map_err(|_| Refusal::UnsupportedPolicy)?;
         if let Some(value) = settings.repo("workspace_cleanup_policy") {
             let policy = if value.as_str() == Some("off") {
                 Override::Off {}
+            } else if let Some(table) = value
+                .as_table()
+                .filter(|t| t.contains_key("automation_runs"))
+            {
+                // Unlike the host section, a registered override replaces all seven rules.
+                let keys = [
+                    "merged",
+                    "unchanged",
+                    "inactive",
+                    "automation_runs",
+                    "orchestration_workers",
+                    "bot_workspaces",
+                    "keep_ignored_files",
+                ];
+                if table.len() != keys.len()
+                    || !keys.iter().all(|k| table.contains_key(*k))
+                    || !table["keep_ignored_files"].is_str()
+                    || ["unchanged", "inactive"]
+                        .iter()
+                        .any(|k| !table[*k].as_table().is_some_and(|t| t.len() == 2))
+                {
+                    return Err(Refusal::UnsupportedPolicy);
+                }
+                Override::Custom {
+                    rules: Self::from_settings(table, Default::default())?.global,
+                }
             } else if value.get("mode").is_some() {
                 value
                     .clone()
