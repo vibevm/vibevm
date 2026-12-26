@@ -78,6 +78,12 @@ description = "Deliver a high-uncertainty or multi-domain Spec Kit program via s
 include = ["SKILL.md"]
 
 [[skill]]
+name = "vsk-fix"
+path = "skills/vsk-fix"
+description = "Audit live product journeys and prepare evidence-backed Spec Kit remediation waves without changing product repositories."
+include = ["SKILL.md"]
+
+[[skill]]
 name = "vsk-do-group"
 path = "skills/vsk-do-group"
 description = "Coordinate a cross-repository wave for the local Spec Kit feature."
