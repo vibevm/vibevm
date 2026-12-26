@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Agent-install reporting + skill materialisation (PROP-015 §2.6, §2.7).
 //! The per-(agent, scope) outcome records the lifecycle returns, and the
 //! SKILL.md writer that renders the vendored template into a supporting
@@ -95,8 +96,7 @@ pub fn install_skill(
 
 /// Explicit builtin SKILL.md registration under a stated adoption policy
 /// (PROP-073 managed activation): `vibe mcp install` adopts identical
-/// unreceipted bytes, `vibe mcp install --force` also replaces stale
-/// unreceipted bytes an older vibe wrote, and `vibe mcp upgrade` adopts
+/// unreceipted bytes but never overwrites stale unowned content. Upgrade adopts
 /// identical bytes only. A refused stale target surfaces as
 /// [`vibe_agent_projection::pkgskill::PackageSkillError::Unowned`].
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-073#MANAGED-ACTIVATION")]
@@ -422,9 +422,9 @@ mod tests {
     }
 
     /// A SKILL.md an older (pre-receipt) vibe wrote with stale bytes is
-    /// refused by plain explicit install and replaced only under `--force`.
+    /// protected even when a legacy caller requests forced adoption.
     #[test]
-    fn stale_legacy_skill_needs_forced_adoption() {
+    fn stale_legacy_skill_refuses_forced_adoption() {
         use vibe_agent_projection::activation::BuiltinAdoption;
         let dir = tempfile::tempdir().unwrap();
         let skill = dir.path().join(".claude/skills/vibevm/SKILL.md");
@@ -433,7 +433,7 @@ mod tests {
         let refusal =
             install_skill(Agent::ClaudeCode, Scope::Project, Some(dir.path()), false).unwrap_err();
         assert!(
-            refusal.to_string().contains("vibe mcp install --force"),
+            refusal.to_string().contains("refusing to overwrite"),
             "{refusal}"
         );
         assert_eq!(fs::read_to_string(&skill).unwrap(), "stale content");
@@ -444,12 +444,9 @@ mod tests {
             BuiltinAdoption::forced("vibe mcp install"),
             false,
         )
-        .unwrap();
-        assert_eq!(forced.status, "adopted");
-        assert_eq!(fs::read_to_string(&skill).unwrap(), SKILL_TEMPLATE);
-        let again =
-            install_skill(Agent::ClaudeCode, Scope::Project, Some(dir.path()), false).unwrap();
-        assert_eq!(again.status, "unchanged");
+        .unwrap_err();
+        assert!(forced.to_string().contains("refusing to overwrite"));
+        assert_eq!(fs::read_to_string(&skill).unwrap(), "stale content");
     }
 
     #[test]

@@ -295,3 +295,5 @@ fn run_uninstall(ctx: &output::Context, args: SkillUninstallArgs, offline: bool)
 }
 
 mod activation;
+#[allow(dead_code)]
+pub(crate) mod archive;
