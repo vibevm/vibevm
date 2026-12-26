@@ -419,6 +419,8 @@ mod tests {
                 .join("\n")
         };
         let ru = lines(&state.hosts, UiLang::Ru);
+        assert!(ru.contains("отключён"));
+        assert!(lines(&state.hosts, UiLang::En).contains("disconnected"));
         assert!(
             ru.contains("Д Запускать") && ru.contains("З Забыть"),
             "{ru}"
@@ -436,6 +438,8 @@ mod tests {
         ] {
             let store = state.hosts.store.as_mut().unwrap();
             let a = store.begin("example.invalid").unwrap();
+            assert!(lines(&state.hosts, UiLang::En).contains("connecting"));
+            assert!(lines(&state.hosts, UiLang::Ru).contains("подключается"));
             let key = Key::parse(
                 "ssh-ed25519",
                 "AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",

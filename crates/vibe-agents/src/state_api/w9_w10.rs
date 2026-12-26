@@ -214,7 +214,7 @@ impl Hosts {
             return Err("unknown_host");
         }
         self.cancel();
-        self.catalog.begin(host).map_err(|_| "locked")
+        self.catalog.begin(host).map_err(|_| "blocked")
     }
     pub fn scan(host: &str) -> Checked<Key> {
         if !valid(host) {
@@ -225,7 +225,7 @@ impl Hosts {
             .output()
             .map_err(|_| "probe_failed")?;
         if !output.status.success() {
-            return Err("offline");
+            return Err("disconnected");
         }
         let data = std::str::from_utf8(&output.stdout).map_err(|_| "invalid_key")?;
         let mut keys = data.lines().filter(|l| !l.starts_with('#')).map(|l| {
@@ -236,7 +236,7 @@ impl Hosts {
             Key::parse("ssh-ed25519", fields.next().ok_or("invalid_key")?)
                 .map_err(|_| "invalid_key")
         });
-        let key = keys.next().ok_or("offline")??;
+        let key = keys.next().ok_or("disconnected")??;
         if keys.any(|v| v.as_ref() != Ok(&key)) {
             return Err("ambiguous_key");
         }
@@ -268,7 +268,7 @@ impl Hosts {
                 Ok(Some(fp))
             }
             Ok(None) => {
-                self.online(&a)?;
+                self.mark_available(&a)?;
                 Ok(None)
             }
             Err(e) => {
@@ -281,7 +281,7 @@ impl Hosts {
             }
         }
     }
-    fn online(&mut self, a: &Attempt) -> Checked<()> {
+    fn mark_available(&mut self, a: &Attempt) -> Checked<()> {
         // This probe reports SSH transport reachability only, not a remote runtime build.
         self.catalog
             .finish(a, "ssh-ed25519", "ssh-ed25519", false)
@@ -303,7 +303,7 @@ impl Hosts {
             .accept(&self.catalog, a, Person, key, &external(host)?, false)
             .map_err(|_| "key_refused")?;
         let (a, _) = self.pending.take().unwrap();
-        self.online(&a)
+        self.mark_available(&a)
     }
     pub fn forget(&mut self, host: &str) -> Checked<()> {
         self.reload()?;
@@ -321,9 +321,19 @@ impl Hosts {
     pub(crate) fn call(&mut self, m: &str, p: &Value) -> Checked<Value> {
         self.reload()?;
         let h = p["host"].as_str().unwrap_or("");
+        let ru = p["en"] == false;
         match m {
             "remote.hosts.list" => {
-                let hosts:Vec<_>=self.names().map(|name|json!({"host":name,"health":self.catalog.health(name).word(false),"unreachable":self.catalog.unreachable(name,false).map(|t|t.0)})).collect();
+                let hosts: Vec<_> = self
+                    .names()
+                    .map(|name| {
+                        json!({
+                            "host": name,
+                            "health": self.catalog.health(name).word(ru),
+                            "unreachable": self.catalog.unreachable(name, ru).map(|t| t.0)
+                        })
+                    })
+                    .collect();
                 return Ok(json!({"default":self.default_host(),"hosts":hosts}));
             }
             "remote.hosts.add" | "remote.hosts.remove" | "remote.hosts.default_set" => {
@@ -332,7 +342,7 @@ impl Hosts {
             "remote.hosts.test" => {
                 let a = self.begin(h)?;
                 let fp = self.finish(a, Self::scan(h))?;
-                return Ok(json!({"fingerprint":fp,"health":self.catalog.health(h).word(false)}));
+                return Ok(json!({"fingerprint":fp,"health":self.catalog.health(h).word(ru)}));
             }
             "remote.ssh.trust" => {
                 self.trust(h, p["fingerprint"].as_str().ok_or("missing_fingerprint")?)?
@@ -415,4 +425,25 @@ fn external(host: &str) -> Checked<String> {
         }
     }
     Ok(records)
+}
+
+#[test]
+fn hosts_json_health_tracks_confirmed_state() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut store = Hosts::open(tmp.path()).unwrap();
+    store.edit("add", "build").unwrap();
+    let check = |s: &mut Hosts, en: &str, ru: &str| {
+        for (english, word) in [(true, en), (false, ru)] {
+            let result = s.call("remote.hosts.list", &json!({"en":english})).unwrap();
+            assert_eq!(result["hosts"][0]["health"], word);
+        }
+    };
+    check(&mut store, "disconnected", "отключён");
+    let a = store.begin("build").unwrap();
+    check(&mut store, "connecting", "подключается");
+    store.mark_available(&a).unwrap();
+    check(&mut store, "available", "доступен");
+    let a = store.begin("build").unwrap();
+    assert!(store.catalog.finish(&a, "", "", true).is_err());
+    check(&mut store, "blocked", "заблокирован");
 }

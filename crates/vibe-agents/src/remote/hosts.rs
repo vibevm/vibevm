@@ -4,18 +4,18 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Health {
-    Online,
+    Available,
     Connecting,
-    Locked,
-    Offline,
+    Blocked,
+    Disconnected,
 }
 impl Health {
     pub fn word(self, ru: bool) -> &'static str {
         let pair = match self {
-            Self::Online => ["online", "доступен"],
+            Self::Available => ["available", "доступен"],
             Self::Connecting => ["connecting", "подключается"],
-            Self::Locked => ["locked", "заблокирован"],
-            Self::Offline => ["offline", "отключён"],
+            Self::Blocked => ["blocked", "заблокирован"],
+            Self::Disconnected => ["disconnected", "отключён"],
         };
         pair[ru as usize]
     }
@@ -47,8 +47,8 @@ impl Catalog {
     pub fn replace_provider(&mut self) -> Result<(), Refusal> {
         self.epoch = self.epoch.checked_add(1).ok_or(Refusal::Closed)?;
         for e in self.entries.values_mut() {
-            if e.health != Health::Locked {
-                e.health = Health::Offline;
+            if e.health != Health::Blocked {
+                e.health = Health::Disconnected;
             }
         }
         Ok(())
@@ -57,7 +57,7 @@ impl Catalog {
         if host.trim().is_empty() || host.chars().any(char::is_control) {
             return Err(Refusal::Invalid);
         }
-        if self.health(host) == Health::Locked {
+        if self.health(host) == Health::Blocked {
             return Err(Refusal::Locked);
         }
         self.generation = self.generation.checked_add(1).ok_or(Refusal::Closed)?;
@@ -79,21 +79,23 @@ impl Catalog {
         Ok(attempt)
     }
     pub fn health(&self, host: &str) -> Health {
-        self.entries.get(host).map_or(Health::Offline, |e| e.health)
+        self.entries
+            .get(host)
+            .map_or(Health::Disconnected, |e| e.health)
     }
     pub fn check(&self, a: &Attempt) -> Result<(), Refusal> {
         if a.epoch != self.epoch || self.entries.get(&a.host).is_none_or(|e| e.attempt != *a) {
             return Err(Refusal::Superseded);
         }
         match self.health(&a.host) {
-            Health::Locked => Err(Refusal::Locked),
-            Health::Offline => Err(Refusal::Offline),
+            Health::Blocked => Err(Refusal::Locked),
+            Health::Disconnected => Err(Refusal::Offline),
             _ => Ok(()),
         }
     }
     pub fn ready(&self, a: &Attempt) -> Result<(), Refusal> {
         self.check(a)?;
-        if self.health(&a.host) != Health::Online {
+        if self.health(&a.host) != Health::Available {
             return Err(Refusal::Offline);
         }
         Ok(())
@@ -111,14 +113,14 @@ impl Catalog {
             return Err(Refusal::Superseded);
         }
         if locked {
-            e.health = Health::Locked;
+            e.health = Health::Blocked;
             return Err(Refusal::Locked);
         }
         if client.is_empty() || client != server {
-            e.health = Health::Offline;
+            e.health = Health::Disconnected;
             return Err(Refusal::BuildMismatch);
         }
-        e.health = Health::Online;
+        e.health = Health::Available;
         e.since = None;
         e.build = Some(server.into());
         Ok(())
@@ -129,12 +131,12 @@ impl Catalog {
             return Err(Refusal::Invalid);
         }
         let e = self.entries.get_mut(&a.host).unwrap();
-        e.health = Health::Offline;
+        e.health = Health::Disconnected;
         e.since.get_or_insert(minute_of_day);
         Ok(())
     }
     pub fn disconnect(&mut self, host: &str) -> Result<(), Refusal> {
-        if self.health(host) == Health::Locked {
+        if self.health(host) == Health::Blocked {
             return Err(Refusal::Locked);
         }
         self.entries.remove(host);
@@ -236,10 +238,10 @@ pub fn bootstrap(
 #[test]
 fn canonical_health_words() {
     for (status, en, ru) in [
-        (Health::Online, "online", "доступен"),
+        (Health::Available, "available", "доступен"),
         (Health::Connecting, "connecting", "подключается"),
-        (Health::Locked, "locked", "заблокирован"),
-        (Health::Offline, "offline", "отключён"),
+        (Health::Blocked, "blocked", "заблокирован"),
+        (Health::Disconnected, "disconnected", "отключён"),
     ] {
         assert_eq!(status.word(false), en);
         assert_eq!(status.word(true), ru);

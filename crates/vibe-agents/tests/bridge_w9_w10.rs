@@ -51,7 +51,9 @@ fn reopen_catalog_rules_waits_and_mail() {
     let mut b = open(&tmp);
     let h = call(&mut b, "remote.hosts.list", json!({}));
     assert_eq!(h["default"], "build");
-    assert_eq!(h["hosts"][0]["health"], "offline");
+    assert_eq!(h["hosts"][0]["health"], "disconnected");
+    let ru = call(&mut b, "remote.hosts.list", json!({"en":false}));
+    assert_eq!(ru["hosts"][0]["health"], "отключён");
     assert_eq!(
         call(&mut b, "automations.list", json!({}))["rules"][0]["trusted"],
         true
