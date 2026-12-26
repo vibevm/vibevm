@@ -17,6 +17,7 @@ mod dormant;
 mod methods;
 mod signals;
 mod transfers;
+mod w5;
 mod work;
 mod worker_host;
 use super::lifecycle::{Awake, Mode, Power};
@@ -42,6 +43,7 @@ pub struct Bridge {
     structured_transport: Option<delivery::StructuredTransport>,
     consent: super::osc52::Settings,
     rpc: Dispatcher,
+    w5: Option<w5::State>,
     work: Option<WorkApi>,
     identities: BTreeMap<String, tempfile::NamedTempFile>,
     snapshots: BTreeMap<String, tempfile::NamedTempFile>,
@@ -65,6 +67,7 @@ impl Bridge {
         service.open()?;
         b.service = Some(service);
         b.configure_transfer_store(dir)?;
+        b.w5 = Some(w5::State::open(dir)?);
         Ok(b)
     }
     pub fn set_structured_transport(
@@ -159,6 +162,7 @@ impl Bridge {
             structured_transport: None,
             consent: Default::default(),
             rpc,
+            w5: None,
             work: None,
             identities: BTreeMap::new(),
             snapshots: BTreeMap::new(),
@@ -285,6 +289,9 @@ impl Bridge {
         )?;
         if caller != Caller::Owner && self.rpc.scope(&r.method) != Some(Scope::Workspace) {
             return Err("forbidden");
+        }
+        if crate::state_api::w5::METHODS.contains(&r.method.as_str()) {
+            return self.w5_call(r);
         }
         if work::handles(&r.method) {
             return self.work_request(r, caller);

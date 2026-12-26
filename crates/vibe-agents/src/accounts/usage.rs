@@ -18,6 +18,7 @@ impl Window {
     }
 }
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Totals {
     pub input: u64,
     pub output: u64,
@@ -25,7 +26,7 @@ pub struct Totals {
     pub turns: u64,
 }
 impl Totals {
-    fn add(&mut self, v: Self) {
+    pub(crate) fn add(&mut self, v: Self) {
         self.input = self.input.saturating_add(v.input);
         self.output = self.output.saturating_add(v.output);
         self.cost_micros = self.cost_micros.saturating_add(v.cost_micros);

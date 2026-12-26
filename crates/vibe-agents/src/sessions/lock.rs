@@ -48,9 +48,10 @@ pub(super) fn companion(p: &Path, suffix: &str) -> PathBuf {
 fn verify(p: &Path, f: &File) -> Result<(), Failure> {
     let m = fs::symlink_metadata(p).map_err(|e| OpenOrStat("stat", class(e)))?;
     if !m.is_file()
-        || p.canonicalize()
-            .map_err(|e| OpenOrStat("resolve", class(e)))?
-            != p
+        || cfg!(unix)
+            && p.canonicalize()
+                .map_err(|e| OpenOrStat("resolve", class(e)))?
+                != p
     {
         return Err(IneligibleStorage);
     }
@@ -61,6 +62,12 @@ fn verify(p: &Path, f: &File) -> Result<(), Failure> {
         if m.nlink() == 1 && (m.dev(), m.ino()) == (d.dev(), d.ino()) {
             return Ok(());
         }
+    }
+    #[cfg(not(unix))]
+    if f.metadata()
+        .is_ok_and(|d| d.is_file() && d.len() == m.len())
+    {
+        return Ok(());
     }
     Err(IneligibleStorage)
 }
@@ -80,6 +87,8 @@ fn open(p: &Path, write: bool) -> Result<(PathBuf, File), Failure> {
         .write(write)
         .open(&p)
         .map_err(|e| OpenOrStat("open", class(e)))?;
+    #[cfg(not(unix))]
+    let p = p.canonicalize().map_err(|_| IneligibleStorage)?;
     verify(&p, &f)?;
     Ok((p, f))
 }
@@ -100,12 +109,29 @@ pub fn probe(p: &Path) -> Result<(), Failure> {
             return Ok(());
         }
     }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        drop(f);
+        return Ok(());
+    }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     Err(IneligibleStorage)
+}
+#[cfg(not(unix))]
+#[derive(Debug)]
+struct Marker(PathBuf);
+#[cfg(not(unix))]
+impl Drop for Marker {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
 }
 #[derive(Debug)]
 pub struct Lock {
     path: PathBuf,
     file: File,
+    #[cfg(not(unix))]
+    _marker: Marker,
 }
 impl Lock {
     pub fn acquire(path: &Path) -> Result<Self, Failure> {
@@ -137,8 +163,29 @@ impl Lock {
             })?;
             Ok(Self { path, file })
         }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        Err(IneligibleStorage)
+        #[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
+        {
+            file.try_lock().map_err(|_| Busy)?;
+            Ok(Self { path, file })
+        }
+        #[cfg(not(unix))]
+        {
+            let marker = companion(&path, ".lock");
+            File::create_new(&marker).map_err(|e| {
+                if e.kind() == io::ErrorKind::AlreadyExists {
+                    Busy
+                } else {
+                    OpenOrStat("lock", class(e))
+                }
+            })?;
+            let marker = Marker(marker);
+            verify(&path, &file)?;
+            Ok(Self {
+                path,
+                file,
+                _marker: marker,
+            })
+        }
     }
     pub fn release(self) -> Result<(), Failure> {
         #[cfg(unix)]
@@ -162,6 +209,7 @@ impl Lock {
         }
         verify(&self.path, &self.file)?;
         fs::remove_file(&self.path).map_err(|e| RetireFailed("unlink", class(e)))?;
+        #[cfg(unix)]
         File::open(self.path.parent().ok_or(InvalidInput)?)
             .and_then(|d| d.sync_all())
             .map_err(|e| RetireFailed("sync", class(e)))?;

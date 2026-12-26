@@ -273,6 +273,7 @@ pub fn native(path: &Path, now: i64, full: bool) -> Result<Vec<Entry>> {
     db.busy_timeout(std::time::Duration::from_millis(250))?;
     let mut st=db.prepare("SELECT id,CAST(record AS BLOB),started,last FROM sessions JOIN activity ON session=id WHERE last>=? ORDER BY last DESC")?;
     let mut rows = st.query([now.saturating_sub(30 * DAY)])?;
+    let has_metrics = db.table_exists(None, "metrics")?;
     let mut result = Vec::new();
     while let Some(row) = rows.next()? {
         let raw: Vec<u8> = row.get(1)?;
@@ -295,6 +296,18 @@ pub fn native(path: &Path, now: i64, full: bool) -> Result<Vec<Entry>> {
             duration_minutes: last.saturating_sub(started) / 60000,
             ..Default::default()
         };
+        if has_metrics {
+            let mut stats = Metrics::default();
+            let mut q = db.prepare("SELECT body FROM metrics WHERE session=? ORDER BY seq")?;
+            for raw in q.query_map([&e.id], |r| r.get::<_, Vec<u8>>(0))? {
+                let m: Metrics = serde_json::from_slice(&raw?).map_err(|_| Error::Unreadable)?;
+                stats.add(&m);
+            }
+            e.cents = (stats.usage.cost_micros / 10000) as i64;
+            if stats.added != 0 || stats.removed != 0 {
+                e.diff = format!("+{} −{}", stats.added, stats.removed);
+            }
+        }
         if full {
             let page = journal::replay(&db, &e.id, 0, usize::MAX)?;
             for event in page.events {
@@ -304,7 +317,9 @@ pub fn native(path: &Path, now: i64, full: bool) -> Result<Vec<Entry>> {
                         e.prompt = text.clone();
                         e.turns += 1
                     }
-                    journal::Event::Output(_) => e.summary = text.clone(),
+                    journal::Event::Output(_) | journal::Event::Compact(_) => {
+                        e.summary = text.clone()
+                    }
                     _ => {}
                 }
                 if !text.is_empty() {
@@ -320,4 +335,57 @@ pub fn native(path: &Path, now: i64, full: bool) -> Result<Vec<Entry>> {
         result.push(e)
     }
     Ok(result)
+}
+
+use crate::accounts::usage::{Ledger, Totals};
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct Metrics {
+    pub usage: Totals,
+    pub added: u64,
+    pub removed: u64,
+    pub account: String,
+    pub provider: String,
+}
+impl Metrics {
+    fn add(&mut self, other: &Self) {
+        self.usage.add(other.usage);
+        self.added = self.added.saturating_add(other.added);
+        self.removed = self.removed.saturating_add(other.removed);
+    }
+}
+impl journal::Journal {
+    pub(crate) fn totals(&self, now: i64) -> Result<(Metrics, Metrics, Ledger)> {
+        let db = self.db.lock().map_err(|_| Error::Unavailable)?;
+        let mut st = db.prepare("SELECT at_ms,body FROM metrics WHERE at_ms BETWEEN ? AND ?")?;
+        let mut rows = st.query([now - 30 * DAY, now])?;
+        let (mut month, mut week, mut ledger) =
+            (Metrics::default(), Metrics::default(), Ledger::default());
+        while let Some(row) = rows.next()? {
+            let at: i64 = row.get(0)?;
+            let m: Metrics = serde_json::from_slice(&row.get::<_, Vec<u8>>(1)?)
+                .map_err(|_| Error::Unreadable)?;
+            ledger.record(&m.provider, &m.account, at as u64, m.usage, []);
+            month.add(&m);
+            if at >= now - 7 * DAY {
+                week.add(&m)
+            }
+        }
+        Ok((month, week, ledger))
+    }
+}
+
+/// Attribute week totals to event time, not the creation date of a long-running session.
+pub fn weekly_spend(path: &Path, now: i64) -> Result<i64> {
+    let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    db.busy_timeout(std::time::Duration::from_millis(250))?;
+    let mut st = db.prepare("SELECT body FROM metrics WHERE at_ms BETWEEN ? AND ?")?;
+    let mut total = 0u64;
+    for raw in st.query_map([now.saturating_sub(7 * DAY), now], |r| {
+        r.get::<_, Vec<u8>>(0)
+    })? {
+        let m: Metrics = serde_json::from_slice(&raw?).map_err(|_| Error::Unreadable)?;
+        total = total.saturating_add(m.usage.cost_micros);
+    }
+    Ok((total / 10000) as i64)
 }

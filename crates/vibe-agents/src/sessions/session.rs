@@ -101,6 +101,16 @@ fn record(tx: &Connection, id: &str) -> Result<(Session, i64, Option<String>)> {
     ))
 }
 impl Journal {
+    // Only the profile writer holding the exclusive sidecar may recover its leases.
+    pub(crate) fn recover_writer(&self, caller: &str) -> Result<()> {
+        self.write(|tx| {
+            tx.execute(
+                "UPDATE sessions SET writer=NULL,fence=fence+1 WHERE writer=?",
+                [caller],
+            )?;
+            Ok(())
+        })
+    }
     pub fn create(
         &self,
         s: &Session,
@@ -194,12 +204,25 @@ impl Journal {
         withdrawn: &AtomicBool,
         allow: impl FnOnce(&str) -> bool,
     ) -> Result<Receipt> {
+        self.apply_measured(c, withdrawn, allow, None)
+    }
+    pub(crate) fn apply_measured(
+        &self,
+        c: Command<'_>,
+        withdrawn: &AtomicBool,
+        allow: impl FnOnce(&str) -> bool,
+        metrics: Option<super::history::Metrics>,
+    ) -> Result<Receipt> {
         if c.op.trim().is_empty() || !(1..=253402300799999).contains(&c.timestamp_ms) {
             return Err(Error::Invalid);
         }
         let l = c.lease;
         let id = &l.id;
-        let hash = Sha256::digest(encode(&(&l.caller, c.timestamp_ms, &c.event))?).to_vec();
+        let payload = match &metrics {
+            Some(m) => encode(&(&l.caller, c.timestamp_ms, &c.event, m))?,
+            None => encode(&(&l.caller, c.timestamp_ms, &c.event))?,
+        };
+        let hash = Sha256::digest(payload).to_vec();
         self.write(|tx| {
             let (mut session, fence, owner) = record(tx, id)?;
             let saved = tx
@@ -273,6 +296,12 @@ impl Journal {
             if matches!(result, Decision::Accepted(_)) {
                 let raw = encode(&event)?;
                 tx.execute("INSERT INTO events VALUES(?,?,?)", params![id, seq, raw])?;
+                if let Some(m) = metrics {
+                    tx.execute(
+                        "INSERT INTO metrics VALUES(?,?,?,?)",
+                        params![id, seq, c.timestamp_ms, encode(&m)?],
+                    )?;
+                }
                 if matches!(event, Event::Send { .. } | Event::Answer { .. }) {
                     tx.execute("INSERT INTO queue VALUES(?,?,?)", params![id, seq, raw])?;
                 }

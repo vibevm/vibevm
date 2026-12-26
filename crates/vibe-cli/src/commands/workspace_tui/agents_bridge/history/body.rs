@@ -238,10 +238,7 @@ impl Paint<'_> {
         )
         .inner;
         if let Some(top) = v.journal {
-            let lines = wrap(
-                &format!("{}\n{}\n{}", e.prompt, e.text, e.summary),
-                a.width.into(),
-            );
+            let lines = wrap(&v.transcript, a.width.into());
             for (y, line) in lines
                 .iter()
                 .skip(top.min(lines.len().saturating_sub(a.height.into())))

@@ -1,7 +1,7 @@
 #![deny(unsafe_code)]
 use super::usage::Window;
 use std::collections::{BTreeMap, BTreeSet};
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Account {
     pub id: String,
     pub label: String,
@@ -77,6 +77,7 @@ impl Card {
     }
 }
 /// One registry per host, runtime and shared provider pool. All times are milliseconds.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Registry {
     pub automatic: bool,
     provider: String,
@@ -109,6 +110,17 @@ impl Registry {
             tried: BTreeSet::new(),
             chain_until: 0,
         })
+    }
+    pub(crate) fn valid(&self, provider: &str) -> bool {
+        self.provider == provider && self.accounts.iter().any(|a| a.id == self.active)
+    }
+    pub(crate) fn register(&mut self, account: Account) -> bool {
+        if self.accounts.iter().any(|a| a.id == account.id) {
+            return false;
+        }
+        self.accounts.push(account);
+        self.revision += 1;
+        true
     }
     pub fn active(&self) -> &Account {
         self.accounts.iter().find(|a| a.id == self.active).unwrap()

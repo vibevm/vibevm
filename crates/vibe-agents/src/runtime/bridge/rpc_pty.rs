@@ -308,6 +308,15 @@ impl Bridge {
                     return Err("invalid_argument");
                 }
             }
+            if provider == "claude"
+                && let Some(state) = &self.w5
+                && let Some(path) = state.claude_home()?
+            {
+                env.insert(
+                    "CLAUDE_CONFIG_DIR".into(),
+                    path.to_str().ok_or("invalid_home")?.into(),
+                );
+            }
             if p["consented"] == true {
                 let ep = self
                     .service

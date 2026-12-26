@@ -27,4 +27,5 @@ pub mod events;
 pub mod rpc;
 pub mod topology;
 pub mod transport;
+pub(crate) mod w5;
 pub mod writer;

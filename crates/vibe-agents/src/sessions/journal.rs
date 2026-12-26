@@ -80,6 +80,8 @@ CREATE TABLE IF NOT EXISTS events(session TEXT REFERENCES sessions(id),seq INTEG
 CREATE TABLE IF NOT EXISTS activity(session TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,started INTEGER,last INTEGER);
 CREATE TRIGGER IF NOT EXISTS start_session AFTER INSERT ON sessions BEGIN INSERT INTO activity VALUES(new.id,unixepoch()*1000,unixepoch()*1000); END;
 CREATE TRIGGER IF NOT EXISTS update_session AFTER INSERT ON events BEGIN UPDATE activity SET last=unixepoch()*1000 WHERE session=new.session; END;
+CREATE TABLE IF NOT EXISTS metrics(session TEXT,seq INTEGER,at_ms INTEGER,body BLOB,PRIMARY KEY(session,seq),FOREIGN KEY(session,seq) REFERENCES events(session,seq));
+CREATE INDEX IF NOT EXISTS metric_time ON metrics(at_ms);
 CREATE TABLE IF NOT EXISTS receipts(session TEXT REFERENCES sessions(id),op TEXT,hash BLOB,result BLOB,PRIMARY KEY(session,op));
 CREATE TABLE IF NOT EXISTS outlines(session TEXT PRIMARY KEY REFERENCES sessions(id),version INTEGER,body BLOB);
 CREATE TABLE IF NOT EXISTS queue(session TEXT REFERENCES sessions(id),seq INTEGER,body BLOB,PRIMARY KEY(session,seq));
@@ -293,7 +295,7 @@ impl Event {
         }
     }
 }
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
 pub struct Page {
     pub events: Vec<Event>,
     pub boundary: i64,

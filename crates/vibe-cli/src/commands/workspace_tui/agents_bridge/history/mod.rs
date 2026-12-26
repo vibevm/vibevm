@@ -5,6 +5,7 @@ use vibe_agents::{
     TurnOutcome,
     sessions::history::{Entry, Index},
 };
+mod actions;
 mod body;
 #[cfg(test)]
 mod frames;
@@ -21,6 +22,9 @@ pub(super) struct ViewState {
     enabled: bool,
     notice: String,
     journal: Option<usize>,
+    transcript: String,
+    turn: String,
+    choosing: bool,
     now: i64,
     weekly: i64,
     index: Option<Index>,
@@ -44,13 +48,17 @@ impl ViewState {
                 }
             }
         }
-        let source = path.join("sessions.sqlite");
+        let source = path.join("sessions.db");
         let mut rows = if source.is_file() {
             vibe_agents::sessions::history::native(&source, self.now, self.enabled)
                 .unwrap_or_default()
         } else {
             Vec::new()
         };
+        self.weekly = rows
+            .iter()
+            .filter(|e| e.started_ms >= self.now - 7 * 86_400_000)
+            .fold(0_i64, |sum, e| sum.saturating_add(e.cents));
         for row in &s.rows {
             if !row.owner.local
                 || row.quarantine.is_some()
@@ -99,6 +107,8 @@ impl ViewState {
                             && old.text == e.text
                             && old.summary == e.summary
                             && old.prompt == e.prompt
+                            && old.cents == e.cents
+                            && old.diff == e.diff
                             && old.status == e.status
                     }) {
                         index.put(e.clone())?
@@ -114,6 +124,11 @@ impl ViewState {
                 Err(_) => self.notice = "History index unavailable".into(),
             }
         }
+        if source.is_file()
+            && let Ok(cents) = vibe_agents::sessions::history::weekly_spend(&source, self.now)
+        {
+            self.weekly = cents;
+        }
         rows.sort_by_key(|e| std::cmp::Reverse(e.started_ms));
         let previous = self.hits().get(self.cursor).map(|e| e.id.clone());
         self.rows = rows;
@@ -127,8 +142,10 @@ impl ViewState {
 pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEvent>> {
     let r = &mut app.roster;
     let v = &mut r.history;
-    let l = app.lang;
     v.notice.clear();
+    if v.choosing {
+        return Some(actions::choose(app, k.code));
+    }
     if v.ask {
         match k.code {
             K::Enter => {
@@ -179,46 +196,7 @@ pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEv
         }
         K::Enter
         | K::Char('о' | 'О' | 'r' | 'R' | 'п' | 'П' | 'p' | 'P' | 'ж' | 'Ж' | 'j' | 'J') => {
-            let Some(e) = v.hits().get(v.cursor).copied().cloned() else {
-                return Some(Control::Changed);
-            };
-            match k.code {
-                K::Char('ж' | 'Ж' | 'j' | 'J') => v.journal = Some(0),
-                K::Char('п' | 'П' | 'p' | 'P') => {
-                    r.tab = Tab::Other;
-                    r.pult
-                        .stage
-                        .compose(Some((e.title, format!("{}\n{}", e.summary, e.diff))));
-                }
-                _ => {
-                    let Some(row) = r.snapshot.rows.iter().find(|row| {
-                        row.owner.id.0 == e.title
-                            && row
-                                .owner
-                                .session_id
-                                .as_ref()
-                                .map_or(&row.owner.id.0, |s| &s.0)
-                                == &e.id
-                            && row.owner.local
-                            && !row.ended
-                            && row.quarantine.is_none()
-                    }) else {
-                        v.notice = l
-                            .tr(
-                                "No attached writer for this session",
-                                "Нет подключённого агента для этой сессии",
-                            )
-                            .into();
-                        return Some(Control::Changed);
-                    };
-                    let agent = row.owner.id.clone();
-                    let result = app.focus_agent(agent, k.code == K::Enter);
-                    if k.code != K::Enter && app.roster.tab != Tab::History {
-                        app.roster.pult.stage.compose(Some((e.title, e.summary)));
-                    }
-                    return Some(result);
-                }
-            }
+            return Some(actions::run(app, k.code, None));
         }
         _ => return None,
     }

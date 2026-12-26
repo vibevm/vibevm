@@ -48,7 +48,10 @@ pub(super) fn register(rpc: &mut Dispatcher) -> io::Result<()> {
         "pty.send",
         "pty.terminate",
         "pairing.admin",
-    ] {
+    ]
+    .into_iter()
+    .chain(crate::state_api::w5::METHODS.iter().copied())
+    {
         let scope = match name {
             "pairing.admin" => Scope::PairingAdmin,
             "pty.send"
