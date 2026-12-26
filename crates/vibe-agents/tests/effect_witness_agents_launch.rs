@@ -168,11 +168,14 @@ fn consent() {
     });
 }
 fn codex(p: &Path, s: &str) -> LaunchPlan {
+    codex_at(p, s, Path::new("codex"))
+}
+fn codex_at(p: &Path, s: &str, exe: &Path) -> LaunchPlan {
     write(p, s);
     let check = Check {
         agent: Codex,
         status: Verdict::Ready,
-        executable: Some("codex".into()),
+        executable: Some(exe.into()),
         version: None,
         minimum_version: None,
         model_flag: true,
@@ -183,13 +186,29 @@ fn codex(p: &Path, s: &str) -> LaunchPlan {
 // effect-witness: SET-AGENTS-CLI-UPDATE-MODE
 fn updates() {
     isolated("updates", |p| {
-        for (mode, on) in [("auto", true), ("off", false)] {
-            assert!(
-                codex(p, &format!("cli_update_mode='{mode}'"))
-                    .spec
-                    .args
-                    .contains(&format!("check_for_update_on_startup={on}"))
-            );
+        let dir = std::env::current_dir().unwrap();
+        let managed = dir
+            .join("managed/bin")
+            .join(format!("codex{}", std::env::consts::EXE_SUFFIX));
+        std::fs::create_dir_all(managed.parent().unwrap()).unwrap();
+        std::fs::write(&managed, []).unwrap();
+        let user = dir.join("codex");
+        std::fs::write(&user, []).unwrap();
+        for mode in ["auto", "remind", "off"] {
+            for path in [&managed, &user] {
+                let on = mode == "auto" && path == &managed;
+                let plan = codex_at(p, &format!("cli_update_mode=\"{mode}\""), path);
+                assert!(
+                    plan.spec
+                        .args
+                        .contains(&format!("check_for_update_on_startup={on}"))
+                );
+                assert_eq!(
+                    plan.notices
+                        .contains(&"Check for CLI updates between sessions"),
+                    !on && mode != "off"
+                );
+            }
         }
     });
 }

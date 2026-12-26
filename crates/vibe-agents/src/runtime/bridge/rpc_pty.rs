@@ -334,21 +334,30 @@ impl Bridge {
                     );
                 }
             }
+            use crate::catalog::settings;
+            let prefs = settings::for_workspace(cwd);
+            let mut configured =
+                settings::environment(agent, &prefs).map_err(|_| "invalid_argument")?;
             if let Some(values) = p.get("env") {
                 env = serde_json::from_value::<BTreeMap<String, String>>(values.clone())
                     .map_err(|_| "invalid_argument")?;
-                if env.keys().any(|k| {
-                    !matches!(
-                        k.as_str(),
-                        "DISABLE_AUTOUPDATER"
-                            | "OPENCODE_DISABLE_AUTOUPDATE"
-                            | "AGY_CLI_DISABLE_AUTO_UPDATE"
-                            | "PI_SKIP_VERSION_CHECK"
-                    )
+                if env.iter().any(|(k, v)| {
+                    configured.get(k) != Some(v)
+                        && !(provider == "codex" && k == "CODEX_APP_SERVER_SOCKET")
+                        && !matches!(
+                            k.as_str(),
+                            "DISABLE_AUTOUPDATER"
+                                | "OPENCODE_DISABLE_AUTOUPDATE"
+                                | "AGY_CLI_DISABLE_AUTO_UPDATE"
+                                | "PI_SKIP_VERSION_CHECK"
+                        )
                 }) {
                     return Err("invalid_argument");
                 }
             }
+            env.remove("CODEX_APP_SERVER_SOCKET");
+            env.append(&mut configured);
+            settings::isolate(agent, &prefs, &mut env);
             if provider == "claude"
                 && let Some(state) = &self.w5
                 && let Some(path) = state.claude_home()?
@@ -358,7 +367,7 @@ impl Bridge {
                     path.to_str().ok_or("invalid_home")?.into(),
                 );
             }
-            if p["consented"] == true {
+            if settings::hooks(&prefs, agent) && p["consented"] == true {
                 let ep = self
                     .service
                     .as_ref()
@@ -551,3 +560,32 @@ pub(super) fn exited(n: usize, en: bool) -> String {
 }
 mod path;
 use path::shell_path;
+
+pub(super) fn executable(name: &str, cwd: &Path) -> io::Result<std::path::PathBuf> {
+    use crate::{Tier1Agent, catalog::preflight::Search, launch_seam::LocalProcessExecutor};
+    if let Some(agent) = Tier1Agent::from_app(name)
+        && agent.slug() == name
+    {
+        let search = Search::local();
+        if search.disabled.contains(&agent) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let check = search.check(&LocalProcessExecutor, cwd, agent);
+        if !check.launchable() {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        return check
+            .executable
+            .ok_or_else(|| io::ErrorKind::NotFound.into());
+    }
+    let file = if cfg!(windows) && !name.to_ascii_lowercase().ends_with(".exe") {
+        format!("{name}.exe")
+    } else {
+        name.to_owned()
+    };
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .filter(|p| p.is_absolute())
+        .map(|p| p.join(&file))
+        .find(|p| p.is_file())
+        .ok_or_else(|| io::ErrorKind::NotFound.into())
+}

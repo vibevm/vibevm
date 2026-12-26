@@ -509,7 +509,7 @@ fn launch_planned_agent(
     provider: &str,
     cwd: &Path,
     token: &str,
-    args: Vec<String>,
+    mut args: Vec<String>,
     context: PaneContext,
     mut env: BTreeMap<String, String>,
     exit: signals::Exit,
@@ -520,16 +520,18 @@ fn launch_planned_agent(
     } else {
         provider
     };
-    let file = if cfg!(windows) && !name.to_ascii_lowercase().ends_with(".exe") {
-        format!("{name}.exe")
-    } else {
-        name.to_owned()
-    };
-    let exe = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-        .filter(|p| p.is_absolute())
-        .map(|p| p.join(&file))
-        .find(|p| p.is_file())
-        .ok_or(io::ErrorKind::NotFound)?;
+    let exe = rpc_pty::executable(name, cwd)?;
+    if let Some(agent) = crate::Tier1Agent::from_app(provider)
+        && agent.slug() == provider
+    {
+        crate::catalog::settings::update_policy(
+            agent,
+            &crate::catalog::settings::for_workspace(cwd),
+            &exe,
+            &mut args,
+            &mut env,
+        );
+    }
     let keys = [
         "PATH",
         "HOME",

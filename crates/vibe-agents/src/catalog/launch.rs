@@ -327,13 +327,24 @@ pub fn plan(
     r: &Request,
     consented: Option<&Endpoint>,
 ) -> Result<LaunchPlan, &'static str> {
-    let settings = super::settings::global();
+    let settings = super::settings::for_workspace(&cwd);
     let r = &r.with_settings(check.agent, &settings)?;
-    let consented = consented.filter(|_| {
-        settings["status_hooks"] != false
-            && settings["hook_consent"][check.agent.slug()] != "declined"
-    });
+    let hooks = super::settings::hooks(&settings, check.agent);
+    let consented = if hooks { consented } else { None };
     let mut launch = plan_with_catalog(check, &Catalog::new(check, r.policy), cwd, r, consented)?;
+    let spec = &mut launch.spec;
+    super::settings::isolate(check.agent, &settings, &mut spec.env);
+    if super::settings::update_policy(
+        check.agent,
+        &settings,
+        std::path::Path::new(&spec.program),
+        &mut spec.args,
+        &mut spec.env,
+    ) {
+        launch
+            .notices
+            .push("Check for CLI updates between sessions");
+    }
     if check.agent == Codex
         && settings["codex_terminal_server_isolation"] == false
         && settings["codex_shared_server_warning"] != false
