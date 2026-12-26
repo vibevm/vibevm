@@ -196,7 +196,7 @@ impl Engine {
             db: Mutex::new(db),
             read_only,
             recovered_ms,
-            policy: Policy::default(),
+            policy: Policy::from_settings(&crate::catalog::settings::global()["orchestration"]),
             host: Box::new(Offline),
         };
         if !read_only {

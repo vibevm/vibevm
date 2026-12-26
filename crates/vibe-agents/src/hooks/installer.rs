@@ -106,6 +106,7 @@ pub struct ConsentPlan {
     revision: u64,
 }
 pub fn plan_install(home: &Path, state: &Path, detected: &[Tier1Agent]) -> ConsentPlan {
+    let preferences = crate::catalog::settings::global();
     let targets = Tier1Agent::ALL
         .into_iter()
         .map(|provider| {
@@ -127,7 +128,9 @@ pub fn plan_install(home: &Path, state: &Path, detected: &[Tier1Agent]) -> Conse
                 provider,
                 path,
                 entries,
-                selected: detected,
+                selected: detected
+                    && preferences["hook_prompt_policy"] != "never"
+                    && preferences["hook_consent"][provider.slug()] != "declined",
                 detected,
             }
         })

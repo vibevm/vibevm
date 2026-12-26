@@ -1,7 +1,7 @@
 #![deny(unsafe_code)]
 use super::rpc::Code;
 use crate::accounts::{
-    claude_home::{Homes, Reset, reset},
+    claude_home::{Homes, Reset},
     rotation::{Account, Cut, Registry},
 };
 use serde::{Deserialize, Serialize};
@@ -63,9 +63,13 @@ impl Accounts {
         if !path.symlink_metadata()?.is_file() {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        let (version, data): (u8, Self) = serde_json::from_slice(&std::fs::read(path)?)?;
+        let (version, mut data): (u8, Self) = serde_json::from_slice(&std::fs::read(path)?)?;
         if version != 1 || !data.pools.iter().all(|(k, r)| r.valid(k)) {
             return Err(io::ErrorKind::InvalidData.into());
+        }
+        let settings = crate::catalog::settings::global();
+        for reg in data.pools.values_mut() {
+            reg.configure(&settings["accounts"], 0);
         }
         Ok(data)
     }
@@ -110,12 +114,10 @@ impl Accounts {
                 .and_then(|n| u32::try_from(n).ok())
                 .ok_or("invalid_argument")?;
             return Ok(
-                match reset(
-                    true,
-                    p["kinds"].as_u64().unwrap_or(1) as usize,
+                match crate::accounts::settings::reset_decision(
+                    &crate::catalog::settings::global()["accounts"],
+                    p,
                     n,
-                    p["skip_claude_reset_confirm"] == true,
-                    p["confirmed"] == true,
                     ru,
                 ) {
                     Reset::Denied => json!({"decision":"denied"}),

@@ -10,6 +10,7 @@ mod probe;
 #[cfg(all(test, unix))]
 mod probe_tests;
 pub mod rename;
+pub(crate) mod settings;
 pub mod source;
 #[cfg(test)]
 mod tests;

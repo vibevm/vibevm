@@ -213,6 +213,11 @@ impl WorkApi {
             }
             "trust.entries" => Ok(json!(self.trust.entries())),
             "trust.plan" | "trust.apply" | "trust.undo" => {
+                if r.method != "trust.undo"
+                    && crate::catalog::settings::global()["workspace_trust"] == "untrusted"
+                {
+                    return Err("workspace_untrusted");
+                }
                 if p.get("yes").is_some() {
                     return Err("invalid_argument");
                 }

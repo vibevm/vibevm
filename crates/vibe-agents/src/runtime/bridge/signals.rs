@@ -23,6 +23,16 @@ impl Signals {
     }
 }
 impl Bridge {
+    pub fn power_preferences(settings: &Value) -> Power {
+        let mut power = Power::default();
+        power.mode = match settings["keep_awake"].as_str() {
+            Some("auto") => Mode::WhileWorking,
+            Some("on") => Mode::Always,
+            _ => Mode::Off,
+        };
+        power.prevent_display_sleep = settings["keep_display_on"] == true;
+        power
+    }
     pub(super) fn drain_signals(&mut self, tick: bool) {
         let mut settled = Vec::new();
         for (id, entry) in &mut self.live {

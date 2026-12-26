@@ -173,7 +173,7 @@ impl Bridge {
             declined: false,
             skipped_while_paused: 0,
             awake: Default::default(),
-            power: Default::default(),
+            power: Self::power_preferences(&crate::catalog::settings::global()),
             finished: Default::default(),
             host: Daemon::configured(started, limit, crate::daemon::service::config()),
             live: BTreeMap::new(),

@@ -327,7 +327,22 @@ pub fn plan(
     r: &Request,
     consented: Option<&Endpoint>,
 ) -> Result<LaunchPlan, &'static str> {
-    plan_with_catalog(check, &Catalog::new(check, r.policy), cwd, r, consented)
+    let settings = super::settings::global();
+    let r = &r.with_settings(check.agent, &settings)?;
+    let consented = consented.filter(|_| {
+        settings["status_hooks"] != false
+            && settings["hook_consent"][check.agent.slug()] != "declined"
+    });
+    let mut launch = plan_with_catalog(check, &Catalog::new(check, r.policy), cwd, r, consented)?;
+    if check.agent == Codex
+        && settings["codex_terminal_server_isolation"] == false
+        && settings["codex_shared_server_warning"] != false
+    {
+        launch
+            .notices
+            .push("Shared Codex server: status reporting may be inaccurate");
+    }
+    Ok(launch)
 }
 pub fn plan_with_catalog(
     check: &Check,
@@ -512,6 +527,12 @@ pub fn actions(
     enabled: &[Agent],
     profiles: Vec<(String, Agent, Request)>,
 ) -> Vec<Action> {
+    let s = super::settings::global();
+    let default = enabled
+        .iter()
+        .copied()
+        .find(|a| s["default_agent"] == a.slug())
+        .unwrap_or(default);
     let mut rows = vec![Action {
         id: "vibe.stage.add_member".into(),
         agent: default,

@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 //! Secret-free host catalog. Credentials are opaque vault references, never bridge arguments.
+pub mod settings;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

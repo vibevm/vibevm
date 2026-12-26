@@ -96,6 +96,7 @@ impl Search {
             dirs,
             ..Self::default()
         }
+        .with_settings(&super::settings::global())
     }
     fn candidates(&self, name: &str) -> Vec<PathBuf> {
         let name = name

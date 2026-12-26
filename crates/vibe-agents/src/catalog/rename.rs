@@ -176,6 +176,12 @@ impl Naming {
         current: &Checkout,
         manual: bool,
     ) -> Option<Attempt> {
+        if !manual
+            && self.original.is_none()
+            && super::settings::global()["auto_generate_tab_title"] == false
+        {
+            return None;
+        }
         if !enabled
             || !self.auto_named
             || !manual && (!self.ready(now) || live_work.is_none_or(|s| s.trim().is_empty()))

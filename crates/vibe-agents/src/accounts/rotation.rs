@@ -111,6 +111,33 @@ impl Registry {
             chain_until: 0,
         })
     }
+    /// Apply the host account preferences before issuing any rotation plans.
+    pub fn configure(&mut self, settings: &serde_json::Value, now: u64) {
+        if let Some(auto) = settings["automatic_switching"].as_bool() {
+            self.automatic = auto;
+        }
+        if let Some(id) = settings[format!("active_{}", self.provider)].as_str()
+            && matches!(self.provider.as_str(), "claude" | "codex")
+            && id != self.active
+        {
+            self.manual(id, now);
+        }
+        for account in &mut self.accounts {
+            if let Some(paused) = settings["paused_accounts"].as_array() {
+                account.paused = paused.iter().any(|id| id == &account.id);
+            }
+            if let Some(name) = settings["managed_display_names"][&account.id]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+            {
+                account.label = name.into();
+            }
+        }
+        if let Some(order) = settings["provider_order"].as_array() {
+            self.accounts
+                .sort_by_key(|a| order.iter().position(|v| v == &a.id).unwrap_or(usize::MAX));
+        }
+    }
     pub(crate) fn valid(&self, provider: &str) -> bool {
         self.provider == provider && self.accounts.iter().any(|a| a.id == self.active)
     }

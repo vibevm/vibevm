@@ -1,6 +1,7 @@
 #![deny(unsafe_code)]
 use super::*;
 pub struct Policy {
+    pub worker_boot_timeout: u64,
     pub worker_nesting_limit: u64,
     pub worker_auto_release: bool,
     pub coordinator_approvals: bool,
@@ -10,6 +11,7 @@ pub struct Policy {
 impl Default for Policy {
     fn default() -> Self {
         Self {
+            worker_boot_timeout: 60,
             worker_nesting_limit: 4,
             worker_auto_release: true,
             coordinator_approvals: false,
@@ -21,9 +23,13 @@ impl Default for Policy {
 impl Policy {
     pub fn from_settings(v: &Value) -> Self {
         Self {
+            worker_boot_timeout: v["worker_boot_timeout"]
+                .as_u64()
+                .filter(|n| (1..=86400).contains(n))
+                .unwrap_or(60),
             worker_nesting_limit: v["worker_nesting_limit"]
                 .as_u64()
-                .filter(|n| *n > 0)
+                .filter(|n| *n <= 64)
                 .unwrap_or(4),
             worker_auto_release: v["worker_auto_release"] != false,
             coordinator_approvals: v["coordinator_approvals"] == true,
@@ -126,7 +132,13 @@ impl Run {
         let keep = p["keep_open"]
             .as_bool()
             .unwrap_or(worktree.starts_with("new-"));
+        let boot = Instant::now();
         let launch = e.host.launch(&id, &t.brief, p)?;
+        // Never bind a late launch to the task, even if the host cannot interrupt startup.
+        if boot.elapsed() >= Duration::from_secs(e.policy.worker_boot_timeout) {
+            e.host.stop(&id, &launch.incarnation);
+            return Err(Error::Invalid("worker_boot_timeout"));
+        }
         let w = Worker {
             id,
             task: task.clone(),
