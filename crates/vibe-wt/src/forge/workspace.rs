@@ -13,7 +13,51 @@ use crate::{
     family::{FamilyStore, PullRequestObservation, record_cached_pr_observation},
 };
 use serde_json::Value;
-use std::path::Path;
+use std::{
+    hash::{DefaultHasher, Hash, Hasher},
+    path::Path,
+};
+
+// Resolve effective Git URLs and trusted bindings afresh, including worktree overrides.
+// Scope cached observations to the config revision and both sides of a fork.
+fn target(
+    repo: &crate::git::RepoContext,
+    root: &Path,
+    env: &crate::WtEnv,
+) -> Result<(super::Project, String, String), E> {
+    let config = repo.git_common_dir.join("config");
+    let mut stamp = DefaultHasher::new();
+    std::fs::metadata(&config)
+        .and_then(|m| m.modified())
+        .map_err(|_| E::Unavailable)?
+        .hash(&mut stamp);
+    std::fs::read(config)
+        .map_err(|_| E::Unavailable)?
+        .hash(&mut stamp);
+    let read = |name| {
+        repo.git_checked(root, &["remote", "get-url", name])
+            .ok()
+            .and_then(|raw| auth::remote(&raw, env).ok())
+            .filter(|p| matches!(p.kind(), Forge::GitHub | Forge::GitLab))
+    };
+    let origin = read("origin");
+    let (project, origin) = match read("upstream") {
+        Some(p) => (p, origin),
+        None => (origin.ok_or(E::NotFound)?, None),
+    };
+    let source = origin
+        .as_ref()
+        .filter(|o| {
+            o.kind() == project.kind()
+                && o.host() == project.host()
+                && o.api_url() == project.api_url()
+        })
+        .unwrap_or(&project)
+        .slug()
+        .to_owned();
+    (project.host(), project.slug(), project.api_url(), &source).hash(&mut stamp);
+    Ok((project, source, format!("{:x}", stamp.finish())))
+}
 
 #[derive(Clone, Debug)]
 pub struct Snapshot {
@@ -42,7 +86,13 @@ pub fn refresh(
     let branch = git(&["symbolic-ref", "--short", "HEAD"])?;
     let head = git(&["rev-parse", "HEAD"])?;
     let env = crate::WtEnv::from_process();
-    let project = auth::remote(&git(&["remote", "get-url", "origin"])?, &env)?;
+    let (project, source, stamp) = match target(&repo, root, &env) {
+        Ok(t) => t,
+        Err(e) => {
+            emit(None);
+            return Err(e);
+        }
+    };
     let mr = match project.kind() {
         Forge::GitLab => true,
         Forge::GitHub => false,
@@ -58,8 +108,11 @@ pub fn refresh(
         review,
     };
     let cache = Cache::new(&repo.git_common_dir);
-    if let Some((review, age)) = cache.review(&repository, &branch, now(), 600) {
+    let cache_key = format!("{repository}@{stamp}");
+    if let Some((review, age)) = cache.review(&cache_key, &branch, now(), 600) {
         emit(Some(snapshot(review, Some(age))))
+    } else {
+        emit(None);
     }
     if offline || env.offline {
         return Ok(());
@@ -98,23 +151,27 @@ pub fn refresh(
         now: now(),
     };
     let review = if mr {
-        lab(&mut client, &branch, &head)?
+        lab(&mut client, &branch, &head, &source)?
     } else {
         hub(
             &mut client,
             &branch,
             &head,
+            &source,
             &super::preferences::GitPreferences::host(&env).map_err(|_| E::Invalid)?,
         )?
     };
-    if git(&["rev-parse", "HEAD"])? != head || git(&["symbolic-ref", "--short", "HEAD"])? != branch
+    if !matches!(target(&repo,root,&env), Ok((_,_,s)) if s==stamp)
+        || git(&["rev-parse", "HEAD"])? != head
+        || git(&["symbolic-ref", "--short", "HEAD"])? != branch
     {
+        emit(None);
         return Err(E::Conflict);
     }
     emit(review.clone().map(|r| snapshot(r, None)));
     if let Some(r) = review {
         let t = now();
-        cache.record_review(&repository, &branch, t, &r);
+        cache.record_review(&cache_key, &branch, t, &r);
         let _ = record_cached_pr_observation(
             &FamilyStore::new(&repo.git_common_dir),
             &branch,
@@ -144,20 +201,31 @@ fn text(v: &Value) -> Result<String, E> {
 fn number(v: &Value) -> Result<u64, E> {
     v.as_u64().filter(|n| *n > 0).ok_or(E::Incomplete)
 }
-fn lab(c: &mut Client<'_>, branch: &str, head: &str) -> Result<Option<Review>, E> {
+fn lab(c: &mut Client<'_>, branch: &str, head: &str, source: &str) -> Result<Option<Review>, E> {
     let p = c.json(
         Method::Get,
         &format!("projects/{}", c.project.slug().replace('/', "%2F")),
         None,
     )?;
     let id = number(&p["id"])?;
+    let source_id = if source == c.project.slug() {
+        id
+    } else {
+        number(
+            &c.json(
+                Method::Get,
+                &format!("projects/{}", source.replace('/', "%2F")),
+                None,
+            )?["id"],
+        )?
+    };
     let Some(m) = gitlab::discover(
         c,
         &gitlab::Checkout {
             branch,
             head,
             default_branch: &text(&p["default_branch"])?,
-            source: id,
+            source: source_id,
             target: id,
             rebase_equivalent: false,
         },
@@ -191,11 +259,12 @@ fn hub(
     c: &mut Client<'_>,
     branch: &str,
     local: &str,
+    source: &str,
     prefs: &super::preferences::GitPreferences,
 ) -> Result<Option<Review>, E> {
     let slug = c.project.slug();
     let root = format!("repos/{slug}");
-    let owner = slug.split_once('/').ok_or(E::Invalid)?.0;
+    let owner = source.split_once('/').ok_or(E::Invalid)?.0;
     let query = url::form_urlencoded::Serializer::new(String::new())
         .append_pair("head", &format!("{owner}:{branch}"))
         .finish();
@@ -208,7 +277,7 @@ fn hub(
         p["head"]["ref"] == branch
             && p["head"]["repo"]["full_name"]
                 .as_str()
-                .is_some_and(|s| s.eq_ignore_ascii_case(slug))
+                .is_some_and(|s| s.eq_ignore_ascii_case(source))
     };
     let rows = list.as_array().ok_or(E::Incomplete)?;
     let Some(row) = rows
@@ -305,4 +374,49 @@ fn hub(
         checks,
         excerpt,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn forge_target_tracks_config_and_fork() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let git = |args: &[&str]| {
+            assert!(
+                std::process::Command::new("git")
+                    .current_dir(root)
+                    .args(args)
+                    .status()
+                    .unwrap()
+                    .success()
+            )
+        };
+        git(&["init", "-q"]);
+        let repo = crate::git::RepoContext::discover(root).unwrap();
+        let mut env = crate::WtEnv::empty();
+        env.vibe_settings = Some(root.into());
+        let resolve = || target(&repo, root, &env).unwrap();
+        git(&["remote", "add", "origin", "git@github.com:me/r.git"]);
+        let (p, _, before) = resolve();
+        assert_eq!(p.slug(), "me/r");
+        git(&["config", "test.change", "1"]);
+        assert_ne!(before, resolve().2);
+        for (url, expected) in [
+            ("https://unknown.example/org/r", "me/r"),
+            ("https://codeberg.org/org/r", "me/r"),
+            ("http://github.com/org/r", "me/r"),
+            ("https://github.com/org/r", "org/r"),
+            ("https://github.com/new/r", "new/r"),
+        ] {
+            git(&["config", "remote.upstream.url", url]);
+            let (p, source, _) = resolve();
+            assert_eq!(p.slug(), expected);
+            assert_eq!(source, "me/r");
+        }
+        git(&["config", "--unset", "remote.upstream.url"]);
+        git(&["config", "remote.origin.url", "http://github.com/me/r"]);
+        assert!(target(&repo, root, &env).is_err());
+    }
 }
