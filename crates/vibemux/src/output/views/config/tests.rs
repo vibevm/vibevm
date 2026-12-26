@@ -153,10 +153,27 @@ fn sidebar_and_controls_follow_keyboard_and_pointer_focus() {
             lang.tr("command ribbon", "ленту команд"),
         );
         key(&mut v, K::Down, Leader, leader);
-        v.settings.as_mut().unwrap().click(6, 25, 120, 36);
+        let projection = wm::project(
+            &wm::ArrangementIntention::new(wm::DesktopIntention::Tiled(
+                wm::split::SplitNode::Leaf(1),
+            )),
+            wm::Size {
+                cols: d.width,
+                rows: d.height,
+            },
+            Default::default(),
+            1,
+            wm::DEFAULT_MIN_TILE,
+        );
+        let mut state = crate::shell::host::ShellState::default();
+        let mut out = Pending::default();
+        let mut click = |v: &mut Views, x, y| {
+            v.pointer_event((0, x, y), &projection, &mut state, &mut out, d);
+        };
+        click(&mut v, 6, 25);
         key(&mut v, K::Enter, Restore, restore);
-        v.settings.as_mut().unwrap().click(6, 3, 120, 36);
-        v.settings.as_mut().unwrap().click(40, 15, 120, 36);
+        click(&mut v, 6, 3);
+        click(&mut v, 40, 15);
         key(
             &mut v,
             K::Down,
@@ -219,17 +236,63 @@ fn registry_surfaces_and_narrow_origins() {
                 }));
             }
         }
+        use vibe_mux::server::{Client, ClientHost, ClientHostFactory, Server};
+        struct Host;
+        impl ClientHostFactory for Host {
+            fn create(&mut self, _: ClientId) -> Box<dyn ClientHost> {
+                unreachable!()
+            }
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().canonicalize().unwrap();
+        let conf = repo.join("vibemux.conf");
+        fs::write(&conf, "# settings\nset-option -g mouse off\n").unwrap();
+        let server = Server::start_with_config(
+            &repo.join("ipc"),
+            vec![],
+            Box::new(Host),
+            Some(conf.clone()),
+        )
+        .unwrap();
+        let mut ctl = Client::connect(&server.endpoint).unwrap();
+        ctl.execute("new-session -s desk").unwrap();
         v.config
             .options
-            .load("-g\t/tmp/vibemux.conf:17\tprefix F12\n");
-        v.settings_page(d, None, &mut b);
+            .load(&ctl.execute("show-options -H").unwrap());
+        page.selected = Mouse;
+        let wide = Display { width: 240, ..d };
+        let mut screen = Buffer::empty(Rect::new(0, 0, wide.width, wide.height));
+        v.settings_page(wide, None, &mut screen);
+        let text = |b: &Buffer| b.content.iter().map(|c| c.symbol()).collect::<String>();
         assert!(
-            b.content
-                .iter()
-                .map(|c| c.symbol())
-                .collect::<String>()
-                .contains("vibemux.conf:17")
+            text(&screen).contains(&format!("{}:2", conf.display())),
+            "{}",
+            text(&screen)
         );
+        fs::create_dir(repo.join(".git")).unwrap();
+        fs::create_dir(repo.join(".vibe")).unwrap();
+        for (file, source, line) in [
+            ("settings.toml", "[agents.launch]\nshow = 'all'\n", 2),
+            (
+                "settings.local.toml",
+                "# local\n\nagents.launch.show = 'terminal'\n",
+                3,
+            ),
+        ] {
+            let path = repo.join(".vibe").join(file);
+            fs::write(&path, source).unwrap();
+            v.preferences = Some(VibemuxSettings::load_for_dir("", &repo).unwrap());
+            for c in "/launch.show".chars() {
+                v.option_page(wide, Some(K::Char(c)), &mut screen, &mut Pending::default());
+            }
+            assert!(
+                text(&screen).contains(&format!("{}:{line}", path.display())),
+                "{}",
+                text(&screen)
+            );
+            v.option_page(wide, Some(K::Esc), &mut screen, &mut Pending::default());
+        }
+        v.settings.as_mut().unwrap().selected = Leader;
         let mut b = Buffer::empty(Rect::new(0, 0, 72, 22));
         for k in [K::Tab, K::Up, K::Tab] {
             v.settings_page(

@@ -319,32 +319,25 @@ impl VibemuxSettings {
         user: &str,
         path: Option<&Path>,
     ) -> Option<String> {
+        let dir = Path::new(&self.repo).join(".vibe");
         for (layer, file) in [
-            (&self.raw.l3, "settings.local.toml"),
-            (&self.raw.l2, "settings.toml"),
+            (&self.raw.l3, Some(dir.join("settings.local.toml"))),
+            (&self.raw.l2, Some(dir.join("settings.toml"))),
+            (&self.raw.l1, None),
         ] {
-            if key
-                .split('.')
-                .skip(1)
-                .fold(layer.get("vibemux"), |v, k| v?.get(k))
-                .is_some()
-            {
-                let source =
-                    std::fs::read_to_string(Path::new(&self.repo).join(".vibe").join(file)).ok()?;
-                return Some(location(&source, key, file));
+            let mut keys = key.split('.');
+            let root = layer.get(keys.next()?);
+            if keys.fold(root, |v, k| v?.get(k)).is_none() {
+                continue;
             }
+            if let Some(file) = file {
+                let source = std::fs::read_to_string(&file).ok()?;
+                return Some(location(&source, key, &file.to_string_lossy()));
+            }
+            let file = path.and_then(Path::to_str).unwrap_or("settings.toml");
+            return Some(location(user, key, file));
         }
-        if !self.has_local(
-            key.strip_prefix("vibemux.")
-                .or_else(|| key.strip_prefix("agents."))?,
-        ) {
-            return None;
-        }
-        let file = path
-            .and_then(Path::file_name)
-            .and_then(|n| n.to_str())
-            .unwrap_or("settings.toml");
-        Some(location(user, key, file))
+        None
     }
     pub(crate) fn has_local(&self, key: &str) -> bool {
         if key == "launch.show" {

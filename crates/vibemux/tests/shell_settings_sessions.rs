@@ -502,58 +502,63 @@ fn settings_cli_shows_saved_motion_on_fresh_and_existing_sessions() {
     let root = tmp.path();
     let home = root.join("user");
     fs::create_dir(&home).unwrap();
-    fs::write(
-        home.join("settings.toml"),
-        "vibemux.reduced_motion = true\n",
-    )
-    .unwrap();
-    let run = |locale: &str, command: &str| {
-        Command::new(env!("CARGO_BIN_EXE_vibemux"))
-            .current_dir(root)
-            .env_clear()
-            .env("HOME", root)
-            .env("VIBE_SETTINGS", &home)
-            .env("SHELL", "/bin/sh")
-            .env("PATH", "/usr/bin:/bin")
-            .env("LC_ALL", locale)
-            .arg("-S")
-            .arg(root.join("run/settings.sock"))
-            .arg(command)
-            .stdin(Stdio::null())
-            .output()
-            .unwrap()
-    };
-    let fresh = run("en_US.UTF-8", "settings");
-    let existing = run("ru_RU.UTF-8", "settings");
-    let stopped = run("C", "kill-server");
-    for (out, title, label, value) in [
-        (fresh, "Settings ▸ Appearance", "Reduce motion", "On"),
-        (
-            existing,
-            "Настройки ▸ Внешний вид",
-            "Меньше движения",
-            "Вкл.",
-        ),
-    ] {
+    let mut prefs = vibemux::services::settings::VibemuxSettings::load_user("").unwrap();
+    for enabled in [true, false] {
+        prefs.edit(|p| p.reduced_motion = enabled).unwrap();
+        prefs.save(&home.join("settings.toml")).unwrap();
+        let run = |locale: &str, command: &str| {
+            Command::new(env!("CARGO_BIN_EXE_vibemux"))
+                .current_dir(root)
+                .env_clear()
+                .env("HOME", root)
+                .env("VIBE_SETTINGS", &home)
+                .env("SHELL", "/bin/sh")
+                .env("PATH", "/usr/bin:/bin")
+                .env("LC_ALL", locale)
+                .arg("-S")
+                .arg(root.join(format!("run/{enabled}.sock")))
+                .arg(command)
+                .stdin(Stdio::null())
+                .output()
+                .unwrap()
+        };
+        let fresh = run("en_US.UTF-8", "settings");
+        let existing = run("ru_RU.UTF-8", "settings");
+        let stopped = run("C", "kill-server");
+        for (out, title, label, value) in [
+            (
+                fresh,
+                "Settings ▸ Appearance",
+                "Reduce motion",
+                if enabled { "On" } else { "Off" },
+            ),
+            (
+                existing,
+                "Настройки ▸ Внешний вид",
+                "Меньше движения",
+                if enabled { "Вкл." } else { "Выкл." },
+            ),
+        ] {
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            let mut term = vibe_mux::term::Terminal::new(120, 36, 0);
+            term.feed(&out.stdout);
+            let text = term.grid().screen_copy(false);
+            assert!(
+                text.contains(title)
+                    && text
+                        .lines()
+                        .any(|row| row.contains(label) && row.trim_end().ends_with(value)),
+                "{text}"
+            );
+        }
         assert!(
-            out.status.success(),
+            stopped.status.success(),
             "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        let mut term = vibe_mux::term::Terminal::new(120, 36, 0);
-        term.feed(&out.stdout);
-        let text = term.grid().screen_copy(false);
-        assert!(
-            text.contains(title)
-                && text
-                    .lines()
-                    .any(|row| row.contains(label) && row.trim_end().ends_with(value)),
-            "{text}"
+            String::from_utf8_lossy(&stopped.stderr)
         );
     }
-    assert!(
-        stopped.status.success(),
-        "{}",
-        String::from_utf8_lossy(&stopped.stderr)
-    );
 }
