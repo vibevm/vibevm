@@ -108,11 +108,12 @@ pub fn retained_since(now: i64) -> i64 {
     cutoff(now, retention_days())
 }
 fn retention_days() -> Option<i64> {
-    global_agents()?
-        .get("session_history")?
-        .get("retention_days")?
-        .as_integer()
-        .filter(|d| (1..=3650).contains(d))
+    let agents = global_agents()?;
+    let days = agents.get("session_history")?.get("retention_days")?;
+    let n = days
+        .as_float()
+        .or_else(|| days.as_integer().map(|n| n as f64))?;
+    (n.is_finite() && n > 0.0).then(|| n.floor().clamp(1.0, 3650.0) as i64)
 }
 fn cutoff(now: i64, days: Option<i64>) -> i64 {
     days.map_or(i64::MIN, |d| now.saturating_sub(d * DAY))

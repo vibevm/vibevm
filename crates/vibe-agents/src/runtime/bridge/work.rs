@@ -279,6 +279,25 @@ fn bridge_work_roundtrip() {
         let reset=b.dispatch(serde_json::from_value(json!({"id":"reset","authToken":"owner","method":"accounts.reset_grant","params":{"request":format!("reset-{skip}"),"remaining":1}})).unwrap());
         assert_eq!(reset["result"]["decision"], decision, "{reset}");
     }
+    for (raw, days) in [
+        ("", None),
+        ("0", None),
+        ("-1", None),
+        ("0.5", Some(1)),
+        ("7.9", Some(7)),
+        ("4000", Some(3650)),
+    ] {
+        let config = if raw.is_empty() {
+            String::new()
+        } else {
+            format!("agents.session_history.retention_days={raw}")
+        };
+        std::fs::write(&settings, config).unwrap();
+        assert_eq!(
+            crate::sessions::history::retained_since(0),
+            days.map_or(i64::MIN, |d: i64| -d * 86_400_000)
+        );
+    }
     let mut call = |method: &str, mut params: Value| {
         params["request"] = json!(method);
         let result = b.dispatch(
