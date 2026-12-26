@@ -1,6 +1,7 @@
 #![deny(unsafe_code)]
 use super::{Theme, UiLang};
 mod ordering;
+use super::worktrees::signals;
 use crate::commands::tree::tui::{
     theme::Role,
     ui::{editor_chrome::draw_agents_fkeys, system::panel::Panel},
@@ -11,6 +12,10 @@ use ratatui_core::{
     text::{Line, Span},
 };
 use ratatui_crossterm::crossterm::event::{Event, KeyCode, KeyEventKind};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 use vibe_wt::{
     WtEnv,
     config::ApprovalsStore,
@@ -44,10 +49,13 @@ pub(super) struct Projects {
     details: Option<String>,
     moving: Option<Project>,
     groups: Vec<Project>,
+    linked: HashMap<PathBuf, Vec<PathBuf>>,
+    roster_paths: Vec<PathBuf>,
 }
 impl Projects {
     fn load(&mut self, l: UiLang) {
         if self.rows.is_none() {
+            self.linked.clear();
             match Catalog::load(&WtEnv::from_process()) {
                 Ok(c) => {
                     let mut rows: Vec<_> = c.rows.into_iter().filter(|p| !p.hidden).collect();
@@ -212,7 +220,14 @@ impl Projects {
         self.details = None;
         true
     }
-    pub(super) fn draw(&mut self, a: Rect, b: &mut Buffer, t: &Theme, l: UiLang) {
+    pub(super) fn draw(
+        &mut self,
+        a: Rect,
+        b: &mut Buffer,
+        t: &Theme,
+        l: UiLang,
+        rows: &[vibe_agents::AgentStatusRecord],
+    ) {
         self.load(l);
         if a.height < 4 {
             return;
@@ -235,6 +250,35 @@ impl Projects {
         );
         let h = inner.height.saturating_sub(1) as usize;
         let start = (self.cursor + 1).saturating_sub(h);
+        // Only refresh linked checkout membership on catalog or roster changes.
+        let paths: Vec<PathBuf> = rows
+            .iter()
+            .filter(|r| r.owner.workspace.host.0 == "local")
+            .map(|r| PathBuf::from(&r.owner.workspace.worktree_id))
+            .collect();
+        if paths != self.roster_paths {
+            self.linked.clear();
+            self.roster_paths = paths;
+        }
+        if !self.roster_paths.is_empty() && self.moving.is_none() {
+            for p in self
+                .rows
+                .iter()
+                .flatten()
+                .skip(start)
+                .take(h)
+                .filter(|p| p.kind == Kind::Git && p.host == "local")
+            {
+                self.linked.entry(p.root.clone()).or_insert_with(|| {
+                    vibe_wt::RepoContext::discover(&p.root)
+                        .and_then(|r| r.list_worktrees())
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|w| w.path)
+                        .collect()
+                });
+            }
+        }
         for (i, p) in self.list().iter().enumerate().skip(start).take(h) {
             let (icon, kind) = match p.kind {
                 Kind::Git => ("⎇", "Git"),
@@ -244,11 +288,40 @@ impl Projects {
             };
             let selected = i == self.cursor;
             let name = super::agents_bridge::display_text(&p.name, false, l);
+            let mut candidates = signals::Candidates::default();
+            if p.kind != Kind::Group {
+                for row in rows {
+                    let workspace = &row.owner.workspace;
+                    let path = Path::new(&workspace.worktree_id);
+                    if workspace.host.0 == p.host
+                        && !p.root.as_os_str().is_empty()
+                        && (path.starts_with(&p.root)
+                            || self
+                                .linked
+                                .get(&p.root)
+                                .is_some_and(|linked| linked.iter().any(|w| w == path)))
+                    {
+                        candidates.push(row, rows);
+                    }
+                }
+            }
+            let signal = candidates
+                .select()
+                .map_or_else(Span::default, |(agent, creating)| {
+                    let glyph = signals::glyph(&agent.mark);
+                    let label = if agent.rank == vibe_wt::cards::Rank::WaitingPage {
+                        format!("{glyph} {} ", signals::waiting(l))
+                    } else {
+                        format!("{glyph} ")
+                    };
+                    Span::styled(label, signals::style(t.role_fg(Role::Iris), creating))
+                });
             let line = Line::from(vec![
                 Span::styled(
                     if selected { "▎ " } else { "  " },
                     t.role_fg_bold(Role::Rose),
                 ),
+                signal,
                 Span::styled(
                     format!("{name:28} "),
                     if selected {
@@ -339,6 +412,43 @@ fn projects_navigation() {
 pub(super) mod captures;
 
 #[test]
+fn project_signal_spans_workspaces_in_both_languages() {
+    use crate::commands::tree::tui::theme::{PaletteName, Tier};
+    use vibe_agents::{AttentionState as State, Tier1Agent};
+    let t = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+    let a = Rect::new(0, 0, 160, 20);
+    let mut state = Projects {
+        rows: Some(vec![Project::new(
+            Path::new("/repo"),
+            Kind::Folder,
+            "local",
+        )]),
+        ..Default::default()
+    };
+    for (lang, copy) in [
+        (UiLang::En, "Page waiting for response"),
+        (UiLang::Ru, "Страница ждёт ответа"),
+    ] {
+        let mut rows = vec![
+            signals::record("/repo/a", "lead", State::Working),
+            signals::record("/repo/b", "browser", State::Asking),
+            signals::record("/repo-other", "lead", State::Failed),
+        ];
+        let mut draw = |rows: &[_]| {
+            let mut b = Buffer::empty(a);
+            state.draw(a, &mut b, &t, lang, rows);
+            b.content.iter().map(|c| c.symbol()).collect::<String>()
+        };
+        assert!(draw(&rows).contains(copy));
+        let mut urgent = signals::record("/repo/c", "lead", State::Failed);
+        urgent.owner.provider = Some(Tier1Agent::Claude);
+        rows.push(urgent);
+        let text = draw(&rows);
+        assert!(text.contains('✳') && !text.contains(copy));
+    }
+}
+
+#[test]
 fn projects_only_shows_bound_keys() {
     use crate::commands::tree::tui::theme::{PaletteName, Tier};
     let t = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
@@ -348,7 +458,7 @@ fn projects_only_shows_bound_keys() {
         rows: Some(vec![]),
         ..Default::default()
     };
-    state.draw(a, &mut b, &t, UiLang::Ru);
+    state.draw(a, &mut b, &t, UiLang::Ru, &[]);
     let bar: String = b.content[b.content.len() - usize::from(a.width)..]
         .iter()
         .map(|c| c.symbol())

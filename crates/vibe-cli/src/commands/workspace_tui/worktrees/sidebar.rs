@@ -6,8 +6,7 @@ mod effect_witnesses;
 mod settings;
 mod template;
 use crate::commands::tg_i18n::UiLang;
-use vibe_agents::AttentionState as State;
-use vibe_wt::cards::{Agent, Rank, representative};
+use vibe_wt::cards::{Agent, Rank};
 use vibe_wt::lifetime::cleanup::{Hold, Picker, picker};
 #[derive(Default, Clone, Copy, PartialEq)]
 enum Sort {
@@ -44,6 +43,7 @@ pub(super) struct Sidebar {
     pub(super) cleanup: bool,
     sleeping: HashSet<PathBuf>,
     created: HashMap<PathBuf, u64>,
+    pub(super) creating: HashSet<PathBuf>,
     marks: HashMap<PathBuf, Agent>,
     order: HashMap<SelectionKey, usize>,
     stopped: HashSet<PathBuf>,
@@ -225,7 +225,8 @@ impl Sidebar {
             (l.tr("sleeping", "спит"), theme.role_fg_bold(Role::Gold))
         } else {
             match agent.map_or(Rank::Idle, |a| a.rank) {
-                Rank::Attention | Rank::WaitingPage => (
+                Rank::WaitingPage => (signals::waiting(l), theme.role_fg_bold(Role::Gold)),
+                Rank::Attention => (
                     l.tr("waiting", "ждёт ответа"),
                     theme.role_fg_bold(Role::Gold),
                 ),
@@ -344,39 +345,29 @@ impl WorkspaceApp {
         }
         s.refresh_facts(&w.model, &self.roster.snapshot.rows);
         s.now = vibe_wt::lifetime::now_epoch_secs().saturating_mul(1000);
-        let mut grouped: HashMap<PathBuf, Vec<Agent>> = HashMap::new();
-        for row in &self.roster.snapshot.rows {
-            if row.ended || row.owner.workspace.host.0 != "local" {
-                continue;
-            }
-            let Some(provider) = row.owner.provider else {
-                continue;
-            };
+        let rows = &self.roster.snapshot.rows;
+        let mut grouped: HashMap<PathBuf, signals::Candidates> = HashMap::new();
+        for row in rows {
             let path = PathBuf::from(&row.owner.workspace.worktree_id);
-            if s.sleeping.contains(&path) || !w.model.nodes.iter().any(|n| n.key.path == path) {
-                continue;
+            if row.owner.workspace.host.0 == "local"
+                && !s.sleeping.contains(&path)
+                && w.model.nodes.iter().any(|n| n.key.path == path)
+            {
+                grouped.entry(path).or_default().push(row, rows);
             }
-            let rank = match row.attention_state {
-                State::Asking | State::Failed => Rank::Attention,
-                State::Review => Rank::Review,
-                State::Working => Rank::Working,
-                State::Unknown => Rank::Unknown,
-                _ => Rank::Idle,
-            };
-            let agent = Agent {
-                mark: provider.slug().to_owned(),
-                rank,
-                started: row.received_ms,
-                finished: row.outcome.is_some().then_some(row.received_ms),
-                ..Default::default()
-            };
-            grouped.entry(path).or_default().push(agent);
         }
-        s.marks = grouped
-            .into_iter()
-            .filter_map(|(path, agents)| Some((path, representative(&agents)?.clone())))
-            .collect();
-        s.live |= !s.marks.is_empty();
+        s.marks.clear();
+        s.creating.clear();
+        for (path, candidates) in grouped {
+            if let Some((agent, creating)) = candidates.select() {
+                if creating {
+                    s.creating.insert(path.clone());
+                } else {
+                    s.live = true;
+                }
+                s.marks.insert(path, agent.clone());
+            }
+        }
         s.rank(
             &w.model,
             frozen,

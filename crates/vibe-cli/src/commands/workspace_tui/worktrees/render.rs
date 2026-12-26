@@ -351,17 +351,26 @@ impl WorkspaceApp {
             let node = &w.model.nodes[tile.id];
             let tier = self.theme.tier();
             let title_name = w.sidebar.title(node, coordinate(node), lang);
-            let title_name = if l.view != View::List {
-                let (word, _, provider, _) = w.sidebar.info(node, lang, &self.theme);
-                format!("{word} {provider} {title_name}")
-            } else {
-                title_name
-            };
+
             let state = cursor(current, w.files_focus);
             if l.view == View::List {
                 list::draw_row(w, tile, &title_name, current, &self.theme, lang, buf);
                 continue;
             }
+            let (word, _, provider, _) = w.sidebar.info(node, lang, &self.theme);
+            let title_name = format!("{word} {provider} {title_name}");
+            let mark = |mut area: Rect, buf: &mut Buffer| {
+                if provider != "—" && area.width >= 6 {
+                    let style = signals::style(
+                        self.theme.role_fg(Role::Iris),
+                        w.sidebar.creating.contains(&node.key.path),
+                    );
+                    buf.set_string(area.x, area.y, signals::glyph(provider), style);
+                    area.x += 2;
+                    area.width -= 2;
+                }
+                area
+            };
             if r.height >= 3 && r.width >= 10 {
                 let base = self.theme.color(Role::Base);
                 let inner = Panel::paint(r, "", active, &self.theme, buf);
@@ -380,6 +389,7 @@ impl WorkspaceApp {
                     height,
                 } = inner;
                 let header = paint_row_bg(Rect::new(x, y, width, 1), state, &self.theme, buf);
+                let header = mark(header, buf);
                 let title = format!("#{} {title_name}", node.slot);
                 let title = tile_label(node.slot, &title, header.width, tier);
                 buf.set_stringn(
@@ -444,6 +454,7 @@ impl WorkspaceApp {
                 continue;
             }
             let a = paint_row_bg(Rect { height: 1, ..r }, state, &self.theme, buf);
+            let a = mark(a, buf);
             let width = a.width.saturating_sub(1);
             let text = tile_label(
                 node.slot,

@@ -38,7 +38,10 @@ pub(super) fn draw_active_screen(
             app.log.comparison.draw(content, buf, theme, app.lang);
         }
         Screen::Agents => app.roster.draw(content, buf, theme, app.lang),
-        Screen::Projects => app.projects.draw(content, buf, theme, app.lang),
+        Screen::Projects => {
+            app.projects
+                .draw(content, buf, theme, app.lang, &app.roster.snapshot.rows)
+        }
         Screen::Bookmarks => {
             super::header_coords::draw_stub_screen(content, buf, theme, app.lang, app.active)
         }

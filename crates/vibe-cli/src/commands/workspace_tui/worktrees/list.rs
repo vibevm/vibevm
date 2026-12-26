@@ -111,12 +111,26 @@ pub(super) fn draw_row(
     };
     let title = format!("{}{title_name}", tile.prefix);
     let mut x = r.x + margin;
+    let mark_style = signals::style(
+        theme.role_fg(Role::Iris),
+        w.sidebar.creating.contains(&node.key.path),
+    );
+    if provider != "—" && r.width >= 12 {
+        buf.set_string(x, r.y, signals::glyph(provider), mark_style);
+        x += 2;
+    }
+    let width = r.width - (x - r.x);
     let mut put = |text: &str, width: u16, style| {
         buf.set_stringn(x, r.y, text, usize::from(width.saturating_sub(2)), style);
         x += width;
     };
-    let width = r.width - margin;
-    let status = if width >= 31 { 16 } else { 0 };
+    let status = if provider == "browser" && width >= 68 {
+        28
+    } else if width >= 31 {
+        16
+    } else {
+        0
+    };
     let extra = if width >= 58 { 14 } else { 0 };
     let meta = if width >= 50 { 22 } else { 0 };
     if status > 0 {
@@ -136,7 +150,7 @@ pub(super) fn draw_row(
         },
     );
     if meta > 0 {
-        put(provider, 13, theme.role_fg(Role::Iris));
+        put(provider, 13, mark_style);
         put(&age, 9, theme.role_fg(Role::Subtext));
     }
     if extra > 0 {

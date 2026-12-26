@@ -38,6 +38,7 @@ mod prefs;
 mod probe;
 mod render;
 mod sidebar;
+pub(super) mod signals;
 mod squarify;
 #[cfg(test)]
 mod tests_d10;
