@@ -316,6 +316,7 @@ impl Run {
                 let brief = &self.task(&w.task)?.brief;
                 let mut receipt =
                     json!({"dispatch":id,"attempt":w.attempt,"brief":brief,"context":w});
+                receipt["answer_delivery_id"] = json!(store::answer_delivery(c, &id)?);
                 if p["preamble"] == true {
                     receipt["preamble"] = json!(brief);
                 }
