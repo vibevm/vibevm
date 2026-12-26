@@ -4,12 +4,13 @@ use crate::{
     artifacts::{Grants, Scope as GrantScope},
     transfer::{
         Fragment, KarmanStore, karman,
-        presets::{LIST_LIMIT, Preset, Presets},
+        presets::{LIST_LIMIT, Origin, Preset, Presets, patch_presets},
     },
 };
 #[derive(Default)]
 pub(super) struct Transfers {
     pub(super) root: Option<std::path::PathBuf>,
+    checkout: Option<std::path::PathBuf>,
     grants: Grants,
     pub(super) pocket: KarmanStore,
     presets: Presets,
@@ -20,7 +21,11 @@ impl Bridge {
             return Ok(());
         }
         let pocket = KarmanStore::open_persisted(root.join("karman.json"))?;
-        let (_, _, presets) = load(root)?;
+        let checkout = std::env::current_dir()
+            .ok()
+            .and_then(|cwd| checkout_root(&cwd));
+        let (_, _, presets) = load(root, checkout.as_deref())?;
+        self.transfers.checkout = checkout;
         self.transfers.root = Some(root.into());
         self.transfers.pocket = pocket;
         self.transfers.presets = presets;
@@ -69,7 +74,48 @@ fn bridge_opens_before_host_settings_exist() {
 fn invalid(_: impl std::fmt::Debug) -> io::Error {
     io::ErrorKind::InvalidData.into()
 }
-fn load(root: &Path) -> io::Result<(std::fs::File, toml::Table, Presets)> {
+fn checkout_root(cwd: &Path) -> Option<std::path::PathBuf> {
+    let host = crate::sessions::history::host_dir();
+    cwd.ancestors()
+        .find(|dir| {
+            [".git", "vibe.toml", ".vibe"].iter().any(|name| {
+                let marker = dir.join(name);
+                Some(&marker) != host.as_ref() && marker.symlink_metadata().is_ok()
+            })
+        })
+        .map(Path::to_owned)
+}
+struct Layers {
+    host: std::path::PathBuf,
+    local: Option<std::path::PathBuf>,
+    user: String,
+    project: String,
+}
+fn read_layer(path: &Path, origin: Origin, rows: &mut Vec<Preset>) -> io::Result<String> {
+    let doc = match path.symlink_metadata() {
+        Ok(m) if m.is_file() && m.len() <= 4 * 1024 * 1024 => std::fs::read_to_string(&path)?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Default::default(),
+        Err(e) => return Err(e),
+        _ => return Err(invalid(())),
+    };
+    let settings: toml::Table = toml::from_str(&doc).map_err(invalid)?;
+    if let Some(items) = settings.get("agents").and_then(|a| a.get("presets")) {
+        for item in items.as_array().ok_or_else(|| invalid(()))? {
+            let mut item = item.clone();
+            let table = item.as_table_mut().ok_or_else(|| invalid(()))?;
+            table.insert(
+                "origin".into(),
+                toml::Value::try_from(origin).map_err(invalid)?,
+            );
+            table.entry("scope").or_insert("global".into());
+            let enter = table.get("kind").and_then(toml::Value::as_str) == Some("shell_command");
+            table.entry("enter").or_insert(enter.into());
+            rows.push(item.try_into::<Preset>().map_err(invalid)?);
+        }
+    }
+    Ok(doc)
+}
+fn load(root: &Path, checkout: Option<&Path>) -> io::Result<(std::fs::File, Layers, Presets)> {
     let path = settings_path(root);
     // A separate state directory can exist before the host settings directory.
     if let Some(parent) = path.parent() {
@@ -79,22 +125,23 @@ fn load(root: &Path) -> io::Result<(std::fs::File, toml::Table, Presets)> {
         std::fs::create_dir_all(parent)?;
     }
     let guard = karman::lock(&path)?;
-    let mut doc: toml::Table = match path.symlink_metadata() {
-        Ok(m) if m.is_file() && m.len() <= 4 * 1024 * 1024 => {
-            toml::from_str(&std::fs::read_to_string(&path)?).map_err(invalid)?
+    let mut rows = Vec::new();
+    let user = read_layer(&path, Origin::User, &mut rows)?;
+    let local = checkout.map(|dir| dir.join(".vibe/settings.local.toml"));
+    let project = if let Some(file) = &local {
+        if file.parent().unwrap().is_symlink() {
+            return Err(invalid(()));
         }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Default::default(),
-        Err(e) => return Err(e),
-        _ => return Err(invalid(())),
+        read_layer(file, Origin::Project, &mut rows)?
+    } else {
+        String::new()
     };
-    let rows: Vec<Preset> = doc
-        .get("agents")
-        .and_then(|a| a.get("presets"))
-        .cloned()
-        .map(|v| v.try_into())
-        .transpose()
-        .map_err(invalid)?
-        .unwrap_or_default();
+    let mut doc = Layers {
+        host: path,
+        local,
+        user,
+        project,
+    };
     let mut presets = Presets::from_canonical(rows.clone()).map_err(invalid)?;
     let legacy = root.join("presets.json");
     if legacy.try_exists()? {
@@ -109,32 +156,57 @@ fn load(root: &Path) -> io::Result<(std::fs::File, toml::Table, Presets)> {
                 presets.upsert(item).map_err(invalid)?;
             }
         }
-        save(&path, &mut doc, &presets)?;
+        save(&mut doc, &presets, None)?;
         std::fs::remove_file(legacy)?;
     }
     Ok((guard, doc, presets))
 }
-fn save(path: &Path, doc: &mut toml::Table, presets: &Presets) -> io::Result<()> {
-    if path.is_symlink() || path.metadata().is_ok_and(|m| m.permissions().readonly()) {
-        return Err(io::ErrorKind::PermissionDenied.into());
-    }
+fn save(doc: &mut Layers, presets: &Presets, target: Option<Origin>) -> io::Result<()> {
     let rows: Vec<Preset> =
         serde_json::from_slice(&presets.wire().map_err(invalid)?).map_err(invalid)?;
-    let agents = doc
-        .entry("agents")
-        .or_insert_with(|| toml::Value::Table(Default::default()))
-        .as_table_mut()
-        .ok_or_else(|| invalid(()))?;
-    agents.insert(
-        "presets".into(),
-        toml::Value::try_from(rows).map_err(invalid)?,
-    );
-    let text = toml::to_string(doc).map_err(invalid)?;
+    // Project overrides can occupy the same slot as a user preset. Keep them
+    // out of L1, whose schema derives origin from the containing layer.
+    let (project, user): (Vec<_>, Vec<_>) =
+        rows.into_iter().partition(|p| p.origin == Origin::Project);
+    if target == Some(Origin::User) {
+        return write_layer(&doc.host, &mut doc.user, user);
+    }
+    if let Some(file) = &doc.local {
+        write_layer(file, &mut doc.project, project)?;
+    } else if !project.is_empty() || target == Some(Origin::Project) {
+        return Err(invalid(()));
+    }
+    if target == Some(Origin::Project) {
+        return Ok(());
+    }
+    write_layer(&doc.host, &mut doc.user, user)
+}
+fn write_layer(path: &Path, doc: &mut String, user: Vec<Preset>) -> io::Result<()> {
+    let mut values = Vec::new();
+    for row in user {
+        let mut item = toml::Value::try_from(row).map_err(invalid)?;
+        item.as_table_mut().unwrap().remove("origin");
+        values.push(item);
+    }
+    let text = patch_presets(doc, values)?;
     if text.len() > 4 * 1024 * 1024 {
         return Err(invalid(()));
     }
-    karman::replace(path, text.as_bytes())
+    if text != *doc {
+        let parent = path.parent().ok_or_else(|| invalid(()))?;
+        if parent.is_symlink()
+            || path.is_symlink()
+            || path.metadata().is_ok_and(|m| m.permissions().readonly())
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        std::fs::create_dir_all(parent)?;
+        karman::replace(path, text.as_bytes())?;
+        *doc = text;
+    }
+    Ok(())
 }
+
 impl Transfers {
     pub(super) fn call(
         &mut self,
@@ -148,12 +220,19 @@ impl Transfers {
         if let Some(root) = &self.root
             && (method.starts_with("presets.") || method == "karman.pin")
         {
-            let path = settings_path(root);
-            let (_guard, mut doc, presets) = load(root).map_err(|_| "storage")?;
+            let (_guard, mut doc, presets) =
+                load(root, self.checkout.as_deref()).map_err(|_| "storage")?;
             self.presets = presets;
             let result = self.execute(method, p, live)?;
             if method != "presets.list" {
-                save(&path, &mut doc, &self.presets).map_err(|_| "storage")?;
+                let source = if method == "presets.delete" {
+                    p
+                } else {
+                    &p["preset"]
+                };
+                let origin = serde_json::from_value(source["origin"].clone())
+                    .map_err(|_| "invalid_argument")?;
+                save(&mut doc, &self.presets, Some(origin)).map_err(|_| "storage")?;
             }
             return Ok(result);
         }
@@ -339,6 +418,7 @@ fn preset_layers_survive_reconnect() {
     let live = Default::default();
     let open = || Transfers {
         root: Some(dir.path().into()),
+        checkout: Some(dir.path().join("checkout")),
         ..Default::default()
     };
     let mut a = open();
@@ -346,6 +426,12 @@ fn preset_layers_survive_reconnect() {
     for (store, origin) in [(&mut a, "user"), (&mut b, "project")] {
         store.call("presets.upsert",&json!({"preset":{"slot":"q","id":origin,"label":"example","text":"test","scope":"global","kind":"agent_prompt","enter":false,"origin":origin}}),&live).unwrap();
     }
+    let host = std::fs::read_to_string(dir.path().join("settings.toml")).unwrap();
+    let local =
+        std::fs::read_to_string(dir.path().join("checkout/.vibe/settings.local.toml")).unwrap();
+    assert!(host.contains("id = \"user\"") && !host.contains("project"));
+    assert!(local.contains("id = \"project\"") && !local.contains("user"));
+    assert!(!host.contains("origin") && !local.contains("origin"));
     assert_eq!(
         open()
             .call("presets.list", &Value::Null, &live)
@@ -399,7 +485,7 @@ fn preset_migration_preserves_settings_and_edits() {
     let root = dir.path().join("agents/state");
     std::fs::create_dir_all(&root).unwrap();
     let path = dir.path().join("settings.toml");
-    std::fs::write(&path, "[agents.general]\nflag=true").unwrap();
+    std::fs::write(&path, "# keep\n[agents.general]\nflag=true # neighbor").unwrap();
     let legacy = root.join("presets.json");
     let mut item = json!({"slot":"й","id":"example","label":"example","text":"test","scope":"global","kind":"agent_prompt","enter":false,"origin":"user"});
     std::fs::write(&legacy, json!([item]).to_string()).unwrap();
@@ -422,6 +508,26 @@ fn preset_migration_preserves_settings_and_edits() {
         json!([item])
     );
     let text = std::fs::read_to_string(path).unwrap();
-    assert!(text.contains("[[agents.presets]]") && text.contains("flag = true"));
+    assert!(
+        text.contains("[[agents.presets]]")
+            && text.contains("# keep\n[agents.general]\nflag=true # neighbor")
+            && !text.contains("origin")
+    );
     assert!(!legacy.exists());
+}
+
+#[test]
+fn project_write_requires_checkout() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Transfers {
+        root: Some(dir.path().into()),
+        ..Default::default()
+    };
+    let item = json!({"preset":{"slot":"q","id":"project","label":"example","text":"test","scope":"global","kind":"agent_prompt","enter":false,"origin":"project"}});
+    assert!(
+        store
+            .call("presets.upsert", &item, &Default::default())
+            .is_err()
+    );
+    assert!(!dir.path().join("settings.toml").exists());
 }

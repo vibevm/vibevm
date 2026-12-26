@@ -1,6 +1,7 @@
 #![deny(unsafe_code)]
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::io;
 use vibe_mux::clipboard::TextAdmission;
 
 pub const LIST_LIMIT: usize = 4063232;
@@ -230,4 +231,138 @@ fn slots() {
     assert!(p.matches("b", &c));
     c.push(("b".into(), "q".into()));
     assert!(!p.matches("b", &c));
+}
+
+fn invalid(_: impl std::fmt::Debug) -> io::Error {
+    io::ErrorKind::InvalidData.into()
+}
+// Parse source spans rather than searching for headers in user strings. Only
+// remove preset tokens; retain comments and verify the full semantic result.
+pub(crate) fn patch_presets(raw: &str, rows: Vec<toml::Value>) -> io::Result<String> {
+    use toml::de::DeTable;
+    let mut expected: toml::Table = toml::from_str(raw).map_err(invalid)?;
+    let mut text = raw.to_owned();
+    let root = DeTable::parse(raw).map_err(invalid)?;
+    let old = root
+        .get_ref()
+        .get("agents")
+        .and_then(|a| a.get_ref().get("presets"));
+    let value = toml::Value::Array(rows);
+    if expected.get("agents").and_then(|a| a.get("presets")) == Some(&value) {
+        return Ok(text);
+    }
+    if old.is_none() && value.as_array().unwrap().is_empty() {
+        return Ok(text);
+    }
+    let agents = expected
+        .entry("agents")
+        .or_insert_with(|| toml::Value::Table(Default::default()))
+        .as_table_mut()
+        .ok_or_else(|| io::ErrorKind::InvalidData)?;
+    agents.insert("presets".into(), value.clone());
+    if let Some(old) = old
+        && !raw[old.span()].starts_with("[[")
+    {
+        text.replace_range(old.span(), &value.to_string());
+    } else {
+        if let Some(old) = old {
+            let mut ranges = vec![];
+            for row in old
+                .get_ref()
+                .as_array()
+                .ok_or_else(|| io::ErrorKind::InvalidData)?
+                .iter()
+            {
+                collect_tokens(raw, row, &mut ranges);
+            }
+            ranges.sort_by_key(|r| r.start);
+            let mut end = text.len();
+            for mut span in ranges.into_iter().rev() {
+                if span.end > end {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                let newline = text[span.end..]
+                    .find('\n')
+                    .map_or(text.len(), |i| span.end + i + 1);
+                if newline <= end && text[span.end..newline].trim().is_empty() {
+                    span.end = newline;
+                }
+                end = span.start;
+                text.replace_range(span, "");
+            }
+        }
+        if value.as_array().unwrap().is_empty() {
+            agents.remove("presets");
+            if agents.is_empty() {
+                expected.remove("agents");
+            }
+        } else {
+            let mut block = toml::toml! {[agents] presets = []};
+            block["agents"]["presets"] = value;
+            let mut body = toml::to_string(&block).map_err(invalid)?;
+            if raw.contains("\r\n") {
+                body = body.replace("\n", "\r\n");
+            }
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            text.push_str(&body);
+        }
+    }
+    let mut actual = toml::from_str::<toml::Table>(&text).map_err(invalid)?;
+    if !expected.contains_key("agents")
+        && actual
+            .get("agents")
+            .and_then(toml::Value::as_table)
+            .is_some_and(toml::Table::is_empty)
+    {
+        actual.remove("agents");
+    }
+    if actual != expected {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(text)
+}
+fn collect_tokens(
+    raw: &str,
+    row: &toml::Spanned<toml::de::DeValue>,
+    ranges: &mut Vec<std::ops::Range<usize>>,
+) {
+    if raw[row.span()].starts_with("[") {
+        ranges.push(row.span());
+    }
+    if let Some(table) = row.get_ref().as_table() {
+        for (key, value) in table {
+            if value.get_ref().is_table() && !raw[value.span()].starts_with("{") {
+                collect_tokens(raw, value, ranges);
+            } else {
+                ranges.push(key.span().start..value.span().end);
+            }
+        }
+    }
+}
+#[test]
+fn preset_patch_preserves_comments_and_nested_settings() {
+    let raw = r#"[agents]
+# command
+[[agents.presets]]
+slot="й"
+text="line" # keep
+[agents.presets.scope.project]
+repo_id="repo"
+folder_name="dir"
+[agents.editor]
+auto_save=true # neighbor
+"#;
+    let text = patch_presets(raw, vec![]).unwrap();
+    assert!(
+        text.contains("# command")
+            && text.contains("# keep")
+            && text.contains("auto_save=true # neighbor")
+    );
+    assert!(!text.contains("presets"));
+    assert_eq!(
+        patch_presets("agents.presets = [{slot=\"й\"}] # inline", vec![]).unwrap(),
+        "agents.presets = [] # inline"
+    );
 }
