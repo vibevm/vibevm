@@ -20,6 +20,9 @@ impl clap::Args for Invocation {
                 }
                 let mut arg = clap::Arg::new(name).long(name);
                 arg = match name {
+                    "types" if cmd.get_name() == "orchestration" => arg.help("Comma-separated message types: status, dispatch, worker_done, merge_ready, escalation, handoff, decision_gate, question, heartbeat; also reply for threaded responses"),
+                    "body-file" => arg.help("Read a UTF-8 body up to 64 KiB instead of --body"),
+                    "attach" => arg.help("Attach a regular file (up to 8 files, 32 KiB each)"),
                     "task" => arg.alias("task-id"),
                     "dispatch" => arg.alias("dispatch-id"),
                     "request" => arg.alias("request-id"),

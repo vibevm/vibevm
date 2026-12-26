@@ -47,6 +47,12 @@ impl Run {
         p: &Value,
         policy: &Policy,
     ) -> Result<Value> {
+        if let Some(files) = p.get("attachments") {
+            if m != "send" {
+                return Err(BAD);
+            }
+            validate_attachments(files)?;
+        }
         let mailbox = format!("run:{}", self.id);
         let manager = self.manager(a);
         for k in [
@@ -79,6 +85,11 @@ impl Run {
                 ));
             }
             let target = opt(p, "terminal")?;
+            if m == "inbox"
+                && let Some(target) = target
+            {
+                check_target(c, &self.id, target)?;
+            }
             let mut rows = vec![];
             for v in &self.mail {
                 if !(v["to"] == a.session
@@ -92,6 +103,7 @@ impl Run {
                 }
                 rows.push(v.clone())
             }
+            validate_inbox(&self.id, &rows)?;
             let result = page(p, rows, 100)?;
             if m == "check" && p["peek"] != true && p["all"] != true {
                 for v in &mut self.mail {
@@ -335,4 +347,88 @@ fn argument(value: &str) -> String {
     }
     quoted.push_str("\"");
     quoted
+}
+
+fn check_target(c: &Connection, run: &str, target: &str) -> Result<()> {
+    let foreign = if let Some(id) = target.strip_prefix("run:") {
+        id != run
+    } else {
+        c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM binding WHERE actor=?1 AND run<>?2)
+            OR (EXISTS(SELECT 1 FROM dispatch_context WHERE (pane=?1 OR id=?3) AND run<>?2)
+            AND NOT EXISTS(SELECT 1 FROM dispatch_context WHERE (pane=?1 OR id=?3) AND run=?2))",
+            params![target, run, target.strip_prefix("dispatch:")],
+            |row| row.get::<_, bool>(0),
+        )?
+    };
+    if foreign {
+        return Err(Error::Invalid(
+            "cross-run inbox: terminal belongs to another run",
+        ));
+    }
+    Ok(())
+}
+
+impl Engine {
+    pub const MAX_ATTACHMENTS: usize = 8;
+    pub const MAX_ATTACHMENT_BYTES: u64 = 32768;
+    pub fn attachment(name: &str, data: &[u8]) -> Result<Value> {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        if data.len() as u64 > Self::MAX_ATTACHMENT_BYTES
+            || name.len() > 255
+            || name.trim().is_empty()
+            || matches!(name, "." | "..")
+            || name.contains([char::from(47), char::from(92)])
+            || name.chars().any(char::is_control)
+        {
+            return Err(Error::Invalid("invalid attachment name or size"));
+        }
+        Ok(json!({"name":name,"size":data.len(),"base64":STANDARD.encode(data)}))
+    }
+}
+fn validate_attachments(files: &Value) -> Result<()> {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    let files = files.as_array().ok_or(BAD)?;
+    if files.len() > Engine::MAX_ATTACHMENTS {
+        return Err(BAD);
+    }
+    for file in files {
+        let encoded = file["base64"].as_str().ok_or(BAD)?;
+        if encoded.len() > (Engine::MAX_ATTACHMENT_BYTES as usize).div_ceil(3) * 4 {
+            return Err(BAD);
+        }
+        let bytes = STANDARD.decode(encoded).map_err(|_| BAD)?;
+        if Engine::attachment(req(file, "name")?, &bytes)? != *file {
+            return Err(BAD);
+        }
+    }
+    Ok(())
+}
+#[test]
+fn attachment_bounds_and_integrity() {
+    let file = Engine::attachment("report", &[0, 255]).unwrap();
+    assert!(validate_attachments(&json!([file])).is_ok());
+    assert!(validate_attachments(&json!(vec![file.clone(); 9])).is_err());
+    assert!(Engine::attachment("../file", &[]).is_err());
+    assert!(Engine::attachment("file", &vec![0; 32769]).is_err());
+    let mut bad = file;
+    bad["size"] = json!(99);
+    assert!(validate_attachments(&json!([bad])).is_err());
+}
+#[test]
+fn foreign_terminal_is_refused() {
+    let c = Connection::open_in_memory().unwrap();
+    c.execute_batch("CREATE TABLE binding(actor,run); CREATE TABLE dispatch_context(id,pane,run);")
+        .unwrap();
+    c.execute("INSERT INTO binding VALUES(?,?)", ["peer", "b"])
+        .unwrap();
+    c.execute(
+        "INSERT INTO dispatch_context VALUES(?,?,?)",
+        ["dispatch", "pane", "b"],
+    )
+    .unwrap();
+    for target in ["run:b", "peer", "pane", "dispatch:dispatch"] {
+        assert!(check_target(&c, "a", target).is_err());
+        check_target(&c, "b", target).unwrap();
+    }
 }

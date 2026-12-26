@@ -34,6 +34,120 @@ impl Rig {
     }
 }
 #[test]
+fn mailbox_help_and_file_preflight() {
+    let r = Rig::new();
+    let help = r
+        .command()
+        .args(["orchestration", "check", "--help"])
+        .output()
+        .unwrap();
+    let help = String::from_utf8(help.stdout).unwrap();
+    for kind in [
+        "--types",
+        "status",
+        "dispatch",
+        "worker_done",
+        "merge_ready",
+        "escalation",
+        "handoff",
+        "decision_gate",
+        "question",
+        "heartbeat",
+    ] {
+        assert!(help.contains(kind), "{help}");
+    }
+    let root = r.0.path();
+    fs::write(root.join("bad"), [255]).unwrap();
+    fs::write(root.join("big"), vec![0; 65537]).unwrap();
+    fs::write(root.join("ok"), "ok").unwrap();
+    for flags in [
+        "--body-file bad",
+        "--body-file .",
+        "--body-file big",
+        "--attach .",
+        "--attach big",
+        "--body ok --body-file ok",
+        "--attach ok --attach ok --attach ok --attach ok --attach ok --attach ok --attach ok --attach ok --attach ok",
+    ] {
+        let cmd = format!("orchestration send --type status --subject note {flags}");
+        assert!(
+            !r.call(&cmd.split_whitespace().collect::<Vec<_>>())
+                .status
+                .success(),
+            "{flags}"
+        );
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("ok", root.join("link")).unwrap();
+        for flag in ["--body-file", "--attach"] {
+            assert!(
+                !r.call(&[
+                    "orchestration",
+                    "send",
+                    "--type",
+                    "status",
+                    "--subject",
+                    "note",
+                    flag,
+                    "link"
+                ])
+                .status
+                .success()
+            );
+        }
+    }
+    let bad = r.call(&[
+        "orchestration",
+        "inbox",
+        "--run",
+        "a",
+        "--terminal",
+        "run:b",
+    ]);
+    assert!(
+        String::from_utf8_lossy(&bad.stderr).contains("cross-run"),
+        "{bad:?}"
+    );
+    assert!(!root.join("state/runtime").exists());
+}
+#[test]
+fn mail_files_round_trip() {
+    let r = Rig::new();
+    struct Stop<'a>(&'a Rig);
+    impl Drop for Stop<'_> {
+        fn drop(&mut self) {
+            let _ = self.0.call(&["daemon", "--stop"]);
+        }
+    }
+    let _stop = Stop(&r);
+    let call = |args: &str| r.json(&args.split_whitespace().collect::<Vec<_>>());
+    let run = call("orchestration run-create --objective mail");
+    let id = run["result"]["id"].as_str().unwrap();
+    fs::write(r.0.path().join("text"), "тест\n").unwrap();
+    fs::write(r.0.path().join("binary"), [0, 255]).unwrap();
+    let sent = call(
+        "orchestration send --subject hello --type status --body-file text --attach binary --attach text",
+    );
+    let msg = &sent["result"];
+    assert_eq!(msg["body"], "тест\n");
+    let reply = call(&format!(
+        "orchestration reply --id {} --body-file text",
+        msg["id"].as_str().unwrap()
+    ));
+    assert_eq!(reply["result"]["body"], msg["body"]);
+    let inbox = call(&format!("orchestration inbox --run {id}"));
+    let files = &inbox["result"]["items"][0]["attachments"];
+    assert_eq!(files[0]["base64"], "AP8=");
+    assert_eq!(files[1]["name"], "text");
+    call("orchestration run-create --objective other");
+    let bad = r.call(&["orchestration", "inbox", "--run", id, "--terminal", "owner"]);
+    assert!(
+        String::from_utf8_lossy(&bad.stderr).contains("cross-run"),
+        "{bad:?}"
+    );
+}
+#[test]
 fn offline_discovery_and_preflight() {
     let r = Rig::new();
     let schema = r.json(&["agent-context"]);

@@ -19,10 +19,10 @@ pub const SPECS: &[Spec] = &[
     ("task-list", "run ?all ?removed limit cursor", ""),
     (
         "send",
-        "run from to item !type !subject body payload outcome dispatch task priority thread-id ?interrupt request",
+        "run from to item !type !subject body body-file +attach payload outcome dispatch task priority thread-id ?interrupt request",
         "",
     ),
-    ("reply", "run from !id !body request", "id"),
+    ("reply", "run from !id body body-file request", "id"),
     (
         "check",
         "run from terminal types ?peek ?all ?unread ?wait timeout-ms limit cursor request",
@@ -90,6 +90,20 @@ fn labels(v: &mut Value) {
     }
 }
 pub fn run(command: &str, mut p: Value) -> Result<Value> {
+    if matches!(command, "send" | "reply") {
+        prepare_files(&mut p)?;
+    }
+    if command == "inbox"
+        && let (Some(run), Some(target)) = (p["run"].as_str(), p["terminal"].as_str())
+    {
+        ensure!(
+            !target
+                .trim()
+                .strip_prefix("run:")
+                .is_some_and(|id| id != run),
+            "cross-run inbox: --terminal does not match --run"
+        );
+    }
     let method = command.replace('-', "_");
     if let Some(s) = p["status"].as_str() {
         let s = match s {
@@ -170,6 +184,11 @@ pub fn run(command: &str, mut p: Value) -> Result<Value> {
     } else {
         rpc(&verb, p.clone())?
     };
+    if command == "inbox"
+        && let Some(run) = p["run"].as_str()
+    {
+        validate_page(run, &result)?;
+    }
     if result.is_object() {
         result["request"] = p["request"].clone()
     }
@@ -204,4 +223,79 @@ fn poll_question(mut p: Value) -> Result<Value> {
             Duration::from_millis(200).min(deadline.saturating_duration_since(Instant::now())),
         );
     }
+}
+
+fn validate_page(run: &str, page: &Value) -> Result<()> {
+    ensure!(
+        page.get("run").is_none_or(|id| id == run),
+        "cross-run inbox response"
+    );
+    let rows = page["items"]
+        .as_array()
+        .context("incompatible inbox response")?;
+    vibe_agents::orchestration::validate_inbox(run, rows).context("cross-run inbox response")
+}
+
+fn bounded_file(path: &std::path::Path, limit: u64) -> Result<Vec<u8>> {
+    use std::{fs, io::Read};
+    let meta = fs::symlink_metadata(path)?;
+    ensure!(
+        meta.is_file(),
+        "expected a regular file, not a symlink or directory"
+    );
+    ensure!(meta.len() <= limit, "file exceeds {limit} bytes");
+    let file = fs::File::open(path)?;
+    ensure!(
+        file.metadata()?.is_file() && fs::symlink_metadata(path)?.is_file(),
+        "not a regular file"
+    );
+    let mut bytes = vec![];
+    file.take(limit + 1).read_to_end(&mut bytes)?;
+    ensure!(bytes.len() as u64 <= limit, "file exceeds {limit} bytes");
+    Ok(bytes)
+}
+fn prepare_files(p: &mut Value) -> Result<()> {
+    use std::path::Path;
+    use vibe_agents::orchestration::Engine;
+    let args = p.as_object_mut().context("missing arguments")?;
+    if let Some(path) = args.remove("body_file") {
+        ensure!(
+            !args.contains_key("body"),
+            "--body and --body-file are mutually exclusive"
+        );
+        let bytes = bounded_file(
+            Path::new(path.as_str().context("missing --body-file")?),
+            65536,
+        )
+        .context("invalid --body-file")?;
+        args.insert(
+            "body".into(),
+            json!(String::from_utf8(bytes).context("--body-file must contain UTF-8")?),
+        );
+    }
+    if let Some(files) = args.remove("attach") {
+        let files = files.as_array().context("invalid --attach")?;
+        ensure!(
+            files.len() <= Engine::MAX_ATTACHMENTS,
+            "too many attachments"
+        );
+        let mut attachments = Vec::new();
+        for file in files {
+            let path = Path::new(file.as_str().context("missing --attach path")?);
+            let data =
+                bounded_file(path, Engine::MAX_ATTACHMENT_BYTES).context("invalid --attach")?;
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .context("invalid attachment name")?;
+            attachments.push(Engine::attachment(name, &data)?);
+        }
+        args.insert("attachments".into(), Value::Array(attachments));
+    }
+    Ok(())
+}
+#[test]
+fn reject_foreign_peer_page() {
+    assert!(validate_page("a", &json!({"items":[{"run":"a"},{"run":"b"}]})).is_err());
+    assert!(validate_page("a", &json!({"run":"b","items":[]})).is_err());
 }
