@@ -39,3 +39,6 @@ pub mod trust;
 
 pub mod chat;
 pub mod review;
+
+pub mod automations;
+pub mod bots;

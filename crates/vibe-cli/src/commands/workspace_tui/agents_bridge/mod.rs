@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-106-vibevm-agentic#surfaces");
+pub(super) mod automations;
 mod history;
 mod tasks;
 #[derive(Default, PartialEq, Eq)]
@@ -7,6 +8,7 @@ enum Tab {
     #[default]
     Other,
     History,
+    Automation,
 }
 use super::*;
 use crate::commands::agents::{state_dir, status::State};
@@ -34,6 +36,7 @@ pub(super) struct Roster {
     tasks: tasks::ViewState,
     tab: Tab,
     history: history::ViewState,
+    automation: automations::StateView,
     decisions: agents_inbox::decisions::Queue,
     pub pocket_view: agents_pocket::PocketView,
     pub snapshot: StatusSnapshot,
@@ -112,6 +115,10 @@ impl Roster {
         )
     }
     pub fn draw(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
+        if self.tab == Tab::Automation && self.pult.stage.page.is_none() {
+            automations::draw(area, buf, &self.automation, theme, lang);
+            return;
+        }
         if self.tab == Tab::History && self.pult.stage.page.is_none() {
             history::draw(area, buf, &self.history, theme, lang);
             return;

@@ -98,10 +98,27 @@ impl WorkspaceApp {
         k: KeyEvent,
         captures: bool,
     ) -> Option<Control<AppEvent>> {
+        if self.active == Screen::Agents && self.roster.pult.bot.is_some() {
+            return self.roster_key(k);
+        }
+        if self.active == Screen::Agents
+            && !captures
+            && self.roster.tab == Tab::Other
+            && !self.roster.tasks_active
+            && !self.roster.inbox_active
+            && !self.roster.pocket_active
+            && k.code == K::Char('b')
+            && k.modifiers == M::ALT
+            && let Ok(dir) = state_dir()
+            && let Some(chat) = agents_pult::bot_chat::Chat::open(&self.root, &dir)
+        {
+            self.roster.pult.bot = Some(chat);
+            return Some(Control::Changed);
+        }
         // Resolve ambiguous terminal punctuation before the stage's quote prefix.
         if self.active == Screen::Agents && !captures {
             use crate::commands::tree::tui::settings::physical_input::shifted_digit;
-            if self.roster.tab != Tab::History
+            if self.roster.tab == Tab::Other
                 && !self.roster.tasks_active
                 && !self.roster.inbox_active
                 && !self.roster.pocket_active
@@ -116,7 +133,8 @@ impl WorkspaceApp {
             {
                 return history::input(self, k);
             }
-            if let Some(d @ 1..=5) = shifted_digit(k)
+            if let Some(d @ 1..=6) = shifted_digit(k)
+                .or_else(|| (k.code == K::Char('6') && k.modifiers == M::SHIFT).then_some(6))
                 && !(self.roster.inbox_active && self.roster.decisions.editing())
                 && !(self.roster.tab == Tab::History && self.roster.history.editing)
                 && !(self.roster.tasks_active && self.roster.tasks.search)
@@ -126,11 +144,21 @@ impl WorkspaceApp {
                 self.roster.tasks_active = d == 3;
                 self.roster.inbox_active = d == 2;
                 self.roster.pocket_active = d == 4;
-                self.roster.tab = if d == 5 { Tab::History } else { Tab::Other };
+                self.roster.tab = match d {
+                    5 => Tab::History,
+                    6 => {
+                        self.roster.automation.load(&self.root, self.lang);
+                        Tab::Automation
+                    }
+                    _ => Tab::Other,
+                };
                 if d >= 3 {
                     self.roster.pult.stage.agent = false;
                 }
                 return Some(Control::Changed);
+            }
+            if self.roster.tab == Tab::Automation && self.roster.pult.stage.page.is_none() {
+                return automations::input(self, k);
             }
             if self.roster.tab == Tab::History && self.roster.pult.stage.page.is_none() {
                 return history::input(self, k);
@@ -316,7 +344,7 @@ impl WorkspaceApp {
         }
         Some(Control::Changed)
     }
-    fn new_hosted(&mut self, args: Vec<String>, enter: bool) -> anyhow::Result<()> {
+    pub(super) fn new_hosted(&mut self, args: Vec<String>, enter: bool) -> anyhow::Result<()> {
         use crate::commands::agents::runtime;
         let provider = args
             .windows(2)

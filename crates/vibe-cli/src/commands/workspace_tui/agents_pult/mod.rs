@@ -2,6 +2,7 @@
 //! Workspace tab content. The shell owns status snapshots, persistence and handoff.
 #![allow(dead_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A08-pult-and-sets#rail");
+pub(super) mod bot_chat;
 pub mod consent_modal;
 pub mod conversation;
 mod crew;
@@ -40,6 +41,7 @@ pub struct CardInfo {
 }
 #[derive(Default)]
 pub struct Pult {
+    pub(super) bot: Option<bot_chat::Chat>,
     pub stage: super::agents_stage::Stage,
     pub sets: SetStore,
     pub crew: crew::Crew,
@@ -139,7 +141,7 @@ impl Pult {
         self.selection.as_ref()
     }
     pub fn captures(&self) -> bool {
-        self.stage.captures() || self.other_modal()
+        self.bot.is_some() || self.stage.captures() || self.other_modal()
     }
     pub fn other_modal(&self) -> bool {
         self.search
@@ -237,6 +239,10 @@ impl Pult {
         }
         self.sync(rows);
 
+        if self.bot.is_some() {
+            bot_chat::draw(self, &mut p, a, rows);
+            return;
+        }
         let live = desk::active(self, a);
         let grid = live && desk::grid(self);
         let a = if live {
@@ -359,6 +365,12 @@ impl Pult {
     pub fn key(&mut self, k: KeyEvent, rows: &[AgentStatusRecord]) -> PultAction {
         use PultAction as A;
         if k.kind == KeyEventKind::Release {
+            return A::None;
+        }
+        if let Some(chat) = &mut self.bot {
+            if !chat.key(k) {
+                self.bot = None;
+            }
             return A::None;
         }
         if k.modifiers.contains(M::CONTROL) && k.code == K::Char('k') {
@@ -552,3 +564,8 @@ mod vis1a_ext_frames;
 
 #[cfg(test)]
 mod vis1b_pult_frames;
+
+#[cfg(test)]
+pub(super) fn export_ansi(b: &Buffer) -> String {
+    vis1a_frames::ansi(b)
+}
