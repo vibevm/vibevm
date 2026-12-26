@@ -344,3 +344,21 @@ fn trusted_presence_and_manual_unread() {
 mod marks;
 
 mod effect_witness_notifications;
+
+#[test]
+fn registered_event_switches_filter_real_deliveries() {
+    let mut rt = router();
+    rt.apply_preferences(
+        &toml::from_str("[attention.notify]\nasking=false\nreview=true\nshell-bell=true").unwrap(),
+    );
+    let c = Context::default();
+    assert!(rt.route(&row("a", Asking), c, false, 0).phone.is_none());
+    assert!(rt.route(&row("b", Review), c, false, 0).phone.is_some());
+    let id = AgentId::from("c");
+    rt.terminal_bell(&id, c, 0);
+    assert_eq!(
+        rt.poll_bell(&id, "Terminal", c, false, false, 250)
+            .as_deref(),
+        Some("Terminal")
+    );
+}

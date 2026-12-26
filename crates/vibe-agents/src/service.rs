@@ -157,6 +157,7 @@ impl AgentsService {
         let mut router = Router::default();
         router.apply_preferences(&crate::sessions::history::global_agents().unwrap_or_default());
         router.seed(&engine.snapshot(), t);
+        let config = std::mem::take(&mut router.config);
         for owner in owners {
             if engine
                 .get(&owner.id)
@@ -196,7 +197,6 @@ impl AgentsService {
                 .transaction(|engine, n, now| n.ingest(engine, e, now))
         })?;
         let service = Self { server, live };
-        let config = service.lock()?.router.config;
         service.configure(config, BTreeMap::new())?;
         Ok(service)
     }
@@ -252,7 +252,7 @@ impl AgentsService {
                 }
             });
             l.deliveries.push(Delivery {
-                bell: config.bell.then_some(char::from(7)),
+                bell: (config.bell || osc.is_none()).then_some(char::from(7)),
                 osc,
                 ..Default::default()
             });
