@@ -33,8 +33,7 @@ impl ViewPrefs {
         let hidden = self
             .0
             .get("show_dotfiles_by_workspace")
-            .and_then(|v| v.get(root.to_str()?))
-            .and_then(Value::as_bool)
+            .and_then(|v| v.as_bool().or_else(|| v.get(root.to_str()?)?.as_bool()))
             .unwrap_or(true);
         let (ignored, follow) = self.explorer();
         for widget in [files, embedded] {
@@ -144,6 +143,39 @@ struct Usage {
     provider: &'static str,
     window: Window,
 }
+fn format_usage(mut text: &str, mut lookup: impl FnMut(&str) -> Option<String>) -> Option<String> {
+    if text.is_empty() || text.len() > 256 || text.contains(char::is_control) {
+        return None;
+    }
+    let mut out = String::new();
+    let mut optional = None;
+    let mut omit = false;
+    while let Some(c) = text.chars().next() {
+        text = &text[c.len_utf8()..];
+        match c {
+            '[' if optional.is_none() => optional = Some(out.len()),
+            ']' => {
+                let start = optional.take()?;
+                if omit {
+                    out.truncate(start);
+                    omit = false;
+                }
+            }
+            '{' => {
+                let (key, rest) = text.split_once('}')?;
+                text = rest;
+                match lookup(key) {
+                    Some(value) => out.push_str(&value),
+                    None if optional.is_some() => omit = true,
+                    None => return None,
+                }
+            }
+            '}' | '[' => return None,
+            _ => out.push(c),
+        }
+    }
+    (optional.is_none() && !out.trim().is_empty()).then_some(out)
+}
 impl Cache {
     fn poll(&mut self, providers: Vec<&'static str>) {
         if let Some(rx) = &self.pending {
@@ -235,6 +267,7 @@ impl ViewPrefs {
             chips.push(format!("{} {waiting}", lang.tr("Waiting", "Ожидают")));
         }
         let text = |k: &str| self.0.get(k).and_then(Value::as_str).unwrap_or_default();
+        let mut rendered = std::collections::HashSet::new();
         for Usage {
             provider,
             window: w,
@@ -250,16 +283,58 @@ impl ViewPrefs {
             } else {
                 lang.tr("used", "использовано")
             };
-            let template = text("status_bar_usage_format").trim();
-            let chip = if !template.is_empty()
-                && template.len() <= 256
-                && !template.contains(char::is_control)
-                && template.contains("{usage}")
-            {
-                template
-                    .replace("{provider}", provider)
-                    .replace("{window}", &w.name)
-                    .replace("{usage}", &percent)
+            let template = self
+                .0
+                .get("status_bar_usage_formats")
+                .and_then(|t| t.get(*provider))
+                .or_else(|| {
+                    self.0
+                        .get("status_bar_usage_format")
+                        .and_then(|v| v.get(*provider).or_else(|| v.get("default")))
+                })
+                .and_then(Value::as_str)
+                .unwrap_or_else(|| text("status_bar_usage_format"))
+                .trim();
+            let chip = if let Some(chip) = format_usage(template, |token| match token {
+                "provider" => Some((*provider).to_string()),
+                "window" => Some(w.name.clone()),
+                "usage" => Some(percent.clone()),
+                _ => {
+                    let (name, reset) = token
+                        .strip_suffix(".reset")
+                        .map_or((token, false), |n| (n, true));
+                    let bucket = &self
+                        .1
+                        .windows
+                        .iter()
+                        .find(|r| {
+                            r.provider == *provider
+                                && r.window.name == name
+                                && r.window.current(now, 0)
+                        })?
+                        .window;
+                    if reset {
+                        let mins = bucket.reset_ms?.saturating_sub(now).div_ceil(60000);
+                        Some(format!("{}h {:02}m", mins / 60, mins % 60))
+                    } else {
+                        Some(format!(
+                            "{}%",
+                            if left {
+                                bucket.remaining
+                            } else {
+                                100 - bucket.remaining
+                            }
+                        ))
+                    }
+                }
+            }) {
+                if !template.contains("{usage}")
+                    && !template.contains("{window}")
+                    && !rendered.insert(provider)
+                {
+                    continue;
+                }
+                chip
             } else if text("status_bar_usage_mode") == "verbose" {
                 format!("{provider} {} {label} {percent}", w.name)
             } else {
@@ -370,10 +445,60 @@ mod status_tests {
     #[test]
     // effect-witness: SET-APPEARANCE-STATUS-BAR-USAGE-FORMAT
     fn usage_format() {
+        assert_eq!(
+            render("status_bar_usage_formats.pi='{provider} {5h}[ in {5h.reset}][ / {7d}]'"),
+            "Waiting 2  pi 28%"
+        );
+        assert_eq!(
+            format_usage("{5h}[ {5h.reset}]", |k| Some(k.into())).unwrap(),
+            "5h 5h.reset"
+        );
         assert_eq!(render("status_bar_usage_format=''"), "Waiting 2  pi 28%");
         assert_eq!(
             render("status_bar_usage_format='{provider}={usage}'"),
             "Waiting 2  pi=28%"
         );
     }
+}
+
+pub(super) fn notice_key(app: &mut WorkspaceApp, event: &super::Event) -> bool {
+    use super::{Event, KeyCode, KeyEventKind, KeyModifiers};
+    use performance::Notice;
+    use ratatui_crossterm::crossterm::event::KeyEvent;
+    let Event::Key(key) = event else { return false };
+    if key.kind != KeyEventKind::Press
+        || key.modifiers != KeyModifiers::ALT
+        || app.active != Screen::Agents
+        || !app.view_prefs.visible()
+        || app.mode == super::super::ShellMode::FullScreen
+        || app.navigation_open()
+        || app.roster.pult.bot.is_some()
+    {
+        return false;
+    }
+    let cancel = match key.code {
+        KeyCode::Char('x') => true,
+        KeyCode::Char('f') => false,
+        _ => return false,
+    };
+    let Some(notice) = app.view_prefs.1.performance.take(cancel) else {
+        return false;
+    };
+    if !cancel {
+        match notice {
+            Notice::Disk => {
+                app.navigate(Screen::Worktrees, super::super::NavIntent::Plain);
+            }
+            Notice::History => {
+                let _ = app.agent_input(
+                    KeyEvent::new(KeyCode::Char('5'), KeyModifiers::SHIFT),
+                    false,
+                );
+            }
+            Notice::Tabs => {
+                let _ = performance::close_hidden(&app.root);
+            }
+        }
+    }
+    true
 }

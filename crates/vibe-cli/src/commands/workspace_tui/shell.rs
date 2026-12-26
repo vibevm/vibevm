@@ -1,6 +1,8 @@
 #![deny(unsafe_code)]
 //! Screen tabs and input arbitration, shared by live and headless rendering.
 mod view_prefs;
+use super::{AppEvent, Screen, WorkspaceApp};
+use crate::commands::tree::tui;
 use anyhow::Result;
 use rat_salsa::Control;
 use ratatui_core::{
@@ -8,11 +10,8 @@ use ratatui_core::{
     layout::{Constraint, Direction, Layout, Rect},
 };
 use ratatui_crossterm::crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers};
-pub(super) use view_prefs::ViewPrefs;
-
-use super::{AppEvent, Screen, WorkspaceApp};
-use crate::commands::tree::tui;
 use tui::settings::physical_input::PhysicalKeyHint;
+pub(super) use view_prefs::ViewPrefs;
 pub(super) fn sync_workspace_cache(app: &mut WorkspaceApp) -> bool {
     let Some(worker) = &mut app.workspace_worker else {
         return false;
@@ -27,7 +26,6 @@ pub(super) fn sync_workspace_cache(app: &mut WorkspaceApp) -> bool {
     }
     false
 }
-
 pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
     app.roster.refresh();
     app.view_prefs.group(&mut app.roster.pult.sets);
@@ -153,7 +151,6 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
         super::agents_bridge::ascii_chrome(buf);
     }
 }
-
 pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEvent>> {
     handle_with_hint(event, None, app)
 }
@@ -162,6 +159,9 @@ pub(super) fn handle_with_hint(
     hint: Option<PhysicalKeyHint>,
     app: &mut WorkspaceApp,
 ) -> Result<Control<AppEvent>> {
+    if view_prefs::notice_key(app, event) {
+        return Ok(Control::Changed);
+    }
     let before = (
         app.active,
         app.inventory_gen,
@@ -204,7 +204,6 @@ pub(super) fn handle_with_hint(
     }
     action
 }
-
 fn handle_input(
     event: &Event,
     hint: Option<PhysicalKeyHint>,

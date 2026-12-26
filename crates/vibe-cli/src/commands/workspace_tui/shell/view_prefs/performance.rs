@@ -4,7 +4,7 @@ use std::sync::mpsc::{self, Receiver};
 use vibe_agents::browser::{Tabs, session};
 const GIB: u64 = 1 << 30;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Notice {
+pub(super) enum Notice {
     Disk,
     Tabs,
     History,
@@ -12,6 +12,7 @@ enum Notice {
 #[derive(Default)]
 pub(super) struct Monitor {
     settings: toml::Table,
+    disk_probe: Option<fn(&Path) -> Option<(u64, u64)>>,
     last: Option<Instant>,
     pending: Option<Receiver<Option<Notice>>>,
     active: Option<Notice>,
@@ -53,7 +54,7 @@ fn space(root: &Path) -> Option<(u64, u64)> {
     if !root.is_dir() || !root.is_absolute() {
         return None;
     }
-    let out = std::process::Command::new("df")
+    let out = std::process::Command::new("/bin/df")
         .arg("-Pk")
         .arg(root)
         .env("LC_ALL", "C")
@@ -86,6 +87,12 @@ impl Monitor {
             ..Default::default()
         }
     }
+    pub(super) fn take(&mut self, cancel: bool) -> Option<Notice> {
+        if cancel {
+            self.pending = None;
+        }
+        self.active.take()
+    }
     pub(super) fn poll(&mut self, root: &Path, lang: UiLang) -> Option<&'static str> {
         if let Some(rx) = &self.pending {
             match rx.try_recv() {
@@ -102,6 +109,7 @@ impl Monitor {
             let (tx, rx) = mpsc::channel();
             self.pending = Some(rx);
             self.last = Some(Instant::now());
+            let disk = self.disk_probe.unwrap_or(space);
             let prefs = self.settings.clone();
             let root = root.to_owned();
             let _ = std::thread::Builder::new()
@@ -110,7 +118,7 @@ impl Monitor {
                     let state = crate::commands::agents::state_dir().ok();
                     let notice = evaluate(
                         &prefs,
-                        || space(&root),
+                        || disk(&root),
                         || {
                             state
                                 .as_ref()
@@ -129,9 +137,18 @@ impl Monitor {
                 });
         }
         self.active.map(|n| match n {
-            Notice::Disk => lang.tr("Low disk space", "Мало места на диске"),
-            Notice::Tabs => lang.tr("Many hidden tabs", "Много скрытых вкладок"),
-            Notice::History => lang.tr("Large chat history", "Большая история чата"),
+            Notice::Disk => lang.tr(
+                "Low disk space · Alt+F worktrees · Alt+X cancel",
+                "Мало места · Alt+F рабочие деревья · Alt+X отмена",
+            ),
+            Notice::Tabs => lang.tr(
+                "Many hidden tabs · Alt+F close inactive · Alt+X cancel",
+                "Много вкладок · Alt+F закрыть неактивные · Alt+X отмена",
+            ),
+            Notice::History => lang.tr(
+                "Large chat history · Alt+F history · Alt+X cancel",
+                "Большая история · Alt+F история · Alt+X отмена",
+            ),
         })
     }
 }
@@ -145,6 +162,17 @@ mod tests {
     }
     #[test]
     // effect-witness: SET-NOTIFICATIONS-PERF-DISK-ALMOST-FULL
+    fn cancel_preserves_future_opt_outs() {
+        let mut m = Monitor {
+            settings: prefs("future_id", false),
+            active: Some(Notice::Tabs),
+            ..Default::default()
+        };
+        assert_eq!(m.take(true), Some(Notice::Tabs));
+        assert_eq!(m.take(false), None);
+        assert_eq!(m.settings["future_id"].as_bool(), Some(false));
+    }
+    #[test]
     fn disk() {
         for value in [true, false] {
             assert_eq!(
@@ -201,4 +229,27 @@ mod tests {
             );
         }
     }
+}
+
+pub(super) fn close_hidden(root: &Path) -> anyhow::Result<()> {
+    let state = crate::commands::agents::state_dir()?;
+    session::transaction(
+        &state,
+        root.to_str()
+            .ok_or_else(|| anyhow::anyhow!("Invalid path"))?,
+        |_, s| {
+            let ids = s
+                .tabs
+                .list()
+                .filter(|(id, t)| t.suspended(Some(**id) == s.tabs.current()))
+                .map(|(id, _)| *id)
+                .collect::<Vec<_>>();
+            for id in ids {
+                if s.tabs.close(id).is_ok() {
+                    s.pages.remove(&id);
+                }
+            }
+        },
+    )?;
+    Ok(())
 }
