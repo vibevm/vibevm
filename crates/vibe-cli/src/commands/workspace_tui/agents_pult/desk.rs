@@ -474,19 +474,35 @@ pub(super) fn chrome(s: &mut Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRe
 }
 
 pub(super) fn browser(s: &mut Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord]) -> bool {
-    if s.browser_active() && a.width >= 60 && a.height >= 18 && s.stage.layout.current().is_some() {
-        let body = chrome(s, p, a, rows);
+    if s.browser_active() {
+        s.bind_browser();
+        let body = if a.width >= 60 && a.height >= 18 && s.stage.layout.current().is_some() {
+            chrome(s, p, a, rows)
+        } else {
+            a
+        };
         let w = if a.width >= 92 { 32 } else { 0 };
         if w > 0 {
             rail::draw(s, p, Rect { width: w, ..body }, rows, true, true);
         }
-        s.browser.draw(
-            p.buf,
-            p.theme,
-            p.lang,
-            Rect::new(body.x + w, body.y, body.width - w, body.height),
-            p.ascii,
-        );
+        let mut pane = Rect::new(body.x + w, body.y, body.width - w, body.height);
+        if s.stage
+            .link
+            .as_ref()
+            .is_some_and(|h| h.label == "browser:split")
+            && pane.width >= 60
+        {
+            let left = Rect {
+                width: pane.width / 2,
+                ..pane
+            };
+            let link = s.stage.link.take();
+            panels::draw(s, p, left, body, rows, true);
+            s.stage.link = link;
+            pane.x += left.width;
+            pane.width -= left.width;
+        }
+        s.browser.draw(p.buf, p.theme, p.lang, pane, p.ascii);
         overlays::confirmations(s, a, p.buf, p.theme, p.lang, rows);
         return true;
     }

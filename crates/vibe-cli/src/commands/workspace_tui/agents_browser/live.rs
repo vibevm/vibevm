@@ -63,18 +63,41 @@ fn search_page(nodes: &[serde_json::Value], find: &mut Find, query: &str) -> Opt
         .map(|(_, i)| i)
 }
 impl Preview {
-    #[cfg(test)]
     pub(in super::super) fn for_session(dir: PathBuf, tree: &str) -> Self {
         let mut view = Self::default();
         view.live.root = Some((dir, tree.into()));
         view
     }
 
+    pub(super) fn bound(&self) -> bool {
+        self.live.root.is_some()
+    }
     pub(super) fn handle(&mut self, key: &str) -> Option<Intent> {
         let (dir, tree) = self.live.root()?;
         session::transaction(&dir, &tree, |_, s| self.route(s, key))
             .ok()
             .flatten()
+    }
+    pub(in super::super) fn escape(&mut self) -> bool {
+        let Some((dir, tree)) = self.live.root() else {
+            return false;
+        };
+        session::transaction(&dir, &tree, |_, s| {
+            let Some(tab) = s.tabs.current().and_then(|id| s.tabs.page(id).ok()) else {
+                return false;
+            };
+            if tab.entered {
+                tab.entered = false;
+                s.gate.entered = false;
+                return true;
+            }
+            if tab.address.is_some() || tab.find.as_ref().is_some_and(|f| f.focused) {
+                self.route(s, "Esc");
+                return true;
+            }
+            false
+        })
+        .unwrap_or(false)
     }
     fn route(&mut self, s: &mut Session, key: &str) -> Option<Intent> {
         use vibe_agents::browser::gate::{Approval, Caller};
@@ -111,7 +134,7 @@ impl Preview {
         {
             self.live.cycling = false;
         }
-        if matches!(key, "Ctrl+T" | "Home")
+        if (key == "Ctrl+T" || (key == "Home" && s.tabs.current().is_none()))
             && !s
                 .tabs
                 .list()
@@ -182,11 +205,13 @@ impl Preview {
             }
         }
         let before = tab.url().to_owned();
+        let root = self.live.root();
+        let tree = root.as_ref().map(|(_, tree)| std::path::Path::new(tree));
         let route = if key == "Enter" && !tab.entered && tab.address.is_some() {
             tab.submit_address(&self.live.preferences()).ok()?;
             Route::Handled
         } else {
-            tab.key(key, true, false)
+            tab.key_in(key, true, self.inspector && tab.inspector_on_stage, tree)
         };
         s.gate.entered = tab.entered;
         self.live.replace = key == "Ctrl+L";
@@ -200,7 +225,28 @@ impl Preview {
             }
             return None;
         }
-        if tab.url() != before {
+        match route {
+            Route::Reload => {
+                tab.reload(tree?).ok()?;
+            }
+            Route::Boundary(end) => {
+                self.window.scroll = if end { self.window.max_scroll } else { 0 }
+            }
+            Route::Scroll(down) => {
+                let step = self.window.hits.len().max(1);
+                self.window.scroll = if down {
+                    self.window
+                        .scroll
+                        .saturating_add(step)
+                        .min(self.window.max_scroll)
+                } else {
+                    self.window.scroll.saturating_sub(step)
+                };
+            }
+            _ => (),
+        }
+        if tab.url() != before || route == Route::Reload {
+            self.window.scroll = 0;
             self.selected = false;
             s.pages.remove(&id);
         }
@@ -347,4 +393,55 @@ mod tests {
             Err(vibe_agents::browser::Error::Cancelled)
         );
     }
+}
+
+#[test]
+fn history_paging_reload_and_tools() {
+    let dir = tempfile::tempdir().unwrap();
+    let tree = dir.path();
+    let path = tree.join("local.html");
+    std::fs::write(&path, "hello").unwrap();
+    let url = format!("file://{}", path.display());
+    let mut s = Session::default();
+    let id = s.tabs.open_in(tree, &url).unwrap();
+    s.tabs
+        .page(id)
+        .unwrap()
+        .navigate("localhost:8000", false)
+        .unwrap();
+    let mut v = Preview::for_session(tree.into(), tree.to_str().unwrap());
+    v.route(&mut s, "Backspace");
+    assert_eq!(s.tabs.page(id).unwrap().url(), url);
+    v.window.max_scroll = 9;
+    for (key, n) in [("PgDn", 1), ("End", 9), ("PgUp", 8), ("Home", 0)] {
+        v.route(&mut s, key);
+        assert_eq!(v.window.scroll, n);
+    }
+    s.pages.entry(id).or_default();
+    v.route(&mut s, "Ctrl+R");
+    assert!(!s.pages.contains_key(&id));
+    v.route(&mut s, "Shift+F12");
+    assert!(v.inspector);
+    v.route(&mut s, "Ctrl+W");
+    assert!(!v.inspector);
+    s.gate.driver = Some("Alex".into());
+    let a = Rect::new(0, 0, 120, 36);
+    let mut b = Buffer::empty(a);
+    use crate::commands::tree::tui::theme::{PaletteName, Tier};
+    v.render_session(
+        &s,
+        "tree",
+        &mut b,
+        &Theme::new(PaletteName::MisanthropicDark, Tier::T3),
+        UiLang::Ru,
+        Rect { height: 33, ..a },
+        false,
+    );
+    assert!(
+        b.content
+            .iter()
+            .map(|c| c.symbol())
+            .collect::<String>()
+            .contains("ведёт")
+    );
 }

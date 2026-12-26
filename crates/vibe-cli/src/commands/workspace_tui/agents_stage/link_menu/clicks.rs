@@ -83,7 +83,7 @@ impl Stage {
         let background = on("link_routing_background");
         self.link_popup = false;
         self.link = None;
-        if open_tab(url, background).is_err() {
+        if open_tab(&self.sessions[&hit.target.0].root, url, background).is_err() {
             self.status = if self.ru {
                 "Не удалось открыть вкладку"
             } else {
@@ -103,6 +103,13 @@ impl Stage {
         }
         true
     }
+    pub(in crate::commands::workspace_tui) fn session_preview(&self, hit: &Hit) -> Option<Preview> {
+        let root = self.sessions.get(&hit.target.0)?.root.canonicalize().ok()?;
+        Some(Preview::for_session(
+            agents::state_dir().ok()?,
+            root.to_str()?,
+        ))
+    }
     pub(super) fn draw_browser(
         &self,
         hit: &Hit,
@@ -113,7 +120,10 @@ impl Stage {
         let Some(rect) = hit.viewer_area(area) else {
             return false;
         };
-        Preview::default().draw(
+        let Some(mut preview) = self.session_preview(hit) else {
+            return false;
+        };
+        preview.draw(
             b,
             theme,
             if self.ru { UiLang::Ru } else { UiLang::En },
@@ -130,15 +140,21 @@ impl Stage {
         {
             return false;
         }
-        if k.code == K::Esc {
+        let Some(mut preview) = self.link.as_ref().and_then(|hit| self.session_preview(hit)) else {
             self.link = None;
+            return true;
+        };
+        if k.code == K::Esc {
+            if !preview.escape() {
+                self.link = None;
+            }
         } else if k.kind == KeyEventKind::Press {
             match k.code {
                 K::Backspace => {
-                    Preview::default().key("Backspace");
+                    preview.key("Backspace");
                 }
                 K::Char('r') if k.modifiers.contains(M::CONTROL) => {
-                    Preview::default().key("Ctrl+R");
+                    preview.key("Ctrl+R");
                 }
                 _ => (),
             }
@@ -147,9 +163,9 @@ impl Stage {
     }
 }
 
-fn open_tab(url: &str, background: bool) -> anyhow::Result<()> {
+fn open_tab(root: &Path, url: &str, background: bool) -> anyhow::Result<()> {
     // Use the viewer's canonical session key, not the terminal's transient cwd.
-    let tree = std::env::current_dir()?.canonicalize()?;
+    let tree = root.canonicalize()?;
     let host =
         vibe_core::settings::settings_toml_path().ok_or_else(|| anyhow::anyhow!("missing host"))?;
     let tree = tree
@@ -212,7 +228,12 @@ mod tests {
             );
             return;
         }
-        let root = env::current_dir().unwrap().canonicalize().unwrap();
+        let root = env::current_dir()
+            .unwrap()
+            .canonicalize()
+            .unwrap()
+            .join("worktree");
+        std::fs::create_dir_all(&root).unwrap();
         // SET-BROWSER-TERMINAL-URL-MIDDLE-CLICK
         for (value, mode) in [("actions", 0), ("none", 2), ("open", 1)] {
             save("terminal_url_middle_click", value);

@@ -90,7 +90,8 @@ impl WorkspaceApp {
         if p.other_modal() {
             return None;
         }
-        if p.browser_active() && p.browser_event(event) {
+        if p.browser_active() && p.mapped_browser_event(event, self.user_keymap.effective_keymap())
+        {
             return Some(Control::Changed);
         }
         let selected = p.selected().cloned();

@@ -273,6 +273,15 @@ impl Tab {
         self.navigate_with(&bar.selected().to_owned(), true, prefs)
     }
     pub fn key(&mut self, key: &str, focused: bool, tools_focus: bool) -> Route {
+        self.key_in(key, focused, tools_focus, None)
+    }
+    pub fn key_in(
+        &mut self,
+        key: &str,
+        focused: bool,
+        tools_focus: bool,
+        tree: Option<&std::path::Path>,
+    ) -> Route {
         if !focused {
             return Route::Desk;
         }
@@ -319,7 +328,7 @@ impl Tab {
             "Ctrl+W" if tools_focus => self.inspector_on_stage = false,
             "Ctrl+Z" if self.inspector => self.inspector_on_stage = true,
             "Backspace" | "Shift+Backspace" => {
-                let _ = self.traverse(None, key == "Shift+Backspace");
+                let _ = self.traverse(tree, key == "Shift+Backspace");
             }
             "Ctrl+R" => return Route::Reload,
             "Home" | "End" => return Route::Boundary(key == "End"),

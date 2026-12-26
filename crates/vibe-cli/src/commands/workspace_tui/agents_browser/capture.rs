@@ -262,3 +262,50 @@ fn browser_frames() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn split_escape_and_custom_shortcut() -> anyhow::Result<()> {
+    use super::super::agents_stage::hint_mode::Hit;
+    use ratatui_crossterm::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+    use vibe_agents::browser::session;
+    let dir = tempfile::tempdir()?;
+    let tree = dir.path().to_str().unwrap();
+    let mut app = WorkspaceApp::new(Screen::Agents, None, dir.path().into(), None, true);
+    populate(&mut app);
+    let p = &mut app.roster.pult;
+    p.stage.link = Some(Hit {
+        target: p.stage.target(p.stage.layout.current().unwrap()),
+        raw: String::new(),
+        slot: 1,
+        x: 0,
+        y: 0,
+        label: "browser:split".into(),
+        picked: false,
+    });
+    p.browser = Preview::for_session(dir.path().into(), tree);
+    assert!(p.browser_active());
+    session::transaction(dir.path(), tree, |_, s| {
+        let id = s.tabs.open("localhost:8080", None, 0).unwrap().unwrap();
+        s.tabs.page(id).unwrap().entered = true;
+        s.gate.entered = true;
+    })?;
+    let press = |code| Event::Key(KeyEvent::new(code, KeyModifiers::NONE));
+    p.browser_event(&press(KeyCode::Esc));
+    assert!(p.browser_active());
+    let mut km = vibe_actions::Keymap::new();
+    km.bind(
+        [vibe_actions::Key::char('x')],
+        vibe_actions::ActionAddr::new("vibe.agents", "browser.find").unwrap(),
+        Default::default(),
+        10,
+    );
+    p.mapped_browser_event(&press(KeyCode::Char('x')), &km);
+    let mut s = session::read(dir.path(), tree)?;
+    assert!(!s.gate.entered);
+    assert!(s.tabs.page(1).unwrap().find.is_some());
+    p.browser_event(&press(KeyCode::Esc));
+    assert!(p.browser_active());
+    p.browser_event(&press(KeyCode::Esc));
+    assert!(!p.browser_active());
+    Ok(())
+}

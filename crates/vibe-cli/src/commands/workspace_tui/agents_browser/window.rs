@@ -57,7 +57,7 @@ impl Preview {
         let owner = if let Some(name) = &s.gate.waiting {
             format!("{name} {}", l.tr("waiting", "ждёт"))
         } else if let Some(name) = driver {
-            format!("{} {name}", l.tr("driven by", "управляет"))
+            format!("{} {name}", l.tr("driven by", "ведёт"))
         } else {
             l.tr("manual", "вручную").into()
         };
@@ -428,9 +428,10 @@ impl Preview {
                 2,
                 bottom + 1,
                 &format!(
-                    "{} {} · O — {} DevTools",
+                    "{} {} · {} — {} DevTools",
                     l.tr("P — to Pocket · Q — quote", "В — в Карман · Ц — цитировать"),
                     driver.unwrap_or_default(),
+                    l.tr("O", "О"),
                     l.tr("in", "в")
                 ),
                 t.key_desc(),
@@ -448,7 +449,7 @@ impl Preview {
             b.set_stringn(line(3).x,line(3).y,clean(l.tr("Browser: click to select element · select page text as text · agents see the same via DevTools","Браузер: щелчок — выбрать элемент · текст страницы выделяется как текст · агенты видят то же через DevTools")),b.area.width as usize,t.key_desc());
             let status = driver.map_or_else(
                 || owner.clone(),
-                |name| format!("{name} {}", l.tr("driving", "управляет")),
+                |name| format!("{name} {}", l.tr("driving", "ведёт")),
             );
             let parts = [
                 (l.tr("Browser", "Браузер"), Role::Text),
