@@ -141,7 +141,7 @@ fn russian_frames() -> anyhow::Result<()> {
                     "Состав",
                     "Запуск",
                     "профиль wt3",
-                    "управляет ui-polish",
+                    "ведёт ui-polish",
                     "DevTools ●",
                     "flex-wrap",
                     "Ctrl+L адрес",
@@ -160,7 +160,7 @@ fn russian_frames() -> anyhow::Result<()> {
                     "Загрузки 0",
                     "TypeError",
                     "щелчок",
-                    "ui-polish управляет",
+                    "ui-polish ведёт",
                 ],
             ),
         ] {
