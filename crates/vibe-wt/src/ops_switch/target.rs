@@ -216,6 +216,52 @@ fn dispatch_add(repo: &RepoContext, plan: &crate::forge::preferences::CreatePlan
 }
 
 use crate::repo_settings::Settings;
+// Report eligibility for a prompt, not authorization to modify agent files.
+// A checkout may veto host policy but cannot opt itself in. Fail closed on
+// unreadable policy without turning an ordinary switch into a launch failure.
+pub(super) fn request_trust(env: &WtEnv, destination: &Path) -> bool {
+    fn agents(file: &Path) -> Option<toml::Table> {
+        let raw = crate::recipe::storage::read(file, 4 * 1024 * 1024)
+            .ok()?
+            .unwrap_or_default();
+        let mut doc: toml::Table = toml::from_str(&raw).ok()?;
+        match doc.remove("agents") {
+            None => Some(Default::default()),
+            Some(toml::Value::Table(t)) => Some(t),
+            _ => None,
+        }
+    }
+    let Some(host) = env
+        .vibe_settings
+        .as_ref()
+        .and_then(|dir| agents(&dir.join("settings.toml")))
+    else {
+        return false;
+    };
+    let enabled = host
+        .get("workspace_trust")
+        .is_none_or(|v| v.as_str() == Some("ask") || v.as_bool() == Some(true));
+    let Ok(settings) = Settings::for_checkout(env, destination) else {
+        return false;
+    };
+    let inherited = std::env::var("VIBE_AGENT_WORKSPACE_TRUST").as_deref() == Ok("pre-trust");
+    let allowed = [".vibe", ".vibevm"].iter().all(|dir| {
+        let Some(local) = agents(&destination.join(dir).join("settings.local.toml")) else {
+            return false;
+        };
+        local.get("repo").is_none_or(|repo| {
+            repo.as_table().is_some_and(|table| {
+                table
+                    .get("agent_workspace_trust")
+                    .is_none_or(|v| v.as_str() == Some("pre-trust"))
+            })
+        })
+    });
+    settings
+        .launch(false, enabled, inherited, allowed)
+        .request_trust
+}
+
 pub(super) fn wait(settings: &Settings, opts: &SwitchOptions) -> bool {
     !opts.execute.is_empty() && !settings.launch(true, false, false, false).ready
 }
@@ -286,6 +332,7 @@ pub(super) fn project(
         write_cd_directive(file, path)?;
     }
     Ok(SwitchReport {
+        request_trust: request_trust(env, &dest),
         target_path: dest,
         cd_path,
         branch: None,

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Worktree initialization (`vwt init`) and switching/creation (`vwt switch`).
 //!
 //! - `vwt init` hydrates any externally created worktree (external setup hooks, raw
@@ -9,7 +10,6 @@
 //!   and `-` (previous worktree via `<common>/vwt/switch-history.json`), branch-first
 //!   then path resolution, overlap-safe `--path`, atomic non-destructive `--clobber`
 //!   (`<path>.bak.<timestamp>`), and direct TTY execution.
-#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 mod child;
 mod in_place;
@@ -95,7 +95,6 @@ pub struct SwitchOptions {
     /// Whether stdin/stderr are attached to an interactive TTY.
     pub is_tty: bool,
 }
-
 /// Structured result returned by [`run_switch`].
 ///
 /// ```
@@ -106,7 +105,7 @@ pub struct SwitchOptions {
 ///     target_path: PathBuf::from("/ws/demo.feat"),
 ///     cd_path: Some(PathBuf::from("/ws/demo.feat")),
 ///     branch: Some("feat".to_owned()),
-///     created: true,
+///     created: true, request_trust: false,
 ///     branch_created: true,
 ///     clobbered_backup: None,
 ///     slot: Some(1),
@@ -125,6 +124,9 @@ pub struct SwitchOptions {
 pub struct SwitchReport {
     #[serde(flatten)]
     pub hydration: HydrationStats,
+    /// Request a trust prompt for this destination; never permission to write trust.
+    #[serde(skip)]
+    pub request_trust: bool,
     /// Canonical destination worktree root.
     pub target_path: PathBuf,
     /// Directory written to `VWT_DIRECTIVE_CD_FILE` (preserving subdir & logical symlink prefix).
@@ -222,7 +224,6 @@ pub fn run_switch_with_options(
 ) -> WtResult<SwitchReport> {
     run_switch_observed(cwd, env, opts, runtime, &|| {})
 }
-
 /// Switch with an observation point after transfer and before source verification.
 /// ```
 /// let _switch=vibe_wt::ops_switch::run_switch_observed;
@@ -524,7 +525,6 @@ pub fn run_switch_observed(
         {
             write_cd_directive(cd_file, target_cd)?;
         }
-
         let executed_exit_code = if !opts.execute.is_empty() {
             let code = spawn_execute_command(
                 &target::execute_argv(&settings, &opts.execute)?,
@@ -539,8 +539,8 @@ pub fn run_switch_observed(
         } else {
             None
         };
-
         Ok(SwitchReport {
+            request_trust: target::request_trust(env, &resolved.target_path),
             target_path: resolved.target_path,
             cd_path,
             branch: resolved.branch,
@@ -594,6 +594,5 @@ struct SwitchResolution {
     branch_created: bool,
     clobbered_backup: Option<PathBuf>,
 }
-
 pub(crate) mod resources;
 pub(crate) use resources::preview_child_protection;
