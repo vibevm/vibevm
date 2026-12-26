@@ -573,3 +573,6 @@ fn note_file_preflight() {
         );
     }
 }
+
+#[path = "../src/commands/agents/worktree_cmd/cli_tests.rs"]
+mod workspace_cli_tests;

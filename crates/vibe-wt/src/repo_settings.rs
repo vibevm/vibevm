@@ -61,6 +61,11 @@ impl Settings {
     pub(crate) fn repo(&self, key: &str) -> Option<&toml::Value> {
         self.get("repo", key)
     }
+    pub fn skip_delete_confirm(&self) -> bool {
+        self.get("workspaces", "skip_delete_confirm")
+            .and_then(toml::Value::as_bool)
+            == Some(true)
+    }
     pub fn visible(&self, path: &Path, managed: bool) -> bool {
         if managed {
             return true;

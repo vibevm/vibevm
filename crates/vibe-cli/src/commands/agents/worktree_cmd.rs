@@ -1,4 +1,5 @@
 #![deny(unsafe_code)]
+mod removal;
 use super::{new_cmd::Repo, surface::*, *};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
@@ -288,56 +289,7 @@ pub fn run(group: &str, cmd: &str, p: Value) -> Result<Value> {
             rows(&root)?.into_iter().filter(local).collect::<Vec<_>>()
         )),
         "ps" => terminal_cmd::list(&p, false),
-        "rm" => {
-            let id = text(&p, "worktree")?;
-            ensure!(
-                !matches!(id, "active" | "current"),
-                "explicit worktree required"
-            );
-            let path = PathBuf::from(text(&selected(id, explicit)?, "path")?);
-            ensure!(
-                !std::env::current_dir()?.starts_with(&path),
-                "cannot remove own workspace"
-            );
-            let repo = Repo::discover(&root)?;
-            let snapshot = || -> Result<Value> {
-                let head = repo.git_checked(&path, &["rev-parse", "HEAD"])?;
-                let gitdir = repo.git_checked(&path, &["rev-parse", "--absolute-git-dir"])?;
-                Ok(
-                    json!({"action":"worktree rm","root":root,"worktree":path,"head":head,"gitdir":gitdir}),
-                )
-            };
-            let plan = snapshot()?;
-            confirm_plan(&p, &plan)?;
-            ensure!(plan == snapshot()?, "worktree changed");
-            if runtime::root()?.try_exists()? {
-                ensure!(
-                    runtime::health(None)?["running"] == true,
-                    "daemon liveness unverifiable"
-                );
-                let sessions = rpc("pty.roster", json!({}))?;
-                ensure!(
-                    !sessions
-                        .as_array()
-                        .context("invalid roster")?
-                        .iter()
-                        .any(|r| r["cwd"]
-                            .as_str()
-                            .is_none_or(|s| Path::new(s).starts_with(&path))),
-                    "live sessions in workspace"
-                )
-            }
-            repo.git_checked(
-                &root,
-                &[
-                    "worktree",
-                    "remove",
-                    "--",
-                    path.to_str().context("invalid path")?,
-                ],
-            )?;
-            Ok(json!({"removed":path}))
-        }
+        "rm" => removal::remove(&root, &p, explicit),
         _ => anyhow::bail!("unknown workspace action"),
     }
 }
