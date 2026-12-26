@@ -532,3 +532,55 @@ fn uninstall_refuses_redirected_provider_root() {
     );
     assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
 }
+
+#[cfg(unix)]
+#[test]
+fn later_unwritable_skill_rolls_back_first_skill_and_receipt() {
+    use std::os::unix::fs::PermissionsExt;
+    let user = UserScratch::new();
+    let p = batch_project();
+    run_json(&user, &["install", "--agent", "claude"], p.path());
+    let root = p.path().join(".claude/skills");
+    let receipt = p.path().join(".vibe/package-skills.toml");
+    let original = fs::read(&receipt).unwrap();
+    fs::write(root.join("demo/local"), "mine").unwrap();
+    fs::write(root.join("second/local"), "also mine").unwrap();
+    let second = root.join("second");
+    let permissions = fs::metadata(&second).unwrap().permissions();
+    fs::set_permissions(&second, fs::Permissions::from_mode(0o555)).unwrap();
+    if fs::write(second.join("probe"), b"").is_ok() {
+        fs::set_permissions(&second, permissions).unwrap();
+        return;
+    }
+    let mut args = BATCH.to_vec();
+    args.push("--dry-run");
+    let preview = run_json(&user, &args, p.path());
+    let out = user
+        .vibe()
+        .arg("skill")
+        .args(BATCH)
+        .arg("--path")
+        .arg(p.path())
+        .arg("--apply")
+        .arg(preview["plan_hash"].as_str().unwrap())
+        .output()
+        .unwrap();
+    fs::set_permissions(&second, permissions).unwrap();
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("staging skill removal"),
+        "{out:?}"
+    );
+    assert_eq!(fs::read(receipt).unwrap(), original);
+    for (name, bytes) in [
+        ("demo/SKILL.md", "demo body"),
+        ("demo/references/guide.md", "guide"),
+        ("demo/local", "mine"),
+        ("second/SKILL.md", "second body"),
+        ("second/local", "also mine"),
+    ] {
+        assert_eq!(fs::read(root.join(name)).unwrap(), bytes.as_bytes());
+    }
+    run_json(&user, &BATCH, p.path());
+    assert_eq!(fs::read(second.join("local")).unwrap(), b"also mine");
+}

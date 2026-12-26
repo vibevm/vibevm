@@ -279,30 +279,54 @@ impl DeclaredSkillProjection {
             }
         }
         crate::skills::validate_uninstall(&names.into_keys().cloned().collect::<Vec<_>>())?;
-        let dirs = crate::agents::AgentUserDirectories::ambient();
-        for task in &self.tasks {
-            let Some(root) =
-                task.agent
-                    .skills_root_with_dirs(task.scope, Some(&self.project_root), &dirs)?
-            else {
-                continue;
-            };
-            let anchor = if task.scope == Scope::Project {
-                &self.project_root
-            } else {
-                dirs.home.as_ref().context("missing user home")?
-            };
-            crate::skills::uninstall_placement(anchor, &root, &task.name)?;
-        }
         Ok(())
     }
 
     #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-018#CMD-SKILL-UNINSTALL")]
     pub fn uninstall(&self, dry_run: bool) -> Result<Vec<PackageSkillReport>> {
         self.validate_placements()?;
-        if !dry_run {
-            self.uninstall(true)?;
+        let placements = || {
+            let dirs = crate::agents::AgentUserDirectories::ambient();
+            let mut paths = BTreeMap::new();
+            for task in &self.tasks {
+                let Some(root) = task.agent.skills_root_with_dirs(
+                    task.scope,
+                    Some(&self.project_root),
+                    &dirs,
+                )?
+                else {
+                    continue;
+                };
+                let anchor = if task.scope == Scope::Project {
+                    &self.project_root
+                } else {
+                    dirs.home.as_ref().context("missing user home")?
+                };
+                let real = crate::skills::uninstall_placement(anchor, &root, &task.name)?;
+                let display = vibe_core::machine_json_path(&root.join(&task.name));
+                if paths
+                    .insert(display, real.clone())
+                    .is_some_and(|prior| prior != real)
+                {
+                    bail!("ambiguous skill placement spelling");
+                }
+            }
+            Ok(paths)
+        };
+        let paths = placements()?;
+        if dry_run {
+            return self.preview_uninstall();
         }
+        crate::pkgskill::receipt::remove_batch(&self.project_root, &paths, || {
+            if placements()? != paths {
+                bail!("skill placement changed since preview");
+            }
+            self.preview_uninstall()
+        })
+    }
+
+    fn preview_uninstall(&self) -> Result<Vec<PackageSkillReport>> {
+        let mut bindings = None;
         let mut reports = Vec::with_capacity(self.tasks.len());
         let mut processed = std::collections::BTreeSet::new();
         for task in &self.tasks {
@@ -333,8 +357,13 @@ impl DeclaredSkillProjection {
                 if aliases.is_empty() {
                     continue;
                 }
-                let binding = collect_project_skill_bindings(&self.project_root)?
-                    .into_iter()
+                if bindings.is_none() {
+                    bindings = Some(collect_project_skill_bindings(&self.project_root)?);
+                }
+                let binding = bindings
+                    .as_ref()
+                    .unwrap()
+                    .iter()
                     .find(|b| {
                         b.skill.provider.identity() == task.provider
                             && b.skill.decl.name == task.name
@@ -342,9 +371,9 @@ impl DeclaredSkillProjection {
                     .ok_or_else(|| anyhow::anyhow!("selected project skill vanished"))?;
                 reports.extend(crate::pkgskill::receipt::project_remove(
                     &self.project_root,
-                    &binding,
+                    binding,
                     &aliases,
-                    dry_run,
+                    true,
                 )?);
                 continue;
             }
@@ -353,7 +382,7 @@ impl DeclaredSkillProjection {
                 task.scope,
                 Some(&self.project_root),
                 &task.name,
-                dry_run,
+                true,
             )?);
         }
         Ok(reports)

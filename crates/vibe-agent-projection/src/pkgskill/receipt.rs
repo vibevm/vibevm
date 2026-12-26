@@ -1,15 +1,19 @@
+#![deny(unsafe_code)]
 //! Strict ownership receipts, durable staging, capability-safe mutation, and
 //! R1-style per-file reconciliation for the automatic project-scope
 //! package-skill binding.
 
 #[path = "receipt/activation.rs"]
 mod activation;
+#[path = "receipt/delete.rs"]
+mod delete;
 #[cfg(test)]
 pub(crate) use activation::project_activation;
 pub(crate) use activation::{
     effective_binding, project_group_activation, project_group_intent, project_intent_for_target,
     project_remove, project_status, project_subset,
 };
+pub(crate) use delete::remove_batch;
 
 #[path = "receipt/containment.rs"]
 mod containment;
