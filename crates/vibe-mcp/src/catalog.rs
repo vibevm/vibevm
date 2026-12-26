@@ -17,6 +17,8 @@ pub struct Entry {
     pub transport: Transport,
     pub credential_refs: BTreeMap<String, String>,
     pub workspace: Option<String>,
+    #[serde(default)]
+    pub included: Option<BTreeSet<String>>,
     pub excluded: BTreeSet<String>,
     pub disabled_agents: BTreeSet<String>,
 }
@@ -37,6 +39,7 @@ pub struct Catalog {
     pub entries: BTreeMap<String, Entry>,
 }
 pub enum Edit {
+    Register(Value),
     Set(String, Entry),
     Remove(String),
     Exclude {
@@ -68,6 +71,10 @@ impl Catalog {
                 "catalog changed"
             );
             match edit {
+                Edit::Register(value) => {
+                    let settings: settings::ServerSettings = serde_json::from_value(value)?;
+                    settings.register(&mut c)?;
+                }
                 Edit::Set(id, e) => {
                     ensure!(valid(&id) && e.workspace.as_deref().is_none_or(valid));
                     c.entries.insert(id, e);
@@ -89,6 +96,9 @@ impl Catalog {
                         e.excluded.insert(workspace);
                     } else {
                         e.excluded.remove(&workspace);
+                        if let Some(ids) = &mut e.included {
+                            ids.insert(workspace);
+                        }
                     }
                 }
             }
@@ -108,6 +118,9 @@ impl Catalog {
         for (id, e) in &self.entries {
             if !e.enabled
                 || e.disabled_agents.contains(agent)
+                || e.included
+                    .as_ref()
+                    .is_some_and(|ids| !ids.contains(workspace))
                 || e.excluded.contains(workspace)
                 || e.workspace.as_deref().is_some_and(|w| w != workspace)
             {

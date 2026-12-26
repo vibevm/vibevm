@@ -31,6 +31,10 @@ fn resolve(runtime: &dyn Runtime, entry: &Entry) -> Result<Env> {
 fn active(entry: &Entry, agent: &str, workspace: Option<&str>) -> bool {
     entry.enabled
         && !entry.disabled_agents.contains(agent)
+        && entry
+            .included
+            .as_ref()
+            .is_none_or(|ids| workspace.is_some_and(|w| ids.contains(w)))
         && !workspace.is_some_and(|w| entry.excluded.contains(w))
         && entry
             .workspace
