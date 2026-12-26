@@ -97,6 +97,11 @@ impl Views {
         self.update_local(key, value)
     }
     fn update_local(&mut self, key: &str, value: serde_json::Value) -> Result<(), String> {
+        let value = if key == "launch.show" && value.is_null() {
+            serde_json::json!("terminal")
+        } else {
+            value
+        };
         let mut prefs = self.preferences.clone().ok_or("missing settings")?;
         prefs.set_local(&key.split('.').collect::<Vec<_>>(), value)?;
         let mut extra: Extra = serde_json::from_value(

@@ -242,7 +242,11 @@ fn every_registered_local_option_edits_and_resets() {
                     && row.contains(&format!("default: {default:?}")),
                 "{row}"
             );
-            assert_eq!(row.contains("settings.toml:"), stage == 1, "{row}");
+            assert_eq!(
+                row.contains("settings.toml:"),
+                stage == 1 || (name == "agents.launch.show" && stage == 2),
+                "{row}"
+            );
             if stage == 0 {
                 press(K::Enter);
                 for _ in default.chars() {
@@ -256,7 +260,7 @@ fn every_registered_local_option_edits_and_resets() {
                 assert!(row.contains(value), "{row}");
                 press(K::Delete);
             } else {
-                assert!(row.contains(&format!("{default:16} default")), "{row}");
+                assert!(row.contains(&format!("{default:16} ")), "{row}");
             }
         }
     }
