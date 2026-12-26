@@ -37,6 +37,7 @@ pub(crate) struct Config {
     pub extra: super::options::Extra,
     pub options: super::options::Editor,
     pub error: bool,
+    mouse_error: bool,
     pub last_mouse: Option<bool>,
     pub pending_mouse: Option<bool>,
     pub hits: Vec<(RibbonTarget, Rect)>,
@@ -47,6 +48,10 @@ impl Config {
         prefs: &mut Option<VibemuxSettings>,
         mouse: bool,
     ) {
+        // L3 may change even if the user file is absent or byte-identical.
+        if let Some(p) = prefs {
+            self.mouse_error = p.refresh_repository().is_err();
+        }
         let Some(path) = &self.path else { return };
         let Ok(current) = fs::read_to_string(path) else {
             return;
@@ -187,6 +192,10 @@ impl Views {
         let draft = self.draft();
         let prefs = self.preferences.as_mut().unwrap();
         use serde_json::json;
+        // A disk edit need not cause a server option change (or a new frame).
+        if field == Mouse {
+            prefs.refresh_repository()?;
+        }
         match field {
             Mouse if prefs.save_repository_mouse(Some(draft.mouse))? => {
                 self.config.pending_mouse = Some(draft.mouse);
@@ -339,8 +348,12 @@ impl Views {
                                     .and_then(|v| v["mouse"].as_bool())
                                     .unwrap_or(true)
                             });
+                        self.config.mouse_error = true;
+                    } else {
+                        self.config.error = true;
                     }
-                    self.config.error = true;
+                } else {
+                    self.config.mouse_error = false;
                 }
             }
         }
@@ -389,7 +402,7 @@ impl Views {
         } else if self.page == "settings" {
             page.page(d.lang, "", &[], b.area, b);
         }
-        if self.config.error && !b.area.is_empty() {
+        if (self.config.error || self.config.mouse_error) && !b.area.is_empty() {
             b.set_stringn(
                 0,
                 d.height - 1,

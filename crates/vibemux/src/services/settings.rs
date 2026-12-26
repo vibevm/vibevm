@@ -75,6 +75,23 @@ impl VibemuxSettings {
             repo,
         )
     }
+    pub(crate) fn refresh_repository(&mut self) -> Result<(), String> {
+        if self.repo.is_empty() {
+            return Ok(());
+        }
+        let dir = Path::new(&self.repo).join(".vibe");
+        let read = |file: &str| {
+            vibe_settings::loader::load_layer(&dir.join(file)).map_err(|e| e.to_string())
+        };
+        let raw = LayeredRaw {
+            l1: self.raw.l1.clone(),
+            l2: read("settings.toml")?,
+            l3: read("settings.local.toml")?,
+        };
+        self.effective = resolve(raw.clone(), &self.repo)?;
+        self.raw = raw;
+        Ok(())
+    }
     /// Keep a repository override local to this checkout. Never write shared L2.
     pub(crate) fn save_repository_mouse(&mut self, value: Option<bool>) -> Result<bool, String> {
         use vibe_settings::{loader::Layer, persist::write_layer};

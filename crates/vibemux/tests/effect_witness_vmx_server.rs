@@ -315,6 +315,49 @@ fn repository_mouse_survives_ipc_and_restart() {
     assert!(!home.join("settings.toml").exists());
 }
 #[test]
+fn settings_after_external_repository_mouse_change() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let home = root.join("user");
+    fs::create_dir(root.join(".git")).unwrap();
+    prefs_test::set(root, &home, "vibemux.mouse", "false", "L2");
+    let shared = prefs(root);
+    let mut cmd = cli(root);
+    cmd.env("VIBE_SETTINGS", &home);
+    let mut s = Live::with_cli(root, cmd);
+    s.run("new-session cat");
+    s.display(120, 36);
+    assert_eq!(s.run("show-options -gv mouse").trim(), "off");
+    s.run("set-option -g mouse on");
+    s.tick(b"\x02");
+    s.tick(b"T");
+    s.tick(b"a"); // Open full Settings from the quick ribbon.
+    for _ in 0..5 {
+        s.tick(b"\x1b[B");
+    }
+    s.tick(b"\r");
+    s.tick(b"");
+    assert_eq!(s.run("show-options -gv mouse").trim(), "off");
+    let local = root.join(".vibe/settings.local.toml");
+    let read = |file: &Path, key: &str| {
+        vibe_settings::loader::load_layer(file).unwrap()["vibemux"][key].as_bool()
+    };
+    assert_eq!(read(&local, "mouse"), Some(false));
+    assert!(!home.join("settings.toml").exists());
+    // A transient repository read failure must not block the next user edit.
+    s.tick(b"");
+    let saved = fs::read(&local).unwrap();
+    fs::write(&local, "invalid = [").unwrap();
+    s.tick(b"\r");
+    assert_eq!(fs::read_to_string(&local).unwrap(), "invalid = [");
+    assert_eq!(s.run("show-options -gv mouse").trim(), "off");
+    fs::write(&local, saved).unwrap();
+    s.tick(b"\x1b[B");
+    s.tick(b"\r");
+    assert_eq!(read(&home.join("settings.toml"), "slim"), Some(false));
+    assert_eq!(prefs(root), shared);
+}
+#[test]
 fn startup_cleans_scoped_mouse_mirrors() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
