@@ -220,8 +220,22 @@ impl Bridge {
         }
     }
     pub(super) fn flush_service_deliveries(&mut self) {
-        if self.service.is_none() {
-            return;
+        let Some(service) = &self.service else { return };
+        if let Err(e) = service.deliveries().and_then(|batch| {
+            if batch.is_empty() {
+                return Ok(());
+            }
+            service.with_hook_events(|events| {
+                for effect in batch {
+                    if effect.bell.is_some() || effect.osc.is_some() {
+                        events.emit(
+                            &json!({"type":"pty_attention", "bell":effect.bell, "osc":effect.osc}),
+                        );
+                    }
+                }
+            })
+        }) {
+            eprintln!("agent notifications: {e}");
         }
         let ids: Vec<String> = self
             .live
@@ -525,4 +539,52 @@ impl Bridge {
         }
         Ok(json!({"receipt":r}))
     }
+}
+
+#[test]
+fn service_terminal_delivery_drains_once() {
+    use crate::attention::{DeliveryConfig, Osc};
+    let tmp = tempfile::tempdir().unwrap();
+    let mut b = Bridge::base("owner", super::Limit::resolve(None).unwrap()).unwrap();
+    let service = crate::AgentsService::held(tmp.path().into(), []).unwrap();
+    let id = service
+        .with_hook_events(|events| {
+            let id = events
+                .subscribe("desk", super::Caller::Owner, &Value::Null, |_| Value::Null)
+                .unwrap();
+            events.next("desk", &id).unwrap();
+            id
+        })
+        .unwrap();
+    service.seed_test_bells(&["nine", "seven"]);
+    for (agent, protocol) in [("nine", Osc::Nine), ("seven", Osc::SevenSevenSeven)] {
+        service
+            .configure(
+                DeliveryConfig {
+                    bell: true,
+                    osc: Some(protocol),
+                    ..Default::default()
+                },
+                Default::default(),
+            )
+            .unwrap();
+        service.poll_bell(agent, "ready");
+    }
+    b.service = Some(service);
+    b.flush_service_deliveries();
+    b.flush_service_deliveries();
+    let service = b.service.as_ref().unwrap();
+    assert!(service.deliveries().unwrap().is_empty());
+    service
+        .with_hook_events(|events| {
+            for prefix in ["9;", "777;notify;vibevm;"] {
+                let (event, dropped) = events.next("desk", &id).unwrap();
+                assert_eq!(dropped, 0);
+                assert_eq!(event["type"], "pty_attention");
+                assert_eq!(event["bell"], "\x07");
+                assert_eq!(event["osc"], format!("\x1b]{prefix}ready\x1b\\"));
+            }
+            assert!(events.next("desk", &id).is_none());
+        })
+        .unwrap();
 }

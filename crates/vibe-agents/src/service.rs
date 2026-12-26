@@ -9,7 +9,7 @@ use crate::{
     *,
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     fs::File,
     io,
     path::PathBuf,
@@ -30,7 +30,7 @@ struct Live {
     sync: BTreeMap<HostId, DirectSync>,
     revisions: BTreeMap<EventId, u64>,
     contexts: BTreeMap<AgentId, Context>,
-    deliveries: Vec<Delivery>,
+    deliveries: VecDeque<Delivery>,
     dir: PathBuf,
     started: Instant,
     epoch: u64,
@@ -39,6 +39,13 @@ struct Live {
     _lease: File,
 }
 impl Live {
+    // Effects are transient; status and unread marks remain authoritative.
+    fn enqueue(&mut self, delivery: Delivery) {
+        if self.deliveries.len() == 256 {
+            self.deliveries.pop_front();
+        }
+        self.deliveries.push_back(delivery);
+    }
     fn transaction<T>(
         &mut self,
         apply: impl FnOnce(&mut StatusEngine, &mut Normalizer, u64) -> T,
@@ -124,7 +131,7 @@ impl Live {
                 || delivery.osc.is_some()
                 || delivery.phone.is_some()
             {
-                self.deliveries.push(delivery)
+                self.enqueue(delivery)
             }
         }
         if !store.flush(&self.engine, t) {
@@ -184,7 +191,7 @@ impl AgentsService {
             epoch: t,
             serial: 0,
             current: BTreeMap::new(),
-            deliveries: vec![],
+            deliveries: VecDeque::new(),
             contexts: BTreeMap::new(),
             sync: BTreeMap::new(),
             revisions: BTreeMap::new(),
@@ -229,6 +236,16 @@ impl AgentsService {
                 .is_some_and(|r| !r.ended && r.attention_state == AttentionState::Working)
         })
     }
+    #[cfg(test)]
+    pub(crate) fn seed_test_bells(&self, ids: &[&str]) {
+        let mut live = self.lock().unwrap();
+        live.router
+            .apply_preferences(&toml::from_str("attention.notify.shell-bell=true").unwrap());
+        for id in ids {
+            live.router
+                .terminal_bell(&(*id).into(), Context::default(), 0);
+        }
+    }
     pub(crate) fn bell(&self, id: &AgentId) {
         if let Ok(mut l) = self.lock() {
             let context = l.contexts.get(id).copied().unwrap_or_default();
@@ -258,7 +275,7 @@ impl AgentsService {
                     Osc::SevenSevenSeven => format!("\x1b]777;notify;vibevm;{text}\x1b\\"),
                 }
             });
-            l.deliveries.push(Delivery {
+            l.enqueue(Delivery {
                 bell: (config.bell || osc.is_none()).then_some(char::from(7)),
                 osc,
                 ..Default::default()
@@ -279,7 +296,7 @@ impl AgentsService {
         Ok(())
     }
     pub fn deliveries(&self) -> io::Result<Vec<Delivery>> {
-        Ok(std::mem::take(&mut self.lock()?.deliveries))
+        Ok(std::mem::take(&mut self.lock()?.deliveries).into())
     }
     pub fn sync<T>(
         &self,
