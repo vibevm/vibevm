@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! First-command, observation-only and explicit-recovery CLI contracts.
 use serde_json::Value;
 use std::{
@@ -49,6 +50,7 @@ impl Repo {
         Command::new(env!("CARGO_BIN_EXE_vwt"))
             .current_dir(&self.root)
             .env("HOME", self.tmp.path())
+            .env("VIBE_SETTINGS", self.tmp.path().join("settings"))
             .env("XDG_CONFIG_HOME", self.tmp.path())
             .args(args)
             .output()
@@ -177,6 +179,13 @@ fn d2_sync_readonly_repo_degrades_list_and_family_but_fails_syncdb() {
     }
     let r = Repo::new();
     r.add();
+    let settings = r.tmp.path().join("settings");
+    fs::create_dir(&settings).unwrap();
+    fs::write(
+        settings.join("settings.toml"),
+        "[agents.general.external_worktrees]\nexternal = \"show\"\n",
+    )
+    .unwrap();
     let common = r.root.join(".git");
     let original = fs::metadata(&common).unwrap().permissions();
     fs::set_permissions(&common, fs::Permissions::from_mode(0o555)).unwrap();
