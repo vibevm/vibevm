@@ -87,11 +87,7 @@ pub(in super::super) fn draw(a: Rect, b: &mut Buffer, v: &ViewState, t: &Theme, 
             format!("{} {}", l.tr("this week", "за неделю"), money(v.weekly)),
             Role::Text,
         ),
-        (
-            l.tr("stored on host for 30 days", "хранится на хосте 30 дней")
-                .into(),
-            Role::Muted,
-        ),
+        (retention_label(v.retention_days, l), Role::Muted),
     ]
     .map(|(text, role)| StatusSegmentStyled {
         text,
@@ -126,4 +122,38 @@ pub(in super::super) fn draw(a: Rect, b: &mut Buffer, v: &ViewState, t: &Theme, 
         t,
         p.b,
     );
+}
+
+fn retention_label(days: Option<i64>, lang: UiLang) -> String {
+    let Some(n) = days else {
+        return lang
+            .tr(
+                "stored on host without expiry",
+                "хранится на хосте бессрочно",
+            )
+            .into();
+    };
+    if lang == UiLang::Ru {
+        let unit = match (n % 100, n % 10) {
+            (11..=14, _) => "дней",
+            (_, 1) => "день",
+            (_, 2..=4) => "дня",
+            _ => "дней",
+        };
+        format!("хранится на хосте {n} {unit}")
+    } else {
+        format!(
+            "stored on host for {n} {}",
+            if n == 1 { "day" } else { "days" }
+        )
+    }
+}
+#[test]
+fn retention_copy_matches_window() {
+    assert_eq!(
+        retention_label(Some(7), UiLang::En),
+        "stored on host for 7 days"
+    );
+    assert!(retention_label(Some(22), UiLang::Ru).ends_with("22 дня"));
+    assert!(retention_label(None, UiLang::En).ends_with("without expiry"));
 }

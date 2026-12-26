@@ -199,7 +199,22 @@ impl NewDialog {
                         }
                         return (true, A::None);
                     }
-                    8 => (&mut self.mode, 5),
+                    8 => {
+                        let allowed = self.catalog().permissions.unwrap_or_default();
+                        let step = if k.code == K::Left {
+                            MODES.len() - 1
+                        } else {
+                            1
+                        };
+                        loop {
+                            self.mode = (self.mode + step) % MODES.len();
+                            if self.mode == 0
+                                || allowed.iter().any(|m| m.name() == MODES[self.mode])
+                            {
+                                return (true, A::None);
+                            }
+                        }
+                    }
                     _ => return (true, A::None),
                 };
                 *idx = (*idx + if k.code == K::Left { n - 1 } else { 1 }) % n
@@ -523,5 +538,29 @@ fn switching_provider_resets_permission_and_localizes_own() {
         assert_eq!(d.mode, 0);
         assert_eq!(d.mode_label(UiLang::En), "as in agent settings");
         assert_eq!(d.mode_label(UiLang::Ru), "как в настройках агента");
+    }
+}
+
+#[test]
+fn cycle_permissions_in_both_directions_for_each_provider() {
+    for provider in 0..Tier1Agent::ALL.len() {
+        let mut d = NewDialog {
+            provider,
+            field: 8,
+            ..Default::default()
+        };
+        let modes = d.catalog().permissions.unwrap_or_default();
+        for mode in &modes {
+            let _ = d.key(KeyEvent::new(K::Right, M::NONE));
+            assert_eq!(MODES[d.mode], mode.name());
+        }
+        let _ = d.key(KeyEvent::new(K::Right, M::NONE));
+        assert_eq!(d.mode, 0);
+        for mode in modes.iter().rev() {
+            let _ = d.key(KeyEvent::new(K::Left, M::NONE));
+            assert_eq!(MODES[d.mode], mode.name());
+        }
+        let _ = d.key(KeyEvent::new(K::Left, M::NONE));
+        assert_eq!(d.mode, 0);
     }
 }

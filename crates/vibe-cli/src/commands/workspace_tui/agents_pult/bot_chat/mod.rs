@@ -23,6 +23,31 @@ pub(in super::super) struct Chat {
     pub disabled: bool,
     pub root: Option<PathBuf>,
 }
+// Apply the same gate to rendering and keyboard navigation. Load settings only
+// for explicit bot identities, never for ordinary chats or worktree pins.
+pub(super) fn roster_filter(rows: &[AgentStatusRecord]) -> impl Fn(&SetMember) -> bool + '_ {
+    let bots: BTreeMap<_, _> = rows
+        .iter()
+        .filter(|r| {
+            r.lead.details.agent_type.as_deref() == Some("bot") || r.owner.id.0.starts_with("bot:")
+        })
+        .map(|r| (SetMember::agent(r), r))
+        .collect();
+    let enabled = std::cell::OnceCell::new();
+    move |m| {
+        let row = bots.get(m);
+        if row.is_none() && !rail::bot_member(m) {
+            return true;
+        }
+        if let Some(r) = row.filter(|r| r.owner.local) {
+            let root = Path::new(&r.owner.workspace.worktree_id);
+            if root.is_absolute() {
+                return settings(root).enabled().is_ok();
+            }
+        }
+        *enabled.get_or_init(|| settings(Path::new(".")).enabled().is_ok())
+    }
+}
 fn settings(root: &Path) -> Bots {
     crate::commands::prefs::load(root)
         .map(|p| layered(&p.raw))

@@ -87,7 +87,9 @@ fn team_projection_is_reversible() {
     assert_eq!(p.spec.args, ["--permission-mode", "default"]);
     assert!(
         p.notices
-            .contains(&"спрашивать — ограничено политикой команды")
+            .iter()
+            .any(|n| n.contains("restricted by team policy")
+                && n.contains("ограничено политикой команды"))
     );
     assert_eq!(r.preferences.permission_mode, FullAccess);
     assert!(

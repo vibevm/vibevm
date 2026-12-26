@@ -5,6 +5,12 @@ use super::*;
 use RailGroup::*;
 #[path = "cards.rs"]
 mod cards;
+#[cfg(test)]
+#[path = "rail_bots_tests.rs"]
+mod rail_bots_tests;
+pub(super) fn bot_member(m: &SetMember) -> bool {
+    !matches!(m, SetMember::Worktree(_)) && m.key().id.starts_with("bot:")
+}
 fn color(g: RailGroup) -> Role {
     match g {
         WaitingForYou => Role::Love,

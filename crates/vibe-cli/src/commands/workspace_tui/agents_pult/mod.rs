@@ -163,9 +163,10 @@ impl Pult {
     }
     fn project(&self, rows: &[AgentStatusRecord]) -> VisibleGroups<'_> {
         let matches = filter::matches(&self.query, rows, &self.desk_snapshot.facets);
+        let visible = bot_chat::roster_filter(rows);
         let mut v = self
             .sets
-            .resolve_visible_groups(&self.view, rows, |m| matches(m));
+            .resolve_visible_groups(&self.view, rows, |m| matches(m) && visible(m));
         // Keep cards in pane order while the stage owns focus. Navigation and
         // rendering consume the same projection, including the mini-rail.
         if self.stage.activated && !self.stage.layout.rail {

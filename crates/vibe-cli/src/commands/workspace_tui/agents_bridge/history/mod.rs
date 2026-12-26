@@ -31,6 +31,7 @@ pub(super) struct ViewState {
     choosing: bool,
     now: i64,
     weekly: i64,
+    retention_days: Option<i64>,
     index: Option<Index>,
 }
 fn purge_index(path: &std::path::Path) -> std::io::Result<()> {
@@ -81,6 +82,8 @@ impl ViewState {
             self.ask = false;
         }
         let cutoff = vibe_agents::sessions::history::retained_since(self.now);
+        // The history API returns an unbounded cutoff when no expiry is set.
+        self.retention_days = self.now.checked_sub(cutoff).map(|ms| ms / 86_400_000);
         let index_path = path.join("history.sqlite");
         if self.index.is_none() && self.enabled {
             match Index::open(&index_path, true) {

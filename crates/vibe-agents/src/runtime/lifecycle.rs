@@ -216,9 +216,11 @@ pub fn plain_exit(n: usize, en: bool) -> Option<String> {
 }
 pub fn access_label(saved_full: bool, team_block: bool) -> &'static str {
     match (saved_full, team_block) {
-        (true, true) => "спрашивать — ограничено политикой команды",
-        (true, false) => "полный доступ",
-        _ => "спрашивать",
+        (true, true) => {
+            "Ask — restricted by team policy / спрашивать — ограничено политикой команды"
+        }
+        (true, false) => "Full access / полный доступ",
+        _ => "Ask / спрашивать",
     }
 }
 #[test]

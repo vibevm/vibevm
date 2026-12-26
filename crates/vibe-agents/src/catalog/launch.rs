@@ -403,7 +403,7 @@ pub fn plan_with_catalog(
                 .any(|s| k.to_ascii_uppercase().contains(s))
         });
         if r.preferences.permission_mode == PermissionMode::FullAccess {
-            notices.push("спрашивать — ограничено политикой команды");
+            notices.push(crate::runtime::lifecycle::access_label(true, restricted));
             prefs.permission_mode = PermissionMode::Ask
         }
     }
