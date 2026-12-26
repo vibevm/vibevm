@@ -259,6 +259,29 @@ fn root_and_policy_filter_only_options() {
     assert!(args.starts_with(&strings("-a never -s read-only")))
 }
 #[test]
+fn pi_separates_only_dash_leading_prompts() {
+    let mut r = Request::default();
+    let baseline = build(Pi, &r).spec.args;
+    r.prompt = Some("normal text".into());
+    assert_eq!(build(Pi, &r).spec.args, baseline);
+    let qwen = build(Qwen, &r).spec.args;
+    let mut escaped = baseline;
+    escaped.push("--".into());
+    for prompt in ["--help", "-p foo", "  --help"] {
+        r.prompt = Some(prompt.into());
+        assert_eq!(build(Qwen, &r).spec.args, qwen);
+        for args in [vec![], strings("--")] {
+            r.user_args = args;
+            let spec = build(Pi, &r).spec;
+            assert_eq!(spec.args, escaped);
+            assert!(
+                matches!(spec.prompt, PromptChannel::Argument { flag: None, text } if text == prompt)
+            );
+        }
+        r.user_args.clear();
+    }
+}
+#[test]
 fn explicit_delivery() {
     let mut r = Request {
         prompt: Some("--help".into()),

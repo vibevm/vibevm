@@ -493,6 +493,10 @@ pub fn plan_with_catalog(
                     args.push("chat".into());
                     Some("--query")
                 }
+                Pi if !terminated && text.trim_start().starts_with('-') => {
+                    args.push("--".into());
+                    None
+                }
                 Pi | Agy => None,
             };
             PromptChannel::Argument {
