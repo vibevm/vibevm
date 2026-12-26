@@ -117,49 +117,47 @@ impl Views {
 
 #[test]
 fn config_category_follows_real_prefix_assignments() {
-    for lang in [UiLang::En, UiLang::Ru] {
-        let d = Display {
-            lang,
-            width: 120,
-            height: 36,
-            tier: vibe_tui_kit::UiTier::T3,
-        };
-        let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("vibemux.conf");
-        let mut v = Views::default();
-        v.load_path(d, None);
-        v.open(Some("settings"));
-        let mut b = Buffer::empty(Rect::new(0, 0, d.width, d.height));
-        for key in std::iter::once(K::Tab).chain(std::iter::repeat_n(K::Down, 9)) {
-            v.settings_page(d, Some(KeyEvent::from(key)), &mut b);
+    if !tests::isolated_settings() {
+        return;
+    }
+    let repo = env::current_dir().unwrap();
+    let (_server, mut ctl) = tests::restarted_prefix(&repo);
+    for configured in [true, false] {
+        if !configured {
+            ctl.execute("set-option -gu prefix").unwrap();
         }
-        let text = |b: &Buffer| b.content.iter().map(|c| c.symbol()).collect::<String>();
-        for expected in [
-            lang.tr("default", "по умолчанию"),
-            lang.tr("does not set it", "не задаёт"),
-            "~/.config/vibemux/vibemux.conf",
-        ] {
-            assert!(text(&b).contains(expected), "{}", text(&b));
+        let rows = ctl.execute("show-options -H").unwrap();
+        if !configured {
+            assert!(rows.contains("\tdefault\tprefix C-b"), "{rows}");
         }
-        use vibe_mux::server::{Client, ClientHost, ClientHostFactory, Server};
-        struct Host;
-        impl ClientHostFactory for Host {
-            fn create(&mut self, _: ClientId) -> Box<dyn ClientHost> {
-                unreachable!()
+        for lang in [UiLang::En, UiLang::Ru] {
+            let d = Display {
+                lang,
+                width: 240,
+                height: 36,
+                tier: vibe_tui_kit::UiTier::T3,
+            };
+            let mut v = Views::default();
+            v.load_config(d);
+            v.config.options.load(&rows);
+            v.open(Some("settings"));
+            let mut b = Buffer::empty(Rect::new(0, 0, d.width, d.height));
+            for key in std::iter::once(K::Tab).chain(std::iter::repeat_n(K::Down, 9)) {
+                v.settings_page(d, Some(KeyEvent::from(key)), &mut b);
+            }
+            let text: String = b.content.iter().map(|c| c.symbol()).collect();
+            assert!(
+                text.contains(repo.join("vibemux.conf").to_str().unwrap()),
+                "{text}"
+            );
+            if configured {
+                assert!(text.contains("vibemux.conf:2"), "{text}");
+            } else {
+                assert!(
+                    text.contains(lang.tr("default · does not set it", "по умолчанию · не задаёт")),
+                    "{text}"
+                );
             }
         }
-        let server = Server::start_with_config(
-            &tmp.path().join("ipc"),
-            vec![],
-            Box::new(Host),
-            Some(path.clone()),
-        )
-        .unwrap();
-        let mut ctl = Client::connect(&server.endpoint).unwrap();
-        ctl.execute("set-option -s buffer-limit 75; set-option -g prefix F12")
-            .unwrap();
-        v.config.conf = Some(path);
-        v.settings_page(d, None, &mut b);
-        assert!(text(&b).contains("vibemux.conf:2"), "{}", text(&b));
     }
 }

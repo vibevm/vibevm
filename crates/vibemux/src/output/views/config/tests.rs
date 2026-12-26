@@ -187,40 +187,22 @@ fn sidebar_and_controls_follow_keyboard_and_pointer_focus() {
 #[test]
 fn registry_surfaces_and_narrow_origins() {
     use crate::shell::nav::search::{self, Intent};
-    use vibe_settings::{
-        agents::{Writer, save_setting},
-        loader::Layer,
-    };
-    // load_path discovers repository layers from cwd. Isolate that cwd from parallel tests.
-    if env::var_os("VMX_ORIGIN_CHILD").is_none() {
-        let tmp = tempfile::tempdir().unwrap();
-        let repo = tmp.path().canonicalize().unwrap();
-        fs::create_dir(repo.join(".git")).unwrap();
-        fs::create_dir(repo.join(".vibe")).unwrap();
-        save_setting(
-            &repo.join(".vibe/settings.local.toml"),
-            Layer::L3,
-            Writer::InteractiveTui,
-            "agents.launch.show",
-            "terminal".into(),
-        )
-        .unwrap();
-        let result = std::process::Command::new(env::current_exe().unwrap())
-            .args(["--exact", std::thread::current().name().unwrap()])
-            .current_dir(&repo)
-            .env("VMX_ORIGIN_CHILD", &repo)
-            .output()
-            .unwrap();
-        assert!(
-            result.status.success() && String::from_utf8_lossy(&result.stdout).contains("1 passed"),
-            "{result:?}"
-        );
+    if !isolated_settings() {
         return;
     }
     let repo = env::current_dir().unwrap();
-    let path = repo.join(".vibe/settings.local.toml");
-    let source = fs::read_to_string(&path).unwrap();
-    let line = source.lines().position(|row| row.contains("show")).unwrap() + 1;
+    let home = repo.join("user");
+    crate::prefs_test::set(&repo, &home, "vibemux.mouse", "false", "L2");
+    let (_server, mut ctl) = restarted_prefix(&repo);
+    let line_origin = |path: PathBuf, key: &str| {
+        let source = fs::read_to_string(&path).unwrap();
+        let n = source
+            .lines()
+            .position(|row| row.trim_start().starts_with(&format!("{key} =")))
+            .unwrap()
+            + 1;
+        format!("{}:{n}", path.display())
+    };
     for lang in [UiLang::En, UiLang::Ru] {
         let d = Display {
             width: 120,
@@ -229,7 +211,7 @@ fn registry_surfaces_and_narrow_origins() {
             lang,
         };
         let mut v = Views::default();
-        v.load_path(d, None);
+        v.load_config(d);
         v.page = "settings";
         let mut b = Buffer::empty(Rect::new(0, 0, 120, 36));
         let page = v.settings.as_mut().unwrap();
@@ -256,56 +238,79 @@ fn registry_surfaces_and_narrow_origins() {
             assert!(screen.contains(r.label(lang)), "{}", r.key);
         }
         page.selected = Leader;
-        for width in [72, 83, 84, 120] {
-            let mut b = Buffer::empty(Rect::new(0, 0, width, 22));
-            for origin in ["default", "runtime", "vibemux.conf:42"] {
-                page.page(lang, origin, &[], b.area, &mut b);
-                let line = |y| (0..width).map(|x| b[(x, y)].symbol()).collect::<String>();
-                assert_eq!(line(9).contains("│"), width >= 84);
-                assert!(line(19).contains("tmux: prefix"));
-                assert!(line(19).contains(match origin {
-                    "default" => lang.tr("default", "по умолчанию"),
-                    "runtime" => lang.tr("runtime", "во время работы"),
-                    _ => origin,
-                }));
-            }
-        }
-        use vibe_mux::server::{Client, ClientHost, ClientHostFactory, Server};
-        struct Host;
-        impl ClientHostFactory for Host {
-            fn create(&mut self, _: ClientId) -> Box<dyn ClientHost> {
-                unreachable!()
-            }
-        }
-        let tmp = tempfile::tempdir().unwrap();
-        let server =
-            Server::start_with_config(&tmp.path().join("ipc"), vec![], Box::new(Host), None)
-                .unwrap();
-        let mut ctl = Client::connect(&server.endpoint).unwrap();
-        ctl.execute("new-session -s desk").unwrap();
-        ctl.execute("set-option -g mouse off").unwrap();
         v.config
             .options
             .load(&ctl.execute("show-options -H").unwrap());
-        page.selected = Mouse;
-        let wide = Display { width: 240, ..d };
-        let mut screen = Buffer::empty(Rect::new(0, 0, wide.width, wide.height));
-        v.settings_page(wide, None, &mut screen);
-        let text = |b: &Buffer| b.content.iter().map(|c| c.symbol()).collect::<String>();
-        assert!(
-            text(&screen).contains(lang.tr("runtime", "во время работы")),
-            "{}",
-            text(&screen)
-        );
-        for c in "/launch.show".chars() {
-            v.option_page(wide, Some(K::Char(c)), &mut screen, &mut Pending::default());
+        for width in [72, 83, 84, 120] {
+            let mut b = Buffer::empty(Rect::new(0, 0, width, 22));
+            v.settings_page(
+                Display {
+                    width,
+                    height: 22,
+                    ..d
+                },
+                None,
+                &mut b,
+            );
+            let line = |y| (0..width).map(|x| b[(x, y)].symbol()).collect::<String>();
+            assert_eq!(line(9).contains("│"), width >= 84);
+            assert!(line(19).contains("tmux: prefix"), "{}", line(19));
+            if width == 120 {
+                assert!(line(19).contains("vibemux.conf:2"), "{}", line(19));
+            }
         }
+        let wide = Display { width: 240, ..d };
+        let option = |v: &mut Views, key, edit, reset| local_option(v, wide, key, edit, reset).0;
+        for value in ["all", "terminal"] {
+            let row = option(&mut v, "agents.launch.show", Some(value), false);
+            assert!(
+                row.contains(&format!(
+                    "{value:16} {}",
+                    line_origin(home.join("settings.toml"), "show")
+                )),
+                "{row}"
+            );
+        }
+        let row = option(&mut v, "agents.launch.show", None, true);
         assert!(
-            text(&screen).contains(&format!("{}:{line}", path.display())),
-            "{}",
-            text(&screen)
+            row.contains(&format!(
+                "{:<16} {} ·",
+                "terminal",
+                lang.tr("default", "по умолчанию")
+            )),
+            "{row}"
         );
-        v.option_page(wide, Some(K::Esc), &mut screen, &mut Pending::default());
+        let row = option(&mut v, "vibemux.mouse", None, false);
+        assert!(
+            row.contains(&line_origin(repo.join(".vibe/settings.toml"), "mouse")),
+            "{row}"
+        );
+        let row = option(&mut v, "vibemux.mouse", Some("true"), false);
+        assert!(
+            row.contains(&line_origin(
+                repo.join(".vibe/settings.local.toml"),
+                "mouse"
+            )),
+            "{row}"
+        );
+        option(&mut v, "vibemux.mouse", None, true);
+        let mut screen = Buffer::empty(Rect::new(0, 0, wide.width, wide.height));
+        let runtime =
+            Server::start_with_config(&repo.join("runtime"), vec![], Box::new(Host), None).unwrap();
+        let mut client = Client::connect(&runtime.endpoint).unwrap();
+        client
+            .execute("new-session -s desk; set-option -gw pane-border-status bottom")
+            .unwrap();
+        v.config
+            .options
+            .load(&client.execute("show-options -H").unwrap());
+        v.settings.as_mut().unwrap().selected = Border;
+        v.settings_page(wide, None, &mut screen);
+        let text: String = screen.content.iter().map(|c| c.symbol()).collect();
+        assert!(
+            text.contains(lang.tr("runtime", "во время работы")),
+            "{text}"
+        );
         v.settings.as_mut().unwrap().selected = Leader;
         let mut b = Buffer::empty(Rect::new(0, 0, 72, 22));
         for k in [K::Tab, K::Up, K::Tab] {
@@ -435,4 +440,39 @@ fn mouse_holding_layer_and_live_reset() {
     );
     clean(&local);
     clean(&user);
+}
+
+use vibe_mux::server::{Client, ClientHost, ClientHostFactory, Server};
+struct Host;
+impl ClientHostFactory for Host {
+    fn create(&mut self, _: ClientId) -> Box<dyn ClientHost> {
+        unreachable!()
+    }
+}
+pub(super) fn restarted_prefix(repo: &std::path::Path) -> (Server, Client) {
+    let conf = repo.join("vibemux.conf");
+    let start = || {
+        let server = Server::start_with_config(
+            &repo.join("ipc"),
+            vec![],
+            Box::new(Host),
+            Some(conf.clone()),
+        )
+        .unwrap();
+        let mut ctl = Client::connect(&server.endpoint).unwrap();
+        ctl.execute("new-session -s desk").unwrap();
+        (server, ctl)
+    };
+    {
+        let (_server, mut ctl) = start();
+        ctl.execute("set-option -s buffer-limit 75").unwrap();
+        ctl.execute("set-option -g prefix F12").unwrap();
+    }
+    let (server, mut ctl) = start();
+    let rows = ctl.execute("show-options -H").unwrap();
+    assert!(
+        rows.contains(&format!("{}:2\tprefix F12", conf.display())),
+        "{rows}"
+    );
+    (server, ctl)
 }
