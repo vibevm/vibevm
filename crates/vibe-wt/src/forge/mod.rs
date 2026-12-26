@@ -14,6 +14,7 @@ pub mod gitlab;
 pub mod gitverse;
 pub mod markdown;
 pub mod preferences;
+pub(crate) mod registered;
 pub mod trackers;
 mod transport;
 pub mod workflow;
@@ -350,7 +351,7 @@ impl ForgeProvider for Project {
             Forge::Azure => azure::route(self, n),
             Forge::GitVerse => gitverse::route(self, n),
         };
-        let credential = resolve_forge_token(token);
+        let credential = registered::credential(self, token)?;
         if credential.is_none()
             && let (Some(prog), Some(c)) = (program, cli)
             && let Ok(bytes) = c.run(prog, &args)
@@ -388,7 +389,7 @@ impl ForgeProvider for Project {
             Forge::Azure => azure::route(self, n),
             Forge::GitVerse => gitverse::route(self, n),
         };
-        let credential = resolve_forge_token(token);
+        let credential = registered::credential(self, token)?;
         if credential.is_none()
             && let (Some(prog), Some(c)) = (program, cli)
             && let Ok(bytes) = c.run(prog, &args)

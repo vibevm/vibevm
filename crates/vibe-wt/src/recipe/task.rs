@@ -126,6 +126,15 @@ fn link(source: &Path, target: &Path) -> std::io::Result<()> {
     #[cfg(not(any(unix, windows)))]
     Err(std::io::ErrorKind::Unsupported.into())
 }
+pub fn materialize_project(
+    root: &Path,
+    branch: &str,
+    env: &crate::WtEnv,
+    state: &Path,
+) -> WtResult<TaskFolder> {
+    let members = crate::repo_settings::project_members(env, state)?;
+    materialize(root, branch, &members)
+}
 pub fn materialize(root: &Path, branch: &str, members: &[Member]) -> WtResult<TaskFolder> {
     validate_branch_name(branch)?;
     storage::guard(root)?;

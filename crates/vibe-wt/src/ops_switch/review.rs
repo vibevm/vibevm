@@ -63,6 +63,11 @@ pub(crate) fn bound_project(repo: &RepoContext, env: &WtEnv) -> WtResult<Project
     };
     let url = url::Url::parse(&web).map_err(|_| invalid("invalid forge origin"))?;
     let authority = &url[url::Position::BeforeHost..url::Position::AfterPort];
+    if let Some(project) = crate::forge::registered::remote(env, &web)
+        .map_err(|_| invalid("invalid host integration"))?
+    {
+        return Ok(project);
+    }
     for binding in crate::config::load_trusted_user_forges(env)? {
         let host = binding.host.to_ascii_lowercase();
         let b_auth = host.strip_suffix(":443").unwrap_or(&host);

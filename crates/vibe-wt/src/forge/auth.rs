@@ -101,6 +101,19 @@ struct User {
     forge_repos: Vec<Binding>,
 }
 pub fn bindings(env: &WtEnv) -> Result<Vec<Binding>, E> {
+    let settings = crate::repo_settings::Settings::load(env).map_err(|_| E::Invalid)?;
+    let mut rows = legacy_bindings(env)?;
+    if let Some(v) = settings.repo("github_account") {
+        let mut binding: Binding = v.clone().try_into().map_err(|_| E::Invalid)?;
+        if let Some(authority) = v.get("host").and_then(|v| v.as_str()) {
+            binding.repo = format!("{}/{}", host(authority)?, binding.repo);
+        }
+        rows.retain(|b| !b.repo.eq_ignore_ascii_case(&binding.repo));
+        rows.push(binding);
+    }
+    Ok(rows)
+}
+fn legacy_bindings(env: &WtEnv) -> Result<Vec<Binding>, E> {
     let Some(path) = env.user_config_path() else {
         return Ok(vec![]);
     };
@@ -236,6 +249,9 @@ pub fn remote(raw: &str, env: &WtEnv) -> Result<Project, E> {
         return Err(E::Invalid);
     }
     let web = format!("https://{h}/{repo}");
+    if let Some(project) = super::registered::remote(env, &web)? {
+        return Ok(project);
+    }
     for b in load_trusted_user_forges(env).map_err(|_| E::Invalid)? {
         if host(&b.host)? == h {
             let kind = b.kind.into_forge();

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use super::{disk, render::Screen};
@@ -98,8 +99,18 @@ fn inventory_repo(
         .ok()
         .map(Arc::from);
     let mut lifecycle = crate::ops_inspect::RepoLifecycleSnapshot::new(env);
+    let settings = crate::repo_settings::Settings::load(env)?;
     for wt in repo.list_worktrees()? {
         let tree = &wt.path;
+        // Unconfigured, standalone vwt inventories retain their exhaustive listing.
+        if settings.get("general", "external_worktrees").is_some()
+            && !settings.visible(
+                tree,
+                is_main_worktree(&repo, tree) || cwd.starts_with(tree) || slots.contains_key(tree),
+            )
+        {
+            continue;
+        }
         let (sleep, s) =
             crate::git::audit::without_preview_writes(|| lifecycle.inspect(&repo, &wt, &base))?;
         let mut row = Row {

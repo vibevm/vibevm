@@ -69,6 +69,33 @@ pub enum Refusal {
     Busy,
 }
 impl Policy {
+    pub fn with_repository(mut self, repo: &str, env: &crate::WtEnv) -> Result<Self, Refusal> {
+        let settings =
+            crate::repo_settings::Settings::load(env).map_err(|_| Refusal::UnsupportedPolicy)?;
+        if let Some(value) = settings.repo("workspace_cleanup_policy") {
+            let policy = if value.as_str() == Some("off") {
+                Override::Off {}
+            } else if value.get("mode").is_some() {
+                value
+                    .clone()
+                    .try_into()
+                    .map_err(|_| Refusal::UnsupportedPolicy)?
+            } else {
+                Override::Custom {
+                    rules: value
+                        .clone()
+                        .try_into()
+                        .map_err(|_| Refusal::UnsupportedPolicy)?,
+                }
+            };
+            if matches!(&policy,Override::Custom{rules} if !rules.valid()) {
+                return Err(Refusal::UnsupportedPolicy);
+            }
+            self.repositories.insert(repo.into(), policy);
+        }
+        Ok(self)
+    }
+
     /// Apply the host-resolved agents.cleanup section without overriding repository holds.
     pub fn from_settings(
         t: &toml::Table,
