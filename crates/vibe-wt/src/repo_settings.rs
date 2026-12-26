@@ -41,6 +41,9 @@ impl Settings {
                     .ok_or_else(|| invalid("invalid host settings table"))?;
             }
             for key in [
+                "external_worktree_visibility",
+                "icon",
+                "icon_and_color",
                 "fork_sync_mode",
                 "hook_agent_startup_policy",
                 "windows_project_runtime",
@@ -67,20 +70,52 @@ impl Settings {
             .and_then(toml::Value::as_bool)
             == Some(true)
     }
-    pub fn external_rule(&self, path: &Path) -> &str {
-        self.get("general", "external_worktrees")
-            .and_then(|v| v.get("roots")?.as_array())
-            .and_then(|roots| {
-                roots.iter().rev().find(|r| {
-                    r.get("path").and_then(toml::Value::as_str).map(Path::new) == Some(path)
-                })
-            })
-            .and_then(|r| r.get("visibility")?.as_str())
-            .unwrap_or("inherit")
+    /// Preserve other local sources without copying inherited host defaults into L3.
+    pub fn local_visibility(path: &Path) -> WtResult<toml::Table> {
+        let local = Self::for_checkout(&WtEnv::empty(), path)?;
+        match local.repo("external_worktree_visibility") {
+            None => Ok(Default::default()),
+            Some(v) => v
+                .as_table()
+                .cloned()
+                .ok_or_else(|| invalid("invalid external visibility")),
+        }
     }
-    pub fn set_external_rule(env: &WtEnv, path: &Path, visibility: &str) -> WtResult<()> {
-        if !path.is_absolute() || !matches!(visibility, "show" | "hide" | "inherit") {
-            return Err(invalid("invalid external worktree rule"));
+    pub fn has_icon_override(&self) -> bool {
+        self.repo("icon").is_some()
+            || self
+                .repo("icon_and_color")
+                .and_then(|v| v.get("icon"))
+                .is_some()
+    }
+    fn legacy_rule(&self, path: &Path) -> Option<&str> {
+        self.get("general", "external_worktrees")?
+            .get("roots")?
+            .as_array()?
+            .iter()
+            .rev()
+            .find(|r| r.get("path").and_then(toml::Value::as_str).map(Path::new) == Some(path))?
+            .get("visibility")?
+            .as_str()
+    }
+    pub fn pending_external_rule(&self, path: &Path) -> Option<&str> {
+        if self.repo("external_worktree_visibility").is_some() {
+            return None;
+        }
+        self.legacy_rule(path)
+            .filter(|v| matches!(*v, "show" | "hide"))
+    }
+    pub fn external_rule(&self, path: &Path) -> &str {
+        match self.repo("external_worktree_visibility") {
+            Some(v) => v.get("external").and_then(toml::Value::as_str),
+            None => self.pending_external_rule(path),
+        }
+        .unwrap_or("inherit")
+    }
+    /// Call only after the replacement checkout preference was saved successfully.
+    pub fn retire_external_rule(&self, env: &WtEnv, path: &Path) -> WtResult<()> {
+        if self.legacy_rule(path).is_none() {
+            return Ok(());
         }
         let file = env
             .vibe_settings
@@ -88,41 +123,19 @@ impl Settings {
             .ok_or_else(|| invalid("missing settings root"))?
             .join("settings.toml");
         edit_settings(&file, |doc| {
-            let mut table = doc;
-            for k in ["agents", "general"] {
-                table = table
-                    .entry(k)
-                    .or_insert_with(|| toml::Value::Table(Default::default()))
-                    .as_table_mut()
-                    .ok_or_else(|| invalid("invalid settings table"))?;
-            }
-            let value = table
-                .entry("external_worktrees")
-                .or_insert_with(|| toml::Value::Table(Default::default()));
-            if value.is_str() {
-                *value = toml::Value::Table(toml::Table::from_iter([(
-                    "external".into(),
-                    value.clone(),
-                )]));
-            }
-            let rules = value
-                .as_table_mut()
-                .ok_or_else(|| invalid("invalid external worktrees"))?
-                .entry("roots")
-                .or_insert_with(|| toml::Value::Array(vec![]))
-                .as_array_mut()
-                .ok_or_else(|| invalid("invalid external roots"))?;
-            rules.retain(|r| {
-                r.get("path").and_then(toml::Value::as_str).map(Path::new) != Some(path)
-            });
-            if visibility != "inherit" {
-                let mut rule = toml::Table::new();
-                rule.insert(
-                    "path".into(),
-                    path.to_str().ok_or_else(|| invalid("invalid path"))?.into(),
-                );
-                rule.insert("visibility".into(), visibility.into());
-                rules.push(toml::Value::Table(rule));
+            if let Some(table) = doc
+                .get_mut("agents")
+                .and_then(|v| v.get_mut("general"))
+                .and_then(|v| v.get_mut("external_worktrees"))
+                .and_then(toml::Value::as_table_mut)
+                && let Some(roots) = table.get_mut("roots").and_then(toml::Value::as_array_mut)
+            {
+                roots.retain(|r| {
+                    r.get("path").and_then(toml::Value::as_str).map(Path::new) != Some(path)
+                });
+                if roots.is_empty() {
+                    table.remove("roots");
+                }
             }
             Ok(())
         })
@@ -153,13 +166,22 @@ impl Settings {
             Ok(())
         })
     }
+    pub fn visible_in(&self, repo: &Path, path: &Path, managed: bool) -> bool {
+        if !managed && let Some(rule) = self.pending_external_rule(repo) {
+            return rule == "show";
+        }
+        self.visible(path, managed)
+    }
     pub fn visible(&self, path: &Path, managed: bool) -> bool {
         if managed {
             return true;
         }
-        let Some(v) = self.get("general", "external_worktrees") else {
-            return false;
-        };
+        self.repo("external_worktree_visibility")
+            .and_then(|v| Self::visibility(v, path))
+            .or_else(|| Self::visibility(self.get("general", "external_worktrees")?, path))
+            .is_some_and(|s| matches!(s, "show" | "prompt"))
+    }
+    fn visibility<'a>(v: &'a toml::Value, path: &Path) -> Option<&'a str> {
         let source = if path.components().any(|c| c.as_os_str() == "agent-scratch") {
             "agent-scratch"
         } else {
@@ -177,12 +199,10 @@ impl Settings {
             })
             .max_by_key(|(p, _)| p.components().count())
             .map(|(_, r)| r);
-        let visibility = rule
-            .or_else(|| v.get(source))
+        rule.or_else(|| v.get(source))
             .or_else(|| v.get("external"))
             .and_then(|v| v.as_str())
-            .or_else(|| v.as_str());
-        matches!(visibility, Some("show" | "prompt"))
+            .or_else(|| v.as_str())
     }
     pub fn fork_sync(&self, has_upstream_fork: bool, clean_fast_forward: bool) -> SyncAction {
         if !has_upstream_fork {

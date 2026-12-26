@@ -99,10 +99,12 @@ fn inventory_repo(
         .ok()
         .map(Arc::from);
     let mut lifecycle = crate::ops_inspect::RepoLifecycleSnapshot::new(env);
-    let settings = crate::repo_settings::Settings::load(env)?;
+    let checkout = repo.worktree_root.as_deref().unwrap_or(&repo.repo_root);
+    let settings = crate::repo_settings::Settings::for_checkout(env, checkout)?;
     for wt in repo.list_worktrees()? {
         let tree = &wt.path;
-        if !settings.visible(
+        if !settings.visible_in(
+            checkout,
             tree,
             is_main_worktree(&repo, tree) || cwd.starts_with(tree) || slots.contains_key(tree),
         ) {

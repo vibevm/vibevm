@@ -11,17 +11,65 @@ fn registered(selector: &str) -> Result<Value> {
     ensure!(found.next().is_none(), "ambiguous registration; use id:");
     Ok(item)
 }
+fn set_visibility(env: &WtEnv, settings: &Settings, path: &Path, rule: &str) -> Result<()> {
+    use vibe_settings::{
+        agents::{Writer, save_setting},
+        loader::Layer,
+    };
+    const KEY: &str = "agents.repo.external_worktree_visibility";
+    let file = path.join(".vibe/settings.local.toml");
+    let writer = if ["VIBE_AGENT_SESSION", "VIBE_AGENT_TOKEN", "VIBE_BOT_ID"]
+        .iter()
+        .any(|k| std::env::var_os(k).is_some())
+    {
+        Writer::Script
+    } else {
+        Writer::LocalCli
+    };
+    let mut value = Settings::local_visibility(path)?;
+    if rule == "inherit" {
+        value.remove("external");
+    } else {
+        value.insert("external".into(), rule.into());
+    }
+    if value.is_empty() {
+        writer.clear(&file, Layer::L3, KEY)?;
+    } else {
+        save_setting(&file, Layer::L3, writer, KEY, value.into())?;
+    }
+    settings.retire_external_rule(env, path)?;
+    Ok(())
+}
+fn matching_avatar(item: &Value, link: &str) -> bool {
+    let link = link.trim();
+    let slug = match link.split_once('/') {
+        Some((_, tail)) if tail.contains('/') => tail,
+        Some(_) => link,
+        None => return false,
+    };
+    let avatar = &item["forge_avatar"];
+    avatar["label"]
+        .as_str()
+        .or_else(|| item["forge_avatar_label"].as_str())
+        .or_else(|| avatar.as_str())
+        .is_some_and(|label| label.trim().eq_ignore_ascii_case(slug))
+}
 fn repository(item: &mut Value, p: &Value) -> Result<Value> {
     let env = WtEnv::from_process();
     let path = PathBuf::from(text(item, "path")?);
     ensure!(path.is_absolute(), "invalid repository path");
-    if let Some(rule) = p["external_worktree_visibility"].as_str() {
-        Settings::set_external_rule(&env, &path, rule)?;
+    let settings = Settings::for_checkout(&env, &path)?;
+    if let Some(rule) = p["external_worktree_visibility"].as_str().or_else(|| {
+        (p["upstream"] == "none")
+            .then(|| settings.pending_external_rule(&path))
+            .flatten()
+    }) {
+        set_visibility(&env, &settings, &path, rule)?;
     }
     if p["upstream"] == "none" {
         let mut keys = vec![text(item, "id")?, text(item, "path")?];
         if let Some(key) = item["forge_repo"].as_str() {
-            keys.push(key);
+            keys.push(key.trim());
         }
         let remote_key;
         if item["kind"] == "git" && item["forge_repo"].is_null() {
@@ -39,13 +87,18 @@ fn repository(item: &mut Value, p: &Value) -> Result<Value> {
                 keys.push(&remote_key);
             }
         }
+        let clear = keys.get(2).is_some_and(|link| matching_avatar(item, link))
+            && !settings.has_icon_override();
         Settings::unlink_forge(&env, &keys)?;
         let row = item.as_object_mut().context("invalid registration")?;
-        for field in ["forge_repo", "forge_avatar", "forge_avatar_url"] {
-            row.remove(field);
+        row.remove("forge_repo");
+        if clear {
+            row.remove("forge_avatar");
+            row.remove("forge_avatar_label");
+            row.remove("forge_avatar_url");
         }
     }
-    let settings = Settings::load(&env)?;
+    let settings = Settings::for_checkout(&env, &path)?;
     let mut result = item.clone();
     result["settings"] = json!({"external_worktree_visibility":settings.external_rule(&path),"external_worktrees":if settings.visible(&path,false){"show"}else{"hide"}});
     Ok(result)
