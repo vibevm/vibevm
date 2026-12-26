@@ -97,6 +97,24 @@ pub(super) fn remove(root: &Path, p: &Value, explicit: bool) -> Result<Value> {
         ensure!(target(&item)? == path, "workspace path changed");
         let head = repo.git_checked(&path, &["rev-parse", "HEAD"])?;
         let gitdir = repo.git_checked(&path, &["rev-parse", "--absolute-git-dir"])?;
+        let admin = Path::new(gitdir.trim());
+        for marker in [
+            "MERGE_HEAD",
+            "REVERT_HEAD",
+            "CHERRY_PICK_HEAD",
+            "BISECT_START",
+            "rebase-apply",
+            "rebase-merge",
+            "sequencer",
+            "index.lock",
+        ] {
+            ensure!(
+                !admin.join(marker).try_exists()?,
+                "active Git state: {marker}"
+            );
+        }
+        repo.git_checked(root, &["merge-base", "--is-ancestor", head.trim(), "HEAD"])
+            .context("worktree HEAD is not merged into the selected root")?;
         Ok(json!({"action":"worktree rm","root":root,"worktree":path,"head":head,"gitdir":gitdir}))
     };
     let plan = snapshot()?;

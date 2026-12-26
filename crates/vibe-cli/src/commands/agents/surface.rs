@@ -106,7 +106,8 @@ pub fn registry(group: &str) -> &'static [Spec] {
         "terminal-daemon" => terminal_cmd::DAEMON,
         "link" => link_cmd::SPECS,
         "worktree" => worktree_cmd::SPECS,
-        "project" | "repo" => worktree_cmd::PROJECT,
+        "project" => worktree_cmd::PROJECT,
+        "repo" => worktree_cmd::REPO,
         "workspace" => worktree_cmd::WORKSPACE,
         _ => &[],
     }

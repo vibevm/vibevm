@@ -1,4 +1,5 @@
 #![deny(unsafe_code)]
+mod registration;
 mod removal;
 use super::{new_cmd::Repo, surface::*, *};
 use serde_json::{Value, json};
@@ -20,6 +21,16 @@ pub const PROJECT: &[Spec] = &[
     ("register", "!path name", "path"),
     ("add", "!path name", "path"),
     ("setup-existing-folder", "!path name", "path"),
+    ("update", "!project !name", "project"),
+    ("delete", "!project", "project"),
+];
+pub const REPO: &[Spec] = &[
+    ("list", "", ""),
+    ("register", "!path name kind", "path"),
+    ("setup-existing-folder", "!path name kind", "path"),
+    ("add", "!path name kind", "path"),
+    ("show", "!repo", "repo"),
+    ("set", "!repo upstream external-worktree-visibility", "repo"),
 ];
 pub const WORKSPACE: &[Spec] = &[("cleanup", "?dry-run apply", "")];
 pub fn catalog(f: impl FnOnce(&mut Value) -> Result<Value>) -> Result<Value> {
@@ -64,7 +75,14 @@ fn rows(root: &Path) -> Result<Vec<Value>> {
     if let Ok(repo) = Repo::discover(root) {
         for tree in repo.list_worktrees()? {
             let path = tree.path;
-            all.retain(|v| !local(v) || v["path"] != json!(path) || v["kind"] == "folder");
+            if all
+                .iter()
+                .any(|v| local(v) && v["path"] == json!(path) && v["kind"] == "folder")
+            {
+                // An explicit folder registration takes precedence over Git discovery.
+                continue;
+            }
+            all.retain(|v| !local(v) || v["path"] != json!(path));
             let mut entry = row(&path, tree.branch.as_deref().unwrap_or("detached"), "git");
             entry["branch"] = json!(tree.branch);
             all.push(entry)
@@ -221,26 +239,7 @@ fn create(root: &Path, p: &Value) -> Result<Value> {
 }
 pub fn run(group: &str, cmd: &str, p: Value) -> Result<Value> {
     if matches!(group, "project" | "repo") {
-        if cmd == "list" {
-            return Ok(json!(projects()?));
-        }
-        let path = Path::new(text(&p, "path")?).canonicalize()?;
-        ensure!(path.is_dir(), "not a directory");
-        let name = p["name"]
-            .as_str()
-            .or_else(|| path.file_name()?.to_str())
-            .context("missing project name")?;
-        let kind = if Repo::discover(&path).is_ok() {
-            "git"
-        } else {
-            "folder"
-        };
-        ensure!(group != "repo" || kind == "git", "not a repository");
-        let item = row(&path, name, kind);
-        return catalog(|data| {
-            data["projects"][text(&item, "id")?] = item.clone();
-            Ok(item)
-        });
+        return registration::run(group, cmd, &p);
     }
     if cmd == "cleanup" {
         use sha2::{Digest, Sha256};

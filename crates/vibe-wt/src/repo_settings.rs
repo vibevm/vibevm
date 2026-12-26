@@ -66,6 +66,92 @@ impl Settings {
             .and_then(toml::Value::as_bool)
             == Some(true)
     }
+    pub fn external_rule(&self, path: &Path) -> &str {
+        self.get("general", "external_worktrees")
+            .and_then(|v| v.get("roots")?.as_array())
+            .and_then(|roots| {
+                roots.iter().rev().find(|r| {
+                    r.get("path").and_then(toml::Value::as_str).map(Path::new) == Some(path)
+                })
+            })
+            .and_then(|r| r.get("visibility")?.as_str())
+            .unwrap_or("inherit")
+    }
+    pub fn set_external_rule(env: &WtEnv, path: &Path, visibility: &str) -> WtResult<()> {
+        if !path.is_absolute() || !matches!(visibility, "show" | "hide" | "inherit") {
+            return Err(invalid("invalid external worktree rule"));
+        }
+        let file = env
+            .vibe_settings
+            .as_ref()
+            .ok_or_else(|| invalid("missing settings root"))?
+            .join("settings.toml");
+        edit_settings(&file, |doc| {
+            let mut table = doc;
+            for k in ["agents", "general"] {
+                table = table
+                    .entry(k)
+                    .or_insert_with(|| toml::Value::Table(Default::default()))
+                    .as_table_mut()
+                    .ok_or_else(|| invalid("invalid settings table"))?;
+            }
+            let value = table
+                .entry("external_worktrees")
+                .or_insert_with(|| toml::Value::Table(Default::default()));
+            if value.is_str() {
+                *value = toml::Value::Table(toml::Table::from_iter([(
+                    "external".into(),
+                    value.clone(),
+                )]));
+            }
+            let rules = value
+                .as_table_mut()
+                .ok_or_else(|| invalid("invalid external worktrees"))?
+                .entry("roots")
+                .or_insert_with(|| toml::Value::Array(vec![]))
+                .as_array_mut()
+                .ok_or_else(|| invalid("invalid external roots"))?;
+            rules.retain(|r| {
+                r.get("path").and_then(toml::Value::as_str).map(Path::new) != Some(path)
+            });
+            if visibility != "inherit" {
+                let mut rule = toml::Table::new();
+                rule.insert(
+                    "path".into(),
+                    path.to_str().ok_or_else(|| invalid("invalid path"))?.into(),
+                );
+                rule.insert("visibility".into(), visibility.into());
+                rules.push(toml::Value::Table(rule));
+            }
+            Ok(())
+        })
+    }
+    pub fn unlink_forge(env: &WtEnv, keys: &[&str]) -> WtResult<()> {
+        let file = env
+            .user_config_path()
+            .ok_or_else(|| invalid("missing user config"))?;
+        if storage::read(&file, LIMIT)?.is_none() {
+            return Ok(());
+        }
+        edit_settings(&file, |doc| {
+            if let Some(rows) = doc.get_mut("forge_repos") {
+                rows.as_array_mut()
+                    .ok_or_else(|| invalid("invalid forge links"))?
+                    .retain(|r| {
+                        !r.get("repo")
+                            .and_then(toml::Value::as_str)
+                            .is_some_and(|s| {
+                                keys.iter().any(|key| {
+                                    s == *key
+                                        || (!Path::new(key).is_absolute()
+                                            && s.eq_ignore_ascii_case(key))
+                                })
+                            })
+                    });
+            }
+            Ok(())
+        })
+    }
     pub fn visible(&self, path: &Path, managed: bool) -> bool {
         if managed {
             return true;
@@ -247,6 +333,33 @@ impl Settings {
             })
             .collect()
     }
+}
+fn edit_settings(
+    path: &Path,
+    update: impl FnOnce(&mut toml::Table) -> WtResult<()>,
+) -> WtResult<()> {
+    let _lock = storage::lock(path)?;
+    let before = storage::read(path, LIMIT)?;
+    let mut doc: toml::Table = toml::from_str(before.as_deref().unwrap_or_default())
+        .map_err(|_| invalid("invalid settings"))?;
+    let old = doc.clone();
+    update(&mut doc)?;
+    if doc != old {
+        storage::atomic(
+            path,
+            &toml::to_string(&doc).map_err(|_| invalid("invalid settings"))?,
+            true,
+            before.as_deref(),
+            LIMIT,
+        )?;
+    }
+    Ok(())
+}
+#[test]
+fn repo_settings_personal_confirmation_only() {
+    assert!(!Settings::default().skip_delete_confirm());
+    let doc = toml::from_str("[agents.workspaces]\nskip_delete_confirm=true").unwrap();
+    assert!(Settings(doc).skip_delete_confirm());
 }
 fn safe_relative(s: &str) -> WtResult<&Path> {
     if s.contains(['\\', ':', '\0'])
