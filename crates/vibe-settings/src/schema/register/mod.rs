@@ -143,10 +143,15 @@ pub struct Domain {
     pub default_json: &'static str,
     pub scope: &'static str,
     pub person_only: bool,
+    pub code_bearing: Option<&'static str>,
     pub rebindable: bool,
     pub editors: &'static [&'static str],
 }
 impl Domain {
+    const fn with_code_bearing(mut self, classes: &'static str) -> Self {
+        self.code_bearing = Some(classes);
+        self
+    }
     const fn new(
         value_type: &'static str,
         values_json: &'static str,
@@ -162,6 +167,7 @@ impl Domain {
             default_json,
             scope,
             person_only,
+            code_bearing: None,
             rebindable,
             editors,
         }

@@ -50,7 +50,21 @@ fn inventory_and_schema() {
                 row.id
             ),
             Ownership::External(owner) => {
-                assert!(!owner.is_empty() && row.access == Access::External)
+                assert_eq!(row.access, Access::External);
+                let domain = row.domain.unwrap();
+                assert!(domain.person_only, "{}", row.id);
+                match owner {
+                    "credential store" => assert!(
+                        domain
+                            .code_bearing
+                            .unwrap()
+                            .split(',')
+                            .any(|s| s == "secret")
+                    ),
+                    "fixed keybinding" => assert!(!domain.rebindable),
+                    "worktree_path_template" => assert_eq!(row.id, "SET-GENERAL-WORKSPACE-DIR"),
+                    _ => panic!("unexpected external owner for {}", row.id),
+                }
             }
         }
         if !matches!(row.class, Class::Mvp | Class::VibevmWide | Class::Native) {

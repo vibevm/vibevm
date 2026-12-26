@@ -141,7 +141,7 @@ register = modules / 'vibe-settings' / 'SETTINGS-REGISTER.jsonl'
 if not register.exists() and 'VIBE_SETTINGS_REGISTER_PATH' in os.environ:
     register = Path(os.environ['VIBE_SETTINGS_REGISTER_PATH'])
 contracts = read(register, fields=('id', 'type', 'values', 'default', 'scope',
-                                   'platform', 'where_edited', 'person_only', 'class', 'rebindable'))
+                                   'platform', 'code_bearing', 'where_edited', 'person_only', 'class', 'rebindable'))
 check('REGISTER', 'coverage', set(contracts), set(inventory))
 # R14 includes descriptions of derived defaults and non-TOML settings. Check
 # those losslessly, then independently compare executable TOML contracts.
@@ -153,6 +153,13 @@ for key, spec in contracts.items():
     for field in ('default', 'values'):
         check(key, field, spec[field], json.loads(row[field + '_json']))
     compare(key, {k: spec[k] for k in ('scope', 'person_only', 'class')})
+    check(key, "code_bearing", spec["code_bearing"], row.get("code_bearing"))
+    if spec["code_bearing"]:
+        check(key, "restricted", True, spec["person_only"])
+    if spec["class"] in ("mvp", "vibevm-wide") and spec["type"] != "shortcut":
+        external = (key == "SET-GENERAL-WORKSPACE-DIR" and spec["code_bearing"] == "path") or (
+            row["rule"] == "Secret" and "secret" in (spec["code_bearing"] or "").split(","))
+        check(key, "external ownership", external, row["access"] == "External")
     if row["access"] != "External":
         expected = "Host" if spec["scope"] == "host" else "Personal" if spec["person_only"] else "Shared"
         check(key, "access", expected, row["access"])

@@ -36,6 +36,9 @@ fn live_register() {
             row.insert("values_json".into(), domain.values_json.into());
             row.insert("default_json".into(), domain.default_json.into());
             row.insert("scope".into(), domain.scope.into());
+            if let Some(classes) = domain.code_bearing {
+                row.insert("code_bearing".into(), classes.into());
+            }
             row.insert("person_only".into(), domain.person_only.into());
             row.insert("rebindable".into(), domain.rebindable.into());
             row.insert(
