@@ -49,6 +49,7 @@ pub enum Osc52Policy {
 #[serde(rename_all = "lowercase")]
 pub enum ClickMode {
     #[default]
+    #[serde(alias = "actions")]
     Menu,
     Open,
     None,

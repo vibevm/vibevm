@@ -140,7 +140,25 @@ pub(super) fn normalize(row: &Descriptor, v: &Value) -> Value {
     use crate::schema::register::{CARD_ORDER, Rule};
     match (row.relative(), row.rule) {
         ("keep_awake", _) => crate::portable::awake(v),
-        ("git.worktree_create_timeout", Rule::Number(min, max, _)) if v.is_integer() => {
+        ("editor.diff_default_view", _) if v.as_str() == Some("split") => "side-by-side".into(),
+        ("agent_teams_mode", _) if v.as_str() == Some("native-panes") => "native-panes-shim".into(),
+        ("links.click_mode", _) if v.as_str() == Some("menu") => "actions".into(),
+        ("cleanup.keep_ignored_files", _) if v.is_bool() => if v.as_bool() == Some(true) {
+            "any-local-files"
+        } else {
+            "uncommitted"
+        }
+        .into(),
+        ("wordSeparators", _) if v.as_str() == Some("") => {
+            row.default_for(Platform::current()).unwrap()
+        }
+        (
+            "chat.idle_stop_minutes" | "orchestration.worker_nesting_limit" | "vibe.ui.language",
+            _,
+        ) if !row.rule.valid(v) => row.default_for(Platform::current()).unwrap(),
+        ("git.worktree_create_timeout" | "scrollback", Rule::Number(min, max, _))
+            if v.is_integer() =>
+        {
             v.as_integer().unwrap().clamp(min, max).into()
         }
         (
@@ -151,10 +169,11 @@ pub(super) fn normalize(row: &Descriptor, v: &Value) -> Value {
             CARD_ORDER
                 .iter()
                 .filter(|&&key| {
-                    v.as_array()
-                        .unwrap()
-                        .iter()
-                        .any(|x| x.as_str() == Some(key))
+                    matches!(key, "status" | "unread")
+                        || v.as_array()
+                            .unwrap()
+                            .iter()
+                            .any(|x| x.as_str() == Some(key))
                 })
                 .map(|&s| Value::from(s))
                 .collect(),
@@ -223,6 +242,10 @@ fn overlay(
                 format!("allowed: {:?}", row.access.layers()),
             ));
         }
+        if row.relative() == "hook_prompt_policy" && !row.rule.valid(value) {
+            out.remove("hook_prompt_policy");
+            continue;
+        }
         let mut v = normalize(row, value);
         if !valid(row, &v) {
             return Err(SettingsIssue::new(
@@ -262,23 +285,31 @@ impl AgentSettings {
                 })?;
                 overlay(&mut values, layer, t, "agents")?;
             }
-        }
-        if let Some(lang) = raw
-            .l1
-            .get("vibe")
-            .and_then(|x| x.get("ui"))
-            .and_then(|x| x.get("language"))
-        {
-            let key = "vibe.ui.language";
-            if !descriptor(key).unwrap().rule.valid(lang) {
-                return Err(SettingsIssue::new(
-                    Layer::L1,
-                    key,
-                    Problem::InvalidValue,
-                    "system, en or ru",
-                ));
+            if let Some(vibe) = raw.layer(layer).get("vibe") {
+                if let Some(git) = vibe.get("git") {
+                    let table = git.as_table().ok_or_else(|| {
+                        SettingsIssue::new(
+                            layer,
+                            "vibe.git",
+                            Problem::InvalidTable,
+                            "expected table",
+                        )
+                    })?;
+                    overlay(&mut values, layer, table, "vibe.git")?;
+                }
+                if let Some(lang) = vibe.get("ui").and_then(|ui| ui.get("language")) {
+                    let row = descriptor("vibe.ui.language").unwrap();
+                    if !row.access.layers().contains(&layer) {
+                        return Err(SettingsIssue::new(
+                            layer,
+                            &row.key,
+                            Problem::ForbiddenLayer,
+                            "personal language",
+                        ));
+                    }
+                    insert(&mut values, &row.key, normalize(row, lang));
+                }
             }
-            insert(&mut values, key, lang.clone());
         }
         let mut result = Self::legacy(raw).map_err(|key| {
             let layer = [Layer::L1, Layer::L2, Layer::L3]

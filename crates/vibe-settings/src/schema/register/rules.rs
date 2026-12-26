@@ -20,6 +20,24 @@ pub const CARD_ORDER: &[&str] = &[
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rule {
     Flag(bool),
+    /// Min, max, step and default in hundredths, to avoid fractional step drift.
+    Decimal(i64, i64, i64, i64),
+    Contrast,
+    CacheTtl,
+    OptionalFlag,
+    OptionalTable,
+    AccountMap,
+    ObjectEntry(&'static str, &'static str),
+    Processes,
+    OptionalText,
+    OptionalStrings,
+    MemoryLimits,
+    IdleSuspend,
+    Literal(&'static str),
+    BoolMap,
+    WorkspaceScope,
+    Tabs,
+    Formatter,
     Number(i64, i64, i64),
     Choice(&'static [&'static str]),
     // TOML represents null by absence, never by a sentinel scalar.
@@ -55,31 +73,42 @@ fn list(items: &[&str]) -> Value {
 impl Rule {
     pub fn kind(self) -> KeyType {
         match self {
-            Flag(_) | LinuxPaste | WindowsPaste | Reuse => KeyType::Bool,
-            Number(..) | OptionalNumber(..) => KeyType::Int,
+            OptionalFlag | Flag(_) | LinuxPaste | WindowsPaste | Reuse => KeyType::Bool,
+            // Legacy form controls have no decimal widget. Use text input,
+            // not integer input; the rule validates the TOML decimal.
+            Decimal(..) | Contrast => KeyType::String,
+            CacheTtl | Processes | Number(..) | OptionalNumber(..) => KeyType::Int,
             Choice(_) | OptionalChoice(_) => KeyType::Enum,
-            ForgeAccounts | Strings | Records | Events | Card | Indicators | Launchers => {
-                KeyType::Array
-            }
-            Consent | Object | Retention(_) | Auth => KeyType::Table,
+            Tabs | OptionalStrings | ForgeAccounts | Strings | Records | Events | Card
+            | Indicators | Launchers => KeyType::Array,
+            OptionalTable | AccountMap | ObjectEntry(..) | BoolMap | WorkspaceScope | Formatter
+            | Consent | Object | Retention(_) | Auth => KeyType::Table,
             _ => KeyType::String,
         }
     }
     pub fn default_for(self, p: Platform) -> Option<Value> {
         Some(match self {
-            OptionalChoice(_) | OptionalNumber(..) | Secret | Unavailable | CleanupOverride
-            | Chord => return None,
+            OptionalTable | OptionalFlag | Contrast | OptionalStrings | OptionalText
+            | MemoryLimits | Processes | OptionalChoice(_) | OptionalNumber(..) | Secret
+            | Unavailable | CleanupOverride | Chord => return None,
             Flag(b) => b.into(),
+            Decimal(_, _, _, d) => (d as f64 / 100.).into(),
+            CacheTtl => 300000.into(),
+            IdleSuspend => "60000".into(),
+            Literal(s) => s.into(),
             Number(_, _, d) => d.into(),
             Choice(c) => c[0].into(),
             Text | Hours => "".into(),
-            ForgeAccounts | Strings | Records => list(&[]),
-            Consent | Object => Value::Table(Table::new()),
+            Tabs | ForgeAccounts | Strings | Records => list(&[]),
+            ObjectEntry(k, v) => Value::Table(Table::from_iter([(k.into(), v.into())])),
+            AccountMap | Formatter | WorkspaceScope | BoolMap | Consent | Object => {
+                Value::Table(Table::new())
+            }
             Auth => Value::Table(Table::from_iter([(
                 "method".into(),
                 "oauth-personal".into(),
             )])),
-            Separators => " ,:;()[]{}".into(),
+            Separators => " ()[]{}',\"`".into(),
             Card => list(
                 &CARD_ORDER
                     .iter()
@@ -94,7 +123,7 @@ impl Rule {
                 ("after_days".into(), days.into()),
             ])),
             Hibernate => "off".into(),
-            LinuxPaste => (p == Platform::Linux).into(),
+            LinuxPaste => matches!(p, Platform::Linux | Platform::Mac).into(),
             WindowsPaste => (p == Platform::Windows).into(),
             Reuse => matches!(p, Platform::Linux | Platform::Mac).into(),
             Launchers => Value::Array(vec![Value::Table(Table::from_iter([
@@ -118,11 +147,40 @@ impl Rule {
         match self {
             CleanupOverride => v.is_table() || v.as_str() == Some("off"),
             Secret | Unavailable => false,
-            Flag(_) | LinuxPaste | WindowsPaste | Reuse => v.is_bool(),
+            OptionalFlag | Flag(_) | LinuxPaste | WindowsPaste | Reuse => v.is_bool(),
             OptionalNumber(a, b) | Number(a, b, _) => range(a, b),
             OptionalChoice(c) | Choice(c) => v.as_str().is_some_and(|s| c.contains(&s)),
-            Text => v.is_str(),
-            Strings => v.as_array().is_some_and(|a| a.iter().all(Value::is_str)),
+            Literal(_) | OptionalText | Text => v.is_str(),
+            CacheTtl => matches!(v.as_integer(), Some(300000 | 3600000)),
+            Processes => range(64, u32::MAX as i64) || v.as_integer() == Some(0),
+            MemoryLimits => v.as_str().is_some_and(memory_limits),
+            IdleSuspend => v.as_str().is_some_and(|s| {
+                matches!(s, "off" | "false" | "default") || s.parse::<i32>().is_ok_and(|n| n >= 0)
+            }),
+            Decimal(min, max, step, _) => decimal(v, min, max, step),
+            Contrast => decimal(v, 100, 2100, 10),
+            BoolMap => v
+                .as_table()
+                .is_some_and(|t| t.iter().all(|(k, x)| !k.trim().is_empty() && x.is_bool())),
+            Formatter => v.as_table().is_some_and(|t| {
+                t.is_empty()
+                    || t.get("command")
+                        .and_then(Value::as_str)
+                        .is_some_and(|s| !s.trim().is_empty() && s.chars().count() <= 4096)
+                        && t.get("globs")
+                            .is_none_or(|a| Strings.valid(a) && a.as_array().unwrap().len() <= 32)
+            }),
+            WorkspaceScope => v.as_table().is_some_and(|t| {
+                t.iter().all(|(k, x)| match k.as_str() {
+                    "default_for_future" => x.is_bool(),
+                    "enabled" | "disabled" => {
+                        Strings.valid(x) && x.as_array().unwrap().len() <= 1000
+                    }
+                    _ => false,
+                })
+            }),
+            Tabs => Records.valid(v) && v.as_array().unwrap().len() <= 256,
+            OptionalStrings | Strings => v.as_array().is_some_and(|a| a.iter().all(Value::is_str)),
             Records => v.as_array().is_some_and(|a| a.iter().all(Value::is_table)),
             Consent => v.as_table().is_some_and(|t| {
                 t.iter().all(|(agent, decision)| {
@@ -136,7 +194,10 @@ impl Rule {
                         .is_some_and(|t| nonblank(t, "repo") && nonblank(t, "sign_in"))
                 })
             }),
-            Object => v.is_table(),
+            AccountMap => v
+                .as_table()
+                .is_some_and(|t| t.values().all(|a| Strings.valid(a))),
+            OptionalTable | ObjectEntry(..) | Object => v.is_table(),
             Auth => v
                 .as_table()
                 .is_some_and(|t| match t.get("method").and_then(Value::as_str) {
@@ -152,16 +213,8 @@ impl Rule {
                         !s.trim().is_empty() && s.len() <= 128 && !s.chars().any(char::is_control)
                     })
             }
-            Separators => crate::portable::valid("wordSeparators", v),
-            Card => {
-                strings(CARD_ORDER)
-                    && ["status", "unread"].iter().all(|k| {
-                        v.as_array()
-                            .unwrap()
-                            .iter()
-                            .any(|item| item.as_str() == Some(k))
-                    })
-            }
+            Separators => v.is_str(),
+            Card => Strings.valid(v),
             Indicators => strings(&[]),
             Events => strings(&[
                 "asking",
@@ -210,4 +263,30 @@ fn clock(s: &str) -> bool {
                 && h < "24"
                 && m < "60"
         })
+}
+
+fn decimal(v: &Value, min: i64, max: i64, step: i64) -> bool {
+    v.as_float()
+        .or_else(|| v.as_integer().map(|n| n as f64))
+        .is_some_and(|n| {
+            let scaled = n * 100.;
+            scaled.is_finite()
+                && (scaled - scaled.round()).abs() < 1e-8
+                && (min..=max).contains(&(scaled.round() as i64))
+                && (scaled.round() as i64 - min) % step == 0
+        })
+}
+fn memory_limits(s: &str) -> bool {
+    fn size(s: &str) -> Option<u64> {
+        let (digits, shift) = match s.as_bytes().last()? {
+            b'K' => (&s[..s.len() - 1], 10),
+            b'M' => (&s[..s.len() - 1], 20),
+            b'G' => (&s[..s.len() - 1], 30),
+            b'T' => (&s[..s.len() - 1], 40),
+            _ => (s, 0),
+        };
+        digits.parse::<u64>().ok()?.checked_mul(1 << shift)
+    }
+    let (ram, swap) = s.split_once(':').unwrap_or((s, "0"));
+    size(ram).is_some_and(|n| n >= 256 << 20) && size(swap).is_some()
 }

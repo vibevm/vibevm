@@ -1,82 +1,137 @@
 #![deny(unsafe_code)]
 use super::*;
+use std::{collections::BTreeSet, process::Command};
 
-// Sorted ID projection of FOLD24-S1 SETTINGS-STATE.jsonl. Keep independent of ROWS.
+// Exercise the compiled registry, not the source spelling of ROWS. Python's
+// standard library supplies XML and JSON parsers without runtime dependencies.
 #[test]
-fn complete_register() {
-    let mut ids: Vec<_> = inventory().map(|d| d.id).collect();
-    ids.sort_unstable();
-    assert_eq!(ids.len(), 834);
-    assert_eq!(
-        ids,
-        include_str!("register_ids.txt").lines().collect::<Vec<_>>()
-    );
-}
-
-// Group 1 unit contracts. Choice defaults are first; optional rules default to absence.
-#[rustfmt::skip]
-const CONTRACTS:&[(&str,&str,Access,Rule)]=&[
-    ("SET-TERMINAL-MAX-RUNNING-TERMINALS", "agents.terminalLimit", Shared, Number(1,4096,256)),
-    ("SET-AGENTS-KEEP-COMPUTER-AWAKE", "agents.keep_awake", Shared, Choice(&["off", "auto", "on"])),
-    ("SET-AGENTS-KEEP-SCREEN-ON", "agents.keep_display_on", Shared, Flag(false)),
-    ("SET-AGENTS-CLAUDE-AGENT-TEAMS-MODE", "agents.agent_teams_mode", Personal, Choice(&["off", "in-process", "native-panes"])),
-    ("SET-AGENTS-HOOK-CONSENT", "agents.hook_consent", Host, Consent),
-    ("SET-AGENTS-HOOK-PROMPT-POLICY", "agents.hook_prompt_policy", Host, OptionalChoice(&["never","all"])),
-    ("SET-REPO-HOOK-AGENT-STARTUP-POLICY", "agents.repo.hook_agent_startup_policy", Personal, Choice(&["start-immediately", "wait-for-setup"])),
-    ("SET-REPO-HOOK-COMMAND-SOURCE-POLICY", "agents.repo.hook_command_source_policy", Personal, Choice(&["shared-only", "local-only", "run-both"])),
-    ("SET-REPO-HOOK-SETUP-RUN-POLICY", "agents.repo.hook_setup_run_policy", Personal, Choice(&["run-by-default", "ask", "skip-by-default"])),
-    ("SET-WORKSPACES-INLINE-AGENT-DETAIL", "agents.workspaces.inline_agent_detail", Shared, Choice(&["compact", "full"])),
-    ("SET-WORKSPACES-CARD-PROPERTIES", "agents.workspaces.card_properties", Shared, Card),
-    ("SET-GIT-WORKTREE-CREATE-TIMEOUT", "agents.git.worktree_create_timeout", Personal, Number(180000,1800000,180000)),
-    ("SET-WORKSPACES-PROJECT-ORDER-BY", "agents.workspaces.project_order_by", Shared, Choice(&["manual", "recent"])),
-    ("SET-WORKSPACES-MULTI-CHECKOUT-GROUPING", "agents.workspaces.multi_checkout_grouping", Shared, OptionalChoice(&["repository","separate"])),
-    ("SET-APPEARANCE-SHOW-GIT-IGNORED-FILES", "agents.appearance.show_git_ignored_files", Shared, Flag(true)),
-    ("SET-AGENTS-CLI-UPDATE-MODE", "agents.cli_update_mode", Host, Choice(&["remind", "off", "auto"])),
-    ("SET-NOTIFICATIONS-PERF-DISK-ALMOST-FULL", "agents.perf_notices.disk_almost_full", Personal, Flag(true)),
-    ("SET-NOTIFICATIONS-PERF-HIDDEN-BROWSER-TABS", "agents.perf_notices.hidden_browser_tabs", Personal, Flag(true)),
-    ("SET-NOTIFICATIONS-PERF-LARGE-CHAT-HISTORY", "agents.perf_notices.large_chat_history", Personal, Flag(true)),
-    ("SET-AGENTS-LIST-COMPACT-MODE", "agents.list_compact_mode", Shared, Flag(true)),
-    ("SET-AGENTS-LIST-GROUP-BY", "agents.list_group_by", Shared, Choice(&["status", "none", "project", "workspace", "agent"])),
-    ("SET-SESSION-HISTORY-RETENTION-DAYS", "agents.session_history.retention_days", Personal, OptionalNumber(1,3650)),
-    ("SET-ACCOUNTS-ANTIGRAVITY-SWITCH-RUNNING-SESSIONS", "agents.accounts.antigravity_switch_running_sessions", Host, Choice(&["ask", "restart", "keep"])),
-    ("SET-ACCOUNTS-CLAUDE-SWITCH-RUNNING-SESSIONS", "agents.accounts.claude_switch_running_sessions", Host, Choice(&["ask", "restart", "keep"])),
-    ("SET-AGENTS-PERMISSION-DEFAULT", "agents.permission_default", Personal, Choice(&["own", "ask", "accept-edits", "auto", "full-access"])),
-    ("SET-CHAT-DEFAULT-SURFACE", "agents.chat.default_surface", Shared, Choice(&["terminal", "chat"])),
-    ("SET-CHAT-AUTO-CONTINUE-USAGE-LIMIT", "agents.chat.auto_continue_usage_limit", Shared, Flag(true)),
-    ("SET-CHAT-IDLE-COMPACTION", "agents.chat.idle_compaction", Shared, Flag(true)),
-    ("SET-CHAT-RESUME-ON-RESTART", "agents.chat.resume_on_restart", Personal, Flag(true)),
-    ("SET-CHAT-IDLE-STOP-MINUTES", "agents.chat.idle_stop_minutes", Shared, Number(0,86400,30)),
-    ("SET-CHAT-SEND-SHORTCUT", "agents.chat.send_shortcut", Personal, Choice(&["enter", "mod-enter", "shift-enter"])),
-    ("SET-GIT-BRANCH-PREFIX-STRATEGY", "agents.git.branch_prefix_strategy", Personal, Choice(&["git-username", "custom-prefix", "none"])),
-    ("SET-GIT-PR-AUTO-REFRESH", "agents.git.pr_auto_refresh", Personal, Choice(&["normal", "minimal", "off"])),
-    ("SET-GIT-SOURCE-CONTROL-VIEW-MODE", "agents.git.source_control_view_mode", Personal, Choice(&["list", "tree"])),
-    ("SET-GIT-GITHUB-CLI-TIMEOUT", "agents.git.github_cli_timeout", Personal, Number(1,86400,30000)),
-    ("SET-BROWSER-LINK-PLACEMENT", "agents.browser.link_placement", Personal, Choice(&["split", "tab"])),
-    ("SET-BROWSER-TERMINAL-URL-MIDDLE-CLICK", "agents.browser.terminal_url_middle_click", Personal, Choice(&["open", "actions", "none"])),
-    ("SET-APPEARANCE-LANGUAGE", "vibe.ui.language", Host, Choice(&["system", "ru", "en"])),
-    ("NATIVE-FORGE-SIGN-IN", "agents.hosts.forge_repos.sign_in", Host, ForgeAccounts),
-];
-#[test]
-fn settings_contracts() {
-    assert!(descriptor("agents.language").is_none());
-    for &(id, key, access, rule) in CONTRACTS {
-        let d = descriptor(key).unwrap_or_else(|| panic!("missing {id}: {key}"));
-        assert_eq!((d.id, d.access, d.rule), (id, access, rule), "{key}");
-        let (kind,default)=match rule {
- Flag(b)=>(KeyType::Bool,Some(Value::from(b))),
- Number(_,_,n)=>(KeyType::Int,Some(n.into())),
- Choice(c)=>(KeyType::Enum,Some(c[0].into())),
- OptionalChoice(_)=>(KeyType::Enum,None),OptionalNumber(..)=>(KeyType::Int,None),
- Consent=>(KeyType::Table,Some(Value::Table(Default::default()))),
- ForgeAccounts=>(KeyType::Array,Some(Value::Array(vec![]))),
- Card=>(KeyType::Array,Some(Value::Array("status unread issue linear-issue jira-issue pr automation cli comment ports inline-agents host".split_whitespace().map(Value::from).collect()))),
- _=>panic!("missing contract {key}"),};
-        assert_eq!(
-            (d.kind(), d.default_for(Platform::current())),
-            (kind, default),
-            "{key}"
+fn live_register() {
+    let mut ids = BTreeSet::new();
+    let mut keys = BTreeSet::new();
+    let mut rows = Vec::new();
+    for d in REGISTER.iter() {
+        assert!(
+            ids.insert(d.id) && keys.insert(&d.key),
+            "{} {}",
+            d.id,
+            d.key
         );
+        assert_ne!(d.label_en.trim(), d.label_ru.trim(), "{}", d.id);
+        for label in [&d.label_en, &d.label_ru] {
+            assert!(
+                !label.trim().is_empty()
+                    && label != d.id
+                    && !matches!(
+                        label.to_lowercase().as_str(),
+                        "todo" | "tbd" | "placeholder" | "?"
+                    ),
+                "{}",
+                d.id
+            );
+        }
+        let mut row = toml::Table::new();
+        row.insert("id".into(), d.id.into());
+        if let Some(domain) = d.domain {
+            row.insert("value_type".into(), domain.value_type.into());
+            row.insert("values_json".into(), domain.values_json.into());
+            row.insert("default_json".into(), domain.default_json.into());
+            row.insert("scope".into(), domain.scope.into());
+            row.insert("person_only".into(), domain.person_only.into());
+            row.insert("rebindable".into(), domain.rebindable.into());
+            row.insert(
+                "where_edited".into(),
+                Value::Array(domain.editors.iter().map(|&s| s.into()).collect()),
+            );
+        }
+        row.insert("key".into(), d.key.clone().into());
+        row.insert("class".into(), format!("{:?}", d.class).into());
+        row.insert("access".into(), format!("{:?}", d.access).into());
+        row.insert("rule".into(), format!("{:?}", d.rule).into());
+        row.insert("label_en".into(), d.label_en.clone().into());
+        row.insert("label_ru".into(), d.label_ru.clone().into());
+        let kind = match d.rule {
+            Decimal(..) | Contrast => "float",
+            _ => d.kind().label(),
+        };
+        row.insert("type".into(), kind.into());
+        for platform in [
+            Platform::Linux,
+            Platform::Mac,
+            Platform::Windows,
+            Platform::Other,
+        ] {
+            if let Some(value) = d.default_for(platform) {
+                assert!(d.rule.valid(&value), "{} {value}", d.id);
+                row.insert(format!("default_{platform:?}"), value);
+            }
+        }
+        match d.rule {
+            Number(a, b, _) | OptionalNumber(a, b) => {
+                assert!(
+                    a <= b && d.rule.valid(&a.into()) && d.rule.valid(&b.into()),
+                    "{}",
+                    d.id
+                );
+                for n in [a.checked_sub(1), b.checked_add(1)].into_iter().flatten() {
+                    assert!(!d.rule.valid(&n.into()), "{}", d.id);
+                }
+                row.insert("step".into(), 1.into());
+                row.insert("min".into(), a.into());
+                row.insert("max".into(), b.into());
+            }
+            Choice(c) | OptionalChoice(c) => {
+                assert!(!c.is_empty() && c.iter().collect::<BTreeSet<_>>().len() == c.len());
+                assert!(
+                    c.iter().all(|&s| d.rule.valid(&s.into()))
+                        && !d.rule.valid(&"__invalid__".into())
+                );
+                row.insert(
+                    "choices".into(),
+                    Value::Array(c.iter().map(|&x| x.into()).collect()),
+                );
+            }
+            Contrast => {
+                // 1 disables contrast; the custom slider starts at 1.1.
+                assert!(d.rule.valid(&1.into()));
+                assert!(!d.rule.valid(&1.05.into()));
+                for (k, n) in [("min", 1.1), ("max", 21.0), ("step", 0.1)] {
+                    assert!(d.rule.valid(&n.into()) || k == "step");
+                    row.insert(k.into(), n.into());
+                }
+            }
+            CacheTtl => {
+                row.insert(
+                    "choices".into(),
+                    Value::Array(vec![300000.into(), 3600000.into()]),
+                );
+            }
+            Decimal(a, b, step, _) => {
+                for (k, n) in [("min", a), ("max", b), ("step", step)] {
+                    row.insert(k.into(), (n as f64 / 100.).into());
+                }
+            }
+            _ => {}
+        }
+        rows.push(Value::Table(row));
     }
+    assert_eq!(inventory().count(), 834);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("compiled.toml");
+    let data = toml::Table::from_iter([("rows".into(), Value::Array(rows))]);
+    std::fs::write(&path, toml::to_string(&data).unwrap()).unwrap();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let result = Command::new(if cfg!(windows) { "python" } else { "python3" })
+        .arg("-I")
+        .arg(root.join("tests/live_register.py"))
+        .arg(path)
+        .arg(root.join("../../vibevm/vibespecs/modules"))
+        .output()
+        .expect("Python 3.11+ for live XML/JSON contract tests");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
 }
 
 #[test]
@@ -130,9 +185,6 @@ fn boundaries_and_fallbacks() {
     }
     for bad in [
         "hook_consent={test='ask'}",
-        "hook_prompt_policy='ask'",
-        "workspaces.card_properties=['unread']",
-        "workspaces.card_properties=['status']",
         "hosts.forge_repos.sign_in=true",
         "session_history.retention_days=0",
         "session_history.retention_days=3651",

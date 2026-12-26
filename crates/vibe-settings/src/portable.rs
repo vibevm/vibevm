@@ -10,19 +10,19 @@ use toml::{Table, Value};
 pub fn defaults() -> Table {
     let mut defaults: Table = toml::from_str(
         r#"
-shell="default"
+shell=""
 scrollback=10000
-scrollSpeed=1
+scrollSpeed=1.15
 cursorStyle="block"
 cursorBlink=true
 bell=false
 wrap=true
-inactiveDim=20
+inactiveDim=0.9
 boldBright=true
 copyOnSelect=false
 trimGutter=true
 focusFollowsMouse=false
-wordSeparators=" ,:;()[]{}"
+wordSeparators=" ()[]{}',\"`"
 linkOpenMode="ask"
 closeGuard=true
 keep_awake="off"
@@ -41,7 +41,7 @@ quickCommands=[]
     defaults.insert("rightClickPaste".into(), Value::Boolean(cfg!(windows)));
     defaults.insert(
         "middleClickPaste".into(),
-        Value::Boolean(cfg!(target_os = "linux")),
+        Value::Boolean(cfg!(any(target_os = "linux", target_os = "macos"))),
     );
     defaults
 }
@@ -83,31 +83,17 @@ pub fn valid(key: &str, v: &Value) -> bool {
             );
             crate::agents::AgentSettings::resolve(&raw).is_ok()
         }
-        "shell" => one(&[
-            "default",
-            "bash",
-            "zsh",
-            "fish",
-            "sh",
-            "pwsh",
-            "cmd",
-            "powershell",
-        ]),
-        "scrollback" => range(0, 1_000_000),
-        "scrollSpeed" => range(1, 100),
+        "shell" | "scrollback" | "scrollSpeed" | "inactiveDim" | "wordSeparators" => {
+            crate::schema::register::descriptor(&format!("agents.{key}"))
+                .is_some_and(|d| d.rule.valid(v))
+        }
         "terminalLimit" => range(1, 4096),
         "terminalFontSize" => range(6, 96),
-        "inactiveDim" => range(0, 100),
+
         "cursorStyle" => one(&["block", "bar", "underline"]),
         "theme" | "paneTheme" => one(&["light", "dark", "system"]),
         "hibernation" => one(&["off"]) || range(1, 1440),
         "linkOpenMode" => one(&["ask", "external", "internal", "off"]),
-        "wordSeparators" => v.as_str().is_some_and(|s| {
-            s.len() <= 64
-                && s.chars().all(|c| {
-                    c == ' ' || c.is_ascii_punctuation() && !matches!(c, '/' | '\\' | '$' | '`')
-                })
-        }),
         "newMenuOrder" | "newMenuHidden" => v.as_array().is_some_and(|a| {
             a.len() <= 128
                 && a.iter().all(|x| {
@@ -205,7 +191,8 @@ fn permitted(layer: Layer, key: &str, v: &Value) -> bool {
         && match key {
             "osc52_allow_providers" => layer == Layer::L3,
             "osc52_policy" if layer == Layer::L2 => v.as_str() == Some("deny"),
-            _ => true,
+            _ => crate::schema::register::descriptor(&format!("agents.{key}"))
+                .is_none_or(|r| r.access.layers().contains(&layer)),
         }
 }
 impl LayerFile {
@@ -426,23 +413,22 @@ impl LayerFile {
 }
 /// Register the portable namespace in the ordinary three-layer resolver.
 pub fn register(schema: &mut crate::schema::Schema) -> Result<(), crate::schema::SchemaError> {
-    use crate::schema::{KeyMeta, KeyType, Scope};
+    use crate::schema::{
+        KeyMeta, Scope,
+        register::{Access, descriptor},
+    };
     for (key, value) in defaults() {
-        let kind = match value {
-            Value::Boolean(_) => KeyType::Bool,
-            Value::Integer(_) => KeyType::Int,
-            Value::Array(_) => KeyType::Array,
-            _ => KeyType::String,
-        };
-        schema.register(
-            KeyMeta::new(
-                format!("agents.{key}"),
-                kind,
-                Scope::User,
-                format!("Portable terminal preference: {key}"),
-            )?
-            .with_default(value),
-        )?;
+        let path = format!("agents.{key}");
+        let row = descriptor(&path).expect("registered portable key");
+        let shared = row.access == Access::Shared;
+        let meta = KeyMeta::new(
+            path,
+            row.kind(),
+            if shared { Scope::User } else { Scope::Machine },
+            format!("Portable terminal preference: {key}"),
+        )?
+        .with_default(value);
+        schema.register(if shared { meta } else { meta.restricted() })?;
     }
     Ok(())
 }
@@ -486,7 +472,7 @@ fn platform_paste_and_explicit_preferences() -> io::Result<()> {
     assert_eq!(d["rightClickPaste"].as_bool(), Some(cfg!(windows)));
     assert_eq!(
         d["middleClickPaste"].as_bool(),
-        Some(cfg!(target_os = "linux"))
+        Some(cfg!(any(target_os = "linux", target_os = "macos")))
     );
     assert_eq!(d["keep_display_on"].as_bool(), Some(false));
     let root = tempfile::tempdir()?;
@@ -499,7 +485,7 @@ fn platform_paste_and_explicit_preferences() -> io::Result<()> {
             cfg!(windows)
         ),
     )?;
-    let layer = LayerFile::open(path, root.path().join("queue"))?;
+    let layer = LayerFile::open_at(path, root.path().join("queue"), Layer::L1)?;
     let result = LayerFile::resolve(&[&layer]);
     assert_eq!(result["rightClickPaste"].as_bool(), Some(!cfg!(windows)));
     assert_eq!(result["middleClickPaste"].as_bool(), Some(cfg!(windows)));

@@ -63,7 +63,37 @@ impl Default for Preferences {
 }
 impl Preferences {
     pub(super) fn from_values(values: &toml::Table) -> Result<Self, toml::de::Error> {
-        let mut prefs: Self = Value::Table(values.clone()).try_into()?;
+        // Preserve the legacy integer/UI projection without rounding the wire values.
+        let mut view = values.clone();
+        for (key, scale) in [("inactiveDim", 100.), ("scrollSpeed", 1.)] {
+            if let Some(n) = view[key].as_float() {
+                view[key] = ((n * scale).round() as i64).into();
+            }
+        }
+        if let Some(n) = view["orchestration"]["worker_nesting_limit"].as_integer() {
+            view["orchestration"]["worker_nesting_limit"] = n.min(u8::MAX as i64).into();
+        }
+        if view["attention"]["muted_workspaces"].is_bool() {
+            view["attention"]["muted_workspaces"] = Value::Array(vec![]);
+        }
+        view["hosts"]
+            .as_table_mut()
+            .unwrap()
+            .entry("default_host")
+            .or_insert_with(|| Value::from(""));
+        for name in ["provider_order", "paused_accounts"] {
+            if let Some(accounts) = view["accounts"][name].as_table() {
+                view["accounts"][name] = Value::Array(
+                    accounts
+                        .values()
+                        .filter_map(Value::as_array)
+                        .flatten()
+                        .cloned()
+                        .collect(),
+                );
+            }
+        }
+        let mut prefs: Self = Value::Table(view).try_into()?;
         prefs.language = values["vibe"]["ui"]["language"]
             .as_str()
             .unwrap_or("system")
@@ -116,6 +146,7 @@ pub struct Cleanup {
     pub inactive: Retention,
     pub automation_runs: bool,
     pub orchestration_workers: bool,
+    #[serde(deserialize_with = "ignored_policy")]
     pub keep_ignored_files: bool,
 }
 #[derive(Debug, Deserialize)]
@@ -137,5 +168,14 @@ impl Attention {
     }
     pub fn badge(&self) -> bool {
         true
+    }
+}
+
+fn ignored_policy<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    match Value::deserialize(d)? {
+        Value::Boolean(b) => Ok(b),
+        Value::String(s) if s == "uncommitted" => Ok(false),
+        Value::String(s) if s == "any-local-files" => Ok(true),
+        _ => Err(serde::de::Error::custom("invalid ignored file policy")),
     }
 }

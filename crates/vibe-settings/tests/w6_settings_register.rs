@@ -24,8 +24,34 @@ fn inventory_and_schema() {
             row.access == Access::External,
             row.access.layers().is_empty()
         );
-        if row.access != Access::External {
-            assert!(schema.contains(&row.key), "{}", row.key);
+        match row.ownership() {
+            Ownership::Layered { editor, reader } => {
+                assert_eq!(editor, "agents::save_setting");
+                assert_eq!(reader, "agents::AgentSettings::resolve_checked");
+                let meta = schema.get(&row.key).unwrap();
+                assert_eq!(
+                    meta.default,
+                    row.default_for(Platform::current()),
+                    "{}",
+                    row.id
+                );
+                assert_eq!(meta.key_type, row.kind(), "{}", row.id);
+                if row.access != Access::Shared {
+                    assert!(
+                        meta.restricted && !row.access.layers().contains(&Layer::L2),
+                        "{}",
+                        row.id
+                    );
+                }
+            }
+            Ownership::Deferred(class) => assert!(
+                !matches!(class, Class::Mvp | Class::VibevmWide | Class::Native),
+                "{}",
+                row.id
+            ),
+            Ownership::External(owner) => {
+                assert!(!owner.is_empty() && row.access == Access::External)
+            }
         }
         if !matches!(row.class, Class::Mvp | Class::VibevmWide | Class::Native) {
             assert_eq!(row.access, Access::External);
@@ -71,6 +97,13 @@ fn every_writable_row_roundtrips() {
             .unwrap_or_else(|| match row.rule {
                 Rule::OptionalChoice(c) => c[0].into(),
                 Rule::OptionalNumber(min, _) => min.into(),
+                Rule::OptionalTable => Value::Table(Default::default()),
+                Rule::OptionalFlag => false.into(),
+                Rule::OptionalText => "Ubuntu".into(),
+                Rule::OptionalStrings => Value::Array(vec![]),
+                Rule::Contrast => 1.1.into(),
+                Rule::MemoryLimits => "256M".into(),
+                Rule::Processes => 64.into(),
                 Rule::Chord => false.into(),
                 Rule::CleanupOverride => "off".into(),
                 _ => panic!("{}", row.key),
@@ -106,7 +139,7 @@ fn platform_defaults() {
         let s = AgentSettings::resolve_for(&LayeredRaw::new(), p)
             .unwrap()
             .preferences;
-        assert_eq!(s.middle_click_paste, p == Platform::Linux);
+        assert_eq!(s.middle_click_paste, p != Platform::Windows);
         assert_eq!(s.right_click_paste, p == Platform::Windows);
         assert_eq!(
             descriptor("agents.hosts.ssh_connection_reuse")
@@ -122,7 +155,7 @@ fn platform_defaults() {
         );
         assert!(!s.bell && !s.attention.bell);
         assert_eq!(s.keep_awake, "off");
-        assert_eq!(s.word_separators, " ,:;()[]{}");
+        assert_eq!(s.word_separators, " ()[]{}',\"`");
         assert_eq!(
             s.workspaces.card_properties,
             CARD_ORDER
@@ -155,17 +188,23 @@ fn platform_defaults() {
 fn layering_and_rules() {
     let mut raw = LayeredRaw::new();
     raw.l1=toml::from_str("agents.terminalLimit=16\nagents.attention.rules=[{agent='x',call='never'}]\nagents.attention.quiet_hours='22:00-08:00'").unwrap();
-    raw.l2=toml::from_str("agents.terminalLimit=48\nagents.attention.notify=['ci','pr']\nagents.attention.rules=[{agent='y',priority='low'}]").unwrap();
+    raw.l2 = toml::from_str(
+        "agents.attention.notify=['ci','pr']\nagents.attention.rules=[{agent='y',priority='low'}]",
+    )
+    .unwrap();
     assert_eq!(
         AgentSettings::resolve(&raw)
             .unwrap()
             .preferences
             .terminal_limit,
-        48
+        16
     );
-    raw.l3=toml::from_str("agents.terminalLimit=1024\nagents.keepAwake='while-working'\nagents.attention.rules=[{agent='z',priority='high'}]").unwrap();
+    raw.l3 = toml::from_str(
+        "agents.keepAwake='while-working'\nagents.attention.rules=[{agent='z',priority='high'}]",
+    )
+    .unwrap();
     let s = AgentSettings::resolve(&raw).unwrap().preferences;
-    assert_eq!(s.terminal_limit, 1024);
+    assert_eq!(s.terminal_limit, 16);
     assert_eq!(s.attention.quiet_hours, "22:00-08:00");
     assert!(s.attention.notifies("pr") && s.attention.notifies("ci"));
     assert_eq!(
@@ -190,7 +229,7 @@ fn fail_closed() {
         "cleanup.merged=true",
         "orchestration.worker_cap=-2",
         "links.unc_hosts=['../bad']",
-        "workspaces.card_properties=['bad']",
+        "workspaces.card_properties=42",
         "automations.concurrency_limit=0",
         "accounts.antigravity_auth_method={method='oauth-enterprise'}",
     ] {
@@ -206,6 +245,7 @@ fn fail_closed() {
         "unknown.nested.token='private'",
         "browser.computer_use=true",
         "links.unc_hosts=['server']",
+        "terminalLimit=48",
         "shell_args=['-c']",
         "session_history.search_enabled=true",
         "workspace_trust='trusted'",
@@ -288,4 +328,109 @@ fn portable_fragments_keep_private_neighbors() {
         file.set("osc52_allow_providers", Value::Array(vec![]))
             .is_err()
     );
+}
+
+#[test]
+fn host_security_and_fallbacks() {
+    for key in [
+        "shell",
+        "shell_args",
+        "terminalLimit",
+        "workspaces.checkout_group_overrides",
+        "keep_awake",
+        "keep_display_on",
+        "closeGuard",
+        "general.confirm_delete_chat",
+        "chat.idle_stop_minutes",
+        "chat.default_surface",
+        "chat.idle_compaction",
+        "chat.auto_continue_usage_limit",
+        "permission_default",
+        "git.github_cli_timeout",
+        "orchestration.worker_boot_timeout",
+    ] {
+        let mut raw = LayeredRaw::new();
+        raw.l2 = toml::from_str(&format!("agents.{key}=false")).unwrap();
+        assert_eq!(
+            AgentSettings::resolve_checked(&raw).unwrap_err().problem,
+            Problem::ForbiddenLayer,
+            "{key}"
+        );
+    }
+    let mut raw = LayeredRaw::new();
+    raw.l1 = toml::from_str(
+        r#"
+        [agents]
+        hook_prompt_policy="unknown"
+        chat.idle_stop_minutes=-3
+        orchestration.worker_nesting_limit=0
+        workspaces.card_properties=["host","issue","branch","issue","unknown"]
+        shell="/bin/custom"
+        shell_args=[]
+        wordSeparators=""
+        [vibe.git]
+        github-cli-timeout=600000
+        [vibe.ui]
+        language="unrecognized"
+    "#,
+    )
+    .unwrap();
+    let s = AgentSettings::resolve_checked(&raw).unwrap();
+    assert_eq!(s.preferences.language, "system");
+    assert_eq!(
+        s.preferences.workspaces.card_properties,
+        ["status", "unread", "branch", "issue", "host"]
+    );
+    assert_eq!(s.preferences.shell, "/bin/custom");
+    assert!(s.preferences.word_separators.ends_with(char::from(96)));
+    assert!(!s.values.contains_key("hook_prompt_policy"));
+    assert_eq!(s.values["chat"]["idle_stop_minutes"].as_integer(), Some(30));
+    assert_eq!(
+        s.values["git"]["github_cli_timeout"].as_integer(),
+        Some(600000)
+    );
+    assert_eq!(
+        s.values["orchestration"]["worker_nesting_limit"].as_integer(),
+        Some(4)
+    );
+    assert_eq!(
+        s.values["orchestration"]["worker_boot_timeout"].as_integer(),
+        Some(600000)
+    );
+    assert_eq!(s.values["shell_args"].as_array().unwrap().len(), 0);
+    assert!(
+        descriptor("agents.shell_args")
+            .unwrap()
+            .default_for(Platform::Linux)
+            .is_none()
+    );
+}
+
+#[test]
+fn decimal_and_resource_boundaries() {
+    for (name, yes, no) in [
+        ("terminal.color_contrast", 1.1, 1.05),
+        ("terminal.color_contrast", 21., 21.1),
+        ("inactiveDim", 0.95, 0.96),
+        ("scrollSpeed", 1.15, 3.05),
+        ("terminal.scroll_speed_fast", 9.5, 9.25),
+    ] {
+        let rule = descriptor(&format!("agents.{name}")).unwrap().rule;
+        assert!(
+            rule.valid(&Value::Float(yes)) && !rule.valid(&Value::Float(no)),
+            "{name}"
+        );
+    }
+    for (n, allowed) in [
+        (0, true),
+        (1, false),
+        (63, false),
+        (64, true),
+        (4294967295, true),
+        (4294967296, false),
+    ] {
+        assert_eq!(Rule::Processes.valid(&Value::Integer(n)), allowed);
+    }
+    assert!(Rule::MemoryLimits.valid(&"256M:0".into()));
+    assert!(!Rule::MemoryLimits.valid(&"255M".into()));
 }
