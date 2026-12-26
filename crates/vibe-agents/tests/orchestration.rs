@@ -433,11 +433,22 @@ fn dispatch_selectors_and_replacement_guidance() {
             .is_err()
     );
     let err=e.call(A,"send",&json!({"request":"mail","type":"status","subject":"more","to":format!("dispatch:{}",id.as_str().unwrap()),"item":1})).unwrap_err();
-    assert!(err.to_string().contains("worker-start --item"), "{err}");
+    assert!(err.to_string().contains("wait for its report"), "{err}");
+    assert!(err.to_string().contains("omit --item"));
+    let next = json!({"request":"second","brief":"next task"});
+    e.call(A, "task_create", &next).unwrap();
     let stop = e
         .call(A, "worker_stop", &json!({"request":"stop","dispatch":id}))
         .unwrap();
     assert_eq!(stop["exit_code"], 1);
+    let err=e.call(A,"send",&json!({"request":"mail","type":"status","subject":"more","to":format!("dispatch:{}",id.as_str().unwrap()),"item":2})).unwrap_err().to_string();
+    assert!(
+        err.contains(
+            "worker-start --item 2 --worktree current --agent default --spec \"next task\""
+        ),
+        "{err}"
+    );
+    assert!(!err.contains("omit --item"));
 }
 #[test]
 fn mail_is_consumed_even_on_gate_blocked_tick() {

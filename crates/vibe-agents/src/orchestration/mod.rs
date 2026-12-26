@@ -30,6 +30,8 @@ pub use workers::*;
 pub enum Error {
     #[error("{0}")]
     Invalid(&'static str),
+    #[error("{0}")]
+    DispatchGuidance(String),
     #[error("storage error")]
     Sql(#[from] rusqlite::Error),
     #[error("io error")]

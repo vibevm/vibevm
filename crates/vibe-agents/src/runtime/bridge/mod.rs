@@ -284,6 +284,16 @@ impl Bridge {
             self.update_power();
         }
         let mut response = reply(&r.id, &self.rpc.runtime_id, result, false);
+        if r.method == "orch.send" && response["error"]["code"] == "dispatch_item_refused" {
+            response["error"]["code"] = json!("invalid_argument");
+            if let Some(message) = self
+                .work
+                .as_ref()
+                .and_then(|w| w.guidance.lock().ok()?.take())
+            {
+                response["error"]["message"] = json!(message);
+            }
+        }
         if response["error"]["code"] == "sleeping" && r.params["en"] != true {
             response["error"]["message"] = json!("спит");
         }

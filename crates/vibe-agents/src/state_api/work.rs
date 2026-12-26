@@ -12,6 +12,7 @@ pub struct WorkApi {
     pub teams: std::sync::Mutex<BTreeMap<String, Team>>,
     pub trust: Profile,
     sessions: BTreeMap<String, (String, bool)>,
+    pub(crate) guidance: std::sync::Mutex<Option<String>>,
     subscriptions: ApprovalStream,
     waits: std::sync::Mutex<BTreeMap<(String, String), std::time::Instant>>,
 }
@@ -22,6 +23,7 @@ impl WorkApi {
             trust,
             teams: Default::default(),
             sessions: BTreeMap::new(),
+            guidance: Default::default(),
             subscriptions: ApprovalStream::default(),
             waits: Default::default(),
         }
@@ -86,6 +88,12 @@ impl WorkApi {
         };
         let code = |e: Error| match e {
             Error::Invalid(s) => s,
+            Error::DispatchGuidance(message) => {
+                if let Ok(mut slot) = self.guidance.lock() {
+                    *slot = Some(message);
+                }
+                "dispatch_item_refused"
+            }
             _ => "storage_error",
         };
         if let Some(method) = r.method.strip_prefix("orch.") {

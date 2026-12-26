@@ -136,6 +136,15 @@ fn worker_launch_auth_and_replay() {
     );
     let row = b.handle(&start).unwrap();
     assert_eq!(b.handle(&start).unwrap(), row);
+    let refused = b.dispatch(request("orch.send",json!({"request":"replacement","to":format!("dispatch:{}",row["dispatch"].as_str().unwrap()),"item":12,"type":"status","subject":"next"})));
+    assert_eq!(refused["error"]["code"], "invalid_argument", "{refused}");
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("worker-start --item 12"),
+        "{refused}"
+    );
     assert_eq!(b.live.len(), 1);
     let id = row["session"].as_str().unwrap();
     let token = b.live[id].token.clone();

@@ -191,12 +191,26 @@ impl Run {
         if let Some(d) = to.strip_prefix("dispatch:") {
             let w = self.worker(d)?;
             if let Some(item) = p.get("item") {
-                if item.as_u64().is_none() {
-                    return Err(BAD);
+                let item = item.as_i64().filter(|n| *n > 0).ok_or(BAD)?;
+                if !manager && w.manager != a.session {
+                    return Err(NO);
                 }
-                return Err(Error::Invalid(
-                    "start a new worker without --terminal: vibe agents orchestration worker-start --item <n> --worktree <workspace> --agent <agent> --spec <task>; omit --item to message a running worker",
-                ));
+                let brief = self
+                    .tasks
+                    .iter()
+                    .find(|t| t.item == item)
+                    .map_or(subject, |t| t.brief.as_str());
+                let prefix = if w.active() {
+                    "Worker running: wait for its report, omit --item to message it now, or start"
+                } else {
+                    "Worker settled: start"
+                };
+                return Err(Error::DispatchGuidance(format!(
+                    "{prefix} a new worker without --terminal: vibe agents orchestration worker-start --item {item} --worktree {} --agent {} --spec {}",
+                    argument(&w.worktree),
+                    argument(&w.agent),
+                    argument(brief)
+                )));
             }
             to = w.session.clone();
         }
@@ -298,4 +312,27 @@ impl Run {
         self.mail.push(v.clone());
         Ok(v)
     }
+}
+
+fn argument(value: &str) -> String {
+    if !value.is_empty()
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_./:-".contains(&b))
+    {
+        return value.to_owned();
+    }
+    let mut quoted = String::from("\"");
+    for c in value.chars() {
+        if "$`\\\"".contains(c) {
+            quoted.push_str("\\");
+        }
+        if c.is_control() {
+            quoted.push_str(" ");
+        } else {
+            quoted.push(c);
+        }
+    }
+    quoted.push_str("\"");
+    quoted
 }
