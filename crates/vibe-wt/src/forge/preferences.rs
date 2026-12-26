@@ -127,6 +127,32 @@ pub enum Destination {
     Stay,
 }
 impl GitPreferences {
+    pub(crate) fn for_checkout(
+        env: &crate::WtEnv,
+        root: &std::path::Path,
+    ) -> crate::WtResult<Self> {
+        let mut prefs = Self::host(env)?;
+        // Only this shared key can overlay host Git preferences.
+        for file in ["settings.local.toml", "settings.toml"] {
+            let path = root.join(".vibe").join(file);
+            let Some(raw) = crate::recipe::storage::read(&path, 4 * 1024 * 1024)? else {
+                continue;
+            };
+            let doc: toml::Table = toml::from_str(&raw)
+                .map_err(|_| crate::recipe::invalid("invalid checkout settings"))?;
+            if let Some(value) = doc
+                .get("agents")
+                .and_then(|a| a.get("git")?.get("pr_bot_author_overrides"))
+            {
+                prefs.pr_bot_author_overrides = value
+                    .clone()
+                    .try_into()
+                    .map_err(|_| crate::recipe::invalid("invalid bot author list"))?;
+                break;
+            }
+        }
+        Ok(prefs)
+    }
     pub(crate) fn host(env: &crate::WtEnv) -> crate::WtResult<Self> {
         let settings = crate::repo_settings::Settings::load(env)?;
         let mut table = toml::Table::new();

@@ -162,7 +162,8 @@ pub fn refresh(
             &head,
             &source,
             &mut details,
-            &super::preferences::GitPreferences::host(&env).map_err(|_| E::Invalid)?,
+            &super::preferences::GitPreferences::for_checkout(&env, &repo.repo_root)
+                .map_err(|_| E::Invalid)?,
         )?
     };
     if !matches!(target(&repo,root,&env), Ok((_,_,s)) if s==stamp)
@@ -373,6 +374,31 @@ fn hub(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn forge_checkout_bot_authors_replace_lower_layers() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        std::fs::create_dir(root.join(".vibe")).unwrap();
+        let mut env = crate::WtEnv::empty();
+        env.vibe_settings = Some(root.into());
+        let authors = [("global", false), ("shared", false), ("private", false)];
+        for (file, bot) in [
+            ("settings.toml", "global"),
+            (".vibe/settings.toml", "shared"),
+            (".vibe/settings.local.toml", "private"),
+        ] {
+            std::fs::write(
+                root.join(file),
+                format!("[agents.git]\npr_bot_author_overrides=[\"{bot}\"]"),
+            )
+            .unwrap();
+            let prefs =
+                super::super::preferences::GitPreferences::for_checkout(&env, root).unwrap();
+            let reviewers = prefs.reviewers(&authors);
+            assert_eq!(reviewers.len(), 2);
+            assert!(!reviewers.contains(&bot));
+        }
+    }
     #[test]
     fn forge_target_tracks_config_and_fork() {
         let d = tempfile::tempdir().unwrap();

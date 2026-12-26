@@ -112,6 +112,9 @@ fn cleanup_prune_origin_rules() {
 #[test]
 fn cleanup_prune_checkout_replaces_host() {
     let f = Fixture::new();
+    let decoy = f.main.join(".git/.vibe/settings.local.toml");
+    fs::create_dir_all(decoy.parent().unwrap()).unwrap();
+    fs::write(decoy, "[agents.repo]\nworkspace_cleanup_policy=\"off\"\n").unwrap();
     let local = f.main.join(".vibe/settings.local.toml");
     fs::create_dir_all(local.parent().unwrap()).unwrap();
     fs::write(&local, "[agents.repo]\nworkspace_cleanup_policy=\"off\"\n").unwrap();

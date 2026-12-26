@@ -366,9 +366,18 @@ pub(super) fn cleanup_hold(
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
             .map_or(time * 1000, |t| t.as_millis() as u64)
     };
-    let Ok(policy) = Policy::for_prune(env, &repo.git_common_dir) else {
+    let Ok(mut policy) = Policy::for_prune(env, &repo.repo_root) else {
         return Some("cleanup: invalid host policy".into());
     };
+    // WorkspaceEvidence identifies a member by its common Git directory, not its checkout.
+    if let Some(rule) = policy
+        .repositories
+        .remove(repo.repo_root.to_string_lossy().as_ref())
+    {
+        policy
+            .repositories
+            .insert(repo.git_common_dir.to_string_lossy().into_owned(), rule);
+    }
     let retention = policy.global.inactive
         || policy.global.unchanged
         || policy
