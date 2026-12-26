@@ -59,17 +59,22 @@ fn layered_chat_detail() {
         assert_eq!(v.chat.diff("+123"), "");
         w.set("chat.width", "full");
         w.set("chat.turn_diff_summary", true);
-        for key in [
-            "opened_pull_requests",
-            "inline_visuals",
-            "ci_result_lines",
-            "mark_new_messages",
+        for (key, hidden) in [
+            ("opened_pull_requests", "\nPR: #123"),
+            ("inline_visuals", "\nVisual: chart"),
+            ("ci_result_lines", "\nCI: green"),
+            ("mark_new_messages", "[new] "),
         ] {
-            w.set(&format!("chat.{key}"), false);
+            let key = format!("chat.{key}");
+            w.set(&key, false);
+            v.refresh(&snapshot, &w.0);
+            assert_eq!(v.chat.filter(lines), lines.replace(hidden, ""), "{key}");
+            w.set(&key, true);
+            v.refresh(&snapshot, &w.0);
+            assert_eq!(v.chat.filter(lines), lines, "{key}");
         }
-        v.refresh(&snapshot, &w.0);
         assert_eq!(v.chat.columns(160), 160);
         assert_eq!(v.chat.diff("+123"), "+123");
-        assert_eq!(v.chat.filter(lines), "answer");
+        assert_eq!(v.chat.filter(lines), lines);
     })
 }

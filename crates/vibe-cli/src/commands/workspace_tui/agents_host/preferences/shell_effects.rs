@@ -67,6 +67,58 @@ fn unc() {
     });
 }
 
+// witness: SET-BROWSER-TERMINAL-LINK-PLAIN-CLICK
+#[test]
+fn plain_link_click() {
+    use crate::commands::workspace_tui::agents_stage::Request;
+    use ratatui_core::{buffer::Buffer, layout::Rect};
+    use ratatui_crossterm::crossterm::event::{
+        KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+    };
+    World::run(|w| {
+        std::fs::write(w.0.join("sample.rs"), "fn main() {}\n").unwrap();
+        for mode in ["actions", "open", "none"] {
+            w.set("links.click_mode", mode);
+            let (mut st, id) = stage(&w);
+            st.layout.area = Rect::new(0, 0, 120, 32);
+            st.place(id.clone(), 1, false);
+            st.requests.clear();
+            let (_, pane) = st.layout.geometry()[0];
+            let session = st.sessions.get_mut(&id).unwrap();
+            session.cwd = w.0.clone();
+            session.root = w.0.clone();
+            let mut term = vibe_agents::term::Terminal::new(40, 8, 1);
+            term.feed(b"sample.rs:1:2");
+            let body = Rect::new(pane.x, pane.y + 1, pane.width, pane.height - 1);
+            let mut buf = Buffer::empty(body);
+            session.display.draw(
+                &term,
+                &mut buf,
+                body,
+                &st.settings.appearance,
+                true,
+                false,
+                false,
+            );
+            let text: String = buf.content.iter().map(|cell| cell.symbol()).collect();
+            assert!(text.starts_with("sample.rs:1:2"), "{text}");
+            session.terminal = Some(std::sync::Arc::new(std::sync::Mutex::new(term)));
+            let handled = st.mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: body.x + 2,
+                row: body.y,
+                modifiers: KeyModifiers::NONE,
+            });
+            assert_eq!(handled, mode != "none", "{mode}");
+            assert_eq!(st.link_popup, mode == "actions", "{mode}");
+            if mode == "open" {
+                assert!(matches!(st.requests.pop_back(), Some(Request::Navigate(_))));
+            }
+            assert!(st.requests.is_empty());
+        }
+    });
+}
+
 #[test]
 // effect-witness: SET-GENERAL-TERMINAL-SHORTCUT-POLICY
 fn mode_routing() {

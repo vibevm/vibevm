@@ -181,7 +181,37 @@ fn review_layout() {
             for wrap in [false, true] {
                 w.set("editor.diff_word_wrap", wrap);
                 let mut app = open(&w, "a.rs", "abc");
-                review(&mut app, "old", "new");
+                let long = "x".repeat(150);
+                review(
+                    &mut app,
+                    &format!("before {long} ENDOLD"),
+                    &format!("after {long} ENDNEW"),
+                );
+                let area = Rect::new(0, 0, 120, 28);
+                let mut buf = Buffer::empty(area);
+                app.draw_edit(area, &mut buf);
+                let rows: Vec<String> = buf
+                    .content
+                    .chunks(area.width as usize)
+                    .map(|row| row.iter().map(|c| c.symbol()).collect())
+                    .collect();
+                let locate = |needle: &str| {
+                    rows.iter()
+                        .enumerate()
+                        .find_map(|(y, row)| row.find(needle).map(|x| (x, y)))
+                        .unwrap_or_else(|| panic!("{needle}: {rows:#?}"))
+                };
+                let (left, old) = locate("before");
+                let (right, new) = locate("after");
+                if mode == "inline" {
+                    assert!(old < new, "{rows:#?}");
+                } else {
+                    assert_eq!(old, new, "{rows:#?}");
+                    assert!(left < 60 && right >= 60);
+                }
+                for end in ["ENDOLD", "ENDNEW"] {
+                    assert_eq!(rows.iter().any(|row| row.contains(end)), wrap, "{rows:#?}");
+                }
                 let mut pair = app.file_edit.unwrap().compare.unwrap();
                 let prefs = &pair.view.get_mut().prefs;
                 // SET-EDITOR-DIFF-DEFAULT-VIEW
