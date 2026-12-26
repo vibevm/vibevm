@@ -511,6 +511,9 @@ fn wide_ambiguous_chrome_uses_single_cell_glyphs() {
 #[test]
 fn code_ruler_lock_precedes_collapsed_overview() {
     let (_dir, mut app) = document(false, &"fn test() {}\n".repeat(80));
+    let mut prefs = app.editor_prefs;
+    prefs.minimap_visible = true;
+    app.apply_editor_prefs(prefs);
     app.theme = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
     let area = Rect::new(0, 0, 80, 24);
     let mut b = Buffer::empty(area);

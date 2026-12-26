@@ -377,6 +377,63 @@ impl WorkspaceApp {
             return;
         }
         s.shell.notice = None;
+        if let Some(message) = s.review_view.options.formatter.confirm(e) {
+            s.shell.set_notice(message);
+            return;
+        }
+        let vim_event;
+        let e = if s.prompt.is_none()
+            && !s.original()
+            && !s.editor.inner()
+            && matches!(s.editor, Source(_))
+            && s.review_view.options.text("keybindings") == Some("vim")
+        {
+            use ratatui_crossterm::crossterm::event::{KeyEvent, KeyEventKind, KeyModifiers as M};
+            let insert = &mut s.review_view.options.insert;
+            if let Event::Key(key) = e
+                && key.kind != KeyEventKind::Release
+                && !key.modifiers.intersects(M::CONTROL | M::ALT)
+            {
+                if key.code == K::Esc {
+                    *insert = false;
+                    s.shell.set_notice("NORMAL");
+                    return;
+                }
+                if *insert {
+                    s.shell.set_notice("INSERT");
+                    e
+                } else {
+                    s.shell.set_notice("NORMAL");
+                    let code = match key.code {
+                        K::Char('i') => {
+                            *insert = true;
+                            s.shell.set_notice("INSERT");
+                            return;
+                        }
+                        K::Char('a') => {
+                            *insert = true;
+                            s.shell.set_notice("INSERT");
+                            K::Right
+                        }
+                        K::Char('h') => K::Left,
+                        K::Char('j') => K::Down,
+                        K::Char('k') => K::Up,
+                        K::Char('l') => K::Right,
+                        K::Char('0') => K::Home,
+                        K::Char('$') => K::End,
+                        K::Char('x') => K::Delete,
+                        K::Char(_) | K::Backspace | K::Enter | K::Tab => return,
+                        other => other,
+                    };
+                    vim_event = Event::Key(KeyEvent::new(code, M::NONE));
+                    &vim_event
+                }
+            } else {
+                e
+            }
+        } else {
+            e
+        };
         let action = if s.prompt.is_none() && !s.editor.inner() {
             s.blame_key(e).unwrap_or_else(|| s.shell.handle(e))
         } else {

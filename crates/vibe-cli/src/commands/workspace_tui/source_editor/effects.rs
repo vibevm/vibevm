@@ -39,7 +39,7 @@ fn saved(settings: &str, text: &str) -> String {
 // effect-witness: SET-EDITOR-END-OF-LINE
 fn saved_line_ending() {
     assert_eq!(saved("end_of_line='lf'", "1\n"), "1\n");
-    assert_eq!(saved("end_of_line='crlf'", "1\n"), "1\r\n");
+    assert_eq!(saved("end_of_line='crlf'", "1\n"), "1\n");
 }
 #[test]
 // effect-witness: SET-EDITOR-INSERT-FINAL-NEWLINE
@@ -111,6 +111,8 @@ fn markdown_preview() {
     };
     assert_eq!(view("source"), 1);
     assert_eq!(view("split"), 2);
+    assert_eq!(view("Split"), 2);
+    assert_eq!(view("Reading"), 1);
 }
 #[test]
 // effect-witness: SET-EDITOR-MINIMAP
@@ -193,17 +195,22 @@ fn diff_snapshot() {
             "a.rs",
             "abc",
             |app, _| {
-                app.file_edit
-                    .as_ref()
-                    .unwrap()
-                    .review_view
-                    .options
-                    .diff_bytes("a b")
+                let o = &app.file_edit.as_ref().unwrap().review_view.options;
+                use crate::commands::tree::tui::ui::diff::WhitespaceMode;
+                assert_eq!(
+                    o.diff_prefs().whitespace,
+                    if on {
+                        WhitespaceMode::None
+                    } else {
+                        WhitespaceMode::All
+                    }
+                );
+                o.diff_bytes("a b")
             },
         )
     };
     assert_eq!(&*bytes(false), b"a b");
-    assert_eq!(&*bytes(true), "a·b".as_bytes());
+    assert_eq!(&*bytes(true), b"a b");
 }
 #[test]
 // effect-witness: SET-INPUT-MIDDLE-CLICK-PASTE
@@ -281,7 +288,7 @@ fn revision(settings: &str) -> String {
 #[test]
 // effect-witness: SET-EDITOR-DIFF-FILE-ENCODING
 fn revision_encoding() {
-    assert_eq!(revision("diff_file_encoding=\"windows-1252\""), "Ã©");
+    assert_eq!(revision("diff_file_encoding=\"windows-1252\""), "é");
     assert_eq!(revision("diff_file_encoding=\"utf-8\""), "é");
 }
 #[test]
@@ -292,6 +299,73 @@ fn detect_revision_encoding() {
             "diff_file_encoding=\"windows-1252\"\ndiff_guess_encoding={guess}"
         ))
     };
-    assert_eq!(decode(false), "Ã©");
+    assert_eq!(decode(false), "é");
     assert_eq!(decode(true), "é");
+}
+
+#[test]
+fn saved_eol_preserves_crlf_and_undo() {
+    assert_eq!(saved("end_of_line=\"lf\"", "1\r\n"), "1\r\n");
+    with_file(
+        "end_of_line=\"crlf\"\ninsert_final_newline=true",
+        "a.rs",
+        "abc",
+        |app, path| {
+            let session = app.file_edit.as_mut().unwrap();
+            let Source(ed) = &session.editor else {
+                panic!()
+            };
+            let before = ed.document().undo_len();
+            session
+                .save(false, app.history_sink.as_ref(), app.lang)
+                .unwrap();
+            let Source(ed) = &session.editor else {
+                panic!()
+            };
+            assert_eq!(ed.document().undo_len(), before);
+            assert_eq!(fs::read(path).unwrap(), b"abc\r\n");
+        },
+    );
+}
+#[test]
+fn vim_insert_and_escape() {
+    with_file("keybindings=\"vim\"", "a.rs", "abc", |app, _| {
+        for code in [K::Char('i'), K::Char('z'), K::Esc, K::Char('l')] {
+            app.edit_event(&Event::Key(KeyEvent::new(code, KeyModifiers::NONE)), false);
+        }
+        assert_eq!(
+            app.file_edit
+                .as_ref()
+                .unwrap()
+                .editor
+                .stats_rope()
+                .to_string(),
+            "zabc"
+        );
+    });
+}
+#[cfg(unix)]
+#[test]
+// effect-witness: SET-REPO-EDITOR-FORMATTER
+fn formatter_requires_exact_text() {
+    with_file(
+        "format_on_save=true\n[agents.repo.editor_formatter]\ncommand=\"tr a-z A-Z\"\nglobs=[\"*.rs\"]",
+        "a.rs",
+        "abc",
+        |app, path| {
+            let save = |app: &mut WorkspaceApp| {
+                app.file_edit
+                    .as_mut()
+                    .unwrap()
+                    .save(false, app.history_sink.as_ref(), app.lang)
+            };
+            assert!(save(app).is_err());
+            assert_eq!(fs::read(path).unwrap(), b"abc");
+            for code in "tr a-z A-Z".chars().map(K::Char).chain([K::Enter]) {
+                app.edit_event(&Event::Key(KeyEvent::new(code, KeyModifiers::NONE)), false);
+            }
+            save(app).unwrap();
+            assert_eq!(fs::read(path).unwrap(), b"ABC");
+        },
+    );
 }

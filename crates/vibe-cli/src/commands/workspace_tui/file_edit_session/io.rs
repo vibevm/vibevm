@@ -1,5 +1,7 @@
 #![deny(unsafe_code)]
 use super::*;
+mod formatter;
+mod legacy;
 mod options;
 pub(super) use options::Options;
 
@@ -120,7 +122,7 @@ impl FileEditSession {
         ensure!(!self.original(), "Read-only");
         ensure!(!busy, "Worktree operation in progress; save refused");
         self.prepare_save()?;
-        let bytes = self.buffer_bytes(lang)?;
+        let bytes = self.save_bytes(lang)?;
         let mut temp = tempfile::NamedTempFile::new_in(parent(&self.path)?)?;
         temp.write_all(&bytes)?;
         temp.flush()?;
