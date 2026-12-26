@@ -470,8 +470,7 @@ impl super::agents_pages_state::AgentsPagesState {
         cfg!(windows) || self.target_windows
     }
     pub(super) fn page_rows(&self, page: usize, l: UiLang) -> Vec<Row> {
-        let multiple = !self.draft.ssh_hosts.is_empty()
-            || self.hosts.len() > 1
+        let multiple = self.hosts.len() > 1
             || !matches!(self.draft.launch_host.as_str(), "" | "local" | "here");
         rows(page, l, &self.draft, self.windows(), multiple)
     }

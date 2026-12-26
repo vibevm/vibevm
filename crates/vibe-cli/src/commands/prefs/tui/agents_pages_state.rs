@@ -278,12 +278,7 @@ impl AgentsPagesState {
         self.dirty = 0;
         self.edit = None;
         self.adding_host = None;
-        self.host_index = self.host_index.min(
-            self.draft
-                .ssh_hosts
-                .len()
-                .max(self.hosts.len().saturating_sub(1)),
-        );
+        self.host_index = self.host_index.min(self.hosts.len().saturating_sub(1));
     }
     pub(super) fn save(&mut self) {
         if self.dirty > 0 {
@@ -333,7 +328,6 @@ impl AgentsPagesState {
                 !self.draft.notifications && self.draft.outside_set != self.saved.outside_set,
             )
             + usize::from(self.draft.grants != self.saved.grants)
-            + usize::from(self.draft.ssh_hosts != self.saved.ssh_hosts)
             + usize::from(self.draft.launch_host != self.saved.launch_host);
     }
 }

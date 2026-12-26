@@ -365,7 +365,7 @@ fn windows_target_constrains_shell_and_teams() -> anyhow::Result<()> {
         tmp.path().join("repo"),
         tmp.path().join("local"),
     );
-    a.agents.draft.ssh_hosts.push("build".into());
+    a.agents.draft.launch_host = "ssh:build".into();
     if !cfg!(windows) {
         key(&mut a, K::Right);
         key(&mut a, K::Down);
@@ -442,7 +442,7 @@ notify=["asking","failed","review","automation"]"#,
         tmp.path().join("repo"),
         tmp.path().join("local"),
     );
-    a.agents.draft.ssh_hosts.push("build".into());
+    a.agents.draft.launch_host = "ssh:build".into();
     assert_eq!(a.agents.page_rows(1, Ru).len(), 6);
     assert!(text(&mut a, 150, 46).contains("только сбои"));
     key(&mut a, K::End);
