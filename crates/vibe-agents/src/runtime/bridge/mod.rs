@@ -33,6 +33,8 @@ struct Entry {
     automated: bool,
     pastes: vibe_mux::daemon::pastes::Pastes,
 }
+type SessionLauncher =
+    fn(&str, &Path, &str, Vec<String>, PaneContext) -> io::Result<Box<dyn Session>>;
 pub struct Bridge {
     service: Option<crate::AgentsService>,
     started: Instant,
@@ -57,10 +59,18 @@ pub struct Bridge {
     host: Daemon,
     live: BTreeMap<String, Entry>,
     sleeping: BTreeMap<String, dormant::Saved>,
-    launch_session: fn(&str, &Path, &str, Vec<String>, PaneContext) -> io::Result<Box<dyn Session>>,
+    launch_session: SessionLauncher,
     pub(super) stopping: bool,
 }
 impl Bridge {
+    fn launch_session_is_native(&self) -> bool {
+        // Only unit tests substitute a fake session without a PTY.
+        #[cfg(test)]
+        if !std::ptr::fn_addr_eq(self.launch_session, spawn as SessionLauncher) {
+            return false;
+        }
+        true
+    }
     pub fn new_with_state(dir: &Path, owner: &str, limit: Limit) -> io::Result<Self> {
         let mut b = Self::base(owner, limit)?;
         b.configure_work(dir, owner)?;
@@ -530,32 +540,7 @@ fn launch_planned_agent(
         settings::update_policy(agent, &prefs, &exe, &mut args, &mut env);
         proxy::apply(cwd, &mut env);
     }
-    let keys = [
-        "PATH",
-        "HOME",
-        "SystemRoot",
-        "USERPROFILE",
-        "APPDATA",
-        "LOCALAPPDATA",
-        "TEMP",
-        "TMP",
-        "COMSPEC",
-        "PATHEXT",
-        "USER",
-        "SHELL",
-        "TMPDIR",
-        "LANG",
-        "LC_ALL",
-        "XDG_CONFIG_HOME",
-        "XDG_RUNTIME_DIR",
-        "SSH_AUTH_SOCK",
-        "HTTPS_PROXY",
-        "HTTP_PROXY",
-        "NO_PROXY",
-        "https_proxy",
-        "http_proxy",
-        "no_proxy",
-    ];
+    let keys = rpc_pty::launch_env::INHERITED;
     if crate::Tier1Agent::from_app(provider).is_some() || env.contains_key("VIBE_HOOK_PROVIDER") {
         env.insert("VIBE_PANE_KEY".into(), context.pane.into());
         env.insert("VIBE_LAUNCH_TOKEN".into(), token.into());

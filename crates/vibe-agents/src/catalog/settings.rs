@@ -11,7 +11,66 @@ pub(crate) fn global() -> Value {
 }
 use std::{collections::BTreeMap, path::Path};
 pub(crate) fn for_workspace(cwd: &Path) -> Value {
-    serde_json::to_value(crate::sessions::history::layered_agents(Some(cwd))).unwrap_or_default()
+    use crate::sessions::history::{agents_at, layered_agents};
+    let mut prefs = layered_agents(Some(cwd));
+    // Only the catalog ID is a checkout choice. Even settings.local.toml can
+    // arrive in a clone: never merge executable, environment or permission keys.
+    'roots: for root in cwd.ancestors() {
+        for name in [".vibe", ".vibevm"] {
+            let dir = root.join(name);
+            match dir.symlink_metadata() {
+                Ok(m) if m.is_dir() => (),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                _ => break 'roots,
+            }
+            for file in ["settings.toml", "settings.local.toml"] {
+                let file = dir.join(file);
+                if file.symlink_metadata().is_ok_and(|m| m.is_file())
+                    && let Some(layer) = agents_at(&file)
+                    && let Some(id) = layer.get("default_agent").and_then(toml::Value::as_str)
+                    && (matches!(id, "none" | "automatic" | "auto")
+                        || Agent::ALL.iter().any(|a| a.slug() == id))
+                {
+                    prefs.insert("default_agent".into(), id.into());
+                }
+            }
+            break 'roots;
+        }
+        if root.join(".git").exists() {
+            break;
+        }
+    }
+    serde_json::to_value(prefs).unwrap_or_default()
+}
+
+pub(crate) fn provider<'a>(p: &'a Value, cwd: &Path) -> Result<&'a str, &'static str> {
+    match p.get("provider") {
+        None | Some(Value::Null) => (),
+        Some(Value::String(id)) if matches!(id.as_str(), "auto" | "automatic" | "default") => (),
+        Some(Value::String(id)) => return Ok(id),
+        _ => return Err("invalid_argument"),
+    }
+    let prefs = for_workspace(cwd);
+    if prefs["default_agent"] == "none" {
+        return Err("no_default_agent");
+    }
+    if let Some(a) = Agent::ALL
+        .into_iter()
+        .find(|a| prefs["default_agent"] == a.slug() && !disabled(&prefs, *a))
+    {
+        return Ok(a.slug());
+    }
+    let search = Search::local().with_settings(&prefs);
+    Agent::ALL
+        .into_iter()
+        .find(|a| {
+            !search.disabled.contains(a)
+                && search
+                    .check(&crate::launch_seam::LocalProcessExecutor, cwd, *a)
+                    .launchable()
+        })
+        .map(|a| a.slug())
+        .ok_or("no_default_agent")
 }
 fn disabled(s: &Value, a: Agent) -> bool {
     let v = &s["per_agent_availability"];
@@ -80,7 +139,18 @@ pub(crate) fn environment(a: Agent, s: &Value) -> Result<BTreeMap<String, String
                     .any(|p| name.starts_with(p))
                 || matches!(
                     name.as_str(),
-                    "BASH_ENV" | "ENV" | "NODE_OPTIONS" | "PYTHONPATH" | "RUBYOPT" | "PERL5OPT"
+                    "HTTP_PROXY"
+                        | "HTTPS_PROXY"
+                        | "ALL_PROXY"
+                        | "NO_PROXY"
+                        | "CODEX_HOME"
+                        | "CODEX_APP_SERVER_SOCKET"
+                        | "BASH_ENV"
+                        | "ENV"
+                        | "NODE_OPTIONS"
+                        | "PYTHONPATH"
+                        | "RUBYOPT"
+                        | "PERL5OPT"
                 )
             {
                 return Err("invalid default environment key");

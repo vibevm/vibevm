@@ -1,6 +1,7 @@
 #![deny(unsafe_code)]
 use super::*;
 mod history;
+pub(super) mod launch_env;
 impl Bridge {
     pub(super) fn rpc_pty(&mut self, method: &str, p: &Value) -> Result<Value, Code> {
         if method == "pty.send_exit_chord" {
@@ -286,11 +287,11 @@ impl Bridge {
         } else {
             None
         };
-        let provider = p["provider"].as_str().ok_or("invalid_argument")?;
         let cwd = Path::new(p["cwd"].as_str().ok_or("invalid_argument")?);
         if !cwd.is_absolute() || !cwd.is_dir() {
             return Err("invalid_directory");
         }
+        let provider = crate::catalog::settings::provider(p, cwd)?;
         let shell = !crate::Tier1Agent::ALL.iter().any(|a| a.slug() == provider);
         let executable = if shell && provider != "shell" {
             Some(shell_path(provider).ok_or("unknown_provider")?)
@@ -336,28 +337,7 @@ impl Bridge {
             }
             use crate::catalog::settings;
             let prefs = settings::for_workspace(cwd);
-            let mut configured =
-                settings::environment(agent, &prefs).map_err(|_| "invalid_argument")?;
-            if let Some(values) = p.get("env") {
-                env = serde_json::from_value::<BTreeMap<String, String>>(values.clone())
-                    .map_err(|_| "invalid_argument")?;
-                if env.iter().any(|(k, v)| {
-                    configured.get(k) != Some(v)
-                        && !(provider == "codex" && k == "CODEX_APP_SERVER_SOCKET")
-                        && !matches!(
-                            k.as_str(),
-                            "DISABLE_AUTOUPDATER"
-                                | "OPENCODE_DISABLE_AUTOUPDATE"
-                                | "AGY_CLI_DISABLE_AUTO_UPDATE"
-                                | "PI_SKIP_VERSION_CHECK"
-                        )
-                }) {
-                    return Err("invalid_argument");
-                }
-            }
-            env.remove("CODEX_APP_SERVER_SOCKET");
-            env.append(&mut configured);
-            settings::isolate(agent, &prefs, &mut env);
+            env = launch_env::validated(p, agent, &prefs)?;
             if provider == "claude"
                 && let Some(state) = &self.w5
                 && let Some(path) = state.claude_home()?
@@ -413,6 +393,7 @@ impl Bridge {
         self.rpc.tokens.launched(&token)?;
         let service = self.host.service_identity.clone();
         let signals = signals::Signals::default();
+        let use_plan = !env.is_empty() && (shell || self.launch_session_is_native());
         if let Err(err) = self.host.attach_or_spawn(&id, intent, !shell, || {
             if !shell && let Some(live) = &self.service {
                 let owner = crate::PaneOwner {
@@ -444,7 +425,7 @@ impl Bridge {
                     signals.exit.clone(),
                 );
             }
-            if shell && !env.is_empty() {
+            if use_plan {
                 return super::launch_planned_agent(
                     executable.as_deref().unwrap_or(provider),
                     cwd,
@@ -564,7 +545,7 @@ pub(super) fn executable(name: &str, cwd: &Path) -> io::Result<std::path::PathBu
     if let Some(agent) = Tier1Agent::from_app(name)
         && agent.slug() == name
     {
-        let search = Search::local();
+        let search = Search::local().with_settings(&crate::catalog::settings::for_workspace(cwd));
         if search.disabled.contains(&agent) {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
