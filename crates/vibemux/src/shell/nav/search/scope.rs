@@ -122,20 +122,20 @@ pub(crate) fn options(
 ) {
     use crate::{
         input::ShellAction as A,
-        shell::{desktop::ribbon, workflows::settings::Setting::*},
+        shell::{
+            desktop::ribbon,
+            workflows::settings::{SETTINGS, Setting},
+        },
     };
-    for (setting, en, ru) in [
-        (Leader, "Leader", "Клавиша входа"),
-        (Ribbon, "Ribbon", "Лента"),
-        (Dock, "Dock", "Dock"),
-        (Motion, "Reduce motion", "Меньше движения"),
-        (Theme, "Theme", "Тема"),
-        (Mouse, "Mouse", "Мышь"),
-        (Slim, "Slim bar", "Тонкая строка"),
-        (Broadcast, "Broadcast", "Ввод во все окна"),
-    ] {
+    for item in SETTINGS {
+        let setting = item.id;
+        let name = if setting == Setting::Leader {
+            l.tr("Leader", item.label(l))
+        } else {
+            item.label(l)
+        };
         items.push(Item {
-            name: l.tr(en, ru).into(),
+            name: name.into(),
             preview: p.label(setting, l).into(),
             intent: Intent::Setting(setting),
         });
@@ -275,7 +275,7 @@ fn localized_setting_previews_and_quick_command() {
                     }
                 }
             }
-            assert_eq!(count, 8);
+            assert_eq!(count, crate::shell::workflows::settings::SETTINGS.len());
             if on {
                 let name = l.tr("Quick settings\tCtrl+B T", "Быстрые настройки\tCtrl+B Н");
                 assert!(items.iter().any(|i| i.name == name));

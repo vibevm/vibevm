@@ -62,6 +62,7 @@ impl Views {
         !self.page.is_empty()
     }
     pub fn close(&mut self) {
+        self.config.requested_origins = false;
         if let Some(page) = &mut self.settings {
             page.leave_sidebar();
         }
@@ -476,7 +477,12 @@ impl Views {
             }
             "settings" | "quick" => {
                 self.settings_page(d, key, b);
-                if self.page == "options" {
+                if self.page == "options"
+                    || (self.page == "settings"
+                        && !self.config.requested_origins
+                        && out.script.is_none())
+                {
+                    self.config.requested_origins = true;
                     out.script = Some("show-options -H".into());
                 }
             }

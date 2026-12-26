@@ -34,6 +34,7 @@ pub(super) fn root() -> Option<PathBuf> {
 pub(crate) struct Config {
     pub(super) path: Option<PathBuf>,
     source: String,
+    pub(super) requested_origins: bool,
     pub extra: super::options::Extra,
     pub options: super::options::Editor,
     pub error: bool,
@@ -377,10 +378,8 @@ impl Views {
         let quick = self.page == "quick";
         let page = self.settings.as_mut().unwrap();
         // Preserve the original cross-category shortcuts until sidebar navigation.
-        let options = [
-            Leader, Ribbon, Dock, Motion, Theme, Mouse, Slim, Broadcast, Grids, Restore, All,
-        ];
-        let i = options.iter().position(|v| *v == page.selected).unwrap();
+        let options = settings::SETTINGS;
+        let i = options.iter().position(|v| v.id == page.selected).unwrap();
         if let Some(k) = key {
             if quick {
                 page.leave_sidebar();
@@ -397,8 +396,8 @@ impl Views {
                 }
             } else if k.kind == crate::input::KeyEventKind::Press && !page.receipt(k) {
                 match k.code {
-                    K::Down => page.selected = options[(i + 1) % options.len()],
-                    K::Up => page.selected = options[(i + options.len() - 1) % options.len()],
+                    K::Down => page.selected = options[(i + 1) % options.len()].id,
+                    K::Up => page.selected = options[(i + options.len() - 1) % options.len()].id,
                     K::Char('a') if quick => self.page = "settings",
                     K::Char('h') if quick => self.page = "search",
                     K::Enter | K::Right if page.selected == Restore => {
@@ -425,7 +424,20 @@ impl Views {
         if self.page == "quick" {
             self.config.hits = page.ribbon(d.lang, b.area, b);
         } else if self.page == "settings" {
-            page.page(d.lang, "", &[], b.area, b);
+            let item = page.selected.descriptor();
+            let saved = self.preferences.as_ref().and_then(|prefs| {
+                prefs.setting_origin(item.key, &self.config.source, self.config.path.as_deref())
+            });
+            let origin = saved
+                .as_deref()
+                .or_else(|| {
+                    let key = item.tmux_option?;
+                    self.config
+                        .options
+                        .origin(key, if key == "prefix" { "C-b" } else { "on" })
+                })
+                .unwrap_or("default");
+            page.page(d.lang, origin, &[], b.area, b);
         }
         if (self.config.error || self.config.mouse_error) && !b.area.is_empty() {
             b.set_stringn(

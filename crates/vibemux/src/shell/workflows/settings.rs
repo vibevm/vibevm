@@ -51,9 +51,8 @@ pub enum Setting {
 }
 use super::sessions::Canvas;
 use Setting::*;
-const QUICK: [Setting; 10] = [
-    Ribbon, Dock, Leader, Motion, Theme, All, Mouse, Slim, Broadcast, Grids,
-];
+mod registry;
+pub(crate) use registry::SETTINGS;
 mod page;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,7 +127,7 @@ impl Preview {
             Mouse => self.mouse,
             Slim => self.slim,
             Broadcast => self.broadcast,
-            All | Grids | Restore => return "",
+            All | Grids | Restore => return "Enter",
         };
         if on {
             l.tr("On", "Вкл.")
@@ -199,12 +198,7 @@ impl Settings {
         let Some(setting) = self.confirm_reset else { return };
         let mut defaults = Self::new(self.draft, self.terminal);
         defaults.reset(setting);
-        let name = match setting {
-            Leader => l.tr("Leader key", "Клавиша входа"), Ribbon => l.tr("Ribbon", "Лента"),
-            Dock => "Dock", Motion => l.tr("Reduce motion", "Меньше движения"),
-            Theme => l.tr("Theme", "Тема"), Mouse => l.tr("Mouse", "Мышь"),
-            Slim => l.tr("Slim bar", "Тонкая строка"), Broadcast => l.tr("Broadcast", "Ввод во все окна"), _ => "",
-        };
+        let name = setting.descriptor().label(l);
         let w = c.0.width.saturating_sub(2).min(68);
         let h = c.0.height.min(11);
         if w < 20 || h < 9 { return }
@@ -287,7 +281,7 @@ impl Settings {
         let RibbonTarget::Command(i) = target else {
             return None;
         };
-        Some(self.activate(*QUICK.get(i)?))
+        Some(self.activate(SETTINGS.iter().find(|r| r.quick && r.command == i)?.id))
     }
 
     /// Run before prefix routing while the key inspector has focus.
@@ -349,41 +343,6 @@ impl Settings {
         }
         c.text(96, 0, l.tr("⌕ Search all", "⌕ Поиск везде"), DIM, CARD, false);
         c.badge(110, 0, "Space");
-        for (x, y, label, on, k, id) in [
-            (2, 2, l.tr("Mouse", "Мышь"), d.mouse, l.tr("M", "М"), 6),
-            (
-                2,
-                3,
-                l.tr("Slim bar", "Тонкая строка"),
-                d.slim,
-                l.tr("S", "Т"),
-                7,
-            ),
-            (
-                2,
-                4,
-                l.tr("Reduce motion", "Меньше движения"),
-                d.reduce_motion,
-                l.tr("R", "Д"),
-                3,
-            ),
-            (
-                81,
-                2,
-                l.tr("Broadcast", "Ввод во все окна"),
-                d.broadcast,
-                l.tr("B", "Ш"),
-                8,
-            ),
-        ] {
-            if on {
-                c.text(x, y, " ━● ", BG, TEAL, true);
-            } else {
-                c.text(x, y, " ●━ ", DIM, CARD2, true);
-            }
-            let end = c.text(x + 5, y, label, TXT, CARD, false);
-            hit(RibbonTarget::Command(id), x, y, c.badge(end + 1, y, k));
-        }
         for x in [30, 78] {
             for y in 2..6 {
                 c.text(x, y, "│", FAINT, CARD, false);
@@ -396,28 +355,47 @@ impl Settings {
         ] {
             c.text(x, 5, title, DIM, CARD, false);
         }
-        for (y, key, label, id) in [
-            (2, Theme, l.tr("Theme", "Тема"), 4),
-            (3, Ribbon, l.tr("Ribbon", "Лента"), 0),
-        ] {
-            c.text(33, y, label, DIM, CARD, false);
-            let mut x = 39;
-            let (options, active) = self.draft.segments(l, key);
-            for (i, title) in options.iter().enumerate() {
-                x = if i == active {
-                    c.badge(x, y, title)
-                } else {
-                    c.text(x, y, &format!(" {title} "), TXT, CARD2, false)
-                } + 1;
-            }
-            hit(RibbonTarget::Command(id), 33, y, x);
+        for item in SETTINGS.iter().filter(|r| r.quick) {
+            let key=item.id;
+            let label=item.label(l);
+            let (x,y,end)=match key {
+                Mouse | Slim | Motion | Broadcast => {
+                    let (x,y,on,k)=match key {
+                        Mouse => (2,2,d.mouse,l.tr("M","М")),
+                        Slim => (2,3,d.slim,l.tr("S","Т")),
+                        Motion => (2,4,d.reduce_motion,l.tr("R","Д")),
+                        _ => (81,2,d.broadcast,l.tr("B","Ш")),
+                    };
+                    if on { c.text(x,y," ━● ",BG,TEAL,true); } else { c.text(x,y," ●━ ",DIM,CARD2,true); }
+                    let end=c.text(x+5,y,label,TXT,CARD,false);
+                    (x,y,c.badge(end+1,y,k))
+                }
+                Theme | Ribbon => {
+                    let y=if key==Theme {2} else {3};
+                    c.text(33,y,label,DIM,CARD,false);
+                    let mut x=39;
+                    let (options,active)=d.segments(l,key);
+                    for (i,title) in options.iter().enumerate(){
+                        x=if i==active {c.badge(x,y,title)} else {c.text(x,y,&format!(" {title} "),TXT,CARD2,false)}+1;
+                    }
+                    (33,y,x)
+                }
+                Grids => {
+                    c.text(33,4,l.tr("Desktop grid","Сетка стола"),DIM,CARD,false);
+                    (33,4,c.text(46,4,l.tr(" Three columns ▾ "," Три колонки ▾ "),TXT,CARD2,false))
+                }
+                Leader => {
+                    c.text(81,3,l.tr("Key: ","Вход: "),DIM,CARD,false);
+                    (81,3,c.text(87,3,&format!(" {} ▾ ",d.leader()),TXT,CARD2,false))
+                }
+                All => {
+                    c.text(81,4,l.tr("⚙ All settings…","⚙ Все настройки…"),ACC,CARD,true);
+                    (81,4,c.badge(99,4,","))
+                }
+                Dock | Restore => (81,1,c.text(81,1,&format!("{label}: {}",d.label(key,l)),TXT,CARD,false)),
+            };
+            hit(RibbonTarget::Command(item.command),x,y,end);
         }
-        c.text(33, 4, l.tr("Desktop grid", "Сетка стола"), DIM, CARD, false);
-        hit(RibbonTarget::Command(9), 33, 4, c.text(46, 4, l.tr(" Three columns ▾ ", " Три колонки ▾ "), TXT, CARD2, false));
-        c.text(81, 3, l.tr("Key: ", "Вход: "), DIM, CARD, false);
-        hit(RibbonTarget::Command(2), 81, 3, c.text(87, 3, &format!(" {} ▾ ", self.draft.leader()), TXT, CARD2, false));
-        c.text(81, 4, l.tr("⚙ All settings…", "⚙ Все настройки…"), ACC, CARD, true);
-        hit(RibbonTarget::Command(5), 81, 4, c.badge(99, 4, ","));
         c.text(2, 6, l.tr("Changes appear immediately · Esc — hide ribbon", "Изменения видны сразу · Esc — скрыть ленту"), DIM, CARD, false);
         self.reset_modal(&mut c, l);
         hits

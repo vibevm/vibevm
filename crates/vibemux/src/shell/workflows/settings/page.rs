@@ -2,75 +2,27 @@
 use super::*;
 
 // Categories without dedicated controls link to the option inspector.
-const GROUPS: [&[Setting]; 13] = [
-    &[Theme, Ribbon, Dock, Motion, Mouse, Slim, Broadcast],
-    &[Leader],
-    &[Grids],
-    &[All],
-    &[All],
-    &[Mouse],
-    &[All],
-    &[All],
-    &[All],
-    &[All],
-    &[All],
-    &[Restore],
-    &[All],
-];
+const CATEGORY_COUNT: usize = 13;
+fn rows(category: usize) -> Vec<Setting> {
+    let mut group: Vec<_> = SETTINGS
+        .iter()
+        .filter(|r| r.category == category || (category == 5 && r.id == Mouse))
+        .collect();
+    group.sort_by_key(|r| r.row);
+    if group.is_empty() {
+        vec![All]
+    } else {
+        group.into_iter().map(|r| r.id).collect()
+    }
+}
+fn content_x(width: u16) -> u16 {
+    if width < 84 { 2 } else { 32 }
+}
 fn category_step(h: u16) -> u16 {
     if h >= 31 { 2 } else { 1 }
 }
 fn row_step(h: u16) -> u16 {
     if h >= 25 { 2 } else { 1 }
-}
-
-fn explanation(setting: Setting, l: UiLang) -> &'static str {
-    match setting {
-        Leader => l.tr(
-            "Press this key before a command.",
-            "Нажмите эту клавишу перед командой.",
-        ),
-        Theme => l.tr(
-            "Choose the desktop color scheme.",
-            "Выберите цветовую схему рабочего стола.",
-        ),
-        Ribbon => l.tr(
-            "Choose when to show the command ribbon.",
-            "Выберите, когда показывать ленту команд.",
-        ),
-        Dock => l.tr(
-            "Choose when to show the Dock.",
-            "Выберите, когда показывать Dock.",
-        ),
-        Motion => l.tr(
-            "Skip animations when switching views.",
-            "Отключите анимацию при смене вида.",
-        ),
-        Mouse => l.tr(
-            "Use the mouse to select and move windows.",
-            "Выбирайте и перемещайте окна мышью.",
-        ),
-        Slim => l.tr(
-            "Use a compact status bar.",
-            "Используйте компактную строку состояния.",
-        ),
-        Broadcast => l.tr(
-            "Send keyboard input to all windows.",
-            "Отправляйте ввод с клавиатуры во все окна.",
-        ),
-        Grids => l.tr(
-            "Edit the desktop window layout.",
-            "Измените расположение окон на столе.",
-        ),
-        Restore => l.tr(
-            "Choose the program to run when restoring a session.",
-            "Выберите программу для восстановления сеанса.",
-        ),
-        All => l.tr(
-            "Inspect and edit all tmux options.",
-            "Просмотрите и измените параметры tmux.",
-        ),
-    }
 }
 
 impl Settings {
@@ -79,17 +31,12 @@ impl Settings {
         self.sidebar = false;
     }
     fn category(&self) -> usize {
-        self.category.unwrap_or_else(|| match self.selected {
-            Leader => 1,
-            Grids => 2,
-            Restore => 11,
-            All => 12,
-            _ => 0,
-        })
+        self.category
+            .unwrap_or_else(|| self.selected.descriptor().category)
     }
     fn choose(&mut self, index: usize) {
         self.category = Some(index);
-        self.selected = GROUPS[index][0];
+        self.selected = rows(index)[0];
     }
     pub(crate) fn leave_sidebar(&mut self) {
         self.category = None;
@@ -103,10 +50,10 @@ impl Settings {
             }
             K::Right | K::Enter | K::Char(' ') if self.sidebar => self.sidebar = false,
             K::Up | K::Down if self.sidebar => {
-                self.choose(step(self.category(), GROUPS.len(), key))
+                self.choose(step(self.category(), CATEGORY_COUNT, key))
             }
             K::Up | K::Down if self.category.is_some() => {
-                let rows = GROUPS[self.category()];
+                let rows = rows(self.category());
                 let i = rows
                     .iter()
                     .position(|v| *v == self.selected)
@@ -122,12 +69,12 @@ impl Settings {
             return;
         }
         if w >= 84 && (1..29).contains(&x) {
-            if let Some(i) = hit(y, 3, category_step(h), GROUPS.len()) {
+            if let Some(i) = hit(y, 3, category_step(h), CATEGORY_COUNT) {
                 self.choose(i);
                 self.sidebar = true;
             }
-        } else if x >= if w >= 84 { 32 } else { 2 } && x < w - 2 {
-            let rows = GROUPS[self.category()];
+        } else if x >= content_x(w) && x < w - 2 {
+            let rows = rows(self.category());
             if let Some(i) = hit(y, 9, row_step(h), rows.len()) {
                 self.category = Some(self.category());
                 self.selected = rows[i];
@@ -175,7 +122,7 @@ impl Settings {
             c.panel(Rect::new(w - 36, 2, 34, 3), FAINT, CARD, false);
             c.text(w - 34, 3, l.tr("⌕ Filter settings", "⌕ Фильтр настроек"), DIM, CARD, false);
         }
-        let x = if w >= 84 { 32 } else { 2 };
+        let x = content_x(w);
         if x == 32 {
             for (i, (ic, name)) in cats.iter().enumerate() {
                 let y = 3 + i as u16 * category_step(h);
@@ -211,7 +158,7 @@ impl Settings {
             };
             let show = l.tr("Show ribbon on leader", "Показывать ленту по нажатию входа");
             let set = l.tr("vibemux (based on tmux)", "vibemux (на основе tmux)");
-            row(0, l.tr("Leader key", "Клавиша входа"), self.draft.leader(), true);
+            row(0, Leader.descriptor().label(l), self.draft.leader(), true);
             row(1, l.tr("Backup key", "Запасной вход"), backup, false);
             row(2, l.tr("Repeat window", "Окно для повтора"), &format!("{} {}",(self.repeat_ms as f64/1000.).to_string().replace(".",l.tr(".",",")),l.tr("s","с")), false);
             row(3, show, l.tr("yes", "да"), false);
@@ -219,33 +166,30 @@ impl Settings {
             row(5, l.tr("Key set", "Набор клавиш"), set, false);
             c.text(x + 1, 7, l.tr("The key that starts all vibemux commands.", "Клавиша, после которой работают все команды vibemux."), DIM, PANEL, false);
             self.inspector(&mut c, x, l, extra);
-            let source = match origin {
-                "L1" | "" => l.tr(
-                    "default · ~/.config/vibemux/vibemux.conf does not set it",
-                    "по умолчанию · ~/.config/vibemux/vibemux.conf не задаёт",
-                ),
-                _ => l.tr("configured", "задано в настройках"),
-            };
-            c.fill(Rect::new(0, h - 3, w, 1), BAR);
-            c.text(2, h - 3, &format!("tmux: prefix · {}: {} · {source}", l.tr("current", "сейчас"), self.draft.leader()), DIM, BAR, false);
-        } else if category==11 { row(0,"restore.program",&self.program,true);
-        } else if category==5 {row(0,cats[5].1,self.draft.label(Mouse,l),true);
-        } else if self.selected==All {row(0,cats[12].1,"Enter",true);
-        } else if category == 2 {
-            row(0, l.tr("Desktop grids", "Сетки столов"), l.tr("Grid Editor", "Редактор сеток"), true);
         } else {
-            let d = self.draft;
-            let mut option = |i, k, label| row(i, label, d.label(k, l), k == self.selected);
-            option(0, Theme, l.tr("Theme", "Тема"));
-            option(1, Ribbon, l.tr("Ribbon", "Лента"));
-            option(2, Dock, "Dock");
-            option(3, Motion, l.tr("Reduce motion", "Меньше движения"));
-            option(4, Mouse, l.tr("Mouse", "Мышь"));
-            option(5, Slim, l.tr("Slim bar", "Тонкая строка"));
-            option(6, Broadcast, l.tr("Broadcast", "Ввод во все окна"));
+            for (i,key) in rows(category).into_iter().enumerate() {
+                let value=match key {
+                    Restore=>self.program.as_str(),
+                    Grids=>l.tr("Grid Editor","Редактор сеток"),
+                    _=>self.draft.label(key,l),
+                };
+                row(i as u16,key.descriptor().label(l),value,key==self.selected);
+            }
         }
+        let item=self.selected.descriptor();
+        let source=match origin {
+            "" | "L1" | "default" if self.selected==Leader && w>=100 => l.tr(
+                "default · ~/.config/vibemux/vibemux.conf does not set it",
+                "по умолчанию · ~/.config/vibemux/vibemux.conf не задаёт"),
+            "" | "L1" | "default" => l.tr("default","по умолчанию"),
+            "runtime"=>l.tr("runtime","во время работы"),
+            other=>other,
+        };
+        let name=item.tmux_option.map_or_else(||item.key.to_string(),|k|format!("tmux: {k} {}",item.scope));
+        c.fill(Rect::new(0,h-3,w,1),BAR);
+        c.text(2,h-3,&format!("{name} · {source}"),DIM,BAR,false);
         c.fill(Rect::new(0, h - 2, w, 1), BAR);
-        c.text(2,h-2, explanation(self.selected,l),TXT,BAR,false);
+        c.text(2,h-2, item.explanation(l),TXT,BAR,false);
         c.footer(
             PANEL,
             &[

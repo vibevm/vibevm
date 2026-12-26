@@ -313,6 +313,36 @@ impl VibemuxSettings {
 }
 
 impl VibemuxSettings {
+    pub(crate) fn setting_origin(
+        &self,
+        key: &str,
+        user: &str,
+        path: Option<&Path>,
+    ) -> Option<String> {
+        for (layer, file) in [
+            (&self.raw.l3, "settings.local.toml"),
+            (&self.raw.l2, "settings.toml"),
+        ] {
+            if key
+                .split('.')
+                .skip(1)
+                .fold(layer.get("vibemux"), |v, k| v?.get(k))
+                .is_some()
+            {
+                let source =
+                    std::fs::read_to_string(Path::new(&self.repo).join(".vibe").join(file)).ok()?;
+                return Some(location(&source, key, file));
+            }
+        }
+        if !self.has_local(key.strip_prefix("vibemux.")?) {
+            return None;
+        }
+        let file = path
+            .and_then(Path::file_name)
+            .and_then(|n| n.to_str())
+            .unwrap_or("settings.toml");
+        Some(location(user, key, file))
+    }
     pub(crate) fn has_local(&self, key: &str) -> bool {
         if key == "launch.show" {
             return self
@@ -412,4 +442,22 @@ impl VibemuxSettings {
         self.effective = resolve(self.raw.clone(), &self.repo)?;
         Ok(true)
     }
+}
+
+fn location(source: &str, key: &str, file: &str) -> String {
+    let mut section = String::new();
+    for (i, line) in source.lines().enumerate() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            if let Some((name, _)) = line[1..].split_once(']') {
+                section = format!("{}.", name.trim());
+            }
+        } else if let Some((field, _)) = line.split_once('=') {
+            let full = format!("{section}{}", field.trim()).replace(['"', '\'', ' '], "");
+            if full == key {
+                return format!("{file}:{}", i + 1);
+            }
+        }
+    }
+    file.into()
 }

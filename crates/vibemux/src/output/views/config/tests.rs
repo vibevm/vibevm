@@ -166,3 +166,88 @@ fn sidebar_and_controls_follow_keyboard_and_pointer_focus() {
         assert_eq!(before, v.draft());
     }
 }
+
+#[test]
+fn registry_surfaces_and_narrow_origins() {
+    use crate::shell::nav::search::{self, Intent};
+    for lang in [UiLang::En, UiLang::Ru] {
+        let d = Display {
+            width: 120,
+            height: 36,
+            tier: vibe_tui_kit::UiTier::T3,
+            lang,
+        };
+        let mut v = Views::default();
+        v.load_path(d, None);
+        v.page = "settings";
+        let mut b = Buffer::empty(Rect::new(0, 0, 120, 36));
+        let page = v.settings.as_mut().unwrap();
+        let hits = page.ribbon(lang, b.area, &mut b);
+        let mut items = vec![];
+        search::options(&mut items, lang, page.draft);
+        for r in settings::SETTINGS {
+            assert_eq!(
+                hits.iter()
+                    .filter(|(t, _)| *t == RibbonTarget::Command(r.command))
+                    .count(),
+                usize::from(r.quick)
+            );
+            assert_eq!(
+                items
+                    .iter()
+                    .filter(|i| matches!(i.intent,Intent::Setting(s) if s==r.id))
+                    .count(),
+                1
+            );
+            page.selected = r.id;
+            page.page(lang, "", &[], b.area, &mut b);
+            let screen: String = b.content.iter().map(|c| c.symbol()).collect();
+            assert!(screen.contains(r.label(lang)), "{}", r.key);
+        }
+        page.selected = Leader;
+        for width in [72, 83, 84, 120] {
+            let mut b = Buffer::empty(Rect::new(0, 0, width, 22));
+            for origin in ["default", "runtime", "vibemux.conf:42"] {
+                page.page(lang, origin, &[], b.area, &mut b);
+                let line = |y| (0..width).map(|x| b[(x, y)].symbol()).collect::<String>();
+                assert_eq!(line(9).contains("│"), width >= 84);
+                assert!(line(19).contains("tmux: prefix"));
+                assert!(line(19).contains(match origin {
+                    "default" => lang.tr("default", "по умолчанию"),
+                    "runtime" => lang.tr("runtime", "во время работы"),
+                    _ => origin,
+                }));
+            }
+        }
+        v.config
+            .options
+            .load("-g\t/tmp/vibemux.conf:17\tprefix F12\n");
+        v.settings_page(d, None, &mut b);
+        assert!(
+            b.content
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<String>()
+                .contains("vibemux.conf:17")
+        );
+        let mut b = Buffer::empty(Rect::new(0, 0, 72, 22));
+        for k in [K::Tab, K::Up, K::Tab] {
+            v.settings_page(
+                Display {
+                    width: 72,
+                    height: 22,
+                    ..d
+                },
+                Some(KeyEvent::from(k)),
+                &mut b,
+            );
+        }
+        assert_eq!(v.settings.as_ref().unwrap().selected, Theme);
+        assert!(
+            (0..72)
+                .map(|x| b[(x, 0)].symbol())
+                .collect::<String>()
+                .contains(lang.tr("Appearance", "Внешний вид"))
+        );
+    }
+}

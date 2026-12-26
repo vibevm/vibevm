@@ -20,6 +20,17 @@ pub(crate) struct Editor {
 }
 impl Editor {
     // Older relays do not return an option table for the annotated request.
+    pub(in crate::output::views) fn origin(&self, key: &str, default: &str) -> Option<&str> {
+        if let Some((_, source)) = self.origins.get(key)
+            && source != "default"
+        {
+            return Some(source);
+        }
+        self.values
+            .get(key)
+            .filter(|v| v.as_str() != default)
+            .map(|_| "runtime")
+    }
     pub(super) fn seed(&mut self, opts: &vibe_mux::model::OptionStore) {
         for (k, _) in vibe_mux::model::options::list_all() {
             self.values
