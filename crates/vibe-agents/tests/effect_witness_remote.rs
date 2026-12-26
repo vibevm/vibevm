@@ -307,7 +307,7 @@ fn picker() {
         ("specific", Some("tablet")),
     ] {
         let v = prefs(&format!(
-            "[agents.emulators]\nemulator_enabled=true\nemulator_device_picker='{mode}'\nemulator_default_device='tablet'"
+            "[agents.mobile]\nemulator_enabled=true\nemulator_device_picker='{mode}'\nemulator_default_device='tablet'"
         ));
         assert_eq!(select(&v, "phone\ntablet", Some("phone")), Ok(expected));
     }

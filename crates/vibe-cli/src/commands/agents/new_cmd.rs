@@ -17,7 +17,6 @@ use vibe_agents::{
     launch_seam::{LocalProcessExecutor, PromptChannel},
 };
 use vibe_wt::git::{GitCommandOutput, WorktreeInfo, parse_worktree_porcelain_z};
-
 fn git(cwd: &Path, args: &[&str]) -> Result<GitCommandOutput> {
     let mut child = LocalProcessExecutor.spawn(LaunchSpec {
         program: "git".into(),
@@ -208,6 +207,7 @@ impl Repo {
     }
 }
 mod automation;
+mod theme;
 #[derive(Debug, clap::Args)]
 pub struct Options {
     #[command(flatten)]
@@ -472,6 +472,7 @@ pub(super) fn start(options: Options, json_mode: bool, root: Option<&Path>) -> R
     let target = checkout(&cwd, &r, a)?;
     let mut spec = launch.spec;
     if a.slug() == "claude" {
+        theme::apply(&cwd, &mut spec.args);
         runtime::claude_plugins(&mut spec.args, decision == Some(true) || installed)?;
     }
     let mut prompt = vec![];
@@ -515,7 +516,6 @@ fn is_root() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
     fn repository() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         for args in [

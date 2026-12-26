@@ -5,22 +5,16 @@ use crate::launch_seam::{EnvPolicy, LaunchSpec, PromptChannel, StdioMode};
 use serde_json::Value;
 use std::path::PathBuf;
 
-fn setting<'a>(prefs: &'a Value, key: &str) -> &'a Value {
-    prefs["emulators"]
-        .get(key)
-        .or_else(|| prefs["emulators"].get(key.trim_start_matches("emulator_")))
-        .unwrap_or(&prefs["mobile"][key])
-}
 /// Produce a shell-free inventory request, not a boot or attach request.
 pub fn inventory(
     prefs: &Value,
     fallback: impl IntoIterator<Item = PathBuf>,
     token: String,
 ) -> Result<LaunchSpec, Error> {
-    if setting(prefs, "emulator_enabled") != true {
+    if prefs["mobile"]["emulator_enabled"] != true {
         return Err(Error::Disabled);
     }
-    let configured = setting(prefs, "emulator_android_sdk_path")
+    let configured = prefs["mobile"]["emulator_android_sdk_path"]
         .as_str()
         .map(PathBuf::from);
     for root in configured.into_iter().chain(fallback) {
@@ -68,15 +62,15 @@ pub fn select<'a>(
     avds: &'a str,
     recent: Option<&str>,
 ) -> Result<Option<&'a str>, Error> {
-    if setting(prefs, "emulator_enabled") != true {
+    if prefs["mobile"]["emulator_enabled"] != true {
         return Err(Error::Disabled);
     }
-    let desired = match setting(prefs, "emulator_device_picker")
+    let desired = match prefs["mobile"]["emulator_device_picker"]
         .as_str()
         .unwrap_or("last-used")
     {
         "ask" => return Ok(None),
-        "specific" => setting(prefs, "emulator_default_device").as_str(),
+        "specific" => prefs["mobile"]["emulator_default_device"].as_str(),
         "last-used" => recent,
         _ => return Err(Error::Invalid),
     };
@@ -87,4 +81,15 @@ pub fn select<'a>(
             && v.bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
     }))
+}
+
+#[test]
+fn emulator_only_reads_mobile_register() {
+    let mut prefs = serde_json::json!({"emulators":{"enabled":true,"device_picker":"ask"}});
+    assert!(matches!(
+        select(&prefs, "phone", None),
+        Err(Error::Disabled)
+    ));
+    prefs["mobile"] = serde_json::json!({"emulator_enabled":true,"emulator_device_picker":"specific","emulator_default_device":"phone"});
+    assert_eq!(select(&prefs, "phone", None), Ok(Some("phone")));
 }

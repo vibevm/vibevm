@@ -136,8 +136,11 @@ impl Registry {
             if let Some(paused) = paused {
                 account.paused = paused.iter().any(|id| id == &account.id);
             }
-            if let Some(name) = settings["managed_display_names"][&account.id]
-                .as_str()
+            let names = &settings["managed_display_names"];
+            if let Some(name) = names
+                .get(format!("{}/{}", self.provider, account.id))
+                .or_else(|| names.get(&account.id))
+                .and_then(serde_json::Value::as_str)
                 .filter(|s| !s.trim().is_empty())
             {
                 account.label = name.into();
@@ -427,4 +430,15 @@ fn provider_order_and_pauses_are_scoped() {
     assert_eq!(r.accounts()[0].id, "b");
     assert!(!r.accounts()[0].paused);
     assert!(r.active().paused);
+    r.configure(
+        &serde_json::json!({"managed_display_names":{
+            "codex/a":"qualified", "a":"wrong", "claude/b":"other provider", "b":"legacy"
+        }}),
+        3,
+    );
+    assert_eq!(r.active().label, "qualified");
+    assert_eq!(
+        r.accounts().iter().find(|a| a.id == "b").unwrap().label,
+        "legacy"
+    );
 }

@@ -58,6 +58,9 @@ pub(crate) fn update(
     )?;
     Ok(root)
 }
+/// Session-local JSON array of explicit exceptions to built-in hides. Never
+/// mirror register settings here: agents.browser.hidden_apps wins on conflict.
+/// Absence means no exceptions, including after clearing the final exception.
 const EXCEPTIONS: &str = "browser.visible-apps.json";
 fn put_apps(dir: &Path, root: &mut Table, apps: &BTreeMap<String, bool>) -> io::Result<()> {
     let (hidden, visible): (Vec<_>, Vec<_>) = apps.keys().partition(|k| apps[*k]);
@@ -65,7 +68,12 @@ fn put_apps(dir: &Path, root: &mut Table, apps: &BTreeMap<String, bool>) -> io::
         "hidden_apps".into(),
         Toml::Array(hidden.into_iter().cloned().map(Toml::from).collect()),
     );
-    // Exceptions to built-in hides are private browser state, not host settings.
+    if visible.is_empty() {
+        return match fs::remove_file(dir.join(EXCEPTIONS)) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            result => result,
+        };
+    }
     store(dir, EXCEPTIONS, &serde_json::to_vec(&visible)?)
 }
 fn migrate(dir: &Path, root: &mut Table, legacy: Table) -> io::Result<()> {
@@ -206,5 +214,22 @@ fn explicit_visibility_stays_in_session_state() {
     new.hidden_apps.insert("hidden".into(), true);
     save(dir, &path, &old, &new).unwrap();
     assert!(load(&path).unwrap().get("vibe").is_none());
+    assert_eq!(settings(dir, &path).unwrap().hidden_apps, new.hidden_apps);
+}
+
+#[test]
+fn host_hide_overrides_session_exception_and_clears_stale_state() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let path = dir.join("settings.toml");
+    fs::write(&path, "agents.browser.hidden_apps=['private']").unwrap();
+    fs::write(dir.join(EXCEPTIONS), r#"["private","other"]"#).unwrap();
+    let old = settings(dir, &path).unwrap();
+    assert!(old.hidden_apps["private"]);
+    assert!(!old.hidden_apps["other"]);
+    let mut new = old.clone();
+    new.hidden_apps.remove("other");
+    save(dir, &path, &old, &new).unwrap();
+    assert!(!dir.join(EXCEPTIONS).exists());
     assert_eq!(settings(dir, &path).unwrap().hidden_apps, new.hidden_apps);
 }
