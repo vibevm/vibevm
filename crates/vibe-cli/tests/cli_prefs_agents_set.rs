@@ -88,7 +88,7 @@ fn portable_and_nested_keys_resolve_from_fresh_layers() {
         "agents.browser.default_search_engine",
         "kagi",
         json!("kagi"),
-        "L1",
+        "L3",
     );
     w.round_trip("agents.osc52_policy", "deny", json!("deny"), "L1");
     w.round_trip(
@@ -164,12 +164,7 @@ fn invalid_or_forbidden_edits_leave_layers_intact() {
         ("agents.does_not_exist", "true", "L1", "unknown"),
         ("agents.attention.notify.asking", "false", "L3", "external"),
         ("agents.bell", "false", "L2", "ForbiddenLayer"),
-        (
-            "agents.browser.default_search_engine",
-            "bing",
-            "L3",
-            "ForbiddenLayer",
-        ),
+        ("agents.osc52_policy", "deny", "L3", "ForbiddenLayer"),
         (
             "agents.orchestration.worker_cap",
             "8",
@@ -195,10 +190,7 @@ fn invalid_or_forbidden_edits_leave_layers_intact() {
 fn session_markers_restrict_human_only_edits() {
     let w = World::new();
     for name in MARKERS {
-        for (key, value) in [
-            ("agents.browser.default_search_engine", "bing"),
-            ("agents.presets", "[]"),
-        ] {
+        for (key, value) in [("agents.osc52_policy", "deny"), ("agents.presets", "[]")] {
             let out = w
                 .prefs(&["set", key, value])
                 .env(name, "1")

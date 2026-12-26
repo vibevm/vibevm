@@ -233,13 +233,11 @@ fn branch_recipes() {
         }
     });
 }
-fn host() -> Settings {
-    Settings::load(&WtEnv::from_process()).unwrap()
-}
 #[test]
 fn checkout_plans() {
     isolated("checkout_plans", || {
         let root = env::current_dir().unwrap();
+        let checkout = || Settings::for_checkout(&WtEnv::from_process(), &root).unwrap();
         for b in [false, true] {
             save(
                 "general.external_worktrees",
@@ -250,11 +248,11 @@ fn checkout_plans() {
                 },
             );
             // SET-GENERAL-EXTERNAL-WORKTREES
-            assert_eq!(host().visible(&root, false), b);
+            assert_eq!(checkout().visible(&root, false), b);
             save("repo.fork_sync_mode", if b { "safe-auto" } else { "off" });
             // SET-REPO-FORK-SYNC-MODE
             assert_eq!(
-                host().fork_sync(true, true),
+                checkout().fork_sync(true, true),
                 if b {
                     SyncAction::FastForwardOnly
                 } else {
@@ -266,7 +264,7 @@ fn checkout_plans() {
                 if b { "pre-trust" } else { "agent-asks" },
             );
             // SET-REPO-AGENT-WORKSPACE-TRUST
-            assert_eq!(host().launch(false, true, false, true).request_trust, b);
+            assert_eq!(checkout().launch(false, true, false, true).request_trust, b);
             save(
                 "repo.hook_agent_startup_policy",
                 if b {
@@ -276,7 +274,7 @@ fn checkout_plans() {
                 },
             );
             // SET-REPO-HOOK-AGENT-STARTUP-POLICY
-            assert_eq!(host().launch(true, true, false, true).ready, b);
+            assert_eq!(checkout().launch(true, true, false, true).ready, b);
             save(
                 "repo.windows_project_runtime",
                 if b {
@@ -287,7 +285,7 @@ fn checkout_plans() {
             );
             // SET-REPO-WINDOWS-PROJECT-RUNTIME
             assert_eq!(
-                host().windows_command(None, false, "git").unwrap()[0],
+                checkout().windows_command(None, false, "git").unwrap()[0],
                 if b { "wsl.exe" } else { "git" }
             );
         }
@@ -295,7 +293,7 @@ fn checkout_plans() {
             save("repo.worktree_shared_paths", &format!("[{dir:?}]"));
             // SET-REPO-WORKTREE-SHARED-PATHS
             assert_eq!(
-                host()
+                checkout()
                     .shared_paths(&root, &root.join("copy"), false)
                     .unwrap()[0]
                     .target,
