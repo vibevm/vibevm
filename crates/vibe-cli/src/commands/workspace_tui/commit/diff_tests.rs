@@ -243,3 +243,38 @@ fn diff_wrap_from_register_shows_clipped_suffix() {
         assert_eq!(text.contains("Strict"), enabled, "{text}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn changed_link_is_readable_without_patch_actions() {
+    use std::os::unix::fs::symlink;
+    let (_dir, state, _) = fixture();
+    let root = state.root.clone().unwrap();
+    let link = root.join("link");
+    symlink(FILE, &link).unwrap();
+    git(&root, &["add", "link"]);
+    git(&root, &["commit", "-qm", "link"]);
+    fs::remove_file(&link).unwrap();
+    symlink("missing", &link).unwrap();
+    let Reply::DiffAndHunks {
+        diff, raw_hunks, ..
+    } = diff_data::load(
+        &root,
+        None,
+        "link".into(),
+        None,
+        false,
+        Default::default(),
+        false,
+        false,
+    )
+    .unwrap()
+    else {
+        panic!()
+    };
+    let view = diff.view.borrow();
+    let doc = view.document().unwrap();
+    assert_eq!(doc.old[0].text, format!("symlink -> {FILE}"));
+    assert_eq!(doc.new[0].text, "symlink -> missing");
+    assert!(raw_hunks.is_empty());
+}

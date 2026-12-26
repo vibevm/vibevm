@@ -49,7 +49,7 @@ pub(super) fn load(
             } else {
                 git::RAW_HUNK_SOFT_BYTES
             };
-            if entry.is_some_and(|e| e.is_symlink || e.is_submodule) {
+            if entry.is_some_and(|e| e.is_submodule) {
                 dv::DiffLimitState::Binary
             } else {
                 match pairs::read(pair, &repo, root, head, old.as_deref(), &rel_path, limit) {
@@ -62,10 +62,13 @@ pub(super) fn load(
                     }
                     Err(e) => return Err(e),
                     Ok((a, b, h)) => {
-                        if let Some(k) = &key {
+                        let link = entry.is_some_and(|e| e.is_symlink)
+                            || root.join(&rel_path).is_symlink();
+                        if !link && let Some(k) = &key {
                             anchors::verify_diff(&rel_path, &k.edits, &b, &h)?;
                         }
-                        if pair != DiffPair::HeadDisk
+                        if !link
+                            && pair != DiffPair::HeadDisk
                             && entry.is_some_and(|e| e.staged && e.unstaged)
                         {
                             partial = pairs::overlaps(
@@ -85,7 +88,7 @@ pub(super) fn load(
                             }
                             _ => dv::DiffLimitState::Binary,
                         };
-                        if matches!(source, dv::DiffLimitState::Ready(_)) {
+                        if !link && matches!(source, dv::DiffLimitState::Ready(_)) {
                             bytes = (a, b);
                             if pair != DiffPair::HeadDisk
                                 || head.is_some()

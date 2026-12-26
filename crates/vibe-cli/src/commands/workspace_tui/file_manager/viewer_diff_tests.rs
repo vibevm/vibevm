@@ -241,3 +241,21 @@ fn saved_diff_word_wrap_changes_pair_output() {
         }
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn literal_links_include_dangling_targets_and_are_read_only() -> Result<()> {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir()?;
+    let file = |name| dir.path().join(name);
+    fs::write(file("live"), "not the target name")?;
+    symlink("live", file("left"))?;
+    symlink(r"missing\name", file("right"))?;
+    let viewer = PairViewer::open(&file("left"), &file("right"))?;
+    let view = viewer.view.borrow();
+    let doc = view.document().unwrap();
+    assert_eq!(doc.old[0].text, "symlink -> live");
+    assert_eq!(doc.new[0].text, r"symlink -> missing\name");
+    assert!(!viewer.writable);
+    Ok(())
+}

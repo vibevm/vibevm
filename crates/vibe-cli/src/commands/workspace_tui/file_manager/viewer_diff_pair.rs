@@ -63,6 +63,20 @@ impl DiffSideSpec {
                 is_protected_secret: false,
             }),
             Self::File(p) => {
+                if fs::symlink_metadata(p)?.is_symlink() {
+                    let mut bytes = link_text(p)?;
+                    let total_bytes = bytes.len() as u64;
+                    bytes.truncate(limit);
+                    return Ok(git::RevisionBlob {
+                        bytes,
+                        total_bytes,
+                        truncated: total_bytes > limit as u64,
+                        is_binary: false,
+                        is_protected_secret: vibe_wt::ops_trash::is_protected_secret_or_config_path(
+                            p,
+                        ),
+                    });
+                }
                 let (root, name) = parts(p)?;
                 git::read_worktree_file_bounded(root, name, limit)?
             }
@@ -114,7 +128,8 @@ fn load(pair: &[DiffSideSpec; 2], prefs: DiffPrefs, show: bool) -> Result<Loaded
     } else {
         DiffLimitState::Binary
     };
-    let writable = matches!(&pair[1],DiffSideSpec::File(p) if fs::symlink_metadata(p).is_ok_and(|m|m.is_file()&&!m.permissions().readonly()));
+    let writable = !matches!(&pair[0], DiffSideSpec::File(p) if p.is_symlink())
+        && matches!(&pair[1],DiffSideSpec::File(p) if fs::symlink_metadata(p).is_ok_and(|m|m.is_file()&&!m.permissions().readonly()));
     let view = DiffViewState::new(source, prefs, Some(pair[1].path()));
     Ok(Loaded {
         view,

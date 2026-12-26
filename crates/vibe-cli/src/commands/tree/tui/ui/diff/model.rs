@@ -293,3 +293,12 @@ impl DiffDocument {
         DiffLimitState::Ready(doc)
     }
 }
+
+/// Display only: never feed the annotated bytes to a patch writer.
+pub(crate) fn link_text(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+    let target = std::fs::read_link(path)?;
+    let target = target.to_string_lossy();
+    #[cfg(windows)]
+    let target = target.replace(char::from(92), "/");
+    Ok(format!("symlink -> {target}").into_bytes())
+}

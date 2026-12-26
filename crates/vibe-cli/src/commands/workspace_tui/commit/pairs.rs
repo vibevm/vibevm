@@ -53,6 +53,9 @@ fn blob(repo: &RepoContext, root: &Path, rev: &str, path: &str, limit: usize) ->
     if !out.success {
         return Err(bad("cannot read blob"));
     }
+    if fields[0] == "120000" {
+        return Ok([b"symlink -> ".as_slice(), &out.stdout].concat());
+    }
     Ok(out.stdout)
 }
 pub(super) fn read(
@@ -64,6 +67,16 @@ pub(super) fn read(
     path: &str,
     limit: usize,
 ) -> WtResult<(Vec<u8>, Vec<u8>, Vec<RawHunk>)> {
+    let disk_path = root.join(path);
+    if pair != DiffPair::HeadIndex && disk_path.is_symlink() {
+        let base = match (pair, head) {
+            (DiffPair::IndexDisk, _) => blob(repo, root, "", path, limit)?,
+            (_, Some(rev)) => blob(repo, root, rev, old.unwrap_or(path), limit)?,
+            (_, None) => Vec::new(),
+        };
+        let target = dv::link_text(&disk_path).map_err(|_| bad("cannot read symlink"))?;
+        return Ok((base, target, vec![]));
+    }
     if pair == DiffPair::HeadDisk {
         return git::inspect_raw_hunks_bounded(repo, root, head, old, path, limit);
     }
