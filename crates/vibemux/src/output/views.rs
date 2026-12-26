@@ -138,6 +138,10 @@ impl Views {
                     GridPicker | RibbonAction("grid-picker") => "grids",
                     RibbonAction("settings") => "settings",
                     RibbonAction("buffers") => "buffers",
+                    CommandPrompt => {
+                        self.query.clear();
+                        "command"
+                    }
                     DisplayPanes => "slots",
                     RibbonAction("launch") => {
                         self.launching = true;
@@ -188,7 +192,7 @@ impl Views {
                 && self
                     .settings
                     .as_ref()
-                    .is_some_and(|s| s.confirm_reset.is_some()))
+                    .is_some_and(|s| s.confirm_reset.is_some() || s.filter.is_some()))
         {
             self.close();
             return;
@@ -475,6 +479,7 @@ impl Views {
                     );
                 }
             }
+            "command" => self.command_prompt(d, code, b),
             "settings" | "quick" => {
                 self.settings_page(d, key, b);
                 if self.page == "options"

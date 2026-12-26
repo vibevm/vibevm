@@ -91,6 +91,29 @@ impl Config {
     }
 }
 impl Views {
+    pub(super) fn command_prompt(&mut self, d: Display, code: Option<K>, b: &mut Buffer) {
+        match code {
+            Some(K::Char(c)) if !c.is_control() => self.query.push(c),
+            Some(K::Backspace) => {
+                self.query.pop();
+            }
+            Some(K::Enter) if matches!(self.query.trim(), "settings" | ":settings") => {
+                self.close();
+                self.open(Some("settings"));
+                return;
+            }
+            _ => (),
+        }
+        if !b.area.is_empty() {
+            b.set_stringn(
+                0,
+                d.height - 1,
+                format!(":{}▏", self.query),
+                d.width as usize,
+                vibe_tui_kit::UiTokens::for_tier(d.tier).ribbon,
+            );
+        }
+    }
     pub fn open(&mut self, opening: Option<&str>) {
         if let Some(mode) = opening {
             self.page = match mode {
@@ -161,38 +184,36 @@ impl Views {
                 .collect();
         }
         self.settings = Some(settings::Settings::new(
-            settings::Preview {
-                ribbon: match p.ribbon_mode {
-                    Mode::AutoHide => RibbonMode::AutoHide,
-                    Mode::TabsOnly => RibbonMode::TabsOnly,
-                    Mode::Expanded => RibbonMode::Expanded,
-                },
-                dock: match p.dock_visibility {
-                    Dock::Always => DockMode::Always,
-                    Dock::AutoHide => DockMode::Hide,
-                    Dock::Off => DockMode::Off,
-                },
-                leader: match p.leader {
-                    Leader::CtrlB => LeaderKey::CtrlB,
-                    Leader::F12 => LeaderKey::F12,
-                },
-                reduce_motion: p.reduced_motion,
-                tier: d.tier,
-                mouse: values["mouse"].as_bool().unwrap_or(true),
-                slim: values["slim"].as_bool().unwrap_or(true),
-                broadcast: values["broadcast"].as_bool().unwrap_or(false),
-                theme: match values["theme"].as_str() {
-                    Some("dark") => settings::Appearance::Dark,
-                    Some("light") => settings::Appearance::Light,
-                    _ => settings::Appearance::System,
-                },
-            },
+            preview(p, d.tier),
             vibe_tui_kit::collision::Terminal {
                 macos: cfg!(target_os = "macos"),
                 konsole: detect_konsole(),
             },
         ));
         self.preferences = Some(prefs);
+    }
+    pub(super) fn sync_preview(&mut self, key: &str) {
+        let page = self.settings.as_mut().unwrap();
+        let next = preview(
+            self.preferences.as_ref().unwrap().effective(),
+            page.draft.tier,
+        );
+        let d = &mut page.draft;
+        match key {
+            "leader" => d.leader = next.leader,
+            "ribbon_mode" => d.ribbon = next.ribbon,
+            "dock_visibility" => d.dock = next.dock,
+            "reduced_motion" => d.reduce_motion = next.reduce_motion,
+            "theme" => d.theme = next.theme,
+            "slim" => d.slim = next.slim,
+            "broadcast" => d.broadcast = next.broadcast,
+            "mouse" => {
+                d.mouse = next.mouse;
+                self.config.pending_mouse = Some(d.mouse);
+            }
+            "grids" | "trusted_repos" => self.gallery = None,
+            _ => (),
+        }
     }
     pub fn draft(&self) -> settings::Preview {
         self.settings.as_ref().unwrap().draft
@@ -453,3 +474,39 @@ impl Views {
 
 #[cfg(test)]
 mod tests;
+
+fn preview(
+    p: &vibe_settings::vibemux::Preferences,
+    tier: vibe_tui_kit::UiTier,
+) -> settings::Preview {
+    let values = serde_json::to_value(p).unwrap_or_default();
+    settings::Preview {
+        ribbon: match p.ribbon_mode {
+            Mode::AutoHide => RibbonMode::AutoHide,
+            Mode::TabsOnly => RibbonMode::TabsOnly,
+            Mode::Expanded => RibbonMode::Expanded,
+        },
+        dock: match p.dock_visibility {
+            Dock::Always => DockMode::Always,
+            Dock::AutoHide => DockMode::Hide,
+            Dock::Off => DockMode::Off,
+        },
+        leader: match p.leader {
+            Leader::CtrlB => LeaderKey::CtrlB,
+            Leader::F12 => LeaderKey::F12,
+        },
+        reduce_motion: p.reduced_motion,
+        tier,
+        mouse: values["mouse"].as_bool().unwrap_or(true),
+        slim: values["slim"].as_bool().unwrap_or(true),
+        broadcast: values["broadcast"].as_bool().unwrap_or(false),
+        theme: match values["theme"].as_str() {
+            Some("dark") => settings::Appearance::Dark,
+            Some("light") => settings::Appearance::Light,
+            _ => settings::Appearance::System,
+        },
+    }
+}
+
+#[cfg(test)]
+mod filter_tests;

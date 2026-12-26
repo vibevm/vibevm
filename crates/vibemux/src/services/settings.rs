@@ -289,9 +289,7 @@ impl VibemuxSettings {
             .and_then(|v| v.get("show"))
             .and_then(|v| v.as_str());
         let mut next = self.raw.l1.clone();
-        if (previous.is_some() || self.has_local("launch.show"))
-            && previous != Some(self.launch_filter())
-        {
+        if self.has_local("launch.show") && previous != Some(self.launch_filter()) {
             save_setting(
                 path,
                 Layer::L1,
@@ -446,6 +444,9 @@ fn location(source: &str, key: &str, file: &str) -> String {
         let line = line.trim();
         if line.starts_with('[') {
             if let Some((name, _)) = line[1..].split_once(']') {
+                if name.trim() == key || name.trim().starts_with(&format!("{key}.")) {
+                    return format!("{file}:{}", i + 1);
+                }
                 section = format!("{}.", name.trim());
             }
         } else if let Some((field, _)) = line.split_once('=') {

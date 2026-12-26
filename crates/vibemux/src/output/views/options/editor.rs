@@ -1,13 +1,8 @@
 #![deny(unsafe_code)]
 use super::*;
-const LOCAL: [&str; 6] = [
-    "direct_keys",
-    "tmux_shim",
-    "launch.show",
-    "theme",
-    "restore.program",
-    "restore.allow_list",
-];
+#[path = "local.rs"]
+mod local;
+use local::LOCAL;
 #[derive(Default)]
 pub(crate) struct Editor {
     origins: BTreeMap<String, (String, String)>,
@@ -79,7 +74,9 @@ impl Views {
     ) -> Result<(), String> {
         use serde_json::json;
         let value = match key {
-            "direct_keys" | "tmux_shim" => json!(text.parse::<bool>().map_err(|_| "true / false")?),
+            "mouse" | "broadcast" | "slim" | "reduced_motion" | "direct_keys" | "tmux_shim" => {
+                json!(text.parse::<bool>().map_err(|_| "true / false")?)
+            }
             "theme" if matches!(text, "system" | "dark" | "light") => json!(text),
             "theme" => return Err("Invalid vibemux.theme: expected system, dark or light".into()),
             "launch.show" if matches!(text, "terminal" | "all") => json!(text),
@@ -87,7 +84,12 @@ impl Views {
                 json!(text)
             }
             "restore.program" => return Err("Invalid program: expected executable on PATH".into()),
-            "restore.allow_list" => {
+            "leader" | "ribbon_mode" | "dock_visibility" => json!(text),
+            "grids" => json!(
+                serde_json::from_str::<BTreeMap<String, vibe_settings::vibemux::Grid>>(text)
+                    .map_err(|e| e.to_string())?
+            ),
+            "trusted_repos" | "restore.allow_list" => {
                 json!(serde_json::from_str::<Vec<String>>(text).map_err(|e| e.to_string())?)
             }
             _ => return Err("terminal / all".into()),
@@ -95,21 +97,19 @@ impl Views {
         self.update_local(key, value)
     }
     fn update_local(&mut self, key: &str, value: serde_json::Value) -> Result<(), String> {
-        let prefs = self.preferences.as_mut().ok_or("missing settings")?;
+        let mut prefs = self.preferences.clone().ok_or("missing settings")?;
         prefs.set_local(&key.split('.').collect::<Vec<_>>(), value)?;
         let mut extra: Extra = serde_json::from_value(
             serde_json::to_value(prefs.effective()).map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())?;
         extra.launch_filter = prefs.launch_filter().into();
-        self.persist_preferences()?;
-        if key == "theme" {
-            self.settings.as_mut().unwrap().draft.theme = match extra.theme.as_str() {
-                "light" => settings::Appearance::Light,
-                "dark" => settings::Appearance::Dark,
-                _ => settings::Appearance::System,
-            };
+        let old = self.preferences.replace(prefs);
+        if let Err(err) = self.persist_preferences() {
+            self.preferences = old;
+            return Err(err);
         }
+        self.sync_preview(key);
         extra.kinds = std::mem::take(&mut self.config.extra.kinds);
         self.config.extra = extra;
         Ok(())
@@ -128,27 +128,16 @@ impl Views {
             ("status-format[3]", ""),
             ("status-format[4]", ""),
         ]);
-        entries.extend(
-            LOCAL
-                .into_iter()
-                .zip(["false", "true", "terminal", "system", "", "[]"]),
-        );
+        let current = self
+            .preferences
+            .as_ref()
+            .map(local::values)
+            .unwrap_or_default();
         let e = &mut self.config.options;
-        let extra = &self.config.extra;
-        for (k, v) in LOCAL.into_iter().zip([
-            extra.direct_keys.to_string(),
-            extra.tmux_shim.to_string(),
-            if extra.launch_filter == "all" {
-                "all"
-            } else {
-                "terminal"
-            }
-            .into(),
-            extra.theme.clone(),
-            extra.restore.program.clone().unwrap_or_default(),
-            serde_json::json!(extra.restore.allow_list).to_string(),
-        ]) {
-            e.values.insert(k.into(), v);
+        for (k, default) in LOCAL.iter() {
+            entries.push((k.as_str(), default.as_str()));
+            e.values
+                .insert(k.clone(), current.get(k).unwrap_or(default).clone());
         }
         let mut code = code;
         if e.edit.is_none() {
@@ -181,8 +170,8 @@ impl Views {
         }
         let query = e.filter.to_lowercase();
         entries.retain(|(k, _)| {
-            if LOCAL.contains(k) {
-                matches!(query.as_str(), "-s" | "server" | "сервер") || label(k).contains(&query)
+            if LOCAL.contains_key(*k) {
+                matches!(query.as_str(), "-s" | "server" | "сервер") || k.contains(&query)
             } else {
                 catalog::matches(k, &query, d.lang)
             }
@@ -201,8 +190,8 @@ impl Views {
                 }
                 (Some(K::Enter), Some(v)) => {
                     let value = v.clone();
-                    if LOCAL.contains(&key) {
-                        match self.save_extra(key, &value) {
+                    if LOCAL.contains_key(key) {
+                        match self.save_extra(relative(key), &value) {
                             Ok(()) => {
                                 self.config.options.edit = None;
                                 self.config.options.error.clear()
@@ -230,9 +219,9 @@ impl Views {
                 (Some(K::Enter), None) => {
                     e.edit = Some(e.values.get(key).cloned().unwrap_or_else(|| default.into()))
                 }
-                (Some(K::Delete), None) if LOCAL.contains(&key) => {
+                (Some(K::Delete), None) if LOCAL.contains_key(key) => {
                     self.config.options.error = self
-                        .update_local(key, serde_json::Value::Null)
+                        .update_local(relative(key), serde_json::Value::Null)
                         .err()
                         .unwrap_or_default();
                     return;
@@ -282,20 +271,12 @@ impl Views {
             } else {
                 value
             };
-            let (badge, origin) = if LOCAL.contains(k) {
-                let name = if *k == "launch.show" {
-                    "agents.launch.show".into()
-                } else {
-                    label(k)
-                };
+            let (badge, origin) = if LOCAL.contains_key(*k) {
+                let name = *k;
                 (
                     "-s",
                     self.preferences.as_ref().and_then(|prefs| {
-                        prefs.setting_origin(
-                            &name,
-                            &self.config.source,
-                            self.config.path.as_deref(),
-                        )
+                        prefs.setting_origin(name, &self.config.source, self.config.path.as_deref())
                     }),
                 )
             } else {
@@ -325,7 +306,7 @@ impl Views {
                 format!(
                     "{} {:28} {v:16} {origin} · {} {default:?}",
                     badge,
-                    label(k),
+                    k,
                     d.lang.tr("default:", "по умолчанию:")
                 ),
                 d.width as usize,
@@ -349,12 +330,8 @@ impl Views {
     }
 }
 
-fn label(key: &str) -> String {
-    if LOCAL.contains(&key) && key != "launch.show" {
-        format!("vibemux.{key}")
-    } else {
-        key.into()
-    }
+fn relative(key: &str) -> &str {
+    key.split_once('.').unwrap().1
 }
 fn source(conf: &str, key: &str, value: &str) -> Option<String> {
     let mut origin = None;
@@ -377,196 +354,5 @@ fn source(conf: &str, key: &str, value: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-mod live {
-    use super::*;
-    use std::sync::{Arc, Mutex};
-    use vibe_mux::server::{Client, ClientHost, ClientHostFactory, Effects, Server, Surfaces};
-
-    #[derive(Clone, Default)]
-    struct Capture(Arc<Mutex<Option<Arc<ModelSnapshot>>>>);
-    impl ClientHostFactory for Capture {
-        fn create(&mut self, _: ClientId) -> Box<dyn ClientHost> {
-            Box::new(self.clone())
-        }
-    }
-    impl ClientHost for Capture {
-        fn render(&mut self, model: Arc<ModelSnapshot>, _: Surfaces) -> Effects {
-            *self.0.lock().unwrap() = Some(model);
-            Default::default()
-        }
-    }
-    fn display() -> Display {
-        Display {
-            width: 120,
-            height: 64,
-            lang: UiLang::En,
-            tier: vibe_tui_kit::UiTier::T3,
-        }
-    }
-    fn script(key: &str, value: Option<&str>) -> String {
-        let d = display();
-        let mut v = Views::default();
-        v.load_path(d, None);
-        let mut b = Buffer::empty(Rect::new(0, 0, d.width, d.height));
-        let mut out = Pending::default();
-        let mut press = |code| v.option_page(d, Some(code), &mut b, &mut out);
-        for c in format!("/{key}").chars() {
-            press(K::Char(c));
-        }
-        if let Some(value) = value {
-            press(K::Enter);
-            for _ in 0..16 {
-                press(K::Backspace);
-            }
-            for c in value.chars() {
-                press(K::Char(c));
-            }
-            press(K::Enter);
-        } else {
-            press(K::Delete);
-        }
-        out.script.unwrap()
-    }
-    #[test]
-    fn server_filter_includes_local_rows() {
-        let d = display();
-        for query in ["-s", "server", "сервер"] {
-            let mut v = Views::default();
-            v.load_path(d, None);
-            let mut b = Buffer::empty(Rect::new(0, 0, d.width, d.height));
-            for c in format!("/{query}").chars() {
-                v.option_page(d, Some(K::Char(c)), &mut b, &mut Pending::default());
-            }
-            let text: String = b.content.iter().map(|c| c.symbol()).collect();
-            for key in LOCAL {
-                assert!(
-                    text.contains(&format!("-s {}", label(key))),
-                    "{query}: {key}"
-                );
-            }
-        }
-    }
-    #[test]
-    fn editor_updates_live_session_and_survives_restart_and_reset() {
-        let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("vibemux.conf");
-        let cases = [
-            ("mode-keys", "vi", "emacs", "-w"),
-            ("switch-mode-match-style", "bold", "reverse", "-w"),
-            ("pane-border-status", "bottom", "off", "-w"),
-            ("allow-passthrough", "all", "off", "-p"),
-        ];
-        for stage in 0..3 {
-            let capture = Capture::default();
-            let server = Server::start_with_config(
-                &tmp.path().join(format!("ipc{stage}")),
-                vec![],
-                Box::new(capture.clone()),
-                Some(path.clone()),
-            )
-            .unwrap();
-            let mut ctl = Client::connect(&server.endpoint).unwrap();
-            ctl.execute("new-session -s desk").unwrap();
-            let (mut client, _) = Client::attach(
-                &server.endpoint,
-                SessionId(0),
-                ClientCapabilities {
-                    size: TermSize::cells(120, 36),
-                    read_only: false,
-                    ignore_size: false,
-                    tier_t3: true,
-                    is_ui_client: true,
-                    label: String::new(),
-                },
-            )
-            .unwrap();
-            let check = |client: &mut Client, key: &str, expected: &str| {
-                client.input(b"\x02r").unwrap();
-                let model = capture.0.lock().unwrap().clone();
-                let session = model.as_ref().unwrap().sessions.values().next().unwrap();
-                assert_eq!(session.options.value(key), expected, "{stage}: {key}");
-                assert_eq!(
-                    client
-                        .execute(&format!("show-options -v {key}"))
-                        .unwrap()
-                        .trim(),
-                    expected
-                );
-            };
-            if stage == 0 {
-                client.execute(&script("buffer-limit", Some("77"))).unwrap();
-                assert!(
-                    ctl.execute("show-options -Hs")
-                        .unwrap()
-                        .contains("-s\tdefault\tbuffer-limit 77\n")
-                );
-                assert!(client.execute("show-options -g buffer-limit").is_err());
-                client.execute(&script("buffer-limit", None)).unwrap();
-                assert!(
-                    !ctl.execute("show-options -Hs")
-                        .unwrap()
-                        .contains("buffer-limit ")
-                );
-            }
-            for (key, value, default, scope) in cases {
-                if stage == 0 {
-                    client.execute(&script(key, Some(value))).unwrap();
-                }
-                let reset = if key == "pane-border-status" {
-                    "top"
-                } else {
-                    default
-                };
-                check(&mut client, key, if stage == 2 { reset } else { value });
-                if stage == 1 {
-                    client
-                        .execute(&format!(
-                            "set-option -g {key} {value}; set-option {scope} {key} {value}"
-                        ))
-                        .unwrap();
-                    client.execute(&script(key, None)).unwrap();
-                    check(&mut client, key, reset);
-                    assert_eq!(
-                        client
-                            .execute(&format!("show-options -gv {key}"))
-                            .unwrap()
-                            .trim(),
-                        default
-                    );
-                }
-            }
-        }
-    }
-}
-
-#[test]
-fn localized_live_filter_and_scoped_reset() {
-    for (lang, query, key, flag) in [
-        (UiLang::Ru, "СКВОЗНАЯ", "allow-passthrough", "-p"),
-        (UiLang::En, "buffer-limit", "buffer-limit", "-s"),
-        (UiLang::En, "pane-base-index", "pane-base-index", "-w"),
-        (UiLang::Ru, "клавиша входа", "prefix", "-g"),
-    ] {
-        let mut v = Views::default();
-        let d = Display {
-            lang,
-            width: 120,
-            height: 22,
-            tier: vibe_tui_kit::UiTier::T3,
-        };
-        v.load_path(d, None);
-        let mut b = Buffer::empty(Rect::new(0, 0, d.width, d.height));
-        let mut out = Pending::default();
-        for c in format!("/{query}").chars() {
-            v.option_page(d, Some(K::Char(c)), &mut b, &mut out);
-        }
-        let row = (0..d.width).map(|x| b[(x, 1)].symbol()).collect::<String>();
-        assert!(row.starts_with(&format!("{flag} {key}")), "{row}");
-        v.option_page(d, Some(K::Delete), &mut b, &mut out);
-        let mut expected = format!("set-option {flag}u {key}");
-        if matches!(flag, "-p" | "-w") {
-            expected.push_str(&format!("; set-option -g{}u {key}", &flag[1..]));
-        }
-        assert_eq!(out.script, Some(expected));
-    }
-}
+#[path = "live.rs"]
+mod tests;

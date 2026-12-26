@@ -27,10 +27,14 @@ fn row_step(h: u16) -> u16 {
 
 impl Settings {
     pub(crate) fn open_appearance(&mut self) {
+        self.filter = None;
         self.choose(0);
         self.sidebar = false;
     }
     fn category(&self) -> usize {
+        if self.filter.is_some() {
+            return self.selected.descriptor().category;
+        }
         self.category
             .unwrap_or_else(|| self.selected.descriptor().category)
     }
@@ -39,10 +43,65 @@ impl Settings {
         self.selected = rows(index)[0];
     }
     pub(crate) fn leave_sidebar(&mut self) {
+        self.filter = None;
         self.category = None;
         self.sidebar = false;
     }
+    fn visible(&self) -> Vec<Setting> {
+        let Some(q) = &self.filter else {
+            return rows(self.category());
+        };
+        let q = q.to_lowercase();
+        SETTINGS
+            .iter()
+            .filter(|d| {
+                d.key.contains(&q)
+                    || d.tmux_option.is_some_and(|k| k.contains(&q))
+                    || [UiLang::En, UiLang::Ru].into_iter().any(|l| {
+                        [d.label(l), d.explanation(l)]
+                            .iter()
+                            .any(|s| s.to_lowercase().contains(&q))
+                    })
+            })
+            .map(|d| d.id)
+            .collect()
+    }
+    fn filter_key(&mut self, key: K) -> bool {
+        let q = self.filter.get_or_insert_with(String::new);
+        self.sidebar = false;
+        match key {
+            K::Esc | K::Tab | K::BackTab => {
+                self.filter = None;
+                self.category = Some(self.selected.descriptor().category);
+                self.sidebar = key != K::Esc;
+                return true;
+            }
+            K::Char(c) if !c.is_control() => q.push(c),
+            K::Backspace => {
+                q.pop();
+            }
+            K::Up | K::Down => {
+                let rows = self.visible();
+                if let Some(i) = rows.iter().position(|v| *v == self.selected) {
+                    self.selected = rows[step(i, rows.len(), key)];
+                }
+                return true;
+            }
+            K::Enter | K::Delete => return self.visible().is_empty(),
+            _ => return true,
+        }
+        if let Some(first) = self.visible().first() {
+            self.selected = *first;
+        }
+        true
+    }
     pub(crate) fn navigate(&mut self, key: K) -> bool {
+        if self.filter.is_some() {
+            return self.filter_key(key);
+        }
+        if key == K::Char('/') {
+            return self.filter_key(K::Backspace);
+        }
         match key {
             K::Left | K::Tab | K::BackTab => {
                 self.category = Some(self.category());
@@ -64,20 +123,30 @@ impl Settings {
         }
         true
     }
+    fn scroll(&self, h: u16, rows: &[Setting]) -> usize {
+        let count = (h.saturating_sub(12) / row_step(h)).max(1) as usize;
+        rows.iter()
+            .position(|k| *k == self.selected)
+            .unwrap_or_default()
+            / count
+            * count
+    }
     pub(crate) fn click(&mut self, x: u16, y: u16, w: u16, h: u16) {
         if self.confirm_reset.is_some() || w < 10 || y >= h.saturating_sub(3) {
             return;
         }
         if w >= 84 && (1..29).contains(&x) {
             if let Some(i) = hit(y, 3, category_step(h), CATEGORY_COUNT) {
+                self.filter = None;
                 self.choose(i);
                 self.sidebar = true;
             }
         } else if x >= content_x(w) && x < w - 2 {
-            let rows = rows(self.category());
-            if let Some(i) = hit(y, 9, row_step(h), rows.len()) {
+            let rows = self.visible();
+            let start = self.scroll(h, &rows);
+            if let Some(i) = hit(y, 9, row_step(h), rows.len() - start) {
                 self.category = Some(self.category());
-                self.selected = rows[i];
+                self.selected = rows[start + i];
                 self.sidebar = false;
             }
         }
@@ -120,7 +189,7 @@ impl Settings {
         }
         if w >= 38 {
             c.panel(Rect::new(w - 36, 2, 34, 3), FAINT, CARD, false);
-            c.text(w - 34, 3, l.tr("⌕ Filter settings", "⌕ Фильтр настроек"), DIM, CARD, false);
+            if let Some(q)=&self.filter {c.text(w-34,3,&format!("⌕ {q}▏"),ACC,CARD,true);} else {c.text(w - 34, 3, l.tr("⌕ Filter settings", "⌕ Фильтр настроек"), DIM, CARD, false);}
         }
         let x = content_x(w);
         if x == 32 {
@@ -150,7 +219,7 @@ impl Settings {
             c.text(x + 1, y, &format!("{} {label}", if sel { ">" } else { " " }), if sel { TXT } else { DIM }, bg, sel);
             c.text((w - 3).saturating_sub(value.chars().count() as u16).max(x + 1), y, value, if sel { ACC } else { TXT }, bg, sel);
         };
-        if category == 1 {
+        if self.filter.is_none() && category == 1 {
             let backup = if self.draft.leader() == "F12" {
                 "Ctrl+B"
             } else {
@@ -167,7 +236,9 @@ impl Settings {
             c.text(x + 1, 7, l.tr("The key that starts all vibemux commands.", "Клавиша, после которой работают все команды vibemux."), DIM, PANEL, false);
             self.inspector(&mut c, x, l, extra);
         } else {
-            for (i,key) in rows(category).into_iter().enumerate() {
+            let rows=self.visible();
+            let start=self.scroll(h,&rows);
+            for (i,key) in rows.iter().copied().skip(start).enumerate() {
                 let value=match key {
                     Restore=>self.program.as_str(),
                     Grids=>l.tr("Grid Editor","Редактор сеток"),
@@ -175,6 +246,9 @@ impl Settings {
                 };
                 row(i as u16,key.descriptor().label(l),value,key==self.selected);
             }
+        }
+        if self.filter.is_some() && self.visible().is_empty(){
+            c.text(x+1,9,l.tr("No matches","Нет совпадений"),DIM,PANEL,false);return;
         }
         let item=self.selected.descriptor();
         let source=match origin {
