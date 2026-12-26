@@ -550,6 +550,7 @@ fn smart_order_waits_for_live_signal_and_holds_during_dialog() {
     let key = w.selected.clone();
     let last = w.model.nodes[2].key.path.clone();
     let s = &mut w.sidebar;
+    s.sort = Sort::Smart;
     s.marks.insert(
         last,
         Agent {
