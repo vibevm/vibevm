@@ -164,12 +164,23 @@ for key, spec in contracts.items():
         expected = "Host" if spec["scope"] == "host" else "Personal" if spec["person_only"] else "Shared"
         check(key, "access", expected, row["access"])
     platforms = {"linux": "Linux", "windows": "Windows", "macos": "Mac"}
+    target = "windows" if spec["platform"] == "wsl" else spec["platform"]
+    platform_rule = {
+        "SET-SSH-CONNECTION-REUSE": "Reuse",
+        "SET-INPUT-MIDDLE-CLICK-PASTE": "LinuxPaste",
+        "SET-TERMINAL-RIGHT-CLICK-TO-PASTE": "WindowsPaste",
+    }.get(key)
+    if platform_rule:
+        compare(key, {"rule": platform_rule})
     for name, platform in platforms.items():
-        if spec["platform"] in platforms:
-            visible = spec["class"] in ("mvp", "vibevm-wide") and name == spec["platform"]
+        if target in platforms:
+            visible = spec["class"] in ("mvp", "vibevm-wide") and name == target
             check(key, "visible_" + platform, visible, row.get("visible_" + platform))
-        if row["rule"] in ("LinuxPaste", "WindowsPaste"):
-            check(key, "default_" + platform, (name == "windows") == (row["rule"] == "WindowsPaste"), row.get("default_" + platform))
+        if platform_rule:
+            expected = (name == "windows") == (platform_rule == "WindowsPaste")
+            check(key, "default_" + platform, expected, row.get("default_" + platform))
+            if platform_rule == "Reuse":
+                check(key, "visible_" + platform, name != "windows", row.get("visible_" + platform))
     if key == "SET-AGENTS-KEEP-COMPUTER-AWAKE":
         compare(key, dict(label_en="Prevent sleep", label_ru="Не давать компьютеру уснуть"))
     if key == "SET-AGENTS-KEEP-SCREEN-ON":
@@ -179,7 +190,14 @@ for key, spec in contracts.items():
         check(key, 'writable shortcut', writable, row['access'] != 'External')
         check(key, 'binding', 'Chord', row['rule'])
         continue
-    if row['access'] == 'External':
+    if row["access"] == "External":
+        if key == "SET-GENERAL-WORKSPACE-DIR":
+            compare(key, {"rule": "Text", "type": "string"})
+        elif spec["class"] in ("mvp", "vibevm-wide"):
+            # Even structured credentials use the opaque Secret string control.
+            compare(key, {"rule": "Secret", "type": "string"})
+        else:
+            compare(key, {"rule": "Unavailable"})
         continue
     kind, default = spec['type'], spec['default']
     if row['rule'] in ('Tabs', 'Records', 'Launchers'):

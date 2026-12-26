@@ -88,6 +88,12 @@ pub enum Ownership {
 }
 impl Descriptor {
     pub fn ownership(&self) -> Ownership {
+        if self.access != External && self.key.starts_with("vibe.") {
+            return Ownership::Layered {
+                editor: "persist::write_layer",
+                reader: "resolver::ResolvedPrefs::get",
+            };
+        }
         if self.access != External {
             return Ownership::Layered {
                 editor: "agents::save_setting",

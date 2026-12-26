@@ -26,8 +26,16 @@ fn inventory_and_schema() {
         );
         match row.ownership() {
             Ownership::Layered { editor, reader } => {
-                assert_eq!(editor, "agents::save_setting");
-                assert_eq!(reader, "agents::AgentSettings::resolve_checked");
+                let expected = if row.key.starts_with("agents.") {
+                    (
+                        "agents::save_setting",
+                        "agents::AgentSettings::resolve_checked",
+                    )
+                } else {
+                    assert_eq!(row.key, "vibe.ui.language");
+                    ("persist::write_layer", "resolver::ResolvedPrefs::get")
+                };
+                assert_eq!((editor, reader), expected, "{}", row.id);
                 let meta = schema.get(&row.key).unwrap();
                 assert_eq!(
                     meta.default,
@@ -153,6 +161,24 @@ fn platform_defaults() {
         let s = AgentSettings::resolve_for(&LayeredRaw::new(), p)
             .unwrap()
             .preferences;
+        let windows = p == Platform::Windows;
+        for (key, expected) in [
+            ("agents.middleClickPaste", !windows),
+            ("agents.rightClickPaste", windows),
+            ("agents.hosts.ssh_connection_reuse", !windows),
+        ] {
+            assert_eq!(
+                descriptor(key).unwrap().default_for(p),
+                Some(expected.into()),
+                "{key} on {p:?}"
+            );
+        }
+        assert_eq!(
+            descriptor("agents.wsl.host_connect_on_launch")
+                .unwrap()
+                .visible(p),
+            windows
+        );
         assert_eq!(s.middle_click_paste, p != Platform::Windows);
         assert_eq!(s.right_click_paste, p == Platform::Windows);
         assert_eq!(
