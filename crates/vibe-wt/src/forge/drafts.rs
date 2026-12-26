@@ -1,7 +1,6 @@
 #![deny(unsafe_code)]
 use std::collections::BTreeMap;
-#[derive(Default, serde::Deserialize)]
-#[serde(default)]
+#[derive(Default)]
 pub struct Drafts {
     pub target: String,
     pub model: String,
@@ -177,4 +176,76 @@ pub fn clean(raw: &str, review: bool) -> (String, String) {
             .take(8192)
             .collect(),
     )
+}
+
+// Resolve the target before applying its pinned model and effort. A target-only
+// replacement must never inherit model settings from a different provider.
+impl<'de> serde::Deserialize<'de> for Drafts {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Default, serde::Deserialize)]
+        #[serde(default)]
+        struct Settings {
+            target: String,
+            model: String,
+            effort: String,
+            prompts: BTreeMap<String, String>,
+        }
+        let saved = Settings::deserialize(d)?;
+        let mut recipe = Self::default();
+        recipe.change_target(&saved.target);
+        recipe.model = saved.model;
+        recipe.effort = saved.effort;
+        recipe.prompts = saved.prompts;
+        Ok(recipe)
+    }
+}
+
+pub(super) fn preview_patch(
+    repo: &crate::RepoContext,
+    root: &std::path::Path,
+    base: &str,
+    review: bool,
+) -> String {
+    let range = format!("refs/heads/{base}...HEAD");
+    let source = if review { range.as_str() } else { "--cached" };
+    let diff = |extra: &[&str]| {
+        let mut args = vec![
+            "--literal-pathspecs",
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            "--no-color",
+            source,
+        ];
+        args.extend_from_slice(extra);
+        repo.git(root, &args)
+            .ok()
+            .filter(|o| o.success)
+            .map(|o| o.stdout)
+    };
+    let Some(names) = diff(&["--name-only", "-z", "--"]) else {
+        return String::new();
+    };
+    let mut out = String::new();
+    let limit = if review { 4000 } else { 6000 };
+    for name in names.split(|b| *b == 0).take(16) {
+        let Ok(path) = std::str::from_utf8(name) else {
+            continue;
+        };
+        if path.is_empty()
+            || path.chars().any(char::is_control)
+            || patch(&[(path, "")], review).is_empty()
+        {
+            continue;
+        }
+        if let Some(bytes) = diff(&["--", path]) {
+            out.push_str(&patch(&[(path, &String::from_utf8_lossy(&bytes))], review));
+            if out.len() >= limit {
+                out.truncate(out.floor_char_boundary(limit));
+                break;
+            }
+        }
+    }
+    out
 }

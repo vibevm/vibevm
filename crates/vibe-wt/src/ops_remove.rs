@@ -22,6 +22,7 @@ pub(crate) mod gates;
 mod prune;
 mod prune_branches;
 pub mod prune_policy;
+pub(crate) mod task;
 pub use prune_branches::*;
 pub(crate) mod prune_lifecycle;
 
@@ -244,6 +245,9 @@ pub fn run_remove_with_controls(
     confirm_kill: bool,
     on_removed: Option<&OnRemoved>,
 ) -> WtResult<RemoveReport> {
+    if let Some(report) = task::remove(cwd, env, opts, controls, on_removed)? {
+        return Ok(report);
+    }
     let (repo, cfg, approved, target_wt) = crate::git::audit::without_preview_writes(|| {
         let mut repo = RepoContext::discover(cwd)?;
         repo.lock_scope =

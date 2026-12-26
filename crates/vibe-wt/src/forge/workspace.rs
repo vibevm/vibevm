@@ -98,6 +98,7 @@ fn workspace_identity(
 /// Local-only proposal. Neither a background refresh nor this preview writes refs or submits reviews.
 pub struct Proposal {
     pub form: super::preferences::Composer,
+    pub commit_recipe: Result<Option<super::drafts::Prepared>, super::drafts::Error>,
     pub recipe: Result<Option<super::drafts::Prepared>, super::drafts::Error>,
     pub on_success: super::preferences::Destination,
     pub base: String,
@@ -128,7 +129,7 @@ impl Proposal {
         let recipe = label(matches!(self.recipe, Ok(Some(_))));
         let open = label(self.on_success == super::preferences::Destination::Review);
         let update = label(self.update.is_some());
-        if ru {
+        let mut summary = if ru {
             format!(
                 "Просмотр · черновик: {draft} · шаблон: {template} · ИИ: {recipe} · открыть: {open}\nОбновить {}: {update} · синхронизация: {sync}",
                 self.base
@@ -138,7 +139,24 @@ impl Proposal {
                 "Preview · draft: {draft} · template: {template} · AI: {recipe} · open after create: {open}\nUpdate {}: {update} · fork sync: {sync}",
                 self.base
             )
+        };
+        for (kind, draft, review) in [
+            ("PR", &self.recipe, true),
+            (
+                if ru { "Коммит" } else { "Commit" },
+                &self.commit_recipe,
+                false,
+            ),
+        ] {
+            if let Ok(Some(draft)) = draft {
+                // Show a local prompt excerpt, never insert it into the editable form.
+                let (title, _) = super::drafts::clean(&draft.prompt, review);
+                let line = format!("{kind} [{}]: {title}", draft.model);
+                summary.push_str("\n");
+                summary.extend(line.chars().filter(|c| !c.is_control()).take(120));
+            }
         }
+        summary
     }
 }
 pub fn proposal(
@@ -200,10 +218,12 @@ pub fn proposal(
         ".github/pull_request_template.md"
     };
     prefs.open(&mut form, true, Some((&repo.repo_root, template)), || None);
-    let recipe = prefs.pr_recipe(&branch, &base);
+    let recipe = prefs.preview_recipe(&repo, root, &branch, &base, true);
+    let commit_recipe = prefs.preview_recipe(&repo, root, &branch, &base, false);
     Ok(Proposal {
         form,
         recipe,
+        commit_recipe,
         on_success: prefs.after_submit(true),
         base,
         update,

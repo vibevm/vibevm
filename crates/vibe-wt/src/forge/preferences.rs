@@ -328,13 +328,39 @@ impl GitPreferences {
     }
     // Offline preview has no fresh runnable-model catalog. Only a pinned model
     // can be previewed; never invoke a provider or use prompt text as PR copy.
-    pub(super) fn pr_recipe(&self, branch: &str, base: &str) -> Result<Option<Prepared>, Error> {
+    pub(super) fn preview_recipe(
+        &self,
+        repo: &crate::RepoContext,
+        root: &Path,
+        branch: &str,
+        base: &str,
+        review: bool,
+    ) -> Result<Option<Prepared>, Error> {
+        if !self.ai_actions_enabled {
+            return Ok(None);
+        }
+        let kind = if review { "pr" } else { "commit" };
+        let prompt = self
+            .ai_action_recipes
+            .prompts
+            .get(kind)
+            .ok_or(Error::EmptyPrompt)?;
+        let diff = if prompt.contains("patch") || prompt.contains("diff") {
+            super::drafts::preview_patch(repo, root, base, review)
+        } else {
+            String::new()
+        };
         self.prepare(
-            "pr",
+            kind,
             &[&self.ai_action_recipes.target],
             &[],
             u64::MAX,
-            &[("branch", branch), ("base", base)],
+            &[
+                ("branch", branch),
+                ("base", base),
+                ("patch", &diff),
+                ("diff", &diff),
+            ],
         )
     }
     pub fn open(

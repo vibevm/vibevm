@@ -361,8 +361,11 @@ impl Strip {
     }
     pub(super) fn paint(&self, area: Rect, buf: &mut Buffer, theme: &Theme, l: UiLang) -> Rect {
         if let Some(text) = &self.proposal {
-            let [body, dock] =
-                Layout::vertical([Constraint::Min(0), Constraint::Length(4)]).areas(area);
+            let [body, dock] = Layout::vertical([
+                Constraint::Min(0),
+                Constraint::Length(2 + text.lines().count() as u16),
+            ])
+            .areas(area);
             let inner = Panel::paint(dock, "PR · Esc", true, theme, buf);
             Paragraph::new(text.as_str()).render(inner, buf);
             return body;

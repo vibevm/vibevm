@@ -12,6 +12,13 @@ impl Checkout {
                 self.path.display()
             )));
         }
+        use crate::ops_remove::gates;
+        if gates::is_locked_on_disk(&admin.wt_admin_dir)
+            || gates::git_operation_in_progress(&admin.wt_admin_dir).is_some()
+            || gates::find_nested_worktree(&self.path, &repo.list_worktrees()?).is_some()
+        {
+            return Err(invalid(format!("busy companion {}", self.path.display())));
+        }
         let modules = admin.wt_admin_dir.join("modules");
         if modules.try_exists().map_err(|e| WtError::io(&modules, e))?
             || git(&self.path, None, &["ls-files", "--stage", "-z"])?
@@ -93,6 +100,9 @@ impl TaskFolder {
 pub fn link_loose(anchor: &Path, root: &Path) -> WtResult<Vec<String>> {
     storage::guard(anchor)?;
     storage::guard(root)?;
+    if root.starts_with(anchor) || anchor.starts_with(root) {
+        return Err(invalid("overlapping loose folder roots"));
+    }
     let mut warnings = vec![];
     let mut pending = vec![PathBuf::new()];
     let mut created = vec![];

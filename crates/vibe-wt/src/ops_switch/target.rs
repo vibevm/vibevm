@@ -266,7 +266,21 @@ pub(super) fn project(
         .vibe_settings
         .as_deref()
         .ok_or_else(|| crate::recipe::invalid("missing settings root"))?;
-    let task = crate::recipe::task::materialize_project(&dest, branch, env, state)?;
+    let members = crate::repo_settings::project_members(env, state)?;
+    let task = crate::recipe::task::materialize(&dest, branch, &members)?;
+    crate::ops_remove::task::record(&dest, state, &task)?;
+    // Only explicitly registered folders can contribute loose files. Never infer
+    // an anchor from a common parent (it could be the entire home directory).
+    for member in members.iter().filter(|m| m.folder) {
+        match crate::recipe::task::link_loose(&member.source, &dest) {
+            Ok(warnings) => {
+                for warning in warnings {
+                    eprintln!("{warning}");
+                }
+            }
+            Err(e) => eprintln!("Loose files skipped: {e}"),
+        }
+    }
     let cd_path = (!opts.no_cd).then(|| dest.clone());
     if let (Some(file), Some(path)) = (&env.directive_cd_file, &cd_path) {
         write_cd_directive(file, path)?;

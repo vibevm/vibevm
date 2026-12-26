@@ -346,3 +346,27 @@ pub(super) fn approval_store(
     }
     Ok(store)
 }
+
+/// Apply local vetoes before allocating a slot or starting any approved hooks.
+/// Recipe selection is independent of host consent and does not grant it.
+pub(crate) fn check_checkout(
+    root: &Path,
+    env: &crate::WtEnv,
+    hooks: &crate::hooks::ApprovedHookPlan,
+) -> WtResult<()> {
+    use crate::hooks::HookPhase;
+    let mut prefs = Preferences::load(root)?;
+    if let Some(workspace) = import::with_preferences(root, env, &mut prefs)? {
+        prefs.check(true, &workspace.lifecycle.setup)?;
+        prefs.check(false, &workspace.lifecycle.init)?;
+    }
+    for phase in [HookPhase::PreInit, HookPhase::PostInit] {
+        let scripts = hooks
+            .commands_for(phase)
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        prefs.check(phase == HookPhase::PreInit, &scripts)?;
+    }
+    Ok(())
+}

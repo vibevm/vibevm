@@ -362,6 +362,7 @@ fn init_worktree_with_plan_and_force(
         });
     }
 
+    crate::recipe::preferences::check_checkout(&canon_wt, env, approved)?;
     let plan = if run_post_init && !cfg.resources.is_empty() {
         Some(crate::hooks::resources::collect_approved_resources(
             repo,
