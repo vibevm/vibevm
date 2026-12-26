@@ -40,7 +40,9 @@ impl ScriptPlan {
             .ok_or_else(|| invalid("non-UTF8 common directory"))?
             .to_owned();
         let pair = RecipePair::load(root)?;
-        let w = import::effective(root, env)?.ok_or_else(|| invalid("no workspace recipe"))?;
+        let mut prefs = preferences::Preferences::load(root)?;
+        let w = import::with_preferences(root, env, &mut prefs)?
+            .ok_or_else(|| invalid("no workspace recipe"))?;
         let snapshot =
             digest(&serde_json::to_vec(&(pair.snapshot, &w)).expect("serializable workspace"));
         let scripts: &[String] = match &selection {
@@ -56,6 +58,7 @@ impl ScriptPlan {
                     .script,
             ),
         };
+        prefs.check(matches!(selection, Selection::Setup), scripts)?;
         let store = env
             .approvals_path()
             .map(|p| ApprovalsStore::load(&p))

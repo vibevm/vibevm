@@ -339,6 +339,25 @@ impl Catalog {
         }
         let palette = ["#8b5cf6", "#0891b2", "#ea580c", "#059669"];
         p.color = palette[self.rows.len() % palette.len()].into();
+        let project = &mut p;
+        if matches!(project.kind, Kind::Git)
+            && project.host == "local"
+            && let Ok(prefs) = preferences::Preferences::load(&project.root)
+        {
+            if let Some(hidden) = prefs.hide_from_sidebar {
+                project.hidden = hidden;
+            }
+            if let Some(name) = prefs
+                .display_name_and_shortcode
+                .get("name")
+                .filter(|s| !s.trim().is_empty() && !s.chars().any(char::is_control))
+            {
+                project.name = name.clone();
+            }
+            if let Some(hex) = prefs.icon_and_color.get("color") {
+                project.color = color(hex);
+            }
+        }
         self.rows.push(p);
         true
     }

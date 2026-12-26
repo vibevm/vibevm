@@ -61,7 +61,9 @@ fn preflight(m: &Member) -> WtResult<Option<String>> {
     if repo.worktree_root.as_deref() != Some(&m.source) {
         return Err(invalid("expected Git root"));
     }
-    let base = m.base.as_deref().unwrap_or("HEAD");
+    let prefs = preferences::Preferences::load(&m.source)?;
+    let configured = m.base.as_deref().or_else(|| prefs.base());
+    let base = configured.unwrap_or("HEAD");
     let resolve = |b: &str| {
         repo.git_checked(
             &m.source,
@@ -75,7 +77,7 @@ fn preflight(m: &Member) -> WtResult<Option<String>> {
     };
     let oid = match resolve(base) {
         Ok(s) => s,
-        Err(_) if m.base.is_none() => {
+        Err(_) if configured.is_none() => {
             let any = repo.git_checked(
                 &m.source,
                 &["rev-list", "-1", "--branches", "--remotes", "--tags"],

@@ -105,6 +105,13 @@ fn local(env: &WtEnv, repo: &RepoContext) -> WtResult<PathBuf> {
         .join("workspace.toml"))
 }
 pub fn effective(root: &Path, env: &WtEnv) -> WtResult<Option<Workspace>> {
+    with_preferences(root, env, &mut preferences::Preferences::load(root)?)
+}
+pub(super) fn with_preferences(
+    root: &Path,
+    env: &WtEnv,
+    prefs: &mut preferences::Preferences,
+) -> WtResult<Option<Workspace>> {
     let repo = RepoContext::discover(root)?;
     let mut w = RecipePair::load(root)?.workspace;
     if env.vwt_config_dir().is_some()
@@ -119,7 +126,7 @@ pub fn effective(root: &Path, env: &WtEnv) -> WtResult<Option<Workspace>> {
             None => overlay,
         })
     }
-    Ok(w)
+    prefs.apply(w)
 }
 pub struct WritePlan {
     root: PathBuf,
