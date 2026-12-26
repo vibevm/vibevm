@@ -4,7 +4,7 @@ use super::*;
 use crate::{
     bridge::{Env, sanitized},
     listener::{Listener, Request, Response},
-    pool::Pool,
+    pool::{Pool, Pools},
 };
 use std::sync::{Arc, Mutex};
 
@@ -66,7 +66,7 @@ mod routes {
     #[derive(Default)]
     struct Table {
         routes: BTreeMap<String, Arc<Mutex<Route>>>,
-        shared: BTreeMap<(String, Option<String>), std::sync::Weak<Mutex<Pool>>>,
+        pools: Pools,
     }
     type Routes = Mutex<Table>;
 
@@ -135,18 +135,7 @@ mod routes {
                 .map_or(true, |s| !s.closed && s.last.elapsed() < IDLE * 2)
         });
         ensure!(table.routes.len() < 4096);
-        let pool = if matches!(entry.transport, Transport::Command { shared: true, .. }) {
-            table.shared.retain(|_, pool| pool.strong_count() > 0);
-            let handle = table
-                .shared
-                .entry((id.into(), workspace.clone()))
-                .or_default();
-            let pool = handle.upgrade().unwrap_or_default();
-            *handle = Arc::downgrade(&pool);
-            pool
-        } else {
-            Arc::default()
-        };
+        let pool = table.pools.acquire(c, id, workspace.as_deref());
         table.routes.insert(
             path.clone(),
             Arc::new(Mutex::new(Route {
@@ -219,9 +208,15 @@ mod routes {
                     return refuse();
                 };
                 let init = !r.delete && r.body["method"] == "initialize";
-                if route.last.elapsed() >= IDLE || route.revision != c.revision {
+                if route.revision != c.revision {
+                    // A shared route must not be reinitialized after a change
+                    // to workspace isolation. Reconnect under fresh authority.
+                    route.closed = true;
                     route.expire();
-                    route.revision = c.revision;
+                    return refuse();
+                }
+                if route.last.elapsed() >= IDLE {
+                    route.expire();
                 }
                 let local = if init {
                     if route.session.is_some() || r.session.is_some() || r.body.get("id").is_none()

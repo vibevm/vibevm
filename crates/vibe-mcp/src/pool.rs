@@ -17,6 +17,41 @@ pub trait Child: Send {
 pub fn fingerprint(command: &str, args: &[String], env: &BTreeMap<String, String>) -> [u8; 32] {
     Sha256::digest(serde_json::to_vec(&(command, args, env)).unwrap()).into()
 }
+use crate::catalog::{Catalog, Transport};
+use std::sync::{Arc, Mutex, Weak};
+
+/// The host catalog carries the L1 sharing decision. Scope is computed only
+/// after the caller has authorized the workspace, never from request flags.
+#[derive(Default)]
+pub struct Pools {
+    slots: BTreeMap<(u64, String, Option<String>), Weak<Mutex<Pool>>>,
+}
+impl Pools {
+    pub fn acquire(
+        &mut self,
+        catalog: &Catalog,
+        id: &str,
+        workspace: Option<&str>,
+    ) -> Arc<Mutex<Pool>> {
+        let Some(Transport::Command { shared, .. }) = catalog.entries.get(id).map(|e| &e.transport)
+        else {
+            return Arc::default();
+        };
+        self.slots.retain(|_, slot| slot.strong_count() > 0);
+        let scope = if *shared {
+            None
+        } else {
+            workspace.map(str::to_owned)
+        };
+        let slot = self
+            .slots
+            .entry((catalog.revision, id.into(), scope))
+            .or_default();
+        let pool = slot.upgrade().unwrap_or_default();
+        *slot = Arc::downgrade(&pool);
+        pool
+    }
+}
 #[derive(Default)]
 pub struct Pool {
     key: Option<[u8; 32]>,
