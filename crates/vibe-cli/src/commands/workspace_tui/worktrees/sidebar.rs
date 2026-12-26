@@ -159,8 +159,14 @@ impl Sidebar {
                 serde_json::json!({"title":title,"branch":n.branch,"project":self.project(n)}),
             )
         });
-        prefix.push_str(custom.as_deref().unwrap_or(&title));
-        if self.group == Group::Project {
+        let label = custom.as_deref().unwrap_or(&title);
+        // Tiles abbreviate hierarchical names from the left; preserve their final component.
+        let path_label = label.contains('/');
+        if self.group == Group::Project && path_label {
+            prefix.push_str(&format!("{} · ", self.project(n)));
+        }
+        prefix.push_str(label);
+        if self.group == Group::Project && !path_label {
             prefix.push_str(&format!(" · {}", self.project(n)));
         }
         super::super::agents_bridge::display_text(&prefix, false, l)
