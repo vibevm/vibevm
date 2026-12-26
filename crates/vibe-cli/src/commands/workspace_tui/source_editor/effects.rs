@@ -359,7 +359,17 @@ fn formatter_requires_exact_text() {
                     .unwrap()
                     .save(false, app.history_sink.as_ref(), app.lang)
             };
-            assert!(save(app).is_err());
+            save(app).unwrap();
+            assert!(
+                app.file_edit
+                    .as_ref()
+                    .unwrap()
+                    .shell
+                    .notice
+                    .as_deref()
+                    .unwrap()
+                    .starts_with(app.lang.tr("Untrusted formatter", "Недоверенная команда"))
+            );
             assert_eq!(fs::read(path).unwrap(), b"abc");
             for code in "tr a-z A-Z".chars().map(K::Char).chain([K::Enter]) {
                 app.edit_event(&Event::Key(KeyEvent::new(code, KeyModifiers::NONE)), false);

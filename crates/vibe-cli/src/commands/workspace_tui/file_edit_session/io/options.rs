@@ -210,7 +210,7 @@ impl Options {
         }))
     }
     pub(in super::super) fn revision_text(&self, bytes: &[u8]) -> Option<Arc<str>> {
-        use encoding_rs::{Encoding, UTF_8};
+        use encoding_rs::Encoding;
         let label = self.text("diff_file_encoding").filter(|s| !s.is_empty());
         if Encoding::for_bom(bytes).is_some()
             || std::str::from_utf8(bytes).is_ok()
@@ -224,6 +224,10 @@ impl Options {
                 return None;
             }
         }
+        Self::decode_revision(label, bytes)
+    }
+    fn decode_revision(label: Option<&str>, bytes: &[u8]) -> Option<Arc<str>> {
+        use encoding_rs::{Encoding, UTF_8};
         let encoding = match label {
             Some(label) => {
                 let label = label.to_ascii_lowercase();
@@ -233,6 +237,18 @@ impl Options {
                 let label = match label.as_str() {
                     "utf16le" => "utf-16le".into(),
                     "utf16be" => "utf-16be".into(),
+                    // Part 12 was never assigned; preserve each byte as Latin-1.
+                    "iso885912" => {
+                        return Some(
+                            bytes
+                                .iter()
+                                .copied()
+                                .map(char::from)
+                                .collect::<String>()
+                                .replace("\r\n", "\n")
+                                .into(),
+                        );
+                    }
                     "cp866" => "ibm866".into(),
                     "koi8r" => "koi8-r".into(),
                     "koi8u" => "koi8-u".into(),
@@ -259,7 +275,7 @@ impl Options {
     pub(in super::super) fn diff_prefs(&self) -> DiffPrefs {
         let mut prefs = DiffPrefs::default();
         prefs.view_mode = match self.text("diff_default_view") {
-            Some("inline" | "unified") => DiffViewMode::Unified,
+            None | Some("inline" | "unified") => DiffViewMode::Unified,
             _ => DiffViewMode::SideBySide,
         };
         use crate::commands::tree::tui::ui::diff::WhitespaceMode;
@@ -346,18 +362,24 @@ impl FileEditSession {
                 }
                 if format {
                     let old = e.document().rope().to_string();
-                    let pretty =
-                        if let Some(formatted) = options.formatter.format(&self.path, &old)? {
-                            formatted
-                        } else if self.path.extension().is_some_and(|s| s == "json") {
-                            let mut pretty = pretty_json(&old)?;
-                            if old.ends_with('\n') {
-                                pretty.push('\n');
-                            }
-                            pretty
-                        } else {
-                            old.clone()
-                        };
+                    let pretty = if let Some(formatted) = options.formatter.format(
+                        &self.path,
+                        &old,
+                        self.review_view.lang.unwrap_or(UiLang::En),
+                    )? {
+                        if let Some(message) = options.formatter.notice.take() {
+                            self.shell.set_notice(message);
+                        }
+                        formatted
+                    } else if self.path.extension().is_some_and(|s| s == "json") {
+                        let mut pretty = pretty_json(&old)?;
+                        if old.ends_with('\n') {
+                            pretty.push('\n');
+                        }
+                        pretty
+                    } else {
+                        old.clone()
+                    };
                     if pretty != old {
                         let pos = e.position();
                         e.replace(0..e.document().len_chars(), &pretty);
@@ -400,3 +422,45 @@ impl FileEditSession {
 
 #[cfg(test)]
 mod prefs_effects_tests;
+
+#[test]
+fn unset_diff_is_inline() {
+    assert!(matches!(
+        Options::default().diff_prefs().view_mode,
+        DiffViewMode::Unified
+    ));
+}
+#[test]
+fn registered_encodings_decode() {
+    use vibe_settings::schema::register::{Rule, inventory};
+    let row = inventory()
+        .find(|r| r.id == "SET-EDITOR-DIFF-FILE-ENCODING")
+        .unwrap();
+    let Rule::Choice(labels) = row.rule else {
+        panic!()
+    };
+    assert_eq!(labels.len(), 49);
+    for &label in labels {
+        let bytes = match label {
+            "utf16le" => &b"A\0"[..],
+            "utf16be" => b"\0A",
+            _ => b"A",
+        };
+        assert_eq!(
+            Options::decode_revision(Some(label), bytes).as_deref(),
+            Some("A"),
+            "{label}"
+        );
+    }
+    for (label, b, c) in [
+        ("koi8ru", 0xae, "ў"),
+        ("koi8t", 0x80, "қ"),
+        ("iso885912", 0xe9, "é"),
+    ] {
+        assert_eq!(
+            Options::decode_revision(Some(label), &[b]).as_deref(),
+            Some(c),
+            "{label}"
+        );
+    }
+}
