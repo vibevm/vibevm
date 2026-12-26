@@ -60,6 +60,127 @@ pub(super) fn run(app: &mut WorkspaceApp, addr: &ActionAddr, other_screen: bool)
         ("vibe.editor" | "vibe.markdown.editor", "toggle.zen") => {
             app.toggle_editor_zen(std::time::Instant::now())
         }
+        ("vibe.worktrees", "sidebar.right") => {
+            let mut prefs = app.worktree_prefs;
+            prefs.right_pane_visible = !prefs.right_pane_visible;
+            app.apply_worktree_prefs(prefs);
+        }
+        ("vibe.worktrees", "checks") => {
+            let mut prefs = app.worktree_prefs;
+            prefs.right_pane_visible = true;
+            app.apply_worktree_prefs(prefs);
+            let p = &app.roster.pult;
+            let selected = app.worktrees.selected_worktree_path();
+            let checks = p
+                .conversations
+                .iter()
+                .filter_map(|(id, v)| {
+                    let session = p.stage.sessions.get(id)?;
+                    (Some(&session.root) == selected.as_ref()).then_some(v)
+                })
+                .filter(|v| !v.tests.is_empty())
+                .map(|v| v.tests.as_str())
+                .collect::<Vec<_>>()
+                .join(" · ");
+            app.worktree_notice(if checks.is_empty() {
+                app.lang.tr("No checks reported", "Нет данных о проверках")
+            } else {
+                &checks
+            });
+        }
+        ("vibe.editor.shell", "symbol.workspace") => {
+            let _ = app.open_search_action(false)?;
+        }
+        ("vibe.editor.shell", "review.note") => {
+            use super::super::agents_pult::conversation::Action;
+            let p = &mut app.roster.pult;
+            if let Some(editor) = &app.file_edit
+                && let Some(id) = p.stage.layout.current()
+                && let Some(session) = p.stage.sessions.get(id).filter(|s| s.local)
+                && let Ok(path) = editor.path.strip_prefix(&session.root)
+                && let Some(view) = p.conversations.get_mut(id)
+                && view.request.is_none()
+            {
+                view.request = Some(Action::Note(path.to_string_lossy().into_owned(), 0));
+                view.open = true;
+            } else {
+                app.invoke_editor_command(
+                    ActionAddr::new("vibe.editor.shell", "review.popup").unwrap(),
+                );
+            }
+        }
+        ("vibe.files", "markdown.new" | "markdown.open") => {
+            if app.files.captures() {
+                return changed;
+            }
+            let new = addr.name() == "markdown.new";
+            let key = if new {
+                KeyEvent::new(K::F(4), M::SHIFT)
+            } else {
+                KeyEvent::new(K::Char('?'), M::ALT)
+            };
+            app.files.handle(&Event::Key(key), &mut app.dir_cache);
+            if app.files.captures() {
+                for c in (if new { "untitled.md" } else { ".md" }).chars() {
+                    app.files.handle(
+                        &Event::Key(KeyEvent::new(K::Char(c), M::NONE)),
+                        &mut app.dir_cache,
+                    );
+                }
+            }
+        }
+        ("vibe.agents", "workspace.toggle.board") => {
+            use crate::commands::tree::tui::settings::ui_prefs::WorktreeViewMode;
+            let mut prefs = app.worktree_prefs;
+            prefs.default_view = if prefs.default_view == WorktreeViewMode::Bricks {
+                WorktreeViewMode::List
+            } else {
+                WorktreeViewMode::Bricks
+            };
+            if app.navigate(Screen::Worktrees, NavIntent::Plain) {
+                app.apply_worktree_prefs(prefs);
+            }
+        }
+        ("vibe.agents", "browser.address") => {
+            let p = &mut app.roster.pult;
+            if p.browser_active() {
+                p.browser_event(&Event::Key(KeyEvent::new(K::Char('l'), M::CONTROL)));
+            } else {
+                p.stage.status = app
+                    .lang
+                    .tr(
+                        "Open a browser tab first",
+                        "Сначала откройте вкладку браузера",
+                    )
+                    .into();
+            }
+        }
+        ("vibe.agents", "chat.find") => {
+            let s = &mut app.roster.pult.stage;
+            if let Some(session) = s.layout.current().and_then(|id| s.sessions.get_mut(id)) {
+                s.layout.rail = false;
+                session.display.find.get_or_insert_with(Default::default);
+            } else {
+                s.status = app
+                    .lang
+                    .tr("Select a chat to search", "Выберите чат для поиска")
+                    .into();
+            }
+        }
+        ("vibe.agents", "chat.terminal") => {
+            let s = &mut app.roster.pult.stage;
+            if s.agent {
+                s.agent = false;
+                s.pass_all = false;
+            } else if s.layout.current().is_some() {
+                s.enter();
+            } else {
+                s.status = app
+                    .lang
+                    .tr("Select a chat first", "Сначала выберите чат")
+                    .into();
+            }
+        }
         ("core", "zen") => app.toggle_mode(),
         ("core", "cache") => app.open_cache(),
         ("core", "palette") => {
@@ -123,4 +244,30 @@ pub(in crate::commands::workspace_tui) fn event(key: vibe_actions::Key) -> Optio
         Code::Right => K::Right,
     };
     Some(Event::Key(KeyEvent::new(code, mods)))
+}
+
+#[test]
+fn unbound_commands_invoke_without_replaying_keys() {
+    for name in ["markdown.new", "markdown.open"] {
+        let (_tmp, mut app) = super::tests::fixture(Screen::Files);
+        let addr = ActionAddr::new("vibe.files", name).unwrap();
+        let _ = run(&mut app, &addr, false).unwrap();
+        assert!(app.files.captures(), "{name}");
+    }
+    let (_tmp, mut app) = super::tests::fixture(Screen::Worktrees);
+    let before = app.worktree_prefs.right_pane_visible;
+    let _ = run(
+        &mut app,
+        &ActionAddr::new("vibe.worktrees", "sidebar.right").unwrap(),
+        false,
+    )
+    .unwrap();
+    assert_ne!(before, app.worktree_prefs.right_pane_visible);
+    let _ = run(
+        &mut app,
+        &ActionAddr::new("vibe.worktrees", "checks").unwrap(),
+        false,
+    )
+    .unwrap();
+    assert!(app.worktree_prefs.right_pane_visible && app.flash.is_some());
 }

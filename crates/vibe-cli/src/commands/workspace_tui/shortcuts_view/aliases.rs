@@ -56,8 +56,8 @@ pub(in crate::commands::workspace_tui) const ACTIONS: &[(&str, &str, &str)] = &[
     ("KEY-GLOBAL-OPEN-SETTINGS", "core", "settings"),
     ("KEY-GLOBAL-SETTINGS-SEARCH", "vibe.prefs", "search"),
     ("KEY-NAV-PALETTE-OPEN", "core", "palette"),
-    ("KEY-NAV-QUICK-OPEN", "vibe.files", "quick"),
     ("KEY-NAV-SEARCH-EVERYTHING", "core", "search"),
+    ("KEY-NAV-QUICK-OPEN", "core", "search"),
     ("KEY-NAV-WORKTREE-HISTORY-BACK", "vibe.worktrees", "back"),
     (
         "KEY-NAV-WORKTREE-HISTORY-FORWARD",
@@ -241,9 +241,7 @@ pub(in crate::commands::workspace_tui) const ACTIONS: &[(&str, &str, &str)] = &[
         "vibe.agents",
         "browser.show.history",
     ),
-    ("KEY-SIDEBAR-FILE-DELETE", "vibe.files", "delete"),
     ("KEY-SIDEBAR-FILE-REDO", "vibe.files", "sidebar.file.redo"),
-    ("KEY-SIDEBAR-FILE-TOGGLE-DOTFILES", "vibe.files", "hidden"),
     ("KEY-SIDEBAR-FILE-UNDO", "vibe.files", "sidebar.file.undo"),
     (
         "KEY-SIDEBAR-PROJECTS-TOGGLE-COLLAPSE",

@@ -104,6 +104,8 @@ fn parse(raw: &Option<String>) -> io::Result<toml::Table> {
 #[derive(Default)]
 pub(super) struct RegisterMap {
     snapshot: Option<String>,
+    local_path: Option<std::path::PathBuf>,
+    local_snapshot: Option<String>,
     values: Bindings,
     pub warnings: Vec<String>,
     blocked: bool,
@@ -136,10 +138,11 @@ impl RegisterMap {
         let table = parse(&self.snapshot)?;
         let empty = toml::Table::new();
         let global = common(&table)?.unwrap_or(&empty);
-        let local = match root {
-            Some(root) => parse(&source(&root.join(".vibe/settings.local.toml"))?)?,
-            None => toml::Table::new(),
-        };
+        self.local_path = root.map(|r| r.join(".vibe/settings.local.toml"));
+        if let Some(local) = &self.local_path {
+            self.local_snapshot = source(local)?;
+        }
+        let local = parse(&self.local_snapshot)?;
         let project = common(&local)?.unwrap_or(&empty);
         let mut bindings = overlay.to_raw_bindings();
         let mut migrated = BTreeSet::new();
@@ -148,8 +151,14 @@ impl RegisterMap {
             let mut keys = vec![];
             let mut present = false;
             let mut valid = false;
+            // All aliases for one action belong to the highest layer defining any of them.
+            let active = if owners.iter().any(|r| project.contains_key(leaf(r))) {
+                project
+            } else {
+                global
+            };
             for row in owners {
-                let Some(v) = project.get(leaf(row)).or_else(|| global.get(leaf(row))) else {
+                let Some(v) = active.get(leaf(row)) else {
                     continue;
                 };
                 present = true;
@@ -219,22 +228,64 @@ impl RegisterMap {
         if self.blocked {
             return Err(invalid());
         }
-        let mut changes = BTreeMap::new();
+        let table = parse(&self.snapshot)?;
+        let global = common(&table)?;
+        let mut global_changes = BTreeMap::new();
+        let mut local_changes = BTreeMap::new();
+        let local = parse(&self.local_snapshot)?;
+        let project = common(&local)?;
         for (addr, owners) in OWNERS.iter() {
             let keys = next.remove(addr);
             if self.values.get(addr) == keys.as_ref() {
                 continue;
             }
+            let local_owner = owners
+                .iter()
+                .find(|r| project.is_some_and(|t| t.contains_key(leaf(r))));
+            let (changes, primary) = if let Some(row) = local_owner {
+                (&mut local_changes, *row)
+            } else {
+                let primary = owners
+                    .iter()
+                    .copied()
+                    .find(|r| global.is_some_and(|t| t.contains_key(leaf(r))))
+                    .unwrap_or(owners[0]);
+                (&mut global_changes, primary)
+            };
             for row in owners {
                 changes.insert(leaf(row), None);
             }
             if let Some(keys) = keys {
-                changes.insert(leaf(owners[0]), Some(encode(owners[0], &keys)?));
+                changes.insert(leaf(primary), Some(encode(primary, &keys)?));
             }
         }
+        if let Some(local) = &self.local_path
+            && source(local)? != self.local_snapshot
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "reload settings.local.toml",
+            ));
+        }
         let settings = path.with_file_name("settings.toml");
-        let after = install(&settings, &self.snapshot, &changes)?;
-        if let Err(e) = save_keymap_file(path, prev, &next, preserve) {
+        let after = install(&settings, &self.snapshot, &global_changes)?;
+        let save = || {
+            let local_after = if let Some(local) = &self.local_path {
+                install(local, &self.local_snapshot, &local_changes)?
+            } else {
+                None
+            };
+            if let Err(e) = save_keymap_file(path, prev, &next, preserve) {
+                if let Some(local) = &self.local_path
+                    && local_after != self.local_snapshot
+                {
+                    replace(local, &local_after, self.local_snapshot.as_deref())?;
+                }
+                return Err(e);
+            }
+            Ok(())
+        };
+        if let Err(e) = save() {
             if after != self.snapshot {
                 replace(&settings, &after, self.snapshot.as_deref())?;
             }

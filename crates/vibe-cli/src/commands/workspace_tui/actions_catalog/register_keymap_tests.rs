@@ -123,7 +123,12 @@ fn every_personal_key_is_owned_and_external_aliases_are_fixed() {
     let path = dir.path().join("keymap.toml");
     let mut state = UserKeymapState::from_path(path.clone(), &b);
     for row in inventory().filter(|r| r.id.starts_with("KEY-")) {
-        if row.access == Access::Personal {
+        if matches!(
+            row.id,
+            "KEY-SIDEBAR-FILE-DELETE" | "KEY-SIDEBAR-FILE-TOGGLE-DOTFILES"
+        ) {
+            assert!(!OWNERS.values().flatten().any(|r| r.id == row.id));
+        } else if row.access == Access::Personal {
             assert!(
                 OWNERS.values().flatten().any(|r| r.id == row.id),
                 "{}",
@@ -182,6 +187,18 @@ fn local_overrides_personal_and_search_survives_quick_edit() {
     assert_eq!(
         state.effective_keymap().primary_label(&search).as_deref(),
         Some("Ctrl+F9")
+    );
+    state
+        .replace_primary(&b, &search, Key::parse("Ctrl+F10").unwrap(), false)
+        .unwrap();
+    assert_eq!(
+        state.effective_keymap().primary_label(&search).as_deref(),
+        Some("Ctrl+F10")
+    );
+    assert!(
+        fs::read_to_string(local.join("settings.local.toml"))
+            .unwrap()
+            .contains("Ctrl+F10")
     );
     let global = UserKeymapState::from_path(path, &b);
     for (addr, label) in [(search, "Ctrl+F8"), (quick, "Ctrl+F7")] {
