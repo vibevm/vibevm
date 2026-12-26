@@ -17,11 +17,12 @@ fn install(text: &str) -> Host {
     h.install(Owner, text, &r.trust(Owner).unwrap(), 0).unwrap();
     h
 }
-fn dispatch(s: &str) -> Option<String> {
+fn dispatch_with<T>(s: &str, f: impl FnOnce(&Rule) -> T) -> Option<T> {
     let t = draft(s);
     let mut h = install(&t);
     h.manual(Owner, "build").unwrap();
     let mut result = None;
+    let mut f = Some(f);
     let _ = h.dispatch(
         "build",
         &t,
@@ -36,11 +37,16 @@ fn dispatch(s: &str) -> Option<String> {
         |_, _, rule, g, _| {
             rule.local_launch()?;
             g.accept()?;
-            result = Some(format!("{}:{}", rule.meta().agent, rule.prompt().trim()));
+            result = f.take().map(|cb| cb(rule));
             Ok(())
         },
     );
     result
+}
+fn dispatch(s: &str) -> Option<String> {
+    dispatch_with(s, |rule| {
+        format!("{}:{}", rule.meta().agent, rule.prompt().trim())
+    })
 }
 #[test]
 // effect-witness: SET-AUTOMATIONS-NAME
@@ -71,7 +77,13 @@ fn provider() {
         ["claude", "codex"].map(|v| dispatch(&format!("agent_and_args.agent='{v}'")).unwrap()),
         ["claude:test", "codex:test"]
     );
-    assert!(dispatch("agent_and_args.args=['--unreviewed']").is_none())
+    assert_eq!(
+        dispatch_with("agent_and_args.args=['--reviewed']", |r| r
+            .meta()
+            .args
+            .clone()),
+        Some(vec!["--reviewed".to_owned()])
+    );
 }
 #[test]
 // effect-witness: SET-AUTOMATIONS-PRECHECK
@@ -85,8 +97,12 @@ fn check() {
 // effect-witness: SET-AUTOMATIONS-WORKSPACE-MODE
 fn workspace() {
     assert_eq!(
-        ["new", "existing"].map(|v| dispatch(&format!("workspace_mode='{v}'")).is_some()),
-        [false, true]
+        ["new", "existing"].map(|v| dispatch_with(&format!("workspace_mode='{v}'"), |r| r
+            .meta()
+            .workspace
+            .clone())
+        .flatten()),
+        [Some("new".to_owned()), Some("existing".to_owned())]
     )
 }
 #[test]
@@ -101,8 +117,9 @@ fn setup() {
 // effect-witness: SET-AUTOMATIONS-REUSE-SESSION
 fn reuse() {
     assert_eq!(
-        [true, false].map(|v| dispatch(&format!("reuse_session={v}")).is_some()),
-        [false, true]
+        [true, false]
+            .map(|v| dispatch_with(&format!("reuse_session={v}"), |r| r.meta().reuse_session)),
+        [Some(true), Some(false)]
     )
 }
 #[test]
