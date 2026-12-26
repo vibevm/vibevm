@@ -397,3 +397,6 @@ impl FileEditSession {
             .map_err(|err| anyhow::anyhow!(encode_notice(err, lang)))
     }
 }
+
+#[cfg(test)]
+mod prefs_effects_tests;

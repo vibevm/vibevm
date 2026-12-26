@@ -535,3 +535,6 @@ mod tests {
         assert_eq!(std::fs::read_to_string(path).unwrap(), "");
     }
 }
+
+#[cfg(test)]
+mod prefs_effects_tests;

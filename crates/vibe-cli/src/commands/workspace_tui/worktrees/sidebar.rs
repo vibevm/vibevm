@@ -580,3 +580,6 @@ fn smart_order_waits_for_live_signal_and_holds_during_dialog() {
     assert_eq!(w.cursor(), Some(0));
     assert_eq!(w.selected, key);
 }
+
+#[cfg(test)]
+mod prefs_effects_tests;

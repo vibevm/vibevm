@@ -592,3 +592,6 @@ pub(crate) fn attach_terminal(id: String) -> Result<()> {
     app.roster.pult.stage.attach_id = Some(id);
     launch(app).map(|_| ())
 }
+
+#[cfg(test)]
+mod prefs_effects_tests;

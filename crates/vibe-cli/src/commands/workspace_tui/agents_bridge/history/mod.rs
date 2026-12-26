@@ -265,3 +265,6 @@ pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEv
     }
     Some(Control::Changed)
 }
+
+#[cfg(test)]
+mod prefs_effects_tests;

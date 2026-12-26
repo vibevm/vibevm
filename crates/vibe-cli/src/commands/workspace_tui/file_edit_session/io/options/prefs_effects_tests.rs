@@ -1,0 +1,211 @@
+#![deny(unsafe_code)]
+use super::*;
+use crate::commands::workspace_tui::prefs_effects_tests::World;
+
+use crate::commands::workspace_tui::{Screen, WorkspaceApp, file_manager, files_bridge::Origin};
+use ratatui_core::{buffer::Buffer, layout::Rect};
+use std::{fs, time::Instant};
+fn open(w: &World, name: &str, text: &str) -> WorkspaceApp {
+    let path = w.0.join(name);
+    fs::write(&path, text).unwrap();
+    let mut app = WorkspaceApp::new(Screen::Files, None, w.0.clone(), None, true);
+    let _ = app.open_editor(Origin::Files, path, None);
+    assert!(app.file_edit.is_some());
+    app
+}
+fn frame(w: &World, name: &str, text: &str) -> String {
+    let mut app = open(w, name, text);
+    let area = Rect::new(0, 0, 120, 28);
+    let mut buf = Buffer::empty(area);
+    app.draw_edit(area, &mut buf);
+    buf.content.iter().map(|c| c.symbol()).collect()
+}
+fn save(w: &World) -> Vec<u8> {
+    let mut app = open(w, "source.rs", "abc");
+    app.file_edit
+        .as_mut()
+        .unwrap()
+        .save(false, app.history_sink.as_ref(), app.lang)
+        .unwrap();
+    fs::read(w.0.join("source.rs")).unwrap()
+}
+// witness: SET-EDITOR-END-OF-LINE
+#[test]
+fn endings() {
+    World::run(|w| {
+        w.set("editor.insert_final_newline", true);
+        for (eol, bytes) in [("lf", "abc\n"), ("crlf", "abc\r\n")] {
+            w.set("editor.end_of_line", eol);
+            assert_eq!(save(&w), bytes.as_bytes());
+        }
+    })
+}
+// witness: SET-EDITOR-INSERT-FINAL-NEWLINE
+#[test]
+fn terminator() {
+    World::run(|w| {
+        w.set("editor.end_of_line", "lf");
+        for (on, bytes) in [(true, "abc\n"), (false, "abc")] {
+            w.set("editor.insert_final_newline", on);
+            assert_eq!(save(&w), bytes.as_bytes());
+        }
+    })
+}
+// witness: SET-EDITOR-MARKDOWN-DEFAULT-VIEW
+#[test]
+fn markdown() {
+    World::run(|w| {
+        for (mode, count) in [("Split", 2), ("Reading", 1)] {
+            w.set("editor.markdown_default_view", mode);
+            assert_eq!(
+                frame(&w, "a.md", "# QuasarProbe")
+                    .matches("QuasarProbe")
+                    .count(),
+                count
+            );
+        }
+    })
+}
+// witness: SET-EDITOR-MINIMAP
+#[test]
+fn minimap() {
+    World::run(|w| {
+        let frames = [false, true, false].map(|enabled| {
+            w.set("editor.minimap", enabled);
+            frame(&w, "a.rs", &"fn example() {}\n".repeat(60))
+        });
+        assert_ne!(frames[0], frames[1]);
+        assert_eq!(frames[0], frames[2]);
+    })
+}
+// witness: SET-EDITOR-WORD-WRAP
+#[test]
+fn wrap() {
+    World::run(|w| {
+        for on in [false, true] {
+            w.set("editor.word_wrap", on);
+            assert_eq!(
+                frame(&w, "a.rs", &format!("{}lastword", "word ".repeat(58))).contains("lastword"),
+                on
+            );
+        }
+    })
+}
+// witness: SET-EDITOR-KEYBINDINGS
+#[test]
+fn binding() {
+    World::run(|w| {
+        use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        for (mode, text) in [("vim", "zabc"), ("default", "izabc")] {
+            w.set("editor.keybindings", mode);
+            let mut app = open(&w, "a.rs", "abc");
+            for c in "iz".chars() {
+                app.edit_event(
+                    &Event::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE)),
+                    false,
+                );
+            }
+            assert_eq!(app.file_edit.unwrap().editor.stats_rope().to_string(), text);
+        }
+    })
+}
+// witness: SET-INPUT-MIDDLE-CLICK-PASTE
+#[test]
+fn paste() {
+    World::run(|w| {
+        for (on, text) in [(true, "selectionabc"), (false, "abc")] {
+            w.set("middleClickPaste", on);
+            let mut app = open(&w, "a.rs", "abc");
+            if let Some(event) = app
+                .file_edit
+                .as_ref()
+                .unwrap()
+                .review_view
+                .options
+                .paste(|| Some("selection".into()))
+            {
+                app.edit_event(&event, false);
+            }
+            assert_eq!(app.file_edit.unwrap().editor.stats_rope().to_string(), text);
+        }
+    })
+}
+// witness: SET-EDITOR-DIFF-SHOW-WHITESPACE
+#[test]
+fn whitespace() {
+    World::run(|w| {
+        use crate::commands::tree::tui::ui::diff::{DiffDocument, DiffLimitState};
+        for on in [true, false] {
+            w.set("editor.diff_show_whitespace", on);
+            let prefs = Options::load(&w.0).diff_prefs();
+            let DiffLimitState::Ready(doc) =
+                DiffDocument::compare("a b", "ab", prefs.whitespace, false)
+            else {
+                panic!()
+            };
+            assert_eq!(!doc.changes.is_empty(), on);
+        }
+    })
+}
+// witness: SET-EDITOR-DIFF-COLLAPSE-UNCHANGED
+#[test]
+fn collapse() {
+    World::run(|w| {
+        let rows =
+            [false, true].map(|on| {
+                w.set("editor.diff_collapse_unchanged", on);
+                let mut app = open(&w, "a.rs", "abc");
+                let side = |last: &str| file_manager::DiffSideSpec::Snapshot {
+                    label: "snapshot".into(),
+                    bytes: Arc::from(format!("{}{last}", "same\n".repeat(30)).into_bytes()),
+                };
+                app.file_edit.as_mut().unwrap().compare = Some(
+                    file_manager::PairViewer::start_pair(side("a"), side("b"), Default::default()),
+                );
+                let start = Instant::now();
+                while !app.poll_external_editor() {
+                    assert!(start.elapsed() < Duration::from_secs(5));
+                    std::thread::yield_now();
+                }
+                app.file_edit
+                    .as_mut()
+                    .unwrap()
+                    .compare
+                    .as_mut()
+                    .unwrap()
+                    .view
+                    .get_mut()
+                    .projection
+                    .rows
+                    .len()
+            });
+        assert!(rows[0] > rows[1]);
+    })
+}
+// witness: SET-EDITOR-DIFF-FILE-ENCODING
+#[test]
+fn encoding() {
+    World::run(|w| {
+        w.set("editor.diff_guess_encoding", false);
+        for (label, text) in [("windows1251", "й"), ("windows1252", "é")] {
+            w.set("editor.diff_file_encoding", label);
+            assert_eq!(
+                Options::load(&w.0).revision_text(&[0xe9]).as_deref(),
+                Some(text)
+            );
+        }
+    })
+}
+// witness: SET-EDITOR-DIFF-GUESS-ENCODING
+#[test]
+fn guess() {
+    World::run(|w| {
+        w.set("editor.diff_file_encoding", "windows1251");
+        let text = [false, true].map(|guess| {
+            w.set("editor.diff_guess_encoding", guess);
+            Options::load(&w.0).revision_text(b"caf\xe9").unwrap()
+        });
+        assert_eq!(&*text[0], "cafй");
+        assert_eq!(&*text[1], "café");
+    })
+}

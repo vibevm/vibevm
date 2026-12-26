@@ -432,3 +432,6 @@ fn project_and_local_diff_wrap_override_user() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod prefs_effects_tests;

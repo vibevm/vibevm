@@ -502,3 +502,6 @@ pub(super) fn notice_key(app: &mut WorkspaceApp, event: &super::Event) -> bool {
     }
     true
 }
+
+#[cfg(test)]
+mod prefs_effects_tests;

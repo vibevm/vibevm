@@ -161,3 +161,6 @@ fn shell_launch() {
         assert_eq!(cmd.get_args().last(), Some(file.as_os_str()));
     }
 }
+
+#[cfg(test)]
+mod prefs_effects_tests;

@@ -253,3 +253,6 @@ pub(super) fn close_hidden(root: &Path) -> anyhow::Result<()> {
     )?;
     Ok(())
 }
+
+#[cfg(test)]
+mod prefs_effects_tests;

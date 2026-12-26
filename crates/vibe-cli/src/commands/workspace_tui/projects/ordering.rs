@@ -113,3 +113,6 @@ mod tests {
         assert_eq!(list("hosts.default_host='other'").1, 1);
     }
 }
+
+#[cfg(test)]
+mod prefs_effects_tests;
