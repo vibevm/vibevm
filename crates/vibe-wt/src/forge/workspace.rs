@@ -3,7 +3,7 @@
 use super::{
     Forge, ForgeError as E,
     auth::{self, Identity},
-    ci::{Check, Rollup},
+    ci::{Check, Detail, Rollup},
     circuit::{Client, Credentials, Method},
     gitlab,
     workflow::State,
@@ -67,6 +67,7 @@ pub struct Snapshot {
     pub mr: bool,
     pub cached_age: Option<u64>,
     pub review: Review,
+    pub details: Vec<Detail>,
 }
 struct Token(crate::env::SecretToken);
 impl Credentials for Token {
@@ -99,7 +100,8 @@ pub fn refresh(
         _ => return Err(E::Unavailable),
     };
     let repository = format!("{}/{}", project.host(), project.slug());
-    let snapshot = |review, cached_age| Snapshot {
+    let snapshot = |review, cached_age, details| Snapshot {
+        details,
         repository: repository.clone(),
         branch: branch.clone(),
         head: head.clone(),
@@ -110,7 +112,7 @@ pub fn refresh(
     let cache = Cache::new(&repo.git_common_dir);
     let cache_key = format!("{repository}@{stamp}");
     if let Some((review, age)) = cache.review(&cache_key, &branch, now(), 600) {
-        emit(Some(snapshot(review, Some(age))))
+        emit(Some(snapshot(review, Some(age), vec![])))
     } else {
         emit(None);
     }
@@ -150,14 +152,16 @@ pub fn refresh(
         circuit: &mut Default::default(),
         now: now(),
     };
+    let mut details = vec![];
     let review = if mr {
-        lab(&mut client, &branch, &head, &source)?
+        lab(&mut client, &branch, &head, &source, &mut details)?
     } else {
         hub(
             &mut client,
             &branch,
             &head,
             &source,
+            &mut details,
             &super::preferences::GitPreferences::host(&env).map_err(|_| E::Invalid)?,
         )?
     };
@@ -168,7 +172,7 @@ pub fn refresh(
         emit(None);
         return Err(E::Conflict);
     }
-    emit(review.clone().map(|r| snapshot(r, None)));
+    emit(review.clone().map(|r| snapshot(r, None, details)));
     if let Some(r) = review {
         let t = now();
         cache.record_review(&cache_key, &branch, t, &r);
@@ -201,7 +205,13 @@ fn text(v: &Value) -> Result<String, E> {
 fn number(v: &Value) -> Result<u64, E> {
     v.as_u64().filter(|n| *n > 0).ok_or(E::Incomplete)
 }
-fn lab(c: &mut Client<'_>, branch: &str, head: &str, source: &str) -> Result<Option<Review>, E> {
+fn lab(
+    c: &mut Client<'_>,
+    branch: &str,
+    head: &str,
+    source: &str,
+    details: &mut Vec<Detail>,
+) -> Result<Option<Review>, E> {
     let p = c.json(
         Method::Get,
         &format!("projects/{}", c.project.slug().replace('/', "%2F")),
@@ -238,6 +248,9 @@ fn lab(c: &mut Client<'_>, branch: &str, head: &str, source: &str) -> Result<Opt
         return Err(E::Invalid);
     }
     let graph = gitlab::pipeline::graph(c, &m["head_pipeline"], &sha).ok();
+    if let Some(g) = &graph {
+        details.clone_from(&g.details);
+    }
     let excerpt = graph
         .as_ref()
         .and_then(|g| g.jobs.iter().find(|j| j.check == Check::Failed))
@@ -260,6 +273,7 @@ fn hub(
     branch: &str,
     local: &str,
     source: &str,
+    details: &mut Vec<Detail>,
     prefs: &super::preferences::GitPreferences,
 ) -> Result<Option<Review>, E> {
     let slug = c.project.slug();
@@ -300,45 +314,25 @@ fn hub(
         head: sha.clone(),
         ..Default::default()
     };
-    let mut excerpt = String::new();
+
     let commit = format!("{root}/commits/{sha}");
     let mut read = || -> Result<(), E> {
-        for (endpoint, field) in [("check-runs", "check_runs"), ("status", "statuses")] {
+        for endpoint in ["check-runs", "status"] {
             let v = c.json(
                 Method::Get,
                 &format!("{commit}/{endpoint}?per_page=100"),
                 None,
             )?;
-            let rows = v[field].as_array().ok_or(E::Incomplete)?;
-            if v["total_count"].as_u64() != Some(rows.len() as u64) {
-                return Err(E::Incomplete);
-            }
-            for row in rows {
-                let (name, value) = if field == "statuses" {
-                    (&row["context"], &row["state"])
-                } else {
-                    if row["head_sha"] != sha {
-                        return Err(E::Conflict);
-                    }
-                    (
-                        &row["name"],
-                        if row["status"] == "completed" {
-                            &row["conclusion"]
-                        } else {
-                            &row["status"]
-                        },
-                    )
-                };
-                let check = Check::parse(&text(value)?, false);
-                if check == Check::Failed && excerpt.is_empty() {
-                    excerpt = text(name)?;
-                }
-                checks.checks.push(check);
-            }
+            super::ci::github_page(&v, endpoint == "status", &mut checks, details)?;
         }
         Ok(())
     };
     checks.complete = read().is_ok();
+    let mut excerpt = details
+        .iter()
+        .find(|d| d.state == Check::Failed)
+        .map(|d| d.name.clone())
+        .unwrap_or_default();
     let state = if p["merged"] == true {
         State::Merged
     } else if p["state"] == "closed" {

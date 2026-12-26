@@ -11,6 +11,7 @@ pub struct Job {
 }
 pub struct Graph {
     pub jobs: Vec<Job>,
+    pub details: Vec<super::super::ci::Detail>,
     pub rollup: Rollup,
 }
 fn status(v: &Value) -> Check {
@@ -55,6 +56,7 @@ pub fn graph(c: &mut Client<'_>, pipeline: &Value, head: &str) -> Result<Graph, 
         .ok_or(E::Invalid)?;
     let mut result = Graph {
         jobs: vec![],
+        details: vec![],
         rollup: Rollup {
             head: head.into(),
             ..Default::default()
@@ -68,6 +70,7 @@ pub fn graph(c: &mut Client<'_>, pipeline: &Value, head: &str) -> Result<Graph, 
     let mut visited = HashSet::from([root.clone()]);
     let mut frontier = vec![(root, None::<Job>)];
     let mut rows = vec![];
+    let mut metadata = std::collections::HashMap::new();
     let mut complete = true;
     for depth in 0..=4 {
         let mut next = vec![];
@@ -106,6 +109,16 @@ pub fn graph(c: &mut Client<'_>, pipeline: &Value, head: &str) -> Result<Graph, 
                     let Some(name) = j["name"].as_str() else {
                         return Ok(result);
                     };
+                    metadata.insert(
+                        id,
+                        super::super::ci::Detail::new(
+                            name,
+                            status(&j),
+                            j["web_url"].as_str(),
+                            j["failure_reason"].as_str(),
+                            j["trace"].as_str(),
+                        ),
+                    );
                     rows.push(Job {
                         id,
                         name: name.into(),
@@ -157,6 +170,14 @@ pub fn graph(c: &mut Client<'_>, pipeline: &Value, head: &str) -> Result<Graph, 
     {
         result.rollup.checks.push(pipeline_status)
     }
+    result.details = rows
+        .iter()
+        .map(|j| {
+            metadata.remove(&j.id).unwrap_or_else(|| {
+                super::super::ci::Detail::new(&j.name, j.check, None, None, None)
+            })
+        })
+        .collect();
     result.jobs = rows;
     result.rollup.complete = complete;
     Ok(result)

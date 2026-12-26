@@ -96,6 +96,32 @@ fn gate(old: &Snapshot, s: &Snapshot, action: Preview, l: UiLang) -> Result<(), 
     }
     Ok(())
 }
+fn breakdown(s: &Snapshot, l: UiLang) -> String {
+    use vibe_wt::forge::ci::Check;
+    let mut lines = vec![];
+    for (failed, label) in [
+        (true, l.tr("Failing", "Ошибки")),
+        (false, l.tr("Pending", "В работе")),
+    ] {
+        let names = s
+            .details
+            .iter()
+            .filter(|d| {
+                if failed {
+                    d.state == Check::Failed
+                } else {
+                    matches!(d.state, Check::Queued | Check::Running)
+                }
+            })
+            .take(3)
+            .map(|d| safe(&d.name))
+            .collect::<Vec<_>>();
+        if !names.is_empty() {
+            lines.push(format!("{label}: {}\n", names.join(", ")))
+        }
+    }
+    lines.concat()
+}
 impl Strip {
     pub(super) fn active(&self) -> bool {
         self.preview.is_some()
@@ -242,8 +268,16 @@ impl Strip {
             return area;
         }
         self.painted.set(Some(std::time::Instant::now()));
-        let [body, dock] =
-            Layout::vertical([Constraint::Min(0), Constraint::Length(5)]).areas(area);
+        let details = if self.active() {
+            String::new()
+        } else {
+            breakdown(s, l)
+        };
+        let [body, dock] = Layout::vertical([
+            Constraint::Min(0),
+            Constraint::Length(5 + details.lines().count() as u16),
+        ])
+        .areas(area);
         let r = &s.review;
         let badge = match r.state {
             State::Closed => l.tr("Closed", "Закрыт"),
@@ -293,9 +327,13 @@ impl Strip {
             )
         } else {
             format!(
-                "{}\nCI: {summary} · {}\n{}",
+                "{}\nCI: {summary} · {}\n{details}{}",
                 safe(&next(s, l)),
-                safe(&r.excerpt),
+                if details.is_empty() {
+                    safe(&r.excerpt)
+                } else {
+                    String::new()
+                },
                 self.notice.as_deref().unwrap_or(controls)
             )
         };
@@ -320,6 +358,7 @@ mod tests {
             head: head.clone(),
             mr: false,
             cached_age: None,
+            details: vec![],
             review: ReviewObservation {
                 number: 42,
                 title: "Example".into(),
@@ -381,6 +420,39 @@ mod tests {
                 lang
             ));
             assert!(!strip.active() && strip.rx.is_none());
+        }
+    }
+
+    #[test]
+    fn forge_breakdown_localized() {
+        let mut s = fixture();
+        s.review.checks.complete = false;
+        for (state, name) in [
+            (Check::Failed, "lint"),
+            (Check::Running, "build"),
+            (Check::Passed, "docs"),
+        ] {
+            s.details.push(vibe_wt::forge::ci::Detail {
+                name: name.into(),
+                state,
+                url: None,
+                summary: None,
+                excerpt: None,
+            });
+        }
+        for (lang, failed, pending) in [
+            (UiLang::En, "Failing: lint", "Pending: build"),
+            (UiLang::Ru, "Ошибки: lint", "В работе: build"),
+        ] {
+            let strip = Strip {
+                current: Some(s.clone()),
+                ..Default::default()
+            };
+            let area = Rect::new(0, 0, 96, 16);
+            let mut buf = Buffer::empty(area);
+            strip.paint(area, &mut buf, &Theme::default(), lang);
+            let text = buf.content().iter().map(|c| c.symbol()).collect::<String>();
+            assert!(text.contains(failed) && text.contains(pending) && !text.contains("docs"));
         }
     }
 }

@@ -192,3 +192,116 @@ pub fn fix(
         message,
     })
 }
+
+#[derive(Clone, Debug)]
+pub struct Detail {
+    pub name: String,
+    pub state: Check,
+    pub url: Option<String>,
+    pub summary: Option<String>,
+    pub excerpt: Option<String>,
+}
+impl Detail {
+    pub(crate) fn new(
+        name: &str,
+        state: Check,
+        link: Option<&str>,
+        summary: Option<&str>,
+        trace: Option<&str>,
+    ) -> Self {
+        Self {
+            name: name.chars().take(256).collect(),
+            state,
+            url: link
+                .filter(|s| s.len() <= 2048 && super::markdown::safe_url(s))
+                .map(str::to_owned),
+            summary: summary.map(|s| s.chars().take(512).collect()),
+            excerpt: trace.map(|s| excerpt(s.as_bytes())),
+        }
+    }
+}
+
+pub(super) fn github_page(
+    v: &serde_json::Value,
+    status: bool,
+    checks: &mut Rollup,
+    details: &mut Vec<Detail>,
+) -> Result<(), super::ForgeError> {
+    use super::ForgeError as E;
+    let rows = v[if status { "statuses" } else { "check_runs" }]
+        .as_array()
+        .ok_or(E::Incomplete)?;
+    if status && v["sha"].as_str().is_some_and(|s| s != checks.head) {
+        return Err(E::Conflict);
+    }
+    for row in rows {
+        let (name, value, url, summary, trace) = if status {
+            (
+                &row["context"],
+                &row["state"],
+                &row["target_url"],
+                &row["description"],
+                None,
+            )
+        } else {
+            if row["head_sha"] != checks.head {
+                return Err(E::Conflict);
+            }
+            let value = if row["status"] == "completed" {
+                &row["conclusion"]
+            } else {
+                &row["status"]
+            };
+            (
+                &row["name"],
+                value,
+                &row["details_url"],
+                &row["output"]["summary"],
+                row["output"]["text"].as_str(),
+            )
+        };
+        let name = name
+            .as_str()
+            .filter(|n| !n.trim().is_empty())
+            .ok_or(E::Incomplete)?;
+        let check = match value.as_str().ok_or(E::Incomplete)? {
+            "action_required" => Check::Queued,
+            "skipped" => Check::Passed,
+            s => Check::parse(s, false),
+        };
+        details.push(Detail::new(
+            name,
+            check,
+            url.as_str(),
+            summary.as_str(),
+            trace,
+        ));
+        checks.checks.push(check);
+    }
+    if v["total_count"].as_u64() != Some(rows.len() as u64) {
+        return Err(E::Incomplete);
+    }
+    Ok(())
+}
+#[test]
+fn forge_partial_details_never_go_green() {
+    use serde_json::json;
+    let mut r = Rollup {
+        head: "abc".into(),
+        ..Default::default()
+    };
+    let mut details = vec![];
+    let mut page = json!({"total_count":2,"check_runs":[{"name":"unit","status":"completed","conclusion":"success","head_sha":"abc","output":{"text":"z".repeat(13000)}}]});
+    r.complete = github_page(&page, false, &mut r, &mut details).is_ok();
+    assert_eq!(r.state(), Check::Unknown);
+    assert_eq!(details[0].excerpt.as_ref().unwrap().len(), 12000);
+    page["total_count"] = 1.into();
+    r.checks.clear();
+    details.clear();
+    r.complete = github_page(&page, false, &mut r, &mut details).is_ok();
+    assert_eq!(r.state(), Check::Passed);
+    let statuses = json!({"total_count":1,"statuses":[{"context":"integration","state":"pending","description":"queued"}]});
+    github_page(&statuses, true, &mut r, &mut details).unwrap();
+    assert_eq!(r.state(), Check::Queued);
+    assert_eq!(details[1].summary.as_deref(), Some("queued"));
+}
