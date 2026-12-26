@@ -47,6 +47,18 @@ impl Options {
     }
 }
 impl Settings {
+    pub fn cycle_speed(&mut self, back: bool) {
+        let speeds = [0.5, 1.0, 1.15, 2.0, 3.0];
+        self.speed = if back {
+            speeds
+                .into_iter()
+                .rev()
+                .find(|v| *v < self.speed)
+                .unwrap_or(3.0)
+        } else {
+            speeds.into_iter().find(|v| *v > self.speed).unwrap_or(0.5)
+        };
+    }
     pub fn load_terminal(
         &mut self,
         raw: &LayeredRaw,

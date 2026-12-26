@@ -509,7 +509,10 @@ impl Stage {
                 } else if t.alternate() {
                     self.settings.terminal.scroll_speed_tui
                 } else {
-                    self.settings.speed
+                    let sign = if m.kind == Mouse::ScrollUp { 1.0 } else { -1.0 };
+                    let rows = sign * self.settings.speed + d.normal_remainder;
+                    d.normal_remainder = rows.fract();
+                    rows.abs() as usize
                 };
                 d.scroll = if m.kind == Mouse::ScrollUp {
                     d.scroll.saturating_add(speed).min(t.grid().history.len())

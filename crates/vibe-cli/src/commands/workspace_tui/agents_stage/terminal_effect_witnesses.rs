@@ -182,12 +182,12 @@ fn shape() {
 #[test]
 // effect-witness: SET-TERMINAL-INACTIVE-PANE-OPACITY
 fn inactive() {
-    for n in [0, 20] {
+    for opacity in ["0.0", "0.20", "0.9", "1.0"] {
         assert_eq!(
-            frame(&format!("inactiveDim=0.{n}"), b"x", false, false)[(0, 0)]
+            frame(&format!("inactiveDim={opacity}"), b"x", false, false)[(0, 0)]
                 .modifier
                 .contains(Modifier::DIM),
-            n > 0
+            opacity != "1.0"
         )
     }
 }

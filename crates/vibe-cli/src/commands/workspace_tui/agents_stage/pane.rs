@@ -51,6 +51,7 @@ pub struct Display {
     pub images: Vec<(u16, i32, u32, u32)>,
     pub selection: Option<Selection>,
     pub fast_remainder: f64,
+    pub normal_remainder: f64,
     pub scroll: usize,
     pub global: Option<vibe_agents::term::PaneSearch>,
     pub find: Option<vibe_agents::term::PaneSearch>,

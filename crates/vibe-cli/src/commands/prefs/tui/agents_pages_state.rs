@@ -188,7 +188,7 @@ impl Field {
             Bell => s.bell ^= true,
             Wrap => s.wrap ^= true,
             Scroll => s.scrollback = step(s.scrollback, SCROLL, back),
-            Speed => s.speed = step(s.speed, &[1, 3, 6], back),
+            Speed => s.cycle_speed(back),
             Cursor => {
                 s.appearance.cursor = step(s.appearance.cursor as usize, &[2, 6, 4], back) as u16
             }

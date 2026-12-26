@@ -33,25 +33,15 @@ fn values(s: &Settings) -> Table {
     ] {
         t.insert(k.into(), V::Boolean(v));
     }
-    for (k, v) in [
-        ("scrollback", s.scrollback),
-        ("scrollSpeed", s.speed),
-        ("terminalLimit", s.limit),
-        (
-            "inactiveDim",
-            if s.appearance.inactive_dim { 20 } else { 0 },
-        ),
-    ] {
+    for (k, v) in [("scrollback", s.scrollback), ("terminalLimit", s.limit)] {
         t.insert(k.into(), V::Integer(v as i64));
     }
+    t.insert("scrollSpeed".into(), V::Float(s.speed));
     t.insert(
-        "shell".into(),
-        V::String(if s.shell.is_empty() {
-            "default".into()
-        } else {
-            s.shell.clone()
-        }),
+        "inactiveDim".into(),
+        V::Float(if s.appearance.inactive_dim { 0.9 } else { 1.0 }),
     );
+    t.insert("shell".into(), V::String(s.shell.clone()));
     t.insert(
         "cursorStyle".into(),
         V::String(
@@ -151,7 +141,6 @@ impl Preferences {
         s.launch_host = projection.preferences.hosts.default_host.clone();
         for (k, v) in [
             ("scrollback", &mut s.scrollback),
-            ("scrollSpeed", &mut s.speed),
             ("terminalLimit", &mut s.limit),
         ] {
             if let Some(n) = t[k].as_integer() {
@@ -165,8 +154,11 @@ impl Preferences {
             .and_then(V::as_bool)
             .unwrap_or(false);
         s.appearance.bright = t["boldBright"].as_bool();
-        s.appearance.inactive_dim =
-            t["inactiveDim"].as_float() != Some(0.0) && t["inactiveDim"].as_integer() != Some(0);
+        let decimal = |v: &V| v.as_float().or_else(|| v.as_integer().map(|n| n as f64));
+        s.speed = decimal(&t["scrollSpeed"])
+            .filter(|n| (0.5..=3.0).contains(n))
+            .unwrap_or(1.15);
+        s.appearance.inactive_dim = decimal(&t["inactiveDim"]).unwrap_or(0.9) < 1.0;
         s.appearance.cursor = match t["cursorStyle"].as_str() {
             Some("bar") => 6,
             Some("underline") => 4,
@@ -289,7 +281,7 @@ fn delivery(s: &Settings) -> Table {
             V::Table(Table::from_iter([
                 (
                     "click_mode".into(),
-                    V::String(["menu", "open", "none"][s.click.min(2)].into()),
+                    V::String(["actions", "open", "none"][s.click.min(2)].into()),
                 ),
                 ("load_preview".into(), V::Boolean(s.load_link_preview)),
             ])),
@@ -469,7 +461,7 @@ fn load_link_preview_saves_under_links_and_survives_reopen() -> Result<()> {
             .and_then(|a| a.get("links"))
             .and_then(|l| l.get("click_mode"))
             .and_then(V::as_str),
-        Some("menu")
+        Some("actions")
     );
 
     let mut reopened = crate::commands::workspace_tui::agents_stage::Stage::default();

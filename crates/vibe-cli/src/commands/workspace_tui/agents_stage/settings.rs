@@ -29,7 +29,7 @@ pub struct Settings {
     pub bell: bool,
     pub wrap: bool,
     pub scrollback: usize,
-    pub speed: usize,
+    pub speed: f64,
     pub appearance: Appearance,
     pub copy_on_select: bool,
     pub trim: bool,
@@ -76,7 +76,7 @@ impl Default for Settings {
             bell: false,
             wrap: true,
             scrollback: 10000,
-            speed: 3,
+            speed: 1.15,
             appearance: Default::default(),
             copy_on_select: false,
             trim: true,
@@ -103,7 +103,7 @@ impl Default for Settings {
     }
 }
 impl Settings {
-    pub const TEAMS: [&'static str; 3] = ["off", "in-process", "native-panes"];
+    pub const TEAMS: [&'static str; 3] = ["off", "in-process", "native-panes-shim"];
     pub const OUTSIDE: [&'static str; 3] = ["failures", "never", "always"];
     pub fn history_capacity(&self) -> usize {
         self.scrollback
@@ -184,8 +184,8 @@ impl Page {
                 format!(
                     "Скорость прокрутки: {} ({})",
                     match s.speed {
-                        1 => "медленная",
-                        3 => "обычная",
+                        v if v < 1.15 => "медленная",
+                        1.15 => "обычная",
                         _ => "быстрая",
                     },
                     s.speed
@@ -381,8 +381,8 @@ impl Page {
                     return format!(
                         "Scroll speed: {} ({})",
                         match s.speed {
-                            1 => "slow",
-                            3 => "normal",
+                            v if v < 1.15 => "slow",
+                            1.15 => "normal",
                             _ => "fast",
                         },
                         s.speed
@@ -472,7 +472,7 @@ impl Page {
                 (0, 0) => self.edit = Some(s.shell.clone()),
                 (0, 1) if k == K::Enter => self.edit = Some(String::new()),
                 (0, 1) => s.scrollback = next(&[5000, 10000, 25000, 50000], s.scrollback),
-                (0, 2) => s.speed = next(&[1, 3, 6], s.speed),
+                (0, 2) => s.cycle_speed(k == K::Left),
                 (0, 3) => {
                     s.appearance.cursor = next(&[2, 6, 4], s.appearance.cursor as usize) as u16
                 }

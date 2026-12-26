@@ -21,9 +21,13 @@ pub(super) fn load(
 ) {
     if let Ok(projection) = vibe_settings::agents::AgentSettings::resolve(raw) {
         let prefs = projection.preferences;
+        let mode = match prefs.agent_teams_mode.as_str() {
+            "native-panes" => "native-panes-shim",
+            mode => mode,
+        };
         s.teams_mode = Settings::TEAMS
             .iter()
-            .position(|v| *v == prefs.agent_teams_mode)
+            .position(|v| *v == mode)
             .unwrap_or_default();
         s.notifications = prefs.attention.enabled;
         s.outside_set = Settings::OUTSIDE
@@ -104,5 +108,61 @@ fn launch_and_attention_reload_from_canonical_keys() -> Result<()> {
     assert_eq!(stage.settings.teams_mode, 1);
     assert!(!stage.settings.notifications);
     assert_eq!(stage.settings.outside_set, 1);
+    Ok(())
+}
+
+#[test]
+fn native_teams_alias_and_canonical_value_select_the_same_radio() -> Result<()> {
+    for value in ["native-panes", "native-panes-shim"] {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        std::fs::write(
+            root.join("settings.toml"),
+            format!("agents.agent_teams_mode='{value}'"),
+        )?;
+        let mut stage = crate::commands::workspace_tui::agents_stage::Stage::default();
+        Preferences::open_stage(&mut stage, root, false, Some(root), root)?;
+        assert_eq!(
+            Settings::TEAMS[stage.settings.teams_mode],
+            "native-panes-shim"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn opacity_empty_shell_and_fractional_speed_roundtrip() -> Result<()> {
+    use crate::commands::workspace_tui::agents_stage::Stage;
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let path = root.join("settings.toml");
+    std::fs::write(
+        &path,
+        "[agents]\nshell='/bin/sh'\nscrollSpeed=2\ninactiveDim=0.0\n",
+    )?;
+    let mut stage = Stage::default();
+    let mut prefs = Preferences::open_stage(&mut stage, root, false, Some(root), root)?;
+    assert!(stage.settings.appearance.inactive_dim);
+    assert_eq!(stage.settings.speed, 2.0);
+    stage.settings.shell.clear();
+    for (dim, speed) in [(false, 1.15), (true, 1.35)] {
+        stage.settings.appearance.inactive_dim = dim;
+        stage.settings.speed = speed;
+        prefs.save(&stage.settings)?;
+        let raw = vibe_settings::loader::load_layer(&path)?;
+        assert_eq!(
+            raw["agents"]["inactiveDim"].as_float(),
+            Some(if dim { 0.9 } else { 1.0 })
+        );
+        assert_eq!(raw["agents"]["shell"].as_str(), Some(""));
+        let mut fresh = Stage::default();
+        Preferences::open_stage(&mut fresh, root, false, Some(root), root)?;
+        assert_eq!(fresh.settings.speed, speed);
+        assert_eq!(fresh.settings.appearance.inactive_dim, dim);
+    }
+    for expected in [2.0, 3.0, 0.5, 1.0, 1.15] {
+        stage.settings.cycle_speed(false);
+        assert_eq!(stage.settings.speed, expected);
+    }
     Ok(())
 }
