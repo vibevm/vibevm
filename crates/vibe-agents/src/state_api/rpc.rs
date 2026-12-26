@@ -153,8 +153,10 @@ impl Dispatcher {
     pub(crate) fn register_host_services(&mut self) -> Result<(), String> {
         for &name in super::w9_w10::METHODS {
             let scope = if name.starts_with("automations.")
-                || matches!(name, "bots.memory.list" | "bots.memory.forget")
-            {
+                || matches!(
+                    name,
+                    "bots.memory.list" | "bots.memory.forget" | "bots.memory.undo"
+                ) {
                 // The bridge enforces person-only automation and launch-bound memory.
                 Scope::Workspace
             } else if name.starts_with("remote.pair.") {

@@ -260,7 +260,7 @@ impl Memory {
         self.apply(if c == Caller::Owner { "you" } else { "bot" }, now, &kept)
     }
     pub fn undo(&self, c: Caller, now: i64, id: u64) -> Checked<()> {
-        owner(c)?;
+        memory_person(c, false)?;
         let _lock = self.lock()?;
         let rows = self.rows(now)?;
         let index = rows
@@ -309,4 +309,30 @@ impl Memory {
         }
         fs::remove_dir_all(self.root()?).map_err(|_| "memory delete")
     }
+}
+
+pub(crate) fn memory_person(c: Caller, ru: bool) -> Checked<()> {
+    (c == Caller::Owner).then_some(()).ok_or(if ru {
+        "Только для человека: память бота"
+    } else {
+        "Person only: bot memory"
+    })
+}
+
+#[test]
+fn memory_undo_requires_person() {
+    let dir = tempfile::tempdir().unwrap();
+    let mem = Memory::open(dir.path(), "oak").unwrap();
+    mem.remember(Caller::Owner, "oak", 42, "hello").unwrap();
+    let id = mem.history(Caller::Owner, 42).unwrap()[0].id;
+    assert_eq!(
+        mem.undo(Caller::Agent, 42, id),
+        Err("Person only: bot memory")
+    );
+    mem.undo(Caller::Owner, 42, id).unwrap();
+    assert!(
+        !mem.load(Caller::Owner, "oak", None)
+            .unwrap()
+            .contains("hello")
+    );
 }

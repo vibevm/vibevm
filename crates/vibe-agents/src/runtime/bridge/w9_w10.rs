@@ -313,6 +313,9 @@ impl Bridge {
         if m.starts_with("automations.") {
             auto::person(c)?;
         }
+        if m == "bots.memory.undo" {
+            crate::bots::memory_person(c, p["en"] == false)?;
+        }
         if c != Caller::Owner {
             if c != Caller::Agent || !matches!(m, "bots.memory.list" | "bots.memory.forget") {
                 return Err("forbidden");
@@ -463,6 +466,35 @@ fn memory_requires_owner_bound_live_launch() {
     .unwrap();
     assert!(
         !b.handle(&list).unwrap()["text"]
+            .as_str()
+            .unwrap()
+            .contains("hello")
+    );
+    let change = mem
+        .history(Caller::Owner, now())
+        .unwrap()
+        .into_iter()
+        .map(|r| r.id)
+        .max()
+        .unwrap();
+    let undo = json!({"name":"oak","id":change});
+    assert_eq!(
+        b.dispatch(req(&token, "bots.memory.undo", undo.clone()))["error"]["message"],
+        "Person only: bot memory"
+    );
+    assert_eq!(
+        b.handle(&req(&token, "bots.memory.undo", json!({"en":false}))),
+        Err("Только для человека: память бота")
+    );
+    assert!(
+        !b.handle(&list).unwrap()["text"]
+            .as_str()
+            .unwrap()
+            .contains("hello")
+    );
+    b.handle(&req("owner", "bots.memory.undo", undo)).unwrap();
+    assert!(
+        b.handle(&list).unwrap()["text"]
             .as_str()
             .unwrap()
             .contains("hello")
