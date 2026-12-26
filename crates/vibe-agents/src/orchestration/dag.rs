@@ -234,8 +234,22 @@ impl Run {
             .find(|t| t.status != Done)
             .map(|t| t.item)
     }
+    fn failed_dispatch(&self, t: &Task) -> Option<&str> {
+        if !t.failed || t.status != InProgress {
+            return None;
+        }
+        self.workers
+            .iter()
+            .rev()
+            .find(|w| w.task == t.id)
+            .filter(|w| !w.active() && w.outcome == "failed")
+            .map(|w| w.id.as_str())
+    }
     pub(super) fn view(&self, t: &Task) -> Value {
         let mut v = json!(t);
+        if let Some(dispatch) = self.failed_dispatch(t) {
+            v["failed_dispatch"] = json!(dispatch);
+        }
         let dep = self.blocked(t);
         v["run"] = json!(self.id);
         v["suffix_ru"] = match t.status {
@@ -283,6 +297,16 @@ impl Run {
         let note = opt(p, "note")?;
         let result = opt(p, "result")?;
         let active = self.workers.iter().find(|w| w.task == id && w.active());
+        // An Inbox decision must still name the latest settled failure under the write lock.
+        if let Some(dispatch) = opt(p, "failed_dispatch")? {
+            if !a.person
+                || self.failed_dispatch(t) != Some(dispatch)
+                || active.is_some()
+                || !matches!(p["status"].as_str(), Some("planned" | "cancelled"))
+            {
+                return Err(NO);
+            }
+        }
         if p.get("dependencies").is_some() || p.get("parent").is_some() {
             return Err(BAD);
         }

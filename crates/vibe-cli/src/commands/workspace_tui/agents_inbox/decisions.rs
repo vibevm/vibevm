@@ -19,7 +19,22 @@ pub(crate) struct Queue {
     comment: String,
     notice: String,
 }
+pub(crate) fn failed_row(t: &Value) -> Option<Value> {
+    let dispatch = t["failed_dispatch"].as_str()?;
+    (t["failed"] == true && t["status"] == "in_progress").then(|| {
+        json!({
+            "type": "failed", "task": t["id"], "run": t["run"],
+            "dispatch": dispatch, "task_title": t["title"], "body": t["result"]
+        })
+    })
+}
 fn options(v: &Value, l: UiLang) -> Vec<String> {
+    if v["type"] == "failed" {
+        return vec![
+            l.tr("Retry", "Повторить").into(),
+            l.tr("Cancel task", "Отменить задачу").into(),
+        ];
+    }
     if v["type"] == "approval" {
         let mut a = vec![l.tr("Yes", "Да").into()];
         if v["session_offered"] == true {
@@ -44,7 +59,16 @@ fn decision(
     l: UiLang,
 ) -> anyhow::Result<(String, Value)> {
     let mut p = json!({"run":v["run"]});
-    let m = if v["type"] == "approval" {
+    let m = if v["type"] == "failed" {
+        p["id"] = v["task"].clone();
+        p["failed_dispatch"] = v["dispatch"].clone();
+        p["status"] = json!(match choice {
+            Some(0) => "planned",
+            Some(1) => "cancelled",
+            _ => anyhow::bail!("choice"),
+        });
+        "task_update"
+    } else if v["type"] == "approval" {
         let i = choice.ok_or_else(|| anyhow::anyhow!("choice"))?;
         anyhow::ensure!(i < options(v, l).len());
         p["dispatch"] = v["dispatch"].clone();
@@ -129,7 +153,15 @@ impl Queue {
         self.draft.is_some()
     }
     pub(crate) fn key(&mut self, k: KeyEvent, l: UiLang) -> bool {
-        if self.rows.is_empty() {
+        self.key_with(k, l, crate::commands::agents::runtime::request)
+    }
+    pub(super) fn key_with(
+        &mut self,
+        k: KeyEvent,
+        l: UiLang,
+        mut request: impl FnMut(&str, Value) -> anyhow::Result<Value>,
+    ) -> bool {
+        if self.offline || self.rows.is_empty() {
             return false;
         }
         if self.draft.is_none() && matches!(k.code, K::Char('g' | 'G' | 'г' | 'Г')) {
@@ -173,6 +205,7 @@ impl Queue {
                 self.notice.clear();
                 return true;
             }
+            K::Enter if v["type"] == "failed" => return true,
             K::Enter if self.editing() && !approval => None,
             K::Enter if self.editing() => {
                 self.comment = self.draft.take().unwrap_or_default();
@@ -190,16 +223,12 @@ impl Queue {
             self.draft = Some(String::new());
             return true;
         }
-        if !crate::commands::agents::runtime::request("service.health", json!({}))
-            .is_ok_and(|v| v["running"] == true)
-        {
+        if !request("service.health", json!({})).is_ok_and(|v| v["running"] == true) {
             self.offline();
             return true;
         }
         let result = decision(v, choice, self.draft.as_deref().unwrap_or(&self.comment), l)
-            .and_then(|(method, params)| {
-                crate::commands::agents::runtime::request(&format!("orch.{method}"), params)
-            });
+            .and_then(|(method, params)| request(&format!("orch.{method}"), params));
         if result.is_ok() {
             self.rows.remove(self.cursor);
             self.cursor = self.cursor.min(self.rows.len().saturating_sub(1));
@@ -294,6 +323,7 @@ impl Queue {
         };
         let v = &self.rows[self.cursor];
         let (label, key) = match v["type"].as_str() {
+            Some("failed") => (l.tr("Attempt failed", "Попытка не удалась"), "task_title"),
             Some("gate") => (l.tr("decision needed", "нужно ваше решение"), "question"),
             Some("approval") => (l.tr("Permission", "Разрешение"), "prompt"),
             _ => (l.tr("Question", "Вопрос"), "subject"),
@@ -304,6 +334,27 @@ impl Queue {
             t.row_selection(),
         );
         let choices = options(v, l);
+        if v["type"] == "failed" {
+            for (i, s) in choices.iter().enumerate() {
+                put(
+                    1 + i as u16,
+                    format!("{}  {s}", i + 1),
+                    t.role_fg_bold(Role::Iris),
+                );
+            }
+            put(3, self.notice.clone(), t.danger());
+            put(4, v["body"].as_str().unwrap_or_default().into(), t.text());
+            put(
+                5,
+                l.tr(
+                    "Up/Down select · Esc back to Inbox",
+                    "↑↓ выбор · Esc к Входящим",
+                )
+                .into(),
+                t.dim(),
+            );
+            return;
+        }
         let end = a.height.saturating_sub(3);
         let start = end
             .saturating_sub(choices.len().min(9) as u16)

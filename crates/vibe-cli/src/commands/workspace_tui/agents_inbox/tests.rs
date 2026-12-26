@@ -585,3 +585,14 @@ pub(super) fn export_frame(buf: &Buffer, name: &str) {
     )
     .unwrap();
 }
+
+#[path = "failed_tests.rs"]
+mod failed_tests;
+#[test]
+fn failed_attempt_retry_and_cancel() -> anyhow::Result<()> {
+    for lang in [En, Ru] {
+        failed_tests::exercise(lang, '1', "planned")?;
+        failed_tests::exercise(lang, '2', "cancelled")?;
+    }
+    Ok(())
+}

@@ -209,6 +209,7 @@ fn load(e: &Engine) -> vibe_agents::orchestration::Result<(Vec<Row>, Vec<Value>)
                 pending.push(v);
             }
             for t in tasks.as_array().into_iter().flatten() {
+                pending.extend(agents_inbox::decisions::failed_row(t));
                 let task: Task = serde_json::from_value(t.clone())?;
                 let gate = gates
                     .as_array()
