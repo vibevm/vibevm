@@ -285,11 +285,37 @@ fn json_format() {
 #[test]
 fn blame_gutter() {
     World::run(|w| {
-        for show in [false, true] {
+        w.git(&["init", "-q"]);
+        fs::write(w.0.join("a.rs"), "fn example() {}\n").unwrap();
+        w.git(&["add", "a.rs"]);
+        w.git(&[
+            "-c",
+            "user.name=Aster",
+            "-c",
+            "user.email=test@example.org",
+            "commit",
+            "-qm",
+            "fixture",
+        ]);
+        for show in [true, false] {
             w.set("editor.inline_blame", show);
-            let app = open(&w, "a.rs", "abc");
+            let mut app = open(&w, "a.rs", "fn example() {}\n");
+            let start = Instant::now();
+            loop {
+                app.sync_blame();
+                if !app.blame.pending() {
+                    break;
+                }
+                assert!(start.elapsed() < Duration::from_secs(5));
+                std::thread::yield_now();
+            }
+            let area = Rect::new(0, 0, 160, 28);
+            let mut buf = Buffer::empty(area);
+            app.draw_edit(area, &mut buf);
+            let text: String = buf.content.iter().map(|c| c.symbol()).collect();
+            assert!(text.contains("example"), "{text}");
             // SET-EDITOR-INLINE-BLAME
-            assert_eq!(app.file_edit.as_ref().unwrap().blame_visible(), show);
+            assert_eq!(text.contains("Aster"), show, "{text}");
         }
     });
 }

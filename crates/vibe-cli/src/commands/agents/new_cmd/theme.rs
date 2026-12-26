@@ -33,16 +33,61 @@ fn apply_at(user: &Path, root: &Path, args: &mut Vec<String>) {
 
 #[test]
 fn claude_launch_theme_sync_is_opt_in() {
-    let dir = tempfile::tempdir().unwrap();
-    let user = dir.path().join("settings.toml");
-    for (enabled, theme) in [(false, "light"), (true, "light"), (true, "dark")] {
-        std::fs::write(
-            &user,
-            format!("[agents]\ntheme='{theme}'\nterminal.claude_code_theme_sync={enabled}"),
+    use crate::{
+        cli::{AgentModeArg, PrefsArgs, PrefsSetArgs, PrefsSubcommand},
+        commands::prefs,
+        output::Context,
+    };
+    use std::{env, process::Command};
+    const CHILD: &str = "VIBE_THEME_SYNC_CHILD";
+    let thread = std::thread::current();
+    let name = thread.name().unwrap();
+    if env::var(CHILD).as_deref() != Ok(name) {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let out = Command::new(env::current_exe().unwrap())
+            .args(["--exact", name, "--nocapture"])
+            .current_dir(home)
+            .env(CHILD, name)
+            .env("HOME", home)
+            .env("USERPROFILE", home)
+            .env("VIBE_SETTINGS", home.join("settings"))
+            .env("VIBE_NO_DEFAULT_REGISTRY", "1")
+            .env_remove("VIBE_AGENT_SESSION")
+            .env_remove("VIBE_AGENT_TOKEN")
+            .env_remove("VIBE_BOT_ID")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"),
+            "{out:?}"
+        );
+        return;
+    }
+    let root = env::current_dir().unwrap();
+    let ctx = Context::from_flags(true, false, None, false, AgentModeArg::Auto);
+    let save = |key: &str, value: &str| {
+        let args = PrefsSetArgs {
+            key: format!("agents.{key}"),
+            value: value.into(),
+            layer: None,
+            path: root.clone(),
+        };
+        prefs::run(
+            &ctx,
+            PrefsArgs {
+                command: Some(PrefsSubcommand::Set(args)),
+            },
+            true,
         )
         .unwrap();
+    };
+    // SET-TERMINAL-CLAUDE-CODE-THEME-SYNC
+    for (enabled, theme) in [(true, "light"), (true, "dark"), (false, "dark")] {
+        save("theme", theme);
+        save("terminal.claude_code_theme_sync", &enabled.to_string());
         let mut args = vec!["--verbose".into()];
-        apply_at(&user, dir.path(), &mut args);
+        apply(&root, &mut args);
         assert_eq!(args[0], "--verbose");
         if enabled {
             assert_eq!(args[1], "--settings");
