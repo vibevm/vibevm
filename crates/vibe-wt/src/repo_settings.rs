@@ -49,7 +49,6 @@ impl Settings {
                 "windows_project_runtime",
                 "workspace_cleanup_policy",
                 "worktree_shared_paths",
-                "cow",
                 "project_members",
             ] {
                 if let Some(value) = values.get(key) {
@@ -281,14 +280,6 @@ impl Settings {
                 ])
             }
             _ => Err(invalid("invalid WSL distribution")),
-        }
-    }
-    pub(crate) fn cow(&self) -> WtResult<bool> {
-        match self.repo("cow") {
-            None => Ok(false),
-            Some(value) => value
-                .as_bool()
-                .ok_or_else(|| invalid("expected boolean cow setting")),
         }
     }
     pub fn shared_paths(

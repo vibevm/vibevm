@@ -381,14 +381,14 @@ fn apply_defaults(
             let parent = target.parent().ok_or_else(|| invalid("missing parent"))?;
             fs::create_dir_all(parent).map_err(|e| WtError::io(parent, e))?;
             if cow {
-                use vibe_reflink::{LinkMode, LinkOptions, link_file, link_tree};
+                use vibe_reflink::{LinkMode, LinkOptions, link_file};
                 // Never merge into a checkout directory or replace existing files.
                 if target.try_exists().map_err(|e| WtError::io(&target, e))? {
                     return Err(invalid("shared target already exists"));
                 }
                 let options = LinkOptions::with_link_mode(LinkMode::Auto);
                 if shared && source.is_dir() {
-                    link_tree(&source, &target, options, &cache)?;
+                    clone_shared_dir(&source, &target, &cache)?;
                 } else if !shared && source.is_file() {
                     link_file(&source, &target, options, &cache)?;
                 } else {
@@ -445,57 +445,37 @@ pub(crate) fn install_shares(
     apply_defaults(primary, dest, cloned, true)
 }
 
-#[cfg(all(test, unix))]
-#[test]
-fn recipe_shared_paths_honor_checkout_cow() {
-    use crate::{WtEnv, repo_settings::Settings};
-    let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path();
-    assert!(
-        std::process::Command::new("git")
-            .args(["init", "-q"])
-            .current_dir(root)
-            .status()
-            .unwrap()
-            .success()
-    );
-    fs::create_dir(root.join(".vibe")).unwrap();
-    fs::create_dir(root.join("cache")).unwrap();
-    fs::write(root.join("cache/data"), "source").unwrap();
-    fs::write(root.join("note"), "source").unwrap();
-    let mut env = WtEnv::empty();
-    env.vibe_settings = Some(root.into());
-    fs::write(
-        root.join("settings.toml"),
-        "[agents.repo]\ncow=true\nworktree_shared_paths=[\"cache\",\"note\"]",
-    )
-    .unwrap();
-    for cow in [true, false] {
-        let dest = root.join(cow.to_string());
-        if !cow {
-            fs::write(
-                root.join(".vibe/settings.local.toml"),
-                "[agents.repo]\ncow=false",
-            )
-            .unwrap();
-        }
-        let settings = Settings::for_checkout(&env, root).unwrap();
-        let shares = settings
-            .shared_paths(root, &dest, settings.cow().unwrap())
-            .unwrap();
-        install_shares(root, &dest, shares).unwrap();
-        assert_eq!(dest.join("cache").is_symlink(), !cow);
-        assert_eq!(
-            fs::read_to_string(dest.join("cache/data")).unwrap(),
-            "source"
-        );
-        fs::write(dest.join("cache/data"), "changed").unwrap();
-        assert_eq!(
-            fs::read_to_string(root.join("cache/data")).unwrap() == "source",
-            cow
-        );
-        assert_eq!(fs::read_to_string(dest.join("note")).unwrap(), "source");
-        fs::write(dest.join("note"), "changed").unwrap();
-        assert_eq!(fs::read_to_string(root.join("note")).unwrap(), "source");
+fn clone_shared_dir(
+    source: &Path,
+    target: &Path,
+    cache: &vibe_reflink::CapabilityCache,
+) -> WtResult<()> {
+    use vibe_reflink::{LinkError, LinkMode, LinkOptions, TreeRun, link_tree_with};
+    let parent = target.parent().ok_or_else(|| invalid("missing parent"))?;
+    storage::guard(source)?;
+    storage::guard(target)?;
+    if parent.starts_with(source) {
+        return Err(invalid("shared directory contains destination"));
     }
+    // Strict tree cloning may fail after creating entries. Only ever discard our own staging tree.
+    let stage = tempfile::tempdir_in(parent).map_err(|e| WtError::io(parent, e))?;
+    let tree = stage.path().join("tree");
+    let opts = LinkOptions::with_link_mode(LinkMode::Reflink);
+    let result = link_tree_with(source, &tree, opts, cache, &TreeRun::default());
+    storage::guard(source)?;
+    storage::guard(target)?;
+    if target.try_exists().map_err(|e| WtError::io(target, e))? {
+        return Err(invalid("shared target already exists"));
+    }
+    match result {
+        Ok(_) => fs::rename(tree, target).map_err(|e| WtError::io(target, e))?,
+        Err(LinkError::ReflinkUnsupported { .. }) => {
+            vibe_reflink::create_dir_junction(target, source)?;
+        }
+        Err(e) => return Err(e.into()),
+    }
+    Ok(())
 }
+
+#[cfg(test)]
+mod shared_paths;
