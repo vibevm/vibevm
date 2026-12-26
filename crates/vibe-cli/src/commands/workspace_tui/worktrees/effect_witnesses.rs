@@ -161,3 +161,49 @@ fn skip_delete_confirm() {
     assert!(s.fast_remove(&m, Some(1)));
     assert!(!s.fast_remove(&m, Some(0)));
 }
+
+#[test]
+fn live_origins_and_model() {
+    use vibe_agents::{PaneOwner, StatusEngine, WorkspaceRef};
+    let m = tests_views::model(1, false);
+    let n = &m.nodes[0];
+    for (kind, key) in [
+        ("automation", "hide_automation_generated"),
+        ("bot", "hide_bot_created"),
+        ("cli", "hide_cli_created"),
+        ("worker", "hide_cli_created"),
+    ] {
+        let mut engine = StatusEngine::default();
+        engine.register(
+            PaneOwner {
+                id: format!("{kind}-1").into(),
+                workspace: WorkspaceRef {
+                    host: "local".into(),
+                    worktree_id: n.key.path.to_str().unwrap().into(),
+                },
+                provider: None,
+                pid: None,
+                session_id: None,
+                launch_token: "token".into(),
+                structured: false,
+                local: true,
+            },
+            1,
+        );
+        let mut rows = engine.snapshot().rows;
+        rows[0].lead.details.model = Some("demo".into());
+        let mut s = sidebar(&format!("{key}=true"));
+        s.refresh_facts(&m, &rows);
+        assert_eq!(s.visible(n), kind == "worker");
+        assert_eq!(s.facts[&n.key.path].model.as_deref(), Some("demo"));
+        assert_eq!(s.facts[&n.key.path].origin.as_deref(), Some(kind));
+    }
+}
+#[test]
+fn registered_order_choices() {
+    let mut s = Sidebar::default();
+    s.configure(
+        &toml::from_str("workspaces.sort_by='project'\nworkspaces.group_by='pr-status'").unwrap(),
+    );
+    assert!(s.sort == Sort::Project && s.group == Group::PrStatus);
+}

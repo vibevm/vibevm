@@ -4,6 +4,7 @@ use super::*;
 #[derive(Default)]
 pub(super) struct Facts {
     pub origin: Option<String>,
+    pub pr: Option<String>,
     pub model: Option<String>,
     pub other_device: bool,
 }
@@ -42,10 +43,14 @@ impl Sidebar {
             "name" => Sort::Name,
             "created" => Sort::Created,
             "manual" => Sort::Manual,
-            _ => Sort::Smart,
+            "smart" => Sort::Smart,
+            "project" => Sort::Project,
+            "recent" | "" => Sort::Recent,
+            _ => Sort::Recent,
         };
         self.group = match self.view.text("group_by") {
             "project" => Group::Project,
+            "pr-status" => Group::PrStatus,
             "status" => Group::Status,
             "attention" => Group::Attention,
             "host" => Group::Host,
@@ -219,5 +224,93 @@ impl Sidebar {
             }
         }
         lines
+    }
+}
+
+impl Sidebar {
+    pub(super) fn pr(&self, n: &inventory::Node) -> &str {
+        self.facts
+            .get(&n.key.path)
+            .and_then(|f| f.pr.as_deref())
+            .unwrap_or("—")
+    }
+    pub(super) fn load_facts(&mut self, model: &WorktreeModel, common: &std::path::Path) {
+        let family = vibe_wt::family::FamilyStore::new(common).read().ok();
+        self.facts = model
+            .nodes
+            .iter()
+            .map(|n| {
+                let pr = n
+                    .branch
+                    .as_deref()
+                    .and_then(|b| {
+                        family
+                            .as_ref()?
+                            .branches
+                            .get(&format!("refs/heads/{b}"))?
+                            .remote_cache
+                            .as_ref()?
+                            .pull_request
+                            .as_ref()
+                    })
+                    .filter(|p| {
+                        p.last_error.is_none() && n.head.as_deref() == Some(p.head_oid.as_str())
+                    })
+                    .map(|p| p.state.clone());
+                (
+                    n.key.path.clone(),
+                    Facts {
+                        pr,
+                        ..Default::default()
+                    },
+                )
+            })
+            .collect();
+    }
+    pub(super) fn refresh_facts(
+        &mut self,
+        model: &WorktreeModel,
+        rows: &[vibe_agents::AgentStatusRecord],
+    ) {
+        for f in self.facts.values_mut() {
+            f.model = None;
+            f.other_device = false;
+        }
+        for r in rows {
+            if r.quarantine.is_some() {
+                continue;
+            }
+            let path = std::path::Path::new(&r.owner.workspace.worktree_id);
+            if !model.nodes.iter().any(|n| n.key.path == path) {
+                continue;
+            }
+            let f = self.facts.entry(path.into()).or_default();
+            if r.owner.workspace.host.0 != "local" {
+                f.other_device = true;
+                continue;
+            }
+            let d = &r.lead.details;
+            if !r.ended
+                && let Some(model) = &d.model
+            {
+                f.model = Some(model.chars().filter(|c| !c.is_control()).take(80).collect());
+            }
+            for id in [
+                d.agent_type.as_deref().unwrap_or_default(),
+                &r.owner.id.0,
+                &r.owner.launch_token,
+            ] {
+                let kind = id
+                    .split(|c| matches!(c, ':' | '-' | '_' | '/'))
+                    .next()
+                    .unwrap_or_default();
+                match kind {
+                    "automation" | "bot" | "cli" | "worker" => f.origin = Some(kind.into()),
+                    "placement" => f.origin = Some("worker".into()),
+                    _ => continue,
+                }
+                break;
+            }
+        }
     }
 }

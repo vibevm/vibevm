@@ -254,7 +254,7 @@ impl WorkspaceApp {
                         .sidebar
                         .git
                         .branch_prefix(name.trim(), cfg!(windows))
-                        .unwrap_or_default();
+                        .map_err(|e| anyhow::anyhow!("Invalid branch prefix: {e:?}"))?;
                     if prefix.is_empty() {
                         String::new()
                     } else {

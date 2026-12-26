@@ -35,6 +35,8 @@ impl Preview {
 #[derive(Default)]
 pub(super) struct Strip {
     current: Option<Snapshot>,
+    painted: std::cell::Cell<Option<std::time::Instant>>,
+    watched: std::collections::HashSet<(String, u64)>,
     rx: Option<Receiver<Option<Snapshot>>>,
     preview: Option<Preview>,
     checking: Option<(Snapshot, Preview, UiLang)>,
@@ -169,9 +171,16 @@ impl Strip {
                                 checks.state(),
                                 Check::Unknown | Check::Queued | Check::Running
                             );
+                        let selected = self
+                            .painted
+                            .get()
+                            .is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(2));
+                        let watched = self
+                            .watched
+                            .contains(&(s.repository.clone(), s.review.number));
                         self.next_poll = self
                             .preferences
-                            .next_poll(s.review.state, true, false, settled)
+                            .next_poll(s.review.state, selected, watched, settled)
                             .map(|d| std::time::Instant::now() + d);
                     }
                     if let Some((_, _, l)) = self.checking.take() {
@@ -199,6 +208,23 @@ impl Strip {
         if self.rx.is_some() || offline || key.modifiers != KeyModifiers::CONTROL {
             return false;
         }
+        if key.code == KeyCode::Char('w') {
+            let id = (s.repository.clone(), s.review.number);
+            let watching = self.watched.insert(id.clone());
+            if !watching {
+                self.watched.remove(&id);
+            }
+            self.notice = Some(
+                if watching {
+                    l.tr("Watching PR", "Отслеживание PR")
+                } else {
+                    l.tr("Watch stopped", "Отслеживание остановлено")
+                }
+                .into(),
+            );
+            self.next_poll = Some(std::time::Instant::now());
+            return true;
+        }
         self.notice = None;
         self.preview = match key.code {
             KeyCode::Char('g') if !matches!(s.review.state, State::Closed | State::Merged) => {
@@ -215,6 +241,7 @@ impl Strip {
         if area.height < 10 {
             return area;
         }
+        self.painted.set(Some(std::time::Instant::now()));
         let [body, dock] =
             Layout::vertical([Constraint::Min(0), Constraint::Length(5)]).areas(area);
         let r = &s.review;

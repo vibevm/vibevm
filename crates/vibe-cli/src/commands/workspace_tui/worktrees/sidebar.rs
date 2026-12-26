@@ -26,6 +26,7 @@ enum Group {
     Status,
     Host,
     Attention,
+    PrStatus,
 }
 #[derive(Default)]
 pub(super) struct Sidebar {
@@ -63,6 +64,7 @@ impl Sidebar {
             *self = Default::default();
         }
         let Some(common) = &model.common else { return };
+        self.load_facts(model, common);
         let env = vibe_wt::WtEnv::from_process();
         self.tasks = vibe_wt::recipe::catalog::Catalog::load(&env)
             .unwrap_or_default()
@@ -145,6 +147,7 @@ impl Sidebar {
             prefix.push_str(&format!("{}: {} · ", l.tr("Task", "Задача"), task));
         }
         match self.group {
+            Group::PrStatus => prefix.push_str(&format!("{} · ", self.pr(n))),
             Group::Project => prefix.push_str(&format!("{} · ", self.project(n))),
             Group::Host => prefix.push_str("local · "),
             Group::Attention | Group::Status => (),
@@ -182,6 +185,7 @@ impl Sidebar {
     }
     pub(super) fn group_label(&self, l: UiLang) -> &str {
         match self.group {
+            Group::PrStatus => l.tr("PR status", "Статус PR"),
             Group::Host => l.tr("Host", "Хост"),
             Group::Attention => l.tr("Attention", "Внимание"),
             Group::Status => l.tr("Status", "Статус"),
@@ -302,6 +306,7 @@ impl Sidebar {
                     .get(&n.key.path)
                     .is_some_and(|a| a.rank >= Rank::WaitingPage)
             }),
+            Group::PrStatus => rows.sort_by_key(|n| self.pr(n)),
             Group::Project => rows.sort_by_key(|n| self.project(n)),
             Group::Status => rows.sort_by_key(|n| {
                 std::cmp::Reverse(
@@ -328,6 +333,7 @@ impl WorkspaceApp {
         if s.fixture {
             return;
         }
+        s.refresh_facts(&w.model, &self.roster.snapshot.rows);
         s.now = vibe_wt::lifetime::now_epoch_secs().saturating_mul(1000);
         let mut grouped: HashMap<PathBuf, Vec<Agent>> = HashMap::new();
         for row in &self.roster.snapshot.rows {
@@ -392,9 +398,11 @@ impl WorkspaceApp {
                     w.sidebar.group = match w.sidebar.group {
                         Group::None => Group::Project,
                         Group::Project => Group::Status,
-                        Group::Status | Group::Host | Group::Attention => Group::None,
+                        Group::Status => Group::PrStatus,
+                        Group::PrStatus | Group::Host | Group::Attention => Group::None,
                     };
                     match w.sidebar.group {
+                        Group::PrStatus => l.tr("By PR status", "По статусу PR"),
                         Group::None => l.tr("Ungrouped", "Без групп"),
                         Group::Project => l.tr("By project", "Группы по проекту"),
                         Group::Host | Group::Attention | Group::Status => {
