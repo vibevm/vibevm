@@ -155,7 +155,8 @@ pub fn phrasing(s: &str, single: bool) -> Vec<Node<'_>> {
             i += body.len() + 2;
             continue;
         }
-        if tail.starts_with("http://") || tail.starts_with("https://") {
+        if (tail.starts_with("http://") || tail.starts_with("https://")) && !s[..i].ends_with("](")
+        {
             let len = url_len(tail);
             let n = tail[..len].trim_end_matches('~').len();
             literals.insert(i, (0, n, false));

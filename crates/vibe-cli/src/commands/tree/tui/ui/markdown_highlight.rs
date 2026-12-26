@@ -16,41 +16,117 @@ use super::super::theme::Theme;
 /// the supplied width, including code borders and wide Unicode graphemes.
 #[must_use]
 pub fn render_markdown(text: &str, width: u16, theme: &Theme) -> Vec<Line<'static>> {
+    render_safe(&md::render(text), width, theme)
+}
+use ratatui_core::style::Color;
+use vibe_agents::chat::markdown as md;
+pub(crate) fn render_safe(text: &str, width: u16, theme: &Theme) -> Vec<Line<'static>> {
     if width == 0 {
         return Vec::new();
     }
     let width = usize::from(width);
     let mut result = Vec::new();
-    let mut fence = None;
-    for source in text.split('\n') {
-        let source = source.strip_suffix('\r').unwrap_or(source);
-        if let Some((marker, count)) = fence {
-            if closes_fence(source, marker, count) {
+    for block in md::blocks(text, false) {
+        match block {
+            md::Block::Blank => result.push(Line::default()),
+            md::Block::Code { language, body } => {
+                if let Some(slides) = md::carousel(language, body) {
+                    for line in md::slide_lines(&slides) {
+                        result.extend(wrap(vec![Span::styled(line, theme.code())], width))
+                    }
+                    continue;
+                }
+                code_edge(&mut result, width, true, theme);
+                for line in body.split('\n') {
+                    let line = line.trim_end_matches('\r');
+                    let spans = md::highlight(language, line).map_or_else(
+                        || vec![Span::styled(line.to_owned(), theme.code())],
+                        |tokens| {
+                            tokens
+                                .iter()
+                                .map(|token| {
+                                    let rgb = if theme.is_light() {
+                                        token.light
+                                    } else {
+                                        token.dark
+                                    };
+                                    Span::styled(
+                                        token.text.clone(),
+                                        theme.code().fg(Color::Rgb(
+                                            (rgb >> 16) as u8,
+                                            (rgb >> 8) as u8,
+                                            rgb as u8,
+                                        )),
+                                    )
+                                })
+                                .collect()
+                        },
+                    );
+                    code_rows(&mut result, spans, width, theme)
+                }
                 code_edge(&mut result, width, false, theme);
-                fence = None;
-            } else {
-                code_rows(&mut result, source, width, theme);
             }
-            continue;
+            md::Block::Paragraph(nodes) => paragraph(nodes, width, theme, &mut result),
+            md::Block::Callout(name, nodes) => {
+                result.push(Line::styled(
+                    format!("▎ {name}"),
+                    theme.ref_badge().add_modifier(Modifier::BOLD),
+                ));
+                if !nodes.is_empty() {
+                    paragraph(nodes, width, theme, &mut result)
+                }
+            }
         }
-        if let Some(open) = fence_marker(source) {
-            fence = Some(open);
-            code_edge(&mut result, width, true, theme);
-            continue;
-        }
-        let (prefix, body, style) = block(source, false, theme);
-        let mut spans = prefix;
-        spans.extend(inline(body, style, false, theme, 0));
-        result.extend(wrap(spans, width));
     }
-    if fence.is_some() {
-        code_edge(&mut result, width, false, theme);
+    if text.is_empty() || text.ends_with(['\n', '\r']) {
+        result.push(Line::default())
     }
     result
 }
+fn paragraph(
+    nodes: Vec<md::Node<'_>>,
+    width: usize,
+    theme: &Theme,
+    result: &mut Vec<Line<'static>>,
+) {
+    for row in nodes.split(|n| matches!(n, md::Node::Break(_))) {
+        let mut spans = Vec::new();
+        let mut base = theme.text();
+        for (i, node) in row.iter().enumerate() {
+            let md::Node::Text(mut text, f) = *node else {
+                continue;
+            };
+            if i == 0 && !f.code && !f.math && !f.link {
+                let (prefix, body, style) = block(text, false, theme);
+                spans = prefix;
+                text = body;
+                base = style
+            }
+            let mut style = base;
+            if f.italic {
+                style = style.add_modifier(Modifier::ITALIC)
+            }
+            if f.bold {
+                style = style.add_modifier(Modifier::BOLD)
+            }
+            if f.strike {
+                style = style.add_modifier(Modifier::CROSSED_OUT)
+            }
+            if f.link {
+                style = style.add_modifier(Modifier::UNDERLINED)
+            }
+            if f.math || f.code {
+                push(&mut spans, text, style.patch(theme.code()))
+            } else if f.link {
+                push(&mut spans, text, style)
+            } else {
+                spans.extend(inline(text, style, false, theme, 0))
+            }
+        }
+        result.extend(wrap(spans, width))
+    }
+}
 
-/// Style a source line without removing, replacing, or inserting any character.
-/// `in_fence` describes the fence state *before* this line is consumed.
 #[must_use]
 pub(crate) fn highlight_source(line: &str, in_fence: bool, theme: &Theme) -> Line<'static> {
     if in_fence || fence_marker(line).is_some() {
@@ -322,12 +398,14 @@ fn code_edge(rows: &mut Vec<Line<'static>>, width: usize, top: bool, theme: &The
     }
 }
 
-fn code_rows(rows: &mut Vec<Line<'static>>, text: &str, width: usize, theme: &Theme) {
+fn code_rows(
+    rows: &mut Vec<Line<'static>>,
+    spans: Vec<Span<'static>>,
+    width: usize,
+    theme: &Theme,
+) {
     let inset = if width >= 5 { 4 } else { 0 };
-    for row in wrap(
-        vec![Span::styled(text.to_owned(), theme.code())],
-        width - inset,
-    ) {
+    for row in wrap(spans, width - inset) {
         if inset == 0 {
             rows.push(row);
         } else {
@@ -346,3 +424,35 @@ fn code_rows(rows: &mut Vec<Line<'static>>, text: &str, width: usize, theme: &Th
 #[cfg(test)]
 #[path = "markdown_highlight_tests.rs"]
 mod tests;
+
+#[test]
+fn markdown_shared_read_only() {
+    let theme = Theme::default();
+    let rows = render_markdown(
+        "> [!TIP]\n> 中文**强** ~~old~~ $x$ [label](/private/a)\n```carousel\n![one](a.png)\n```\n```ets\nconst x = 1\n```",
+        70,
+        &theme,
+    );
+    let text = rows
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        text.contains("TIP")
+            && text.contains("中文强 old x label")
+            && text.contains("one — a.png")
+            && !text.contains("private"),
+        "{text}"
+    );
+    assert!(
+        rows.iter()
+            .flat_map(|r| &r.spans)
+            .any(|s| s.content == "old" && s.style.add_modifier.contains(Modifier::CROSSED_OUT))
+    );
+    assert!(
+        rows.iter()
+            .flat_map(|r| &r.spans)
+            .any(|s| s.content == "const")
+    );
+}

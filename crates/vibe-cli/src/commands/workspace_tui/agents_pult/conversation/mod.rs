@@ -75,7 +75,7 @@ pub(super) fn key(s: &mut Pult, k: KeyEvent, rows: &[AgentStatusRecord]) -> bool
             s.conversations.insert(
                 id.clone(),
                 ViewState {
-                    summary: chat::markdown::render(text),
+                    summary: text.clone(),
                     steps: details.tool_name.iter().cloned().collect(),
                     ..Default::default()
                 },
@@ -95,6 +95,14 @@ pub(super) fn key(s: &mut Pult, k: KeyEvent, rows: &[AgentStatusRecord]) -> bool
     };
     match k.code {
         K::Esc => v.open = false,
+        K::Char('y') => {
+            let raw = details
+                .last_assistant_message
+                .as_deref()
+                .unwrap_or(&v.summary);
+            s.stage
+                .copy_text(chat::markdown::plain_text(&chat::markdown::render(raw)));
+        }
         K::Tab => v.changes = !v.changes,
         K::Up if v.changes => v.index = v.index.saturating_sub(1),
         K::Down if v.changes => v.index = (v.index + 1).min(v.files.len().saturating_sub(1)),
@@ -228,7 +236,10 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, body: Rect, rows: &[AgentSt
     }
     let count = v.notes.values().filter(|n| n.sent_at.is_none()).count();
     if !narrow || !v.changes {
-        chat_column(p, left, v, count)
+        let latest = r
+            .and_then(|r| r.lead.details.last_assistant_message.as_deref())
+            .unwrap_or(&v.summary);
+        chat_column(p, left, v, count, latest, &s.query)
     }
     if !narrow || v.changes {
         changes(p, right, v)
@@ -318,7 +329,7 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, body: Rect, rows: &[AgentSt
         p.buf,
     );
 }
-fn chat_column(p: &mut Paint, a: Rect, v: &ViewState, count: usize) {
+fn chat_column(p: &mut Paint, a: Rect, v: &ViewState, count: usize, latest: &str, query: &str) {
     let t = p.theme;
     let l = p.lang;
     let dim = t.role_fg_bold(Role::Muted);
@@ -378,22 +389,29 @@ fn chat_column(p: &mut Paint, a: Rect, v: &ViewState, count: usize) {
     let start = y as u16 + 2;
     let summary = region(a, 0, start, a.width, a.height.saturating_sub(start + 5));
     p.buf.set_style(summary, t.surface_band());
-    let mut row = 0;
-    for line in v.summary.lines() {
-        let mut line = line;
-        while !line.is_empty() && row < summary.height as usize {
-            let max = summary.width.saturating_sub(2).max(1) as usize;
-            let end = line.char_indices().nth(max).map_or(line.len(), |(i, _)| {
-                line[..=i].rfind(' ').filter(|n| *n > 0).unwrap_or(i)
-            });
+    let width = summary.width.saturating_sub(2);
+    let (rendered, cursor) = chat::markdown::render_stream(latest, latest.len());
+    let prefix = &rendered[..cursor];
+    let matches = !query.is_empty()
+        && chat::markdown::plain_text(prefix)
+            .to_lowercase()
+            .contains(&query.to_lowercase());
+    let lines = crate::commands::tree::tui::ui::markdown_editor::render_safe(prefix, width, t);
+    for (row, line) in lines.into_iter().take(summary.height.into()).enumerate() {
+        let mut x = 1;
+        for span in line.spans {
+            let ink = if matches {
+                span.style.add_modifier(Modifier::REVERSED)
+            } else {
+                span.style
+            };
             p.line(
-                summary,
-                row,
-                format!(" {}", &line[..end]),
-                t.role_fg(Role::Text),
+                region(summary, x, row as u16, summary.width.saturating_sub(x), 1),
+                0,
+                &span.content,
+                ink,
             );
-            line = line[end..].trim_start();
-            row += 1
+            x = x.saturating_add(span.width() as u16);
         }
     }
     let n = a.height.saturating_sub(4) as usize;
@@ -414,7 +432,7 @@ fn chat_column(p: &mut Paint, a: Rect, v: &ViewState, count: usize) {
             "✎ {}:{} {}",
             review::notes::basename(&c.file_path),
             c.anchor(matches!(l, UiLang::Ru)),
-            c.body
+            chat::markdown::plain_text(&chat::markdown::render(&c.body))
         )
         .lines()
         .enumerate()
@@ -487,7 +505,11 @@ fn changes(p: &mut Paint, a: Rect, v: &ViewState) {
             p.line(
                 badge,
                 0,
-                format!(" ✎ {}  {}", f.line, f.annotation),
+                format!(
+                    " ✎ {}  {}",
+                    f.line,
+                    chat::markdown::plain_text(&chat::markdown::render(&f.annotation))
+                ),
                 t.role_fg(Role::Warning),
             )
         }

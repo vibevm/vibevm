@@ -9,6 +9,7 @@ use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyMo
 use std::path::PathBuf;
 use vibe_registry::spot::markdown::TelegramReport;
 
+pub(crate) use super::markdown_highlight::render_safe;
 mod active;
 mod body;
 mod body_page;
@@ -243,12 +244,36 @@ impl MarkdownEditor {
         editor
             .images
             .refresh_index(editor.base_dir.as_deref(), &editor.image_index);
-        editor.sync_fence_syntax(None);
+        editor.initialize_syntax();
         editor.refresh_revision();
         editor
     }
 
     /// Refresh derived state only after a document revision, never while drawing.
+    // Only the syntax worker sees the normalized info strings. Token positions
+    // are relative to the body, so the document and its cursor stay verbatim.
+    fn initialize_syntax(&mut self) {
+        let mut syntax_rope = None;
+        for (row, _) in self.fences.closed() {
+            let line = self.doc.line_text(row);
+            let info = line
+                .trim_start()
+                .trim_start_matches(['`', '~'])
+                .trim_start();
+            let tag = info.split_whitespace().next().unwrap_or_default();
+            if tag.eq_ignore_ascii_case("arkts") || tag.eq_ignore_ascii_case("ets") {
+                let rope = syntax_rope.get_or_insert_with(|| self.doc.rope().clone());
+                let at = rope.line_to_char(row) + line[..line.len() - info.len()].chars().count();
+                rope.remove(at..at + tag.len());
+                rope.insert(at, "ts");
+            }
+        }
+        if let Some(rope) = syntax_rope {
+            self.fence_syntax = fence_syntax::FenceSyntax::new(&rope, &self.fences)
+        } else {
+            self.sync_fence_syntax(None)
+        }
+    }
     fn refresh_revision(&mut self) {
         self.diagnostics = self
             .telegram_mode
@@ -260,7 +285,20 @@ impl MarkdownEditor {
         self.doc.len_lines()
     }
     fn line_text(&self, row: usize) -> String {
-        self.doc.line_text(row)
+        let text = self.doc.line_text(row);
+        if self.mode != PreviewMode::Reading || self.fences.fence_before(row).is_some() {
+            return text;
+        }
+        if let Some(name) = vibe_agents::chat::markdown::callout(&text) {
+            return format!("> **{name}**");
+        }
+        let mut safe = vibe_agents::chat::markdown::render(&text);
+        // Concealing a destination must not conceal its directional override.
+        let bidi = |c: char| matches!(c,'\u{061c}'|'\u{200e}'|'\u{200f}'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}');
+        if text.matches(bidi).count() > safe.matches(bidi).count() {
+            safe.push('⇄')
+        }
+        safe
     }
     #[cfg(test)]
     pub(super) fn last_layout_lines(&self) -> usize {
@@ -417,3 +455,14 @@ mod w5_md_keys_tests;
 
 #[cfg(test)]
 mod w6_md_polish_tests;
+
+#[test]
+fn markdown_read_only_preserves_source() {
+    let raw = "[Label](/private/a)\n> [!NOTE]\n```arkts\nconst x = 1\n```";
+    let mut e = MarkdownEditor::new(raw, "doc", UiLang::En);
+    e.set_reading_locked(true);
+    assert_eq!(e.line_text(0), "Label");
+    assert_eq!(e.line_text(1), "> **NOTE**");
+    assert!(e.fence_syntax.runs_for_line(3).is_some());
+    assert_eq!(e.value(), raw);
+}

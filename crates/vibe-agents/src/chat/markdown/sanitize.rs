@@ -174,7 +174,9 @@ fn prose(line: &str, base: usize, open: &mut Vec<usize>) -> String {
                     || dest.split_whitespace().next().unwrap_or_default(),
                     |(p, _)| p,
                 );
-            if remote(path) {
+            if remote(path)
+                || (!image && path.contains('(') && !path.contains(['/', '\\', ':', '%']))
+            {
                 out.push_str(&s[..=i]);
                 slash += 1
             } else if out.len() == at + 1 || slash != before {
@@ -222,7 +224,8 @@ fn prose(line: &str, base: usize, open: &mut Vec<usize>) -> String {
 pub fn render(text: &str) -> String {
     render_stream(text, text.len()).0
 }
-/// Byte cursor in the sanitized stream, before comment flood protection.
+/// Byte cursor before comment flood protection. End-of-stream tracks the end
+/// even when escaping HTML or unwrapping links changes the prefix length.
 pub fn render_stream(text: &str, cursor: usize) -> (String, usize) {
     let mut open = Vec::new();
     let mut escape = Vec::new();
@@ -280,14 +283,17 @@ pub fn render_stream(text: &str, cursor: usize) -> (String, usize) {
         if code {
             out.push_str(line)
         } else {
-            out.push_str(&prose(line.trim_end_matches('\n'), out.len(), &mut open));
-            if line.ends_with('\n') {
-                out.push('\n')
-            }
+            let content = line.trim_end_matches(['\r', '\n']);
+            out.push_str(&prose(content, out.len(), &mut open));
+            out.push_str(&line[content.len()..]);
         }
     }
     flush(&mut open, &mut escape);
-    let cursor = cursor.min(out.len());
+    let cursor = if cursor >= text.len() {
+        out.len()
+    } else {
+        out.floor_char_boundary(cursor.min(out.len()))
+    };
     let mut adjusted = cursor;
     if escape.is_empty() {
         return (out, cursor);

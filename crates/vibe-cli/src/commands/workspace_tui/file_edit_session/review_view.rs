@@ -207,6 +207,7 @@ impl FileEditSession {
                     p.scroll_top = ReviewProjection::top(&s.widget);
                 }
                 (Markdown(o), Markdown(m)) => {
+                    o.set_reading_locked(true);
                     o.set_page(&m.page_prefs(), Some(&self.path), None);
                     o.column_width = m.column_width;
                     o.width_mode = m.width_mode;
