@@ -78,7 +78,11 @@ impl State {
         env: &mut BTreeMap<String, String>,
     ) -> Result<(), Code> {
         let id = self.codex_target(prefs);
-        crate::accounts::codex_home::apply(&self.dir, id, env)
+        crate::accounts::codex_home::apply(&self.dir, id, env)?;
+        if id != "system" {
+            crate::accounts::placement::Placement::launch_history(&env["CODEX_HOME"])?;
+        }
+        Ok(())
     }
     fn track(&mut self, s: &Saved, l: Lease) {
         self.attached.insert(

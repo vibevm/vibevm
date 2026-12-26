@@ -68,6 +68,79 @@ impl Placement {
                 .map_err(|_| io::ErrorKind::InvalidInput.into()),
         }
     }
+    /// Resolve session sources only from the host, never from request overrides.
+    pub fn session_source(&self, installed: &[String], host: &Path) -> io::Result<PathBuf> {
+        let source = self.0.get("codex_session_source_home");
+        let host = source
+            .and_then(|v| v.get("host"))
+            .and_then(Value::as_str)
+            .map(Path::new)
+            .unwrap_or(host);
+        let linux = match self.windows(true, installed)? {
+            None => "",
+            Some(name) => source
+                .and_then(|v| {
+                    v.get("wsl")?
+                        .as_table()?
+                        .iter()
+                        .find(|(k, _)| k.eq_ignore_ascii_case(name))?
+                        .1
+                        .as_str()
+                })
+                .ok_or(io::ErrorKind::NotFound)?,
+        };
+        self.account_home(installed, host, linux)
+    }
+    pub(crate) fn launch_history(managed: &str) -> Result<(), &'static str> {
+        let Some(dir) = crate::sessions::history::host_dir() else {
+            return Ok(());
+        };
+        let placement = Self::read(&dir.join("settings.toml"));
+        let managed = Path::new(managed);
+        if placement
+            .0
+            .get("codex_share_history")
+            .and_then(Value::as_bool)
+            == Some(false)
+            || managed.join("sessions").symlink_metadata().is_ok()
+        {
+            return Ok(());
+        }
+        let home = std::env::home_dir().ok_or("invalid_home")?.join(".codex");
+        #[cfg(windows)]
+        let source = {
+            let installed = if placement.windows(true, &[]).is_err() {
+                distributions()?
+            } else {
+                vec![]
+            };
+            placement
+                .session_source(&installed, &home)
+                .map_err(|_| "invalid_home")?
+        };
+        #[cfg(not(windows))]
+        let source = placement
+            .0
+            .get("codex_session_source_home")
+            .and_then(|v| v.get("host")?.as_str())
+            .map(PathBuf::from)
+            .unwrap_or(home);
+        if !source.is_absolute()
+            || source
+                .components()
+                .any(|c| c == std::path::Component::ParentDir)
+            || source.is_symlink()
+        {
+            return Err("invalid_home");
+        }
+        let shared = source.join("sessions");
+        if shared.try_exists().map_err(|_| "invalid_home")? {
+            placement
+                .codex_history(managed, &shared)
+                .map_err(|_| "invalid_history")?;
+        }
+        Ok(())
+    }
     /// Only link a new account's sessions directory. Never replace an existing link or history.
     pub fn codex_history(&self, managed: &Path, shared: &Path) -> io::Result<PathBuf> {
         let sessions = managed.join("sessions");
@@ -91,4 +164,36 @@ impl Placement {
         std::os::windows::fs::symlink_dir(shared, &sessions)?;
         Ok(sessions)
     }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn distributions() -> Result<Vec<String>, &'static str> {
+    Ok(vec![])
+}
+#[cfg(windows)]
+pub(crate) fn distributions() -> Result<Vec<String>, &'static str> {
+    let sys = PathBuf::from(std::env::var_os("SYSTEMROOT").ok_or("system_root")?).join("System32");
+    let installed = std::process::Command::new(sys.join("reg.exe"))
+        .args([
+            "query",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss",
+        ])
+        .output()
+        .map_err(|_| "registry")?
+        .status
+        .success();
+    if !installed {
+        return Ok(vec![]);
+    }
+    let plan = wsl_vm::Discovery::default()
+        .probe(true, Some(installed), false, sys)
+        .map_err(|_| "unavailable")?;
+    let out = std::process::Command::new(plan.program)
+        .args(plan.args)
+        .output()
+        .map_err(|_| "unavailable")?;
+    if !out.status.success() {
+        return Err("unavailable");
+    }
+    wsl_vm::distributions(&out.stdout, None).map_err(|_| "invalid_distribution")
 }

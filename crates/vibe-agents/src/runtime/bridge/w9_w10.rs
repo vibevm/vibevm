@@ -361,37 +361,7 @@ impl Bridge {
         }
     }
 }
-#[cfg(not(windows))]
-fn distributions() -> Checked<Vec<String>> {
-    Ok(vec![])
-}
-#[cfg(windows)]
-fn distributions() -> Checked<Vec<String>> {
-    let sys = PathBuf::from(std::env::var_os("SYSTEMROOT").ok_or("system_root")?).join("System32");
-    let installed = std::process::Command::new(sys.join("reg.exe"))
-        .args([
-            "query",
-            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss",
-        ])
-        .output()
-        .map_err(|_| "registry")?
-        .status
-        .success();
-    if !installed {
-        return Ok(vec![]);
-    }
-    let plan = wsl_vm::Discovery::default()
-        .probe(true, Some(installed), false, sys)
-        .map_err(|_| "unavailable")?;
-    let out = std::process::Command::new(plan.program)
-        .args(plan.args)
-        .output()
-        .map_err(|_| "unavailable")?;
-    if !out.status.success() {
-        return Err("unavailable");
-    }
-    wsl_vm::distributions(&out.stdout, None).map_err(|_| "invalid_distribution")
-}
+use crate::accounts::placement::distributions;
 
 #[test]
 fn memory_requires_owner_bound_live_launch() {

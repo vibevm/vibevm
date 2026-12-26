@@ -334,7 +334,13 @@ pub fn plan(
     let mut launch = plan_with_catalog(check, &Catalog::new(check, r.policy), cwd, r, consented)?;
     let spec = &mut launch.spec;
     if check.agent == Codex {
-        crate::accounts::codex_home::configured(&settings, &mut spec.env)?;
+        // Only a managed selection may provision history, never an inherited CODEX_HOME.
+        let mut selected = BTreeMap::new();
+        crate::accounts::codex_home::configured(&settings, &mut selected)?;
+        if let Some(home) = selected.get("CODEX_HOME") {
+            crate::accounts::placement::Placement::launch_history(home)?;
+        }
+        spec.env.extend(selected);
     }
     super::settings::isolate(check.agent, &settings, &mut spec.env);
     if super::settings::update_policy(

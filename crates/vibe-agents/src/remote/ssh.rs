@@ -20,9 +20,17 @@ impl Platform {
 }
 pub enum Mode {
     Managed,
+    /// Explicit human request for all saved tunnels on this target.
+    SavedForwards,
     Sftp,
-    Forward { local: u16, remote: u16 },
-    Plain { rows: u16, cols: u16 },
+    Forward {
+        local: u16,
+        remote: u16,
+    },
+    Plain {
+        rows: u16,
+        cols: u16,
+    },
 }
 pub struct Target {
     pub destination: String,
@@ -202,6 +210,30 @@ impl Client {
         mode: Mode,
         token: String,
     ) -> Result<LaunchSpec, Refusal> {
+        if matches!(mode, Mode::SavedForwards) {
+            let mut plans = self.forwards(prefs, id, caller)?.into_iter();
+            let mut spec = plans.next().ok_or(Refusal::Invalid)?;
+            spec.launch_token = token;
+            let offset = spec
+                .args
+                .iter()
+                .position(|a| a == "-L")
+                .ok_or(Refusal::Invalid)?
+                + 2;
+            let mut extra = Vec::new();
+            for plan in plans {
+                let value = plan.args.get(offset - 1).ok_or(Refusal::Invalid)?;
+                if plan.program != spec.program
+                    || plan.args[..offset - 1] != spec.args[..offset - 1]
+                    || plan.args[offset..] != spec.args[offset..]
+                {
+                    return Err(Refusal::Invalid);
+                }
+                extra.extend(["-L".to_owned(), value.clone()]);
+            }
+            spec.args.splice(offset..offset, extra);
+            return Ok(spec);
+        }
         self.plan_at(prefs, id, caller, mode, token, ("127.0.0.1", "127.0.0.1"))
     }
     fn plan_at(
