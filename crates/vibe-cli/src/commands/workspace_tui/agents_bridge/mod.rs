@@ -3,6 +3,8 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-106-vibevm-agentic#s
 pub(super) mod automations;
 mod history;
 mod tasks;
+#[cfg(test)]
+mod vis1c_screens_frames;
 #[derive(Default, PartialEq, Eq)]
 enum Tab {
     #[default]

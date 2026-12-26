@@ -11,7 +11,7 @@ use vibe_agents::review::{
     notes::{Holds, Menu, Scope},
 };
 #[cfg(test)]
-mod frames;
+pub(in super::super) mod frames;
 #[derive(Default)]
 pub struct Change {
     pub path: String,

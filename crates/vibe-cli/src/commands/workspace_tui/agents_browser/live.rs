@@ -38,6 +38,13 @@ fn page_text(s: &Session, id: u64) -> String {
         .join(" ")
 }
 impl Preview {
+    #[cfg(test)]
+    pub(in super::super) fn for_session(dir: PathBuf, tree: &str) -> Self {
+        let mut view = Self::default();
+        view.live.root = Some((dir, tree.into()));
+        view
+    }
+
     pub(super) fn handle(&mut self, key: &str) -> Option<Intent> {
         let (dir, tree) = self.live.root()?;
         session::transaction(&dir, &tree, |_, s| self.route(s, key))

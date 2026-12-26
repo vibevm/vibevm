@@ -468,4 +468,4 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, full: Rect, rows: &[AgentStatusR
     );
 }
 #[cfg(test)]
-mod frames;
+pub(in super::super) mod frames;

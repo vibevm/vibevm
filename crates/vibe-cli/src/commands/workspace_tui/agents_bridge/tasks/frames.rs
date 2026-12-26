@@ -3,6 +3,18 @@ use super::*;
 use crate::commands::tree::tui::theme::{PaletteName, Tier};
 use Status::*;
 use agents_pult::consent_modal::Review;
+pub(in super::super) fn vis1c(l: UiLang) -> ViewState {
+    let mut state = fixture(l);
+    state.rows.push(
+        forge::project(&serde_json::json!({
+            "source":"github", "repo":"demo/client", "kind":"issue", "number":427,
+            "title":l.tr("Update client docs", "Обновить документацию клиента"), "assigned":true
+        }))
+        .unwrap(),
+    );
+    state
+}
+
 fn fixture(l: UiLang) -> ViewState {
     let mut rows = vec![];
     for (item, title, labels, age, status, note) in [

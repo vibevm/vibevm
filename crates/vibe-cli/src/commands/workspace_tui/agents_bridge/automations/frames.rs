@@ -1,6 +1,12 @@
 #![deny(unsafe_code)]
 use super::*;
 use crate::commands::tree::tui::theme::PaletteName;
+pub(in super::super) fn vis1c(l: UiLang) -> StateView {
+    let mut state = fixture(l);
+    state.rows[3].name.push_str(l.tr(" · user", " · личное"));
+    state
+}
+
 fn fixture(l: UiLang) -> StateView {
     let mut rows = vec![];
     for (mark, name, agent, prompt, when, next, last) in [

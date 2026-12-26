@@ -9,7 +9,7 @@ mod render;
 mod selection;
 pub(super) use screen::draw;
 #[cfg(test)]
-mod frames;
+pub(super) mod frames;
 mod screen;
 #[derive(Default)]
 struct Row {

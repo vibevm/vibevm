@@ -9,7 +9,7 @@ mod actions;
 mod body;
 mod display;
 #[cfg(test)]
-mod frames;
+pub(super) mod frames;
 mod render;
 pub(super) use render::draw;
 #[derive(Default)]

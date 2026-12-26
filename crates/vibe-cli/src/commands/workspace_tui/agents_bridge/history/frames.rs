@@ -1,7 +1,7 @@
 #![deny(unsafe_code)]
 use super::*;
 use crate::commands::tree::tui::theme::{PaletteName, Tier};
-fn fixture(l: UiLang) -> ViewState {
+pub(in super::super) fn fixture(l: UiLang) -> ViewState {
     let now = DateTime::parse_from_rfc3339("2026-12-25T13:12:00Z")
         .unwrap()
         .timestamp_millis();
