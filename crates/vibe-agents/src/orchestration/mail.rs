@@ -163,7 +163,12 @@ impl Run {
                 .iter_mut()
                 .find(|v| v["id"] == original)
                 .ok_or(MISSING)?;
-            if msg["to"] != a.session && !(manager && msg["to"] == mailbox) {
+            let authorized = if msg["to"] == "human" {
+                a.person && msg["type"] == "question"
+            } else {
+                msg["to"] == a.session || (manager && msg["to"] == mailbox)
+            };
+            if !authorized {
                 return Err(NO);
             }
             thread = req(msg, "thread_id")?.into();

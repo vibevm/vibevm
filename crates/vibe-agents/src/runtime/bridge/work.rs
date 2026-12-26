@@ -148,6 +148,15 @@ fn worker_launch_auth_and_replay() {
     assert_eq!(b.session_request(&spoof), Err("forbidden"));
     b.session_request(&json!({"token":token,"method":"orch.run_list","params":{}}))
         .unwrap();
+    let question = b.session_request(&json!({"token":token,"method":"orch.ask","params":{"request":"ask-human","to":"human","question":"continue?"}})).unwrap();
+    let answer = json!({"request":"answer-human","id":question["id"],"body":"yes"});
+    assert_eq!(
+        b.session_request(&json!({"token":token,"method":"orch.reply","params":answer})),
+        Err("forbidden")
+    );
+    b.handle(&request("orch.reply", answer)).unwrap();
+    let resolved=b.session_request(&json!({"token":token,"method":"orch.ask","params":{"resume":question["id"],"timeout_ms":0}})).unwrap();
+    assert_eq!(resolved["answer"], "yes");
     let subscription = json!({"subscription":"test"});
     b.handle(&request("orch.approvals_subscribe", subscription.clone()))
         .unwrap();
