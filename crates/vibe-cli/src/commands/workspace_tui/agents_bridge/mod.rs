@@ -124,7 +124,13 @@ impl Roster {
                 &self.automation,
                 theme,
                 lang,
-                stage.paused.as_ref().map(|_| stage.pause_reason()),
+                stage.paused.as_ref().map(|_| {
+                    (
+                        stage.pause_reason(),
+                        stage.paused_since.as_deref(),
+                        stage.paused_pending,
+                    )
+                }),
             );
             return;
         }

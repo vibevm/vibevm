@@ -112,15 +112,8 @@ impl StateView {
         self.delete = false;
     }
 }
-// A local receipt records the exact saved text. Never use a workspace file
-// as authority to bypass the manual review gate.
-fn save_draft(dir: &std::path::Path, name: &str, source: &str) -> anyhow::Result<()> {
-    use std::io::Write;
-    let mut receipt = tempfile::NamedTempFile::new_in(dir)?;
-    let digest = Rule::save(dir, Caller::Owner, source, true).map_err(anyhow::Error::msg)?;
-    receipt.write_all(digest.as_bytes())?;
-    receipt.as_file().sync_all()?;
-    receipt.persist(dir.join(format!("{name}.trust")))?;
+fn save_draft(dir: &std::path::Path, source: &str) -> anyhow::Result<()> {
+    Rule::save(dir, Caller::Owner, source, true).map_err(anyhow::Error::msg)?;
     Ok(())
 }
 pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEvent>> {
@@ -152,7 +145,7 @@ pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEv
                 let dir = app.root.join(".vibe/agents/automations");
                 if std::fs::create_dir_all(&dir).is_ok()
                     && inside(&app.root, &dir)
-                    && save_draft(&dir, &name, &source).is_ok()
+                    && save_draft(&dir, &source).is_ok()
                 {
                     v.load(&app.root, l);
                     v.cursor = v
@@ -209,13 +202,12 @@ pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEv
         K::Down => v.cursor = (v.cursor + 1).min(v.rows.len().saturating_sub(1)),
         K::Up => v.cursor = v.cursor.saturating_sub(1),
         K::F(9) => v.expanded = !v.expanded,
-        K::Char('k' | 'K' | 'л' | 'Л') => {
-            let action = if stage.paused.is_some() {
-                "resume"
-            } else {
-                "pause"
-            };
-            stage.action(action, None);
+        K::Char('k' | 'K' | 'л' | 'Л') if stage.paused.is_none() => {
+            stage.action("pause", None);
+            app.roster.tab = Tab::Other;
+        }
+        K::Char('r' | 'R' | 'к' | 'К') if stage.paused.is_some() => {
+            stage.action("resume", None);
             app.roster.tab = Tab::Other;
         }
         K::Char('n' | 'N' | 'т' | 'Т') => v.creating = Some(Defaults::load().initial_name()),

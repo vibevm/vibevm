@@ -171,9 +171,18 @@ fn frame_and_input() -> anyhow::Result<()> {
                 );
             }
             app.roster.pult.stage.paused = Some("manual".into());
+            app.roster.pult.stage.paused_since = Some("15:42".into());
+            app.roster.pult.stage.paused_pending = 17;
             let paused = export(&mut app, "22-automation-paused", tier)?;
             let banner: String = paused.content.iter().map(|c| c.symbol()).collect();
             assert!(banner.contains(l.tr("Automations paused:", "Автоматизации на паузе:")));
+            assert!(
+                banner.contains("15:42") && banner.contains(l.tr("skipped: 17", "пропущено: 17")),
+                "{banner}"
+            );
+            if tier == Tier::T3 {
+                assert!(banner.contains(l.tr("R — resume", "К — возобновить")));
+            }
             app.roster.pult.stage.paused = None;
             for code in [K::Down, K::Char(' ')] {
                 app.agent_input(KeyEvent::new(code, M::NONE), false);
@@ -234,17 +243,19 @@ fn rule_editor_trust_and_global_pause() -> anyhow::Result<()> {
     let saved = std::fs::read_to_string(&file)?;
     assert!(saved.lines().any(|line| line.starts_with("trigger =")));
     assert!(!saved.lines().any(|line| line.starts_with("on =")));
-    assert!(
-        Rule::parse(&saved)
-            .unwrap()
-            .trusted(&std::fs::read_to_string(file.with_extension("trust"))?)
+    assert!(!file.with_extension("trust").exists());
+    let expected = Defaults::load()
+        .draft(
+            Caller::Owner,
+            "a",
+            app.lang.tr("Describe the task", "Опишите задачу"),
+        )
+        .unwrap();
+    assert_eq!(
+        saved, expected,
+        "draft must preserve configured rule defaults"
     );
-    assert!(
-        !Rule::parse(&std::fs::read_to_string(&file)?)
-            .unwrap()
-            .meta()
-            .enabled
-    );
+    assert!(Rule::parse(&saved).is_ok());
     let mut app = make();
     app.lang = UiLang::En;
     app.roster.automation.load(dir.path(), app.lang);
@@ -264,7 +275,7 @@ fn rule_editor_trust_and_global_pause() -> anyhow::Result<()> {
         matches!(app.roster.pult.stage.requests.pop_back(),Some(Request::PauseAutomation(reason)) if reason=="manual")
     );
     app.roster.pult.stage.paused = Some("manual".into());
-    press(&mut app, K::Char('л'));
+    press(&mut app, K::Char('К'));
     assert!(app.roster.pult.stage.confirm_resume);
     assert!(app.roster.pult.stage.requests.is_empty());
     Ok(())

@@ -65,14 +65,19 @@ pub(in super::super) fn draw(
     v: &StateView,
     t: &Theme,
     l: UiLang,
-    paused: Option<&str>,
+    paused: Option<(&str, Option<&str>, usize)>,
 ) {
     let mut a = a.intersection(b.area);
     activate(b, a, t, l);
-    if let Some(reason) = paused
+    if let Some((reason, since, skipped)) = paused
         && !a.is_empty()
     {
-        draw_pause_banner(a, reason, l.tr("K", "Л"), l, t, b);
+        let details = format!(
+            "{} · {reason} · {}: {skipped}",
+            since.unwrap_or("—"),
+            l.tr("skipped", "пропущено")
+        );
+        draw_pause_banner(a, &details, l.tr("R", "К"), l, t, b);
         a.y += 1;
         a.height -= 1;
     }
@@ -280,7 +285,7 @@ pub(in super::super) fn draw(
     } else if !v.notice.is_empty() {
         &v.notice
     } else {
-        l.tr("Automations: ↑↓ rule · Enter run now · N new · Space toggle · K pause/resume","Автоматизации: ↑↓ — правило · Enter — запустить сейчас · Т — новое · Пробел — вкл/выкл · Л — пауза/возобновить")
+        l.tr("Automations: ↑↓ rule · Enter run now · N new · Space toggle · K pause · R resume","Автоматизации: ↑↓ — правило · Enter — запустить сейчас · Т — новое · Пробел — вкл/выкл · Л — пауза · К — возобновить")
     };
     footer(
         a,
