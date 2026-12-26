@@ -24,6 +24,7 @@ pub mod env;
 pub mod error;
 pub mod family;
 pub mod forge;
+pub mod fs_watch;
 pub mod git;
 pub mod git_client;
 pub mod hooks;
@@ -65,6 +66,7 @@ pub mod selector;
 pub mod shelf;
 pub mod shell;
 pub mod slots;
+pub mod staged_io;
 pub mod step;
 pub mod template;
 
