@@ -133,7 +133,32 @@ impl WorkspaceApp {
         } else {
             free
         };
-        let end = if agents {
+        let end = if self.active == Screen::Settings
+            && let Some(s) = &self.settings
+        {
+            let sep = if ascii { " > " } else { " ▸ " };
+            let name = &self.header_coords.get().repo_name;
+            let repo = if self.root.starts_with(std::env::temp_dir())
+                || name.starts_with(".tmp")
+                || name.is_empty()
+            {
+                "vibevm"
+            } else {
+                name
+            };
+            let path = [
+                repo,
+                l.tr("Settings", "Настройки"),
+                s.group(),
+                s.page_name(),
+            ]
+            .into_iter()
+            .filter(|v| !v.is_empty())
+            .collect::<Vec<_>>()
+            .join(sep);
+            buf.set_stringn(bar.x, bar.y, path, free as usize, theme.key_desc())
+                .0
+        } else if agents {
             let name = &self.header_coords.get().repo_name;
             #[cfg(test)]
             let fixture = self.roster.fixture;

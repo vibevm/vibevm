@@ -358,8 +358,14 @@ impl PrefsApp {
         self.flash = None;
         match k.code {
             K::F(1 | 7) | K::Char('/') => self.open_search(),
+            K::Char('s')
+                if k.modifiers
+                    .contains(ratatui_crossterm::crossterm::event::KeyModifiers::CONTROL) =>
+            {
+                a.save()
+            }
             K::F(2) | K::Char('a') => a.save(),
-            K::F(3) | K::Char('r') => a.discard(),
+            K::F(3) | K::Char('r') => self.confirm(false),
             K::F(5) | K::Char('l') => a.layer_info ^= true,
             K::F(10) | K::Char('q') => return Some(self.request_leave(true)),
             K::Tab | K::BackTab => self.form_focused = !self.form_focused,

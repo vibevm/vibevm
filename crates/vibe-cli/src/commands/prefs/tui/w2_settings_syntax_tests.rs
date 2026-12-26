@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use ratatui_core::{buffer::Buffer, layout::Rect};
 use ratatui_crossterm::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use vibe_settings::{loader::LayeredRaw, resolver::resolve};
@@ -50,12 +51,13 @@ fn syntax_highlighting_page_is_registered_after_palette_with_ten_radios_and_six_
         .iter()
         .position(|&id| id == "vibe.prefs.appearance.syntax-highlighting")
         .expect("syntax-highlighting page registered under Appearance");
-    let tier_pos = ids
-        .iter()
-        .position(|&id| id == "vibe.prefs.appearance.tier")
-        .unwrap();
-    assert!(palette_pos < syntax_pos && syntax_pos < tier_pos);
-
+    assert!(palette_pos < syntax_pos);
+    assert!(roots.iter().any(|n| {
+        n.id == super::settings::GENERAL
+            && n.children
+                .iter()
+                .any(|c| c.id == "vibe.prefs.appearance.tier")
+    }));
     let mut app = build_app();
     app.open_page_focused(
         "vibe.prefs.appearance.syntax-highlighting",

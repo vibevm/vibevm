@@ -32,6 +32,7 @@ pub(super) struct Entry {
     pub(super) note: String,
     pub(super) disabled: bool,
     modified: bool,
+    defaults: String,
 }
 #[derive(Clone, Copy)]
 enum Row {

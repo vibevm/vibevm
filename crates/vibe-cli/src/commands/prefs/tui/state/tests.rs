@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The prefs-app state tests — split from `state.rs` at the DRAIN-B landing
 //! (the file crossed the 600-line budget).
 
@@ -70,22 +71,18 @@ fn toggle_fold_on_a_group_hides_its_children() {
 }
 
 #[test]
-fn open_selected_opens_a_leaf_not_a_group() {
+fn open_selected_opens_a_leaf_or_first_group_child() {
     let mut app = app();
     // Select a leaf (Palette is under Appearance, row 1 when expanded).
     app.table.select(Some(1));
     app.open_selected();
     assert!(app.open_page.is_some(), "a leaf opens");
-    // A group does not open.
     app.table.select(Some(0));
     app.open_selected();
-    // open_page unchanged from the group attempt (still the leaf or cleared).
-    let _ = app.open_page.take();
-    // Now with open_page cleared, selecting the group and pressing Enter
-    // does not open anything.
-    app.table.select(Some(0));
-    app.open_selected();
-    assert!(app.open_page.is_none(), "a group does not open");
+    assert_eq!(
+        app.open_page.as_deref(),
+        Some("vibe.prefs.appearance.language")
+    );
 }
 
 #[test]

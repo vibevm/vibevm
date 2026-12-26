@@ -76,6 +76,7 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
         super::shell_dispatch::draw_active_screen(area, content, buf, app);
         if app.active == Screen::Settings
             && app.help.page.editing()
+            && !app.help.page.reset_open()
             && !content.is_empty()
             && let Some(settings) = &app.settings
             && settings.open_page.as_deref()

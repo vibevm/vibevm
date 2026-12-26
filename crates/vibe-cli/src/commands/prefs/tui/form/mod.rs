@@ -208,7 +208,11 @@ pub fn default_body(decl: &PageDecl, ctx: &BodyCtx<'_>) -> PageBody {
             let value = field_value(ctx.prefs, key);
             let resolved = value.as_ref();
             let control = appearance_control(key, &meta, resolved);
-            let baseline = if key == "vibe.tree.tier" {
+            let baseline = if key == "vibe.tree.tier"
+                || (resolved.is_none()
+                    && meta.default.is_none()
+                    && matches!(control, FieldControl::Selection(_)))
+            {
                 control.current_value()
             } else {
                 resolved
@@ -370,7 +374,7 @@ impl Form {
             self.write_layer
         }
     }
-    fn focused_layer(&self) -> Layer {
+    pub(crate) fn focused_layer(&self) -> Layer {
         self.focused_field()
             .map_or(self.write_layer, |f| self.layer_for(&f.key))
     }

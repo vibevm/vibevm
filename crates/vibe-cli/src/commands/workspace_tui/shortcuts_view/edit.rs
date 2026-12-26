@@ -1,6 +1,7 @@
 #![deny(unsafe_code)]
 use super::*;
 use crate::commands::tree::tui::keymap_bridge;
+use crate::commands::tree::tui::ui::{DangerModalState, DangerOutcome};
 use terminal_check::{TerminalDeliverability, check_terminal_deliverability};
 use user_keymap::UserKeymapState;
 use vibe_actions::{
@@ -23,7 +24,7 @@ pub(super) enum EditDialog {
         replace: bool,
         preview: Option<Preview>,
     },
-    ConfirmReset(String),
+    ConfirmReset(String, DangerModalState),
     Refusal(String),
 }
 
@@ -179,6 +180,9 @@ impl ShortcutsView {
     pub(in crate::commands::workspace_tui) fn editing(&self) -> bool {
         self.dialog.is_some()
     }
+    pub(in crate::commands::workspace_tui) fn reset_open(&self) -> bool {
+        matches!(self.dialog, Some(EditDialog::ConfirmReset(..)))
+    }
     fn command(&self, event: &Event) -> Option<Command> {
         use Command::*;
         match event {
@@ -233,12 +237,22 @@ impl ShortcutsView {
             if k.kind != KeyEventKind::Press {
                 return Effect::Stay;
             }
+            if let ConfirmReset(_, focus) = dialog {
+                match focus.handle_key(*k) {
+                    DangerOutcome::Cancelled => {
+                        self.dialog = None;
+                        return Effect::Stay;
+                    }
+                    DangerOutcome::Pending => return Effect::Stay,
+                    DangerOutcome::Confirmed => {}
+                }
+            }
             match (k.code, k.modifiers, dialog) {
                 (K::Esc, M::NONE, _) | (K::Enter, M::NONE, Refusal(_)) => {
                     self.dialog = None;
                     return Effect::Stay;
                 }
-                (K::Enter, M::NONE, ConfirmReset(_)) => state.reset_all(b),
+                (K::Enter, M::NONE, ConfirmReset(..)) => state.reset_all(b),
                 (
                     K::Enter,
                     M::NONE,
@@ -293,7 +307,7 @@ impl ShortcutsView {
                 self.dialog = Some(if n == 0 {
                     Refusal(msg)
                 } else {
-                    ConfirmReset(msg)
+                    ConfirmReset(msg, DangerModalState::new())
                 });
                 return Effect::Stay;
             }

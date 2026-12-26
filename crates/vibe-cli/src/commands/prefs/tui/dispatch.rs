@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Address-routed dispatch (PROP-041 §8 `#commands-are-actions`, mirroring
 //! `tree::tui::dispatch`) — the single source of truth for "what does a
 //! `vibe.prefs` action do to the model." Both the base-mode keymap path
@@ -30,6 +31,9 @@ use super::state::PrefsApp;
 /// search ACTIONS-provider selection can land on a disabled action's address
 /// if the provider's snapshot drifted).
 pub(super) fn dispatch_by_addr(app: &mut PrefsApp, addr: &ActionAddr) -> Control<AppEvent> {
+    if app.danger_open() {
+        return Control::Unchanged;
+    }
     match addr.name() {
         // Base actions.
         "page.open" => app.open_selected(),
@@ -41,12 +45,7 @@ pub(super) fn dispatch_by_addr(app: &mut PrefsApp, addr: &ActionAddr) -> Control
         "apply" => {
             app.save();
         }
-        "reset" => {
-            if let Some(form) = app.form.as_mut() {
-                form.reset(&app.prefs);
-                app.refresh_appearance();
-            }
-        }
+        "reset" => app.confirm(false),
         "layer.next" => {
             if let Some(form) = app.form.as_mut() {
                 form.cycle_write_layer();

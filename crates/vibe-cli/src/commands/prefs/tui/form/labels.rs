@@ -18,6 +18,7 @@ pub(super) fn short_label(path: &str, lang: UiLang) -> &str {
         KEYBOARD_CUSTOM_SHIFT_DIGITS, KEYBOARD_HINT_DISMISSED, KEYBOARD_LAYOUTS,
     };
     match path {
+        "vibe.ui.language" => return lang.tr("Interface language", "Язык интерфейса"),
         super::PRESET => return lang.tr("Appearance preset", "Набор оформления"),
         "vibe.editor.shell.ribbon" => return lang.tr("Ribbon", "Лента"),
         "vibe.editor.shell.ruler" => return lang.tr("Ruler", "Линейка"),
@@ -204,6 +205,9 @@ pub(super) fn page_description(form: &super::Form, lang: UiLang) -> &str {
         terminal_keys_description(lang)
     } else {
         match form.fields.first().map(|f| f.key.as_str()) {
+            Some("vibe.ui.language") => {
+                lang.tr("Interface and hints.", "Язык интерфейса и подсказок.")
+            }
             Some("vibe.editor.width") if lang == UiLang::Ru => "Лист по центру или по ширине окна.",
             Some("vibe.tree.palette") => lang.tr(
                 "The colour palette (rose-pine, …).",

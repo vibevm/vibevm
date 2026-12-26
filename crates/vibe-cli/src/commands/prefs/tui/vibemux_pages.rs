@@ -224,6 +224,35 @@ impl VibemuxPagesState {
         }
     }
     /// Call only after the host has successfully applied/persisted the draft.
+    pub(super) fn discard(&mut self) {
+        self.draft = self.saved.clone();
+        self.received = false;
+    }
+    pub(super) fn persist(&self, path: &std::path::Path) -> anyhow::Result<()> {
+        use vibe_settings::{
+            loader::{Layer, load_layer},
+            persist::write_layer,
+        };
+        let mut table = load_layer(path)?;
+        let before = toml::Value::try_from(&self.saved.prefs)?;
+        let after = toml::Value::try_from(&self.draft.prefs)?;
+        // Never promote project grids or trust metadata into the user layer.
+        for key in ["leader", "ribbon_mode", "dock_visibility", "reduced_motion"] {
+            if before.get(key) != after.get(key) {
+                let section = table
+                    .entry("vibemux")
+                    .or_insert_with(|| toml::Value::Table(Default::default()));
+                section
+                    .as_table_mut()
+                    .ok_or_else(|| anyhow::anyhow!("invalid vibemux table"))?
+                    .insert(key.into(), after[key].clone());
+            }
+        }
+        if before != after {
+            write_layer(path, &table, Layer::L1)?;
+        }
+        Ok(())
+    }
     pub(crate) fn saved(&mut self) {
         self.saved = self.draft.clone();
     }

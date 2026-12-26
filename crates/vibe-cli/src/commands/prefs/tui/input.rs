@@ -55,6 +55,14 @@ pub fn handle(event: &Event, app: &mut PrefsApp) -> Result<Control<super::AppEve
 
     // The Search Everywhere window captures input while open (PROP-041 §7
     // #settings-search) — checked first so it overlays the lint modal + the form.
+    if app.danger.is_some() {
+        if let Event::Key(k) = event
+            && k.kind == KeyEventKind::Press
+        {
+            app.danger_key(*k);
+        }
+        return Ok(Control::Changed);
+    }
     if app.unsaved_choice().is_some() {
         if let Event::Key(k) = event
             && k.kind == KeyEventKind::Press
@@ -65,11 +73,23 @@ pub fn handle(event: &Event, app: &mut PrefsApp) -> Result<Control<super::AppEve
     }
     if app.search.is_none()
         && app.lint.is_none()
+        && let Event::Key(k) = event
+        && k.kind == KeyEventKind::Press
+        && let Some(control) = app.mux_key(*k)
+    {
+        return Ok(control);
+    }
+    if app.search.is_none()
+        && app.lint.is_none()
         && let Some(control) = app.agent_input(event)
     {
         return Ok(control);
     }
-    if is_press_fkey(event, 5) && app.lint.is_none() && app.search.is_none() {
+    if (!app.form_focused || app.inventory.is_some())
+        && is_press_fkey(event, 5)
+        && app.lint.is_none()
+        && app.search.is_none()
+    {
         app.open_lint();
         return Ok(Control::Changed);
     }
@@ -83,6 +103,22 @@ pub fn handle(event: &Event, app: &mut PrefsApp) -> Result<Control<super::AppEve
         return Ok(handle_lint(event, app));
     }
 
+    if app.form_focused
+        && app.mux_page().is_some()
+        && app.has_unsaved_changes()
+        && (is_press_fkey(event, 1) || matches!(event,Event::Key(k) if k.code==KeyCode::Char('/')))
+    {
+        return Ok(app.request_leave(false));
+    }
+    if is_press_fkey(event, 7) {
+        if !app.has_unsaved_changes() {
+            app.open_search();
+        }
+        return Ok(Control::Changed);
+    }
+    if is_press_fkey(event, 10) {
+        return Ok(app.request_leave(true));
+    }
     // When a page is open, the form captures input (PROP-041 §4).
     if app.form_focused && app.form.is_some() {
         let result = handle_form(event, app);
@@ -126,7 +162,9 @@ pub fn handle(event: &Event, app: &mut PrefsApp) -> Result<Control<super::AppEve
             app.preview_leaf();
             Control::Changed
         }
-        ct_event!(keycode press Tab) | ct_event!(keycode press BackTab) => {
+        ct_event!(keycode press Enter)
+        | ct_event!(keycode press Tab)
+        | ct_event!(keycode press BackTab) => {
             app.open_selected();
             Control::Changed
         }
@@ -223,6 +261,20 @@ fn handle_form(event: &Event, app: &mut PrefsApp) -> Control<super::AppEvent> {
                 )
                 .into(),
         );
+        return Control::Changed;
+    }
+    if is_press_fkey(event, 2) {
+        app.save();
+        return Control::Changed;
+    }
+    if is_press_fkey(event, 3) {
+        app.confirm(false);
+        return Control::Changed;
+    }
+    if is_press_fkey(event, 5) {
+        if let Some(f) = &mut app.form {
+            f.cycle_write_layer();
+        }
         return Control::Changed;
     }
     // `c` opens the lint modal — handled before borrowing the form so `app.lint`
@@ -331,16 +383,8 @@ fn handle_form(event: &Event, app: &mut PrefsApp) -> Control<super::AppEvent> {
         // #provenance-edit — "clear L3 to fall back to L2"). Only active when the
         // provenance view is open; the clear-this-layer affordance is in that view.
         KeyCode::Char('x') | KeyCode::Char('X') if form.provenance_open && !focused_is_text => {
-            match form.clear_focused(&app.schema, &app.prefs) {
-                Ok(()) => Control::Changed,
-                Err(err) => {
-                    tracing::warn!(
-                        %err,
-                        "vibe prefs form: clear_focused failed — the layer is not changed"
-                    );
-                    Control::Changed
-                }
-            }
+            app.confirm(true);
+            Control::Changed
         }
         KeyCode::Left | KeyCode::Right if !focused_is_text => {
             if let Some(field) = form.focused_field_mut() {
@@ -387,7 +431,7 @@ fn handle_form(event: &Event, app: &mut PrefsApp) -> Control<super::AppEvent> {
             Control::Changed
         }
         KeyCode::Char('r') | KeyCode::Char('R') if !focused_is_text => {
-            form.reset(&app.prefs);
+            app.confirm(false);
             Control::Changed
         }
         _ => Control::Unchanged,

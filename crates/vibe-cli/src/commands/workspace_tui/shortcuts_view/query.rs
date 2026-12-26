@@ -126,6 +126,13 @@ impl ShortcutsView {
                 name,
                 scope,
                 keys,
+                defaults: bundle
+                    .keymap
+                    .bindings_for(addr)
+                    .iter()
+                    .map(|b| format_chord(&b.chord))
+                    .collect::<Vec<_>>()
+                    .join("/"),
                 bindings,
                 group,
                 note,

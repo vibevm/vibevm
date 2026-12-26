@@ -27,13 +27,19 @@ pub(super) fn activate(app: &mut WorkspaceApp) -> Result<()> {
             PrefsCtx::new(app.tree.is_some() || app.root.join(".vibe").is_dir()),
         );
         settings.bind_paths(loaded.paths.l1, loaded.paths.l2, loaded.paths.l3);
+        settings.sync_mux();
         settings.select_first();
-        settings.preview_leaf();
         app.settings = Some(settings);
     } else if let Some(settings) = &mut app.settings {
         settings.refresh_inventory();
     }
     if let Some(settings) = &mut app.settings {
+        settings.lang = app.lang;
+        settings.theme = Theme::new_with_syntax(
+            parse_palette(Some(app.theme.palette_name())),
+            app.theme.syntax_theme(),
+            app.theme.tier(),
+        );
         settings.agents.sync(&app.roster.pult.stage.settings);
     }
     Ok(())
@@ -75,11 +81,11 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
         return Ok(app.inspection_only());
     }
     let mapped;
-    let native_key = app.settings.as_ref().is_some_and(|s| {
-        s.open_page
-            .as_deref()
-            .is_some_and(|id| id.starts_with("vibe.prefs.agents."))
-    }) && matches!(event,Event::Key(k) if k.modifiers.is_empty() && matches!(k.code,KeyCode::F(1|2|3|5|7|10)|KeyCode::PageUp|KeyCode::PageDown|KeyCode::Home|KeyCode::End));
+    let native_key = app
+        .settings
+        .as_ref()
+        .is_some_and(|s| s.form_focused && s.mux_page().is_some())
+        || matches!(event,Event::Key(k) if k.modifiers.is_empty() && matches!(k.code,KeyCode::F(1|2|3|5|7|10)|KeyCode::PageUp|KeyCode::PageDown|KeyCode::Home|KeyCode::End));
     let event = if !native_key && !super::shell_dispatch::captures(app) {
         let Some(local) = app.local_event(event, "settings") else {
             return Ok(Control::Continue);
@@ -322,6 +328,7 @@ fn shortcuts_visible(app: &WorkspaceApp) -> bool {
     app.active == Screen::Settings
         && app.settings.as_ref().is_some_and(|s| {
             s.open_page.as_deref() == Some(tui::settings::PAGE_KEYBOARD_SHORTCUTS)
+                && (s.form_focused || app.help.page.editing())
                 && s.lint.is_none()
                 && s.search.is_none()
                 && s.unsaved_choice().is_none()
@@ -353,14 +360,33 @@ pub(super) fn draw_shortcuts(
         return;
     }
     super::shortcuts_view::refresh(app, false);
-    let left = (area.width / 3).clamp(16, 40).min(area.width);
+    let left = if area.width < 72 {
+        0
+    } else {
+        (area.width / 3).clamp(18, 34) + 1
+    };
     let pane = ratatui_core::layout::Rect::new(
         area.x + left,
         area.y + 1,
         area.width - left,
-        area.height.saturating_sub(2),
+        area.height.saturating_sub(4),
     );
     app.help.page.draw(pane, buf, &app.theme, app.lang);
+    if app.help.page.reset_open() && area.height > 3 {
+        let y = area.bottom() - 3;
+        let msg = app.lang.tr(
+            "Confirmation: dangerous action — Cancel focused by default",
+            "Подтверждение: опасное действие — фокус по умолчанию на «Отмена»",
+        );
+        buf.set_stringn(
+            area.x,
+            y,
+            format!("{msg:width$}", width = area.width as usize),
+            area.width as usize,
+            app.theme
+                .role_fg(crate::commands::tree::tui::theme::Role::Love),
+        );
+    }
     // The shared table reserves its penultimate row for its standalone hints.
     // Settings owns the actions; keep only the persistence notice here.
     if !app.help.page.editing() && pane.width >= 12 && pane.height >= 8 {
@@ -398,17 +424,12 @@ fn embedded_shortcuts_keep_notice_without_duplicate_actions() -> Result<()> {
             text.contains(lang.tr("Saves immediately", "Сохраняется сразу")),
             "{text}"
         );
-        assert_eq!(
-            text.matches(lang.tr("Enter: Edit", "Enter: правка"))
-                .count(),
-            1,
-            "{text}"
-        );
+        assert_eq!(text.matches("F2:").count(), 1, "{text}");
         assert!(
             !text.contains(lang.tr("Enter Edit", "Enter правка")),
             "{text}"
         );
-        assert!(text.ends_with(lang.tr("?: Help", "?: справка")));
+        assert!(text.ends_with(lang.tr("F10: Exit", "F10: Выход")));
     }
     Ok(())
 }

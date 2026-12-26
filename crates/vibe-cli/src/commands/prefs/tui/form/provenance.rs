@@ -14,6 +14,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#provenance");
 
+use crate::commands::tg_i18n::UiLang;
 use crate::commands::tree::tui::ui::system::style::SystemStyle;
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::Rect;
@@ -92,12 +93,14 @@ fn format_value(value: &toml::Value) -> String {
 /// The winner line carries the theme's fold glyph in the accent+bold style;
 /// shadowed layers (set but not winning) read in `dim`; unset layers carry
 /// `(unset)` in `dim`. Every colour + glyph comes from [`Theme`].
+#[allow(clippy::too_many_arguments)]
 pub fn render_provenance(
     area: Rect,
     mut y: u16,
     key: &str,
     inspect: &InspectValue,
     write_layer: Layer,
+    lang: UiLang,
     theme: &Theme,
     buf: &mut Buffer,
 ) -> u16 {
@@ -108,7 +111,7 @@ pub fn render_provenance(
     y = write_line(
         area,
         y,
-        &format!("  provenance \u{2014} {key}"),
+        &format!("  {} — {key}", lang.tr("provenance", "источник")),
         theme.dim(),
         buf,
     );
@@ -117,10 +120,11 @@ pub fn render_provenance(
     y = write_layer_line(
         area,
         y,
-        "resolved",
+        lang.tr("resolved", "итог"),
         &format_value(&inspect.value),
         false,
         None,
+        lang,
         theme,
         buf,
     );
@@ -129,23 +133,36 @@ pub fn render_provenance(
     // gets the accent + fold glyph; a set-but-shadowed layer reads dim with the
     // off glyph; an unset layer carries "(unset)".
     for r in provenance_rows(inspect) {
+        let label = if r.label == "default" {
+            lang.tr("default", "базовое")
+        } else {
+            r.label
+        };
         let is_winner = r.origin == winner && winner != Origin::Default;
         match &r.value {
             Some(value) => {
                 y = write_layer_line(
                     area,
                     y,
-                    r.label,
+                    label,
                     value,
                     is_winner,
                     Some(glyphs.fold_collapsed),
+                    lang,
                     theme,
                     buf,
                 );
             }
             None => {
                 let marker = "";
-                let line = layer_line_spans(r.label, "(unset)", marker, false, theme);
+                let line = layer_line_spans(
+                    label,
+                    lang.tr("(unset)", "(не задано)"),
+                    marker,
+                    false,
+                    theme,
+                    lang,
+                );
                 y = write_line_obj(area, y, line, buf);
             }
         }
@@ -153,8 +170,10 @@ pub fn render_provenance(
 
     // Footer: the write-layer + the clear hint (§5 #provenance-edit).
     let hint = format!(
-        "  write layer: {} \u{2014} x clears here",
-        write_layer.label()
+        "  {}: {} — {}",
+        lang.tr("write layer", "слой записи"),
+        write_layer.label(),
+        lang.tr("x clears here", "x — очистить")
     );
     y = write_line(area, y, &hint, theme.dim(), buf);
     // A trailing blank row separates the block from the next field.
@@ -171,10 +190,11 @@ fn write_layer_line(
     value: &str,
     is_winner: bool,
     marker: Option<&str>,
+    lang: UiLang,
     theme: &Theme,
     buf: &mut Buffer,
 ) -> u16 {
-    let line = layer_line_spans(label, value, marker.unwrap_or(""), is_winner, theme);
+    let line = layer_line_spans(label, value, marker.unwrap_or(""), is_winner, theme, lang);
     write_line_obj(area, y, line, buf)
 }
 
@@ -188,6 +208,7 @@ fn layer_line_spans(
     marker: &str,
     is_winner: bool,
     theme: &Theme,
+    lang: UiLang,
 ) -> Line<'static> {
     let marker_style = if is_winner {
         theme.title()
@@ -209,7 +230,7 @@ fn layer_line_spans(
     ];
     if is_winner {
         spans.push(Span::styled(
-            "  \u{2190} winner".to_owned(),
+            lang.tr("  ← winner", "  ← действует").to_owned(),
             SystemStyle(theme).heading(),
         ));
     }
@@ -289,6 +310,7 @@ mod tests {
             "vibe.tree.palette",
             &iv,
             Layer::L3,
+            UiLang::En,
             &theme,
             &mut buf,
         );
@@ -339,6 +361,7 @@ mod tests {
             "vibe.tree.palette",
             &iv,
             Layer::L3,
+            UiLang::En,
             &theme,
             &mut buf,
         );

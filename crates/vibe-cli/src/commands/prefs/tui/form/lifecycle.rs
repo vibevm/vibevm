@@ -42,6 +42,13 @@ use super::Form;
 use super::control::TextKind;
 
 impl Form {
+    pub(crate) fn change_count(&self) -> usize {
+        self.fields
+            .iter()
+            .filter(|f| f.value() != f.baseline)
+            .count()
+            .max(usize::from(self.is_modified()))
+    }
     /// Whether any field's editable value differs from its resolved baseline
     /// (PROP-041 §4 `#configurable-lifecycle`). Cheap: compares each control's
     /// current value to the captured baseline; no resolver call, no I/O.
@@ -179,7 +186,11 @@ impl Form {
             let value = super::field_value(prefs, &field.key);
             let resolved = value.as_ref();
             field.control = super::appearance_control(&field.key, &field.meta, resolved);
-            field.baseline = if field.key == "vibe.tree.tier" {
+            field.baseline = if field.key == "vibe.tree.tier"
+                || (resolved.is_none()
+                    && field.meta.default.is_none()
+                    && matches!(field.control, super::FieldControl::Selection(_)))
+            {
                 field.value()
             } else {
                 resolved

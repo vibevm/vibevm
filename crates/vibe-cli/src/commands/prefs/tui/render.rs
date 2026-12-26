@@ -19,7 +19,7 @@ use ratatui_core::widgets::{StatefulWidget, Widget};
 use super::state::PrefsApp;
 use crate::commands::tree::tui::ui::hit_map::{HitMap, HitTarget};
 use crate::commands::tree::tui::ui::system::{
-    hint_bar::{HintBar, HintEntry},
+    hint_bar::HintEntry,
     modal::{ListRow, Modal, ModalBlock, ModalKind, ModalSpec},
     panel::Panel,
     style::SystemStyle,
@@ -35,26 +35,54 @@ pub(crate) fn draw_live(
     buf: &mut Buffer,
     app: &mut PrefsApp,
     hits: &mut HitMap,
-    label: &dyn Fn(&str, &str) -> String,
+    _label: &dyn Fn(&str, &str) -> String,
 ) {
     if area.width == 0 || area.height == 0 {
         return;
     }
     buf.set_style(area, app.theme.panel());
-    if let Some(page) = app.agent_page() {
-        super::agents_render::draw(area, buf, app, page, hits);
-    } else {
-        let [status, body, footer] = Layout::vertical([
-            Constraint::Length(1),
-            Constraint::Min(0),
-            Constraint::Length(1),
-        ])
-        .areas(area);
-
-        render_status(status, buf, app);
-        render_body(body, buf, app, hits);
-        render_footer(footer, buf, app, hits, label);
+    if area.height < 5 {
+        return;
     }
+    let body = Rect::new(area.x, area.y + 1, area.width, area.height - 4);
+    if area.width < 72 {
+        let text = if app.form_focused {
+            format!("‹ {} · {}", app.group(), app.page_name())
+        } else {
+            app.lang.tr("Pages", "Страницы").into()
+        };
+        buf.set_stringn(
+            area.x,
+            area.y,
+            text,
+            usize::from(area.width.saturating_sub(15)),
+            app.theme.settings_accent(),
+        );
+        if area.width >= 30 {
+            buf.set_string(
+                area.right() - 14,
+                area.y,
+                if app.form_focused {
+                    app.lang.tr("Tab — tree", "Tab — дерево")
+                } else {
+                    app.lang.tr("Tab — page", "Tab — форма")
+                },
+                app.theme.dim(),
+            );
+        }
+    } else {
+        render_status(Rect { height: 1, ..area }, buf, app);
+    }
+    render_body(body, buf, app, hits);
+    agent_footer(area, buf, app, app.page_name(), hits);
+    if app.danger_open() {
+        hits.block(area);
+    }
+    if app.agents.reset_confirm.is_some() {
+        super::agents_render::modal(body, buf, app, hits);
+    }
+    super::vibemux_render::modal(body, buf, &app.vibemux, &app.theme, app.lang, hits);
+    app.danger_modal(body, buf, hits);
     if let Some(choice) = app.unsaved_choice() {
         hits.block(area);
         render_unsaved(area, buf, app, choice, hits);
@@ -75,17 +103,23 @@ pub(crate) fn draw_live(
 
 /// The status line: the surface title + the active session context (project /
 /// user-machine only) + the leaf-page count.
-pub(super) fn agent_footer(r: Rect, b: &mut Buffer, app: &PrefsApp, title: &str) {
+pub(super) fn agent_footer(
+    r: Rect,
+    b: &mut Buffer,
+    app: &PrefsApp,
+    title: &str,
+    hits: &mut HitMap,
+) {
     use crate::commands::tree::tui::theme::Role;
     let (t, l) = (&app.theme, app.lang);
-    let compact = r.width < 90;
+    let compact = r.width < 72;
     let (name, hint, style) = if app.agents.host_confirm.is_some() {
         (
             l.tr("Confirmation", "Подтверждение"),
             l.tr("Enter cancels", "Ввод — отмена"),
             t.role_fg(Role::Love),
         )
-    } else if app.agents.reset_confirm.is_some() {
+    } else if app.danger_open() {
         (
             l.tr("Confirmation", "Подтверждение"),
             l.tr(
@@ -122,7 +156,7 @@ pub(super) fn agent_footer(r: Rect, b: &mut Buffer, app: &PrefsApp, title: &str)
         } else if compact {
             l.tr(
                 "↑↓ field · ←→ value · Tab pages",
-                "↑↓ поле · ←→ значение · Tab страницы",
+                "↑↓ настройка · ←→ значение · Enter · Tab",
             )
         } else {
             l.tr(
@@ -132,7 +166,7 @@ pub(super) fn agent_footer(r: Rect, b: &mut Buffer, app: &PrefsApp, title: &str)
         };
         (title, hint, t.settings_accent())
     };
-    let count = app.agents.dirty;
+    let count = app.dirty_count();
     let status = if count == 0 {
         l.tr("no unsaved changes", "несохранённых изменений нет")
             .to_owned()
@@ -146,11 +180,12 @@ pub(super) fn agent_footer(r: Rect, b: &mut Buffer, app: &PrefsApp, title: &str)
     let status = if compact && count > 0 {
         status
     } else {
-        format!(
-            "0 {} ▸ {} ▸ {title} · {status}",
-            l.tr("Settings", "Настройки"),
-            l.tr("Agents", "Агенты")
-        )
+        let path = [l.tr("Settings", "Настройки"), app.group(), title]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ▸ ");
+        format!("0 {path} · {status}")
     };
     super::agents_render::show(
         b,
@@ -182,7 +217,40 @@ pub(super) fn agent_footer(r: Rect, b: &mut Buffer, app: &PrefsApp, title: &str)
         ("F9", l.tr("Ribbon", "Лента")),
         ("F10", l.tr("Exit", "Выход")),
     ];
-    draw_agents_fkeys(Rect::new(r.x, r.bottom() - 1, r.width, 1), &keys, t, b);
+    let small = [
+        keys[0],
+        ("F2", l.tr("Save", "Сохр")),
+        keys[2],
+        keys[5],
+        keys[6],
+    ];
+    let area = Rect::new(r.x, r.bottom() - 1, r.width, 1);
+    let slots: &[(&str, &str)] = if compact { &small } else { &keys };
+    draw_agents_fkeys(area, slots, t, b);
+    // Use the rendered key positions, including the spacing chosen by the shared bar.
+    let row: String = (area.x..area.right())
+        .map(|x| b[(x, area.y)].symbol())
+        .collect();
+    for &(key, label) in slots {
+        let id = match key {
+            "F2" => 0,
+            "F3" => 4,
+            "F5" => 1,
+            _ => continue,
+        };
+        let text = format!("{key}: {label}");
+        if let Some((before, _)) = row.split_once(&text) {
+            hits.push(
+                Rect::new(
+                    area.x + before.chars().count() as u16,
+                    area.y,
+                    text.chars().count() as u16,
+                    1,
+                ),
+                HitTarget::SettingsAction(id),
+            );
+        }
+    }
 }
 fn render_status(area: Rect, buf: &mut Buffer, app: &PrefsApp) {
     if area.width == 0 {
@@ -224,8 +292,18 @@ fn render_body(area: Rect, buf: &mut Buffer, app: &mut PrefsApp, hits: &mut HitM
     if area.width == 0 || area.height == 0 {
         return;
     }
-    let [tree_pane, page_pane] = Layout::horizontal([
-        Constraint::Length((area.width / 3).clamp(16, 40)),
+    if area.width < 72 && app.form_focused {
+        hits.push(area, HitTarget::Pane(1));
+        render_open_page(area, buf, app, hits);
+        return;
+    }
+    let [tree_pane, _, page_pane] = Layout::horizontal([
+        Constraint::Length(if area.width < 72 {
+            area.width
+        } else {
+            (area.width / 3).clamp(18, 34)
+        }),
+        Constraint::Length(1),
         Constraint::Min(0),
     ])
     .areas(area);
@@ -238,7 +316,9 @@ fn render_body(area: Rect, buf: &mut Buffer, app: &mut PrefsApp, hits: &mut HitM
             hits.push(*rect, HitTarget::Row { pane: 0, index });
         }
     }
-    render_open_page(page_pane, buf, app, hits);
+    if !page_pane.is_empty() {
+        render_open_page(page_pane, buf, app, hits);
+    }
 }
 
 fn render_tree(area: Rect, buf: &mut Buffer, app: &mut PrefsApp) {
@@ -253,19 +333,40 @@ fn render_tree(area: Rect, buf: &mut Buffer, app: &mut PrefsApp) {
         return;
     }
 
-    if app.form_focused
-        && app.open_page.as_deref() == Some(super::settings::git::ID)
-        && let Some(index) = app
+    if app.table.row_areas.is_empty()
+        && app.folded.is_empty()
+        && app.parent() == Some(super::settings::GENERAL)
+        && !app.form_focused
+    {
+        app.folded = app
             .rows
             .iter()
-            .position(|row| row.id == super::settings::git::ID)
+            .filter(|r| r.is_group && r.id != super::settings::GENERAL)
+            .map(|r| r.id.clone())
+            .collect();
+        app.rebuild();
+    }
+    if let Some(parent) = app.parent().map(str::to_owned)
+        && app.folded.remove(&parent)
     {
-        app.table.select(Some(index));
-        let offset = app
-            .table
-            .row_offset()
-            .clamp((index + 1).saturating_sub(inner.height as usize), index);
-        app.table.set_row_offset(offset);
+        app.rebuild();
+    }
+    if let Some(index) = app
+        .rows
+        .iter()
+        .position(|row| Some(&row.id) == app.open_page.as_ref())
+    {
+        let parent = app
+            .rows
+            .iter()
+            .position(|r| Some(r.id.as_str()) == app.parent())
+            .unwrap_or(index);
+        if app.form_focused || app.table.selected() != Some(parent) {
+            app.table.select(Some(index));
+        }
+        let low = (index + 1).saturating_sub(inner.height as usize);
+        app.table
+            .set_row_offset(app.table.row_offset().clamp(low, parent.max(low)));
     }
     let rows = build_rows(app, inner.width);
     let table = Table::default()
@@ -278,6 +379,13 @@ fn render_tree(area: Rect, buf: &mut Buffer, app: &mut PrefsApp) {
             SystemStyle(&app.theme).active()
         }));
     StatefulWidget::render(table, inner, buf, &mut app.table);
+    for y in inner.y..inner.bottom() {
+        for x in inner.x..inner.right() {
+            if buf[(x, y)].bg == ratatui_core::style::Color::Reset {
+                buf[(x, y)].set_style(app.theme.base());
+            }
+        }
+    }
 }
 
 /// Build the coloured rows for this frame. The origin hint carries the theme's
@@ -299,7 +407,11 @@ fn build_rows(app: &PrefsApp, width: u16) -> Vec<Row<'static>> {
             let name = super::settings::localized_page_name(&r.id, &r.display_name, app.lang);
             let style = SystemStyle(&app.theme);
             let text = truncate_tail(&format!("{prefix}{name}"), width as usize, app.theme.tier());
-            let mut line = Line::raw(text);
+            let mut line = if Some(&r.id) == app.open_page.as_ref() {
+                Line::styled(format!("▌{text}"), app.theme.settings_accent())
+            } else {
+                Line::raw(text)
+            };
             if !hint.is_empty() && line.width() + 2 + hint.len() <= width as usize {
                 line.spans
                     .push(Span::styled(format!("  {hint}"), style.muted()));
@@ -326,9 +438,20 @@ fn render_open_page(area: Rect, buf: &mut Buffer, app: &mut PrefsApp, hits: &mut
             app.theme.tier(),
         );
     }
-    let inner = Panel::paint(area, &title, app.form_focused, &app.theme, buf);
+    let inner = super::agents_render::panel(buf, area, &app.theme, &title, app.form_focused);
     if inner.width == 0 || inner.height == 0 {
         return;
+    }
+    if let Some(page) = app.agent_page() {
+        return super::agents_render::draw(inner, buf, app, page);
+    }
+    if let Some(page) = app.mux_page() {
+        return super::vibemux_render::body(inner, buf, &app.vibemux, page, &app.theme, app.lang);
+    }
+    if app.open_page.as_deref() == Some("vibe.prefs.appearance.language")
+        && app.form.as_ref().is_some_and(|f| !f.provenance_open)
+    {
+        return super::start::language(inner, buf, app);
     }
     if app.open_page.as_deref() == Some(super::settings::PAGE_KEYBOARD_SHORTCUTS) {
         use ratatui_widgets::paragraph::{Paragraph, Wrap};
@@ -355,21 +478,7 @@ fn render_open_page(area: Rect, buf: &mut Buffer, app: &mut PrefsApp, hits: &mut
         Some(form) => super::form::render::render_with_hits(
             inner, buf, form, &app.prefs, &app.theme, app.lang, hits,
         ),
-        None => {
-            let body = app.lang.tr(
-                " Select a page to preview its settings.",
-                " Выберите страницу для просмотра настроек.",
-            );
-            if inner.height >= 1 {
-                buf.set_stringn(
-                    inner.x,
-                    inner.y,
-                    body,
-                    inner.width as usize,
-                    app.theme.dim(),
-                );
-            }
-        }
+        None => {}
     }
 }
 
@@ -399,56 +508,6 @@ pub(super) fn hint<'a>(key: &'a str, label: &'a str, priority: u8) -> HintEntry<
         label,
         priority,
         is_help: key == "?",
-    }
-}
-fn render_footer(
-    area: Rect,
-    buf: &mut Buffer,
-    app: &PrefsApp,
-    hits: &mut HitMap,
-    keys: &dyn Fn(&str, &str) -> String,
-) {
-    let l = app.lang;
-    let shortcuts = app.open_page.as_deref() == Some(super::settings::PAGE_KEYBOARD_SHORTCUTS);
-    let save = keys("apply", "Ctrl+S");
-    let reset = keys("reset", "r");
-    let focus = keys("focus", "Tab");
-    let mut entries = Vec::new();
-    let mut actions = Vec::new();
-    if shortcuts {
-        entries.push(hint("Enter", l.tr("Edit", "Правка"), 0));
-        entries.push(hint("Tab", l.tr("Press keys", "Клавиши"), 3));
-        entries.push(hint("F5", l.tr("Reset", "Сброс"), 1));
-    } else {
-        if let Some(form) = &app.form {
-            actions.push((entries.len(), 0));
-            entries.push(hint(&save, l.tr("Save", "Сохранить"), 0));
-            if !form.focused_field().is_some_and(|f| f.control.is_text()) {
-                actions.push((entries.len(), 4));
-                entries.push(hint(&reset, l.tr("Reset", "Сброс"), 1));
-            }
-        }
-        entries.push(hint(&focus, l.tr("Switch pane", "Панель"), 3));
-        entries.push(hint("←/→", l.tr("Change", "Изменить"), 5));
-    }
-    let movement = if app.theme.tier().uses_ascii_frames() {
-        "Up/Dn"
-    } else {
-        "↑↓"
-    };
-    entries.push(hint(movement, l.tr("Move", "Выбор"), 4));
-    entries.push(hint("Esc", l.tr("Back", "Назад"), 2));
-    if !shortcuts {
-        entries.push(hint("q", l.tr("Quit", "Выход"), 6));
-    }
-    entries.push(hint("?", l.tr("Help", "Справка"), 0));
-    for h in HintBar::paint(area, &entries, false, &app.theme, buf) {
-        if let Some(&(_, action)) = actions.iter().find(|(i, _)| *i == h.original_index) {
-            hits.push(
-                Rect::new(h.x, area.y, h.width, 1),
-                HitTarget::SettingsAction(action),
-            );
-        }
     }
 }
 fn render_unsaved(area: Rect, buf: &mut Buffer, app: &PrefsApp, choice: usize, hits: &mut HitMap) {

@@ -69,8 +69,67 @@ impl ShortcutsView {
         let Some(dialog) = &self.dialog else { return };
         let ascii = t.tier().uses_ascii_frames();
         let title = match dialog {
-            EditDialog::ConfirmReset(_) => {
-                l.tr(" Reset all shortcuts? ", " Сбросить все сочетания? ")
+            EditDialog::ConfirmReset(msg, state) => {
+                use crate::commands::tree::tui::{
+                    theme::Role,
+                    ui::{DangerModal, DangerRow, danger_modal_rich::ConfirmTone},
+                };
+                let rows: Vec<_> = self
+                    .entries
+                    .iter()
+                    .filter(|e| e.modified)
+                    .map(|e| DangerRow {
+                        glyph: String::new(),
+                        glyph_role: Role::Muted,
+                        name: e.name.clone(),
+                        detail: String::new(),
+                        status: format!(
+                            "{} → {}",
+                            if e.keys.is_empty() { "—" } else { &e.keys },
+                            if e.defaults.is_empty() {
+                                "—"
+                            } else {
+                                &e.defaults
+                            }
+                        ),
+                        status_role: Role::Gold,
+                    })
+                    .collect();
+                let header = format!(
+                    "{} · {}                 {}",
+                    l.tr("Changed by you", "Изменено вами"),
+                    rows.len(),
+                    l.tr("will become", "станет")
+                );
+                let note = l.tr(
+                    "Write layer: L1 (user). L2–L3 are unaffected.",
+                    "Слой записи: L1 (пользователь). Слои L2–L3 не меняются.",
+                );
+                return DangerModal::new(
+                    l.tr(
+                        "Your bindings will be replaced by defaults.",
+                        "Ваши назначения пропадут, вернутся клавиши по умолчанию.",
+                    ),
+                    vec![
+                        l.tr(
+                            "Saved immediately — undo manually only.",
+                            "Сохраняется сразу — отменить можно только вручную.",
+                        )
+                        .into(),
+                    ],
+                    "",
+                    l,
+                )
+                .with_tone(ConfirmTone::Danger)
+                .with_title(l.tr("Reset all shortcuts?", "Сбросить все сочетания клавиш?"))
+                .with_affected(header, rows, None)
+                .with_unaffected(vec![
+                    (String::new(), Role::Muted, note.into()),
+                    (String::new(), Role::Muted, msg.clone()),
+                ])
+                .with_buttons(l.tr("Cancel", "Отмена"), l.tr("Reset all", "Сбросить все"))
+                .with_max_width(66)
+                .render(area, buf, t, state);
             }
             EditDialog::Refusal(_) => l.tr(" Cannot change ", " Нельзя изменить "),
             EditDialog::Capture {
@@ -127,16 +186,7 @@ impl ShortcutsView {
         };
         let cancel = l.tr("Esc Cancel", "Esc Отмена");
         match dialog {
-            EditDialog::ConfirmReset(msg) => {
-                push(msg, ink.heading());
-                push(
-                    l.tr(
-                        "Enter Confirm · Esc Cancel",
-                        "Enter Подтвердить · Esc Отмена",
-                    ),
-                    ink.subtle(),
-                );
-            }
+            EditDialog::ConfirmReset(..) => return,
             EditDialog::Refusal(msg) => {
                 if let Some(e) = self.selected() {
                     push(&e.name, ink.text());

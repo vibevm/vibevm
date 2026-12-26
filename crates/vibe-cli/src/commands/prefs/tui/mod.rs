@@ -61,9 +61,11 @@ mod agents_pages_state;
 mod agents_render;
 mod agents_render_more;
 mod agents_security;
+mod confirmation;
 mod settings_agents_pages;
 mod spot_pages;
 mod spot_render;
+mod start;
 #[cfg(test)]
 mod vis1a_ext_settings_frames;
 #[cfg(test)]
@@ -76,3 +78,6 @@ mod w2_settings_syntax_tests;
 mod terminal_keys_tests;
 pub(crate) mod vibemux_pages;
 pub(crate) mod vibemux_render;
+
+#[cfg(test)]
+pub(crate) mod vis2_settings_frames;

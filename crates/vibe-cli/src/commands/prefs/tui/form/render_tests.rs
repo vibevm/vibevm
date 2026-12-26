@@ -190,7 +190,7 @@ fn short_viewport_keeps_last_field_visible() {
     render_form(area, &mut buf, &form, &prefs(), &Theme::default());
     let rendered = buffer_string(&buf, area);
     assert!(rendered.contains("field11"), "{rendered}");
-    assert!(rendered.contains("▲ more"), "{rendered}");
+    assert!(rendered.contains("more above"), "{rendered}");
 }
 
 /// Flatten a buffer to its visible string (one line per row).

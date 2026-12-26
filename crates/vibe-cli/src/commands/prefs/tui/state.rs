@@ -58,6 +58,9 @@ pub struct PrefsApp {
     pub theme: Theme,
     pub lang: crate::commands::tg_i18n::UiLang,
     pub flash: Option<String>,
+    pub(crate) vibemux: super::vibemux_pages::VibemuxPagesState,
+    pub(super) danger: Option<super::confirmation::Pending>,
+    pub(super) recent: Vec<String>,
     pub(crate) agents: super::agents_pages_state::AgentsPagesState,
     pub form_focused: bool,
     dialog: Option<(bool, usize)>,
@@ -82,7 +85,7 @@ pub struct PrefsApp {
     /// is constructed on first open and kept for the session — close/reopen
     /// (and a search/lint jump away and back) reuses the built form with its
     /// unapplied edits; the constructor never fires twice for one page.
-    bodies: BTreeMap<String, super::form::Form>,
+    pub(super) bodies: BTreeMap<String, super::form::Form>,
     /// The cross-layer lint modal state (PROP-041 §6 `#lint-all`). `Some` while
     /// the "check all layers" modal is open; `None` when it is closed. Built by
     /// [`PrefsApp::open_lint`] from the loaded layer files.
@@ -94,7 +97,7 @@ pub struct PrefsApp {
     pub search: Option<SearchState>,
     /// A fatal error captured by the error handler, re-raised after the loop
     /// restores the terminal.
-    paths: super::form::LayerPaths,
+    pub(super) paths: super::form::LayerPaths,
 }
 
 mod editing;
@@ -113,6 +116,9 @@ impl PrefsApp {
         let mut app = PrefsApp {
             lang: editing::language(&prefs),
             flash: None,
+            vibemux: Default::default(),
+            danger: None,
+            recent: vec![],
             agents: Default::default(),
             form_focused: false,
             dialog: None,
@@ -163,6 +169,7 @@ impl PrefsApp {
         if !self.rows.is_empty() {
             self.table.select(Some(0));
             self.table.set_row_offset(0);
+            self.preview_leaf();
         }
     }
 
@@ -217,17 +224,12 @@ impl PrefsApp {
         self.rebuild_keep_selection();
     }
 
-    /// Open the focused leaf page (`Enter`). A group row is a no-op (it folds,
-    /// not opens). Sets [`PrefsApp::open_page`] and takes the page's body —
+    /// Open the selected leaf or a group’s first child. Sets [`PrefsApp::open_page`] and takes the page's body —
     /// built through its lazy constructor on **first** open (§2
     /// `#page-lazy-body`), reused from the cache afterwards (§4
     /// `#form-per-type`).
     pub fn open_selected(&mut self) {
-        let Some(row) = self.selected_row() else {
-            return;
-        };
-        if row.is_openable() {
-            let id = row.id.clone();
+        if let Some(id) = self.selected_leaf() {
             self.open_page_by_id(&id);
         }
     }
@@ -247,6 +249,8 @@ impl PrefsApp {
     /// directly), then take the cached body or build it through the page's
     /// lazy constructor.
     fn open_page_by_id(&mut self, id: &str) {
+        let leaf = self.first_leaf(id);
+        let id = leaf.as_deref().unwrap_or(id);
         self.form_focused = true;
         self.stash_open_form();
         let changed = self.open_page.as_deref() != Some(id);
@@ -254,7 +258,7 @@ impl PrefsApp {
         if changed {
             self.refresh_inventory();
         }
-        self.form = if self.agent_page().is_some() {
+        self.form = if self.agent_page().is_some() || self.mux_page().is_some() {
             None
         } else {
             self.take_or_build_body(id)
