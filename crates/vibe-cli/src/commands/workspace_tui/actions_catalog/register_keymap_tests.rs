@@ -257,3 +257,6 @@ fn live_personal_actions_use_saved_keys_only_outside_capture() {
         assert!(!app.help.open);
     }
 }
+
+#[path = "s9a_shortcuts_tests.rs"]
+mod s9a_shortcuts_tests;
