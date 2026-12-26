@@ -118,3 +118,91 @@ fn models() {
         }
     })
 }
+
+#[test]
+fn workspace_filters() {
+    World::run(|w| {
+        let mut m = model(2, false);
+        m.nodes[1].branch = Some("main".into());
+        let path = m.nodes[1].key.path.clone();
+        for key in [
+            // SET-WORKSPACES-HIDE-DEFAULT-BRANCH
+            "hide_default_branch",
+            // SET-WORKSPACES-HIDE-DETACHED-HEAD
+            "hide_detached_head",
+            // SET-WORKSPACES-HIDE-SLEEPING
+            "hide_sleeping",
+            // SET-WORKSPACES-HIDE-OTHER-DEVICES
+            "hide_other_devices",
+        ] {
+            m.nodes[1].detached = key == "hide_detached_head";
+            for hide in [true, false] {
+                w.set(&format!("workspaces.{key}"), hide);
+                let mut s = sidebar(&w);
+                if key == "hide_default_branch" {
+                    s.default_branch(Some("main".into()));
+                }
+                if key == "hide_sleeping" {
+                    s.sleeping.insert(path.clone());
+                }
+                s.facts.insert(
+                    path.clone(),
+                    settings::Facts {
+                        other_device: key == "hide_other_devices",
+                        ..Default::default()
+                    },
+                );
+                let rows = s.ordered(&m, &[0, 1]);
+                assert!(rows.contains(&0));
+                assert_eq!(rows.contains(&1), !hide, "{key}");
+            }
+        }
+    });
+}
+#[test]
+fn delete_confirmation() {
+    World::run(|w| {
+        let m = model(2, false);
+        for skip in [true, false] {
+            w.set("workspaces.skip_delete_confirm", skip);
+            let s = sidebar(&w);
+            // SET-WORKSPACES-SKIP-DELETE-CONFIRM
+            assert_eq!(s.fast_remove(&m, Some(1)), skip);
+            assert!(!s.fast_remove(&m, Some(0)));
+        }
+    });
+}
+#[test]
+fn cards() {
+    World::run(|w| {
+        let m = model(1, false);
+        let n = &m.nodes[0];
+        w.set("workspaces.group_by", "none");
+        w.set(
+            "workspaces.card_properties",
+            r#"["status","unread","inline-agents"]"#,
+        );
+        for (detail, title) in [("compact", "Title"), ("full", "Title · provider")] {
+            w.set("workspaces.inline_agent_detail", detail);
+            let mut s = sidebar(&w);
+            s.marks.insert(
+                n.key.path.clone(),
+                Agent {
+                    mark: "provider".into(),
+                    ..Default::default()
+                },
+            );
+            // SET-WORKSPACES-INLINE-AGENT-DETAIL
+            assert_eq!(s.title(n, "Title".into(), UiLang::En), title);
+        }
+        for title in ["One", "Two"] {
+            w.set(
+                "workspaces.card_template",
+                r#"{version=1,facts_version=1,root={element="Text",props={text="LABEL"}}}"#
+                    .replace("LABEL", title),
+            );
+            // SET-WORKSPACES-CARD-TEMPLATE
+            assert_eq!(sidebar(&w).title(n, "Title".into(), UiLang::En), title);
+        }
+    });
+}

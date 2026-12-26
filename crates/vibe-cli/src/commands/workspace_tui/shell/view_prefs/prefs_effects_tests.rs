@@ -49,3 +49,54 @@ fn template() {
         }
     })
 }
+
+#[test]
+fn pinned_groups() {
+    use vibe_agents::{sets::*, *};
+    World::run(|w| {
+        let mut e = StatusEngine::default();
+        e.register(
+            PaneOwner {
+                id: "a".into(),
+                workspace: WorkspaceRef {
+                    host: "local".into(),
+                    worktree_id: "wt".into(),
+                },
+                provider: None,
+                pid: None,
+                session_id: None,
+                launch_token: "a".into(),
+                structured: false,
+                local: true,
+            },
+            1,
+        );
+        let rows = e.snapshot().rows;
+        let mut sets = SetStore::default();
+        sets.add(PINNED, SetMember::agent(&rows[0])).unwrap();
+        for keep in [false, true] {
+            w.set("appearance.keep_pinned_in_groups", keep);
+            ViewPrefs::read(&w.resolved()).group(&mut sets);
+            let visible = sets.resolve_visible_groups(&View::All, &rows, |_| true);
+            // SET-APPEARANCE-KEEP-PINNED-IN-GROUPS
+            assert_eq!(visible.total, 1);
+            assert_eq!(visible.groups.is_empty(), !keep);
+        }
+    });
+}
+#[test]
+fn status_modes() {
+    World::run(|w| {
+        w.set("appearance.status_bar_items", r#"["pi"]"#);
+        for show in [false, true] {
+            w.set("appearance.status_bar_visible", show);
+            // SET-APPEARANCE-STATUS-BAR-VISIBLE
+            assert_eq!(line(&w).is_empty(), !show);
+        }
+        for (mode, expected) in [("compact", "pi 28%"), ("verbose", "pi 5h used 28%")] {
+            w.set("appearance.status_bar_usage_mode", mode);
+            // SET-APPEARANCE-STATUS-BAR-USAGE-MODE
+            assert_eq!(line(&w), expected);
+        }
+    });
+}

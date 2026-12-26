@@ -195,3 +195,22 @@ fn availability_from_cli_filters_providers() {
         }
     });
 }
+
+#[test]
+fn sleep_deadline_from_cli() {
+    use crate::commands::workspace_tui::{agents_stage::Stage, prefs_effects_tests::World};
+    World::run(|w| {
+        let global = vibe_core::settings::settings_dir().unwrap();
+        w.set("workspaces.sleep", true);
+        for minutes in [2, 10] {
+            w.set("workspaces.sleep_minutes", minutes);
+            let mut stage = Stage::default();
+            Preferences::open_stage(&mut stage, &w.0, false, Some(&global), &w.0).unwrap();
+            // SET-EXPERIMENTAL-IDLE-AGENT-SLEEP-MINUTES
+            assert_eq!(
+                super::super::effects::due(&stage.settings, 300_000),
+                minutes == 2
+            );
+        }
+    });
+}

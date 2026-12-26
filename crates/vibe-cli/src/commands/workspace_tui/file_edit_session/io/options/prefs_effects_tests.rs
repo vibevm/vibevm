@@ -209,3 +209,58 @@ fn guess() {
         assert_eq!(&*text[1], "café");
     })
 }
+
+#[test]
+fn autosave_deadline() {
+    World::run(|w| {
+        let pause = |enabled, delay| {
+            w.set("editor.auto_save", enabled);
+            w.set("editor.auto_save_delay", delay);
+            let mut app = open(&w, "a.rs", "abc");
+            app.edit_event(&Event::Paste("x".into()), false);
+            let session = app.file_edit.as_mut().unwrap();
+            let now = Instant::now();
+            for ms in [0, 500] {
+                session.autosave(
+                    now + std::time::Duration::from_millis(ms),
+                    false,
+                    app.history_sink.as_ref(),
+                    app.lang,
+                );
+            }
+            fs::read_to_string(w.0.join("a.rs")).unwrap()
+        };
+        // SET-EDITOR-AUTO-SAVE
+        assert_eq!(pause(false, 250), "abc");
+        assert_eq!(pause(true, 250), "xabc");
+        // SET-EDITOR-AUTO-SAVE-DELAY
+        assert_eq!(pause(true, 1000), "abc");
+    });
+}
+#[test]
+fn json_format() {
+    World::run(|w| {
+        for (on, expected) in [(false, "[1]"), (true, "[\n  1\n]")] {
+            w.set("editor.format_on_save", on);
+            let mut app = open(&w, "a.json", "[1]");
+            app.file_edit
+                .as_mut()
+                .unwrap()
+                .save(false, app.history_sink.as_ref(), app.lang)
+                .unwrap();
+            // SET-EDITOR-FORMAT-ON-SAVE
+            assert_eq!(fs::read_to_string(w.0.join("a.json")).unwrap(), expected);
+        }
+    });
+}
+#[test]
+fn blame_gutter() {
+    World::run(|w| {
+        for show in [false, true] {
+            w.set("editor.inline_blame", show);
+            let app = open(&w, "a.rs", "abc");
+            // SET-EDITOR-INLINE-BLAME
+            assert_eq!(app.file_edit.as_ref().unwrap().blame_visible(), show);
+        }
+    });
+}

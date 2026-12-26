@@ -18,6 +18,8 @@ mod link_menu;
 pub mod links;
 pub mod menu;
 pub mod pane;
+#[cfg(test)]
+mod prefs_effects_tests;
 mod preset_keys;
 mod quick;
 pub mod recovery;
