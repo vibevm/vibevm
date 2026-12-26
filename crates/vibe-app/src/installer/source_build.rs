@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The parts of a source build the `sources` and `recipe` steps reuse:
 //! fetch and verify one declared input (URL downloads cached by digest
 //! under `cache/app-sources/`), lay inputs out as `<work>/sources/<name>/`,
@@ -264,6 +265,7 @@ pub(crate) fn lay_out(sources: &Path, fetched: &[Fetched]) -> Result<Vec<String>
         }
         match input.extract {
             Some(format) => {
+                fs::create_dir(&destination).map_err(|e| super::io("creating", &destination, e))?;
                 notes.extend(archive::extract(&input.file, format, None, &destination)?.notes);
             }
             None => {

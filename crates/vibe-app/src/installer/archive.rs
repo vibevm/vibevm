@@ -30,7 +30,7 @@ pub struct Extracted {
     pub notes: Vec<String>,
 }
 
-/// Extract `archive` into the new directory `destination`, then keep only
+/// Extract `archive` into the existing empty directory `destination`, then keep only
 /// `payload_root` (when declared) as the payload: the selected subtree is
 /// what `destination` holds on success. All links are refused.
 pub fn extract(
@@ -128,9 +128,19 @@ fn extract_bounded(
     safe_ancestors(parent)?;
     let anchor = vibe_safefs::Project::open(parent).map_err(|e| refuse(&e.to_string()))?;
     let identity = anchor.root_identity().map_err(|e| refuse(&e.to_string()))?;
-    if fs::symlink_metadata(destination).is_ok() {
-        return Err(refuse("destination already exists"));
-    }
+    let destination_identity = || {
+        safe_ancestors(destination)?;
+        let target = vibe_safefs::Project::open(destination).map_err(|e| refuse(&e.to_string()))?;
+        if fs::read_dir(destination)
+            .map_err(|e| super::io("reading", destination, e))?
+            .next()
+            .is_some()
+        {
+            return Err(refuse("destination must be empty"));
+        }
+        target.root_identity().map_err(|e| refuse(&e.to_string()))
+    };
+    let original = destination_identity()?;
     let mut bytes = Vec::new();
     File::open(archive)
         .map_err(|e| super::io("opening", archive, e))?
@@ -178,9 +188,11 @@ fn extract_bounded(
     {
         return Err(refuse("destination parent changed during extraction"));
     }
-    if fs::symlink_metadata(destination).is_ok() {
-        return Err(refuse("destination appeared during extraction"));
+    if destination_identity()? != original {
+        return Err(refuse("destination changed during extraction"));
     }
+    #[cfg(windows)]
+    fs::remove_dir(destination).map_err(|e| super::io("replacing", destination, e))?;
     fs::rename(&selected, destination).map_err(|e| super::io("placing payload", destination, e))?;
     Ok(Extracted::default())
 }

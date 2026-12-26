@@ -6,6 +6,11 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use zip::write::SimpleFileOptions;
 
+fn empty(dir: &tempfile::TempDir, name: &str) -> PathBuf {
+    let path = dir.path().join(name);
+    fs::create_dir_all(&path).unwrap();
+    path
+}
 fn zip_with(entries: &[(&str, &[u8])]) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("payload.zip");
@@ -27,7 +32,16 @@ fn zip_with(entries: &[(&str, &[u8])]) -> (tempfile::TempDir, PathBuf) {
 #[test]
 fn zip_payload_root_is_selected() {
     let (dir, archive) = zip_with(&[("app/bin/tool", b"tool"), ("app/README", b"r")]);
-    let destination = dir.path().join("out");
+    assert!(
+        extract(
+            &archive,
+            ArchiveFormat::Zip,
+            None,
+            &dir.path().join("missing")
+        )
+        .is_err()
+    );
+    let destination = empty(&dir, "out");
     extract(
         &archive,
         ArchiveFormat::Zip,
@@ -51,12 +65,12 @@ fn unsafe_entries_are_refused() {
         vec![("c:/x", b"x".as_slice())],
     ] {
         let (dir, archive) = zip_with(&entries);
-        let destination = dir.path().join("out");
+        let destination = empty(&dir, "out");
         assert!(
             extract(&archive, ArchiveFormat::Zip, None, &destination).is_err(),
             "{entries:?}"
         );
-        assert!(!destination.exists());
+        assert!(destination.read_dir().unwrap().next().is_none());
     }
 }
 
@@ -74,7 +88,7 @@ fn tar_gz_links_are_refused_and_files_extract() {
     tar.append_data(&mut header, "bin/tool", b"tool".as_slice())
         .unwrap();
     tar.into_inner().unwrap().finish().unwrap();
-    let destination = dir.path().join("out");
+    let destination = empty(&dir, "out");
     extract(&path, ArchiveFormat::TarGz, None, &destination).unwrap();
     assert_eq!(fs::read(destination.join("bin/tool")).unwrap(), b"tool");
 
@@ -89,15 +103,7 @@ fn tar_gz_links_are_refused_and_files_extract() {
     tar.append_link(&mut header, "bin/evil", "/etc/passwd")
         .unwrap();
     tar.into_inner().unwrap().finish().unwrap();
-    assert!(
-        extract(
-            &linked,
-            ArchiveFormat::TarGz,
-            None,
-            &dir.path().join("out2")
-        )
-        .is_err()
-    );
+    assert!(extract(&linked, ArchiveFormat::TarGz, None, &empty(&dir, "out2")).is_err());
 
     // A PAX global header, as GitHub's tarballs carry, is metadata and
     // never refused as a special entry.
@@ -122,7 +128,7 @@ fn tar_gz_links_are_refused_and_files_extract() {
     tar.append_data(&mut header, "repo-1.0/README", b"read".as_slice())
         .unwrap();
     tar.into_inner().unwrap().finish().unwrap();
-    let out3 = dir.path().join("out3");
+    let out3 = empty(&dir, "out3");
     extract(&pax, ArchiveFormat::TarGz, None, &out3).unwrap();
     assert_eq!(fs::read(out3.join("repo-1.0/README")).unwrap(), b"read");
 }
@@ -180,7 +186,7 @@ fn both_modes_refuse_links_even_outside_selected_payload() {
     for mode in [LinkMode::Symlink, LinkMode::Copy] {
         let dir = tempfile::tempdir().unwrap();
         let archive = node_like(dir.path());
-        let out = dir.path().join("out");
+        let out = empty(&dir, "out");
         assert!(
             extract_with(
                 &archive,
@@ -191,7 +197,7 @@ fn both_modes_refuse_links_even_outside_selected_payload() {
             )
             .is_err()
         );
-        assert!(!out.exists());
+        assert!(out.read_dir().unwrap().next().is_none());
         let archive = tar_with(
             dir.path(),
             &[Entry::File("p/f", b"f"), Entry::Link("outside", "p/f")],
@@ -239,7 +245,7 @@ fn links_that_could_leave_or_write_through_the_payload_are_refused() {
         for (label, entries) in cases {
             let dir = tempfile::tempdir().unwrap();
             let archive = tar_with(dir.path(), entries);
-            let out = dir.path().join("out");
+            let out = empty(&dir, "out");
             let error = extract_with(
                 &archive,
                 ArchiveFormat::TarGz,
@@ -253,7 +259,7 @@ fn links_that_could_leave_or_write_through_the_payload_are_refused() {
                     && error.to_string().contains("link `p/"),
                 "{label}: {error}"
             );
-            assert!(!out.exists(), "{label}");
+            assert!(out.read_dir().unwrap().next().is_none(), "{label}");
             assert!(!dir.path().join("out.unpack").exists(), "{label}");
         }
     }
@@ -281,7 +287,7 @@ fn zip_symlinks_are_refused() {
     )
     .unwrap();
     zip.finish().unwrap();
-    let out = dir.path().join("out");
+    let out = empty(&dir, "out");
     let error = extract_with(
         &path,
         ArchiveFormat::Zip,
@@ -315,7 +321,7 @@ fn zip_symlinks_are_refused() {
             )
             .is_err()
         );
-        assert!(!out.exists());
+        assert!(out.read_dir().unwrap().next().is_none());
     }
 }
 
@@ -348,18 +354,18 @@ fn zip_exact_budgets_and_one_over() {
                 &archive,
                 ArchiveFormat::Zip,
                 None,
-                &dir.path().join("out"),
+                &empty(&dir, "out"),
                 limits
             )
             .is_err()
         );
-        assert!(!dir.path().join("out").exists());
+        assert!(empty(&dir, "out").read_dir().unwrap().next().is_none());
     }
     extract_bounded(
         &archive,
         ArchiveFormat::Zip,
         None,
-        &dir.path().join("out"),
+        &empty(&dir, "out"),
         exact,
     )
     .unwrap();
@@ -404,18 +410,18 @@ fn tar_exact_budgets_and_trailing_gzip_member() {
                 &archive,
                 ArchiveFormat::TarGz,
                 None,
-                &dir.path().join("out"),
+                &empty(&dir, "out"),
                 limits
             )
             .is_err()
         );
-        assert!(!dir.path().join("out").exists());
+        assert!(empty(&dir, "out").read_dir().unwrap().next().is_none());
     }
     extract_bounded(
         &archive,
         ArchiveFormat::TarGz,
         None,
-        &dir.path().join("out"),
+        &empty(&dir, "out"),
         exact,
     )
     .unwrap();
@@ -428,7 +434,7 @@ fn tar_exact_budgets_and_trailing_gzip_member() {
             &archive,
             ArchiveFormat::TarGz,
             None,
-            &dir.path().join("out2"),
+            &empty(&dir, "out2"),
             Limits {
                 input: u64::MAX - 1,
                 ..exact
@@ -462,7 +468,7 @@ fn raw_paths_and_identity_conflicts_are_refused() {
         ["A/a", "a/b"],
     ] {
         let (dir, archive) = zip_with(&[(names[0], b"a"), (names[1], b"b")]);
-        assert!(extract(&archive, ArchiveFormat::Zip, None, &dir.path().join("out")).is_err());
+        assert!(extract(&archive, ArchiveFormat::Zip, None, &empty(&dir, "out")).is_err());
     }
 }
 
@@ -477,7 +483,7 @@ fn refuses_destination_links_and_leaves_foreign_stage_untouched() {
     for out in [dir.path().join("alias"), dir.path().join("alias/out")] {
         assert!(extract(&archive, ArchiveFormat::Zip, None, &out).is_err());
     }
-    extract(&archive, ArchiveFormat::Zip, None, &dir.path().join("out")).unwrap();
+    extract(&archive, ArchiveFormat::Zip, None, &empty(&dir, "out")).unwrap();
     assert_eq!(fs::read(foreign.join("sentinel")).unwrap(), b"keep");
 }
 
@@ -493,7 +499,7 @@ fn directories_count_toward_zip_entry_budget_and_cannot_hold_bytes() {
             &archive,
             ArchiveFormat::Zip,
             None,
-            &dir.path().join("out"),
+            &empty(&dir, "out"),
             limits
         )
         .is_err()
@@ -502,7 +508,7 @@ fn directories_count_toward_zip_entry_budget_and_cannot_hold_bytes() {
         &archive,
         ArchiveFormat::Zip,
         None,
-        &dir.path().join("out"),
+        &empty(&dir, "out"),
         Limits {
             entries: 2,
             ..limits
@@ -510,7 +516,7 @@ fn directories_count_toward_zip_entry_budget_and_cannot_hold_bytes() {
     )
     .unwrap();
     let (dir, archive) = zip_with(&[("dir/", b"bad"), ("f", b"f")]);
-    assert!(extract(&archive, ArchiveFormat::Zip, None, &dir.path().join("out")).is_err());
+    assert!(extract(&archive, ArchiveFormat::Zip, None, &empty(&dir, "out")).is_err());
 }
 
 #[test]
@@ -521,7 +527,7 @@ fn zip_special_types_and_invalid_utf8_are_refused() {
         let offset = bytes.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
         bytes[offset + 38..offset + 42].copy_from_slice(&(mode << 16).to_le_bytes());
         fs::write(&archive, bytes).unwrap();
-        assert!(extract(&archive, ArchiveFormat::Zip, None, &dir.path().join("out")).is_err());
+        assert!(extract(&archive, ArchiveFormat::Zip, None, &empty(&dir, "out")).is_err());
     }
     let (dir, archive) = zip_with(&[("f", b"f")]);
     let mut bytes = fs::read(&archive).unwrap();
@@ -529,7 +535,7 @@ fn zip_special_types_and_invalid_utf8_are_refused() {
     bytes[30] = 0xff;
     bytes[offset + 46] = 0xff;
     fs::write(&archive, bytes).unwrap();
-    assert!(extract(&archive, ArchiveFormat::Zip, None, &dir.path().join("out")).is_err());
+    assert!(extract(&archive, ArchiveFormat::Zip, None, &empty(&dir, "out")).is_err());
 }
 
 #[test]
@@ -558,7 +564,7 @@ fn tar_hardlinks_and_special_entries_are_refused_in_both_modes() {
                     &archive,
                     ArchiveFormat::TarGz,
                     None,
-                    &dir.path().join("out"),
+                    &empty(&dir, "out"),
                     mode
                 )
                 .is_err()
@@ -570,11 +576,11 @@ fn tar_hardlinks_and_special_entries_are_refused_in_both_modes() {
 #[test]
 fn invalid_roots_and_short_or_long_streams_never_publish() {
     let (dir, archive) = zip_with(&[("app/tool", &[0; 65536])]);
-    let out = dir.path().join("out");
+    let out = empty(&dir, "out");
     for path in ["../app", "app/.", "/app", "app//tool", "app/tool"] {
         let root = Some(Path::new(path));
         assert!(extract(&archive, ArchiveFormat::Zip, root, &out).is_err());
-        assert!(!out.exists());
+        assert!(out.read_dir().unwrap().next().is_none());
     }
     let tree = vibe_safefs::Project::open(dir.path()).unwrap();
     for declared in [1, 3] {
