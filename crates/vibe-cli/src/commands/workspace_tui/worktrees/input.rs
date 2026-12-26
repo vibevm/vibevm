@@ -55,7 +55,11 @@ impl WorkspaceApp {
                 .iter()
                 .find(|(r, _)| r.contains(point))
         {
-            self.toggle_worktree_pref(c);
+            if c == 'g' {
+                self.sidebar_key(K::Char(c));
+            } else {
+                self.toggle_worktree_pref(c);
+            }
             return Some(Control::Changed);
         }
         if self.worktrees.layout.area.contains(point) {
@@ -330,7 +334,8 @@ fn left_pane_wheel_scrolls_worktrees_even_when_embedded_files_is_focused() {
     a.worktree_prefs.right_pane_visible = true;
     let buf = draw(&mut a, 100, 30);
     let left = a.worktrees.layout.area;
-    assert_eq!(
+    assert!(matches!(buf[(left.x, left.y)].symbol(), "▎" | ">"));
+    assert_ne!(
         buf[(left.right() - 1, left.y)].style().bg,
         a.theme.selection().bg
     );

@@ -17,22 +17,43 @@ fn projects_catalog_frame() {
     .into_iter()
     .map(|(name, kind)| Project::new(&std::path::Path::new("/work").join(name), kind, "local"))
     .collect();
-    let mut projects = Projects {
+    let mut app = super::super::WorkspaceApp::new(
+        super::super::Screen::Projects,
+        None,
+        ".".into(),
+        None,
+        true,
+    );
+    app.lang = UiLang::Ru;
+    app.theme = Theme::new(PaletteName::RosePine, Tier::T3);
+    app.projects = Projects {
         rows: Some(rows),
         cursor: 1,
-        details: Some("Доверено 2/3 · /work/Шлюз".into()),
+        details: Some(Projects::trust(
+            &["setup".into(), "check".into()],
+            &["deploy".into()],
+            app.lang,
+        )),
         ..Default::default()
     };
     let area = Rect::new(0, 0, 120, 36);
     let mut b = Buffer::empty(area);
-    projects.draw(
-        area,
-        &mut b,
-        &Theme::new(PaletteName::RosePine, Tier::T3),
-        UiLang::Ru,
-    );
+    super::super::shell::draw(area, &mut b, &mut app);
     let frame = ansi(&b);
-    assert!(frame.contains("Папка задачи"));
+    let plain: String = b.content.iter().map(|c| c.symbol()).collect();
+    for label in [
+        "vibevm ▸ Проекты",
+        "◆ Группа",
+        "⎇ Git",
+        "▣ Папка",
+        "▤ Папка задачи",
+        "▎ Шлюз",
+        "setup, check — запуск без подтверждения",
+        "deploy — нужна проверка",
+        "F10",
+    ] {
+        assert!(plain.contains(label), "{label}");
+    }
     save("07-projects-catalog", &frame);
 }
 pub(in crate::commands::workspace_tui) fn save(name: &str, text: &str) {

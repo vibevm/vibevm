@@ -28,12 +28,15 @@ pub(super) struct Sidebar {
     template: Option<vibe_wt::cards::Template>,
     live: bool,
     hide_sleeping: bool,
-    cleanup: bool,
+    pub(super) cleanup: bool,
     sleeping: HashSet<PathBuf>,
     created: HashMap<PathBuf, u64>,
     marks: HashMap<PathBuf, Agent>,
     order: HashMap<SelectionKey, usize>,
     stopped: HashSet<PathBuf>,
+    now: u64,
+    #[cfg(test)]
+    fixture: bool,
 }
 fn recent(created: u64, activity: u64, now: u64) -> u64 {
     let until = created.saturating_add(300_000);
@@ -97,31 +100,12 @@ impl Sidebar {
     }
     pub(super) fn title(&self, n: &inventory::Node, title: String, l: UiLang) -> String {
         let mut prefix = String::new();
-        if let Some(agent) = self.marks.get(&n.key.path) {
-            prefix.push_str(&agent.mark);
-            prefix.push(' ');
-            if agent.rank == Rank::WaitingPage {
-                prefix.push_str(l.tr("Page waiting for response · ", "Страница ждёт ответа · "));
-            }
-        }
-        if self.sleeping.contains(&n.key.path) {
-            prefix.push_str(l.tr("[sleeping] ", "[спит] "));
-        }
-        if self.cleanup {
-            match self.classify(n) {
-                Picker::Locked(Hold::StoppedWsl) => {
-                    prefix.push_str(l.tr("[WSL stopped] ", "[WSL остановлена] "))
-                }
-                Picker::Locked(_) => prefix.push_str(l.tr("[Git locked] ", "[Блокировка Git] ")),
-                _ => (),
-            }
-        }
         if let Some(task) = self.task(n) {
             prefix.push_str(&format!("{}: {} · ", l.tr("Task", "Задача"), task));
         }
         match self.group {
             Group::Project => prefix.push_str(&format!("{} · ", self.project(n))),
-            Group::Status => prefix.push_str(self.status(n, l)),
+            Group::Status => (),
             Group::None => (),
         }
         let custom = self.template.as_ref().and_then(|t| {
@@ -153,19 +137,63 @@ impl Sidebar {
                 .into_owned()
         })
     }
-    fn status(&self, n: &inventory::Node, l: UiLang) -> &'static str {
-        match self
-            .marks
-            .get(&n.key.path)
-            .map(|a| a.rank)
-            .unwrap_or_default()
-        {
-            Rank::Attention | Rank::WaitingPage => l.tr("Waiting · ", "Ожидание · "),
-            Rank::Working => l.tr("Working · ", "В работе · "),
-            Rank::Review => l.tr("Review · ", "Проверка · "),
-            Rank::Unknown => l.tr("Unknown · ", "Неизвестно · "),
-            Rank::Idle => l.tr("Idle · ", "Свободно · "),
+    pub(super) fn group_label(&self, l: UiLang) -> &str {
+        match self.group {
+            Group::Status => l.tr("Status", "Статус"),
+            Group::Project => l.tr("Project", "Проект"),
+            Group::None => l.tr("None", "Нет"),
         }
+    }
+    pub(super) fn info(
+        &self,
+        n: &inventory::Node,
+        l: UiLang,
+        theme: &Theme,
+    ) -> (&str, ratatui_core::style::Style, &str, String) {
+        use crate::commands::tree::tui::theme::Role;
+        let path = &n.key.path;
+        let agent = self.marks.get(path);
+        let (state, color) = if self.stopped.contains(path) {
+            (
+                l.tr("WSL off", "WSL выкл"),
+                theme.role_fg_bold(Role::Subtext),
+            )
+        } else if n.label.ends_with(" [locked]") {
+            (
+                l.tr("locked", "заблокировано"),
+                theme.role_fg_bold(Role::Rose),
+            )
+        } else if self.sleeping.contains(path) {
+            (l.tr("sleeping", "спит"), theme.role_fg_bold(Role::Gold))
+        } else {
+            match agent.map_or(Rank::Idle, |a| a.rank) {
+                Rank::Attention | Rank::WaitingPage => (
+                    l.tr("waiting", "ждёт ответа"),
+                    theme.role_fg_bold(Role::Gold),
+                ),
+                Rank::Working => (l.tr("working", "работает"), theme.success()),
+                Rank::Review => (l.tr("review", "проверка"), theme.role_fg_bold(Role::Iris)),
+                Rank::Unknown => (
+                    l.tr("unknown", "неизвестно"),
+                    theme.role_fg_bold(Role::Subtext),
+                ),
+                Rank::Idle => (l.tr("idle", "свободно"), theme.role_fg(Role::Subtext)),
+            }
+        };
+        let age = match self
+            .created
+            .get(path)
+            .copied()
+            .filter(|t| *t > 0 && *t <= self.now)
+        {
+            None => "—".to_owned(),
+            Some(t) => match (self.now - t) / 60_000 {
+                m @ 0..60 => format!("{m} {}", l.tr("min", "мин")),
+                m @ 60..1440 => format!("{} {}", m / 60, l.tr("h", "ч")),
+                m => format!("{} {}", m / 1440, l.tr("d", "дн")),
+            },
+        };
+        (state, color, agent.map_or("—", |a| a.mark.as_str()), age)
     }
     pub(super) fn ordered(&self, m: &WorktreeModel, set: &[usize]) -> Vec<usize> {
         let mut ids = set.to_vec();
@@ -241,6 +269,11 @@ impl WorkspaceApp {
         let w = &mut self.worktrees;
         let frozen = w.has_blocking_overlay();
         let s = &mut w.sidebar;
+        #[cfg(test)]
+        if s.fixture {
+            return;
+        }
+        s.now = vibe_wt::lifetime::now_epoch_secs().saturating_mul(1000);
         let mut grouped: HashMap<PathBuf, Vec<Agent>> = HashMap::new();
         for row in &self.roster.snapshot.rows {
             if row.ended || row.owner.workspace.host.0 != "local" {
@@ -261,12 +294,7 @@ impl WorkspaceApp {
                 _ => Rank::Idle,
             };
             let agent = Agent {
-                mark: provider
-                    .slug()
-                    .chars()
-                    .take(1)
-                    .collect::<String>()
-                    .to_uppercase(),
+                mark: provider.slug().to_owned(),
                 rank,
                 started: row.received_ms,
                 finished: row.outcome.is_some().then_some(row.received_ms),
@@ -391,25 +419,55 @@ fn worktrees_sidebar_capture() {
         "docs/справка",
     ]) {
         n.label = title.into();
+        n.branch = Some(title.trim_end_matches(" [locked]").into());
     }
     let s = &mut app.worktrees.sidebar;
+    s.fixture = true;
+    s.now = 1_800_000_000_000;
+    for (node, minutes) in app
+        .worktrees
+        .model
+        .nodes
+        .iter()
+        .zip([9000, 5, 120, 4320, 22, 6500, 18, 44, 960])
+    {
+        s.created
+            .insert(node.key.path.clone(), s.now - minutes * 60_000);
+    }
     s.stopped.insert("repo/tree-003".into());
     s.sleeping.insert("repo/tree-005".into());
     s.tasks.insert("repo/tree-004".into(), "Выпуск".into());
     s.marks.insert(
         "repo/tree-001".into(),
         Agent {
-            mark: "A".into(),
+            mark: "codex".into(),
             rank: Rank::Working,
             ..Default::default()
         },
     );
-    app.sidebar_key(K::Char('g'));
-    app.sidebar_key(K::Char('g'));
-    app.sidebar_key(K::Char('x'));
-    let frame = ansi(&tests_views::draw(&mut app, 120, 36));
-    assert!(frame.contains("Блокировка Git"));
-    assert!(frame.contains("WSL остановлена"));
+    s.group = Group::Status;
+    s.cleanup = true;
+    app.worktrees.select(1);
+    let area = Rect::new(0, 0, 120, 36);
+    let mut buf = Buffer::empty(area);
+    super::super::shell::draw(area, &mut buf, &mut app);
+    let frame = ansi(&buf);
+    let plain: String = buf.content.iter().map(|c| c.symbol()).collect();
+    for word in [
+        "vibevm ▸ Рабочие деревья",
+        "заблокировано",
+        "WSL выкл",
+        "работает",
+        "codex",
+        "спит",
+        "5 мин",
+        "2 ч",
+        "3 дн",
+        "F10",
+    ] {
+        assert!(plain.contains(word), "{word}: {plain}");
+    }
+    assert!(!frame.contains("[locked]") && !frame.contains("связанное"));
     save("08-worktrees-sidebar-cleanup", &frame);
 }
 #[test]

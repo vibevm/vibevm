@@ -18,6 +18,24 @@ use vibe_wt::{
         import::effective,
     },
 };
+// The shared shell reserves the leading header for repository coordinates.
+// A catalog without coordinates still needs a location; never cover an origin or shortcut.
+pub(super) fn breadcrumb(area: Rect, b: &mut Buffer, t: &Theme, section: &str) {
+    let y = b.area.y;
+    if area.y <= y || area.is_empty() {
+        return;
+    }
+    let sep = if t.tier() == crate::commands::tree::tui::theme::Tier::T0 {
+        " > "
+    } else {
+        " ▸ "
+    };
+    let text = format!("vibevm{sep}{section}");
+    let width = Line::raw(&text).width() as u16;
+    if width <= area.width && (area.x..area.x + width).all(|x| b[(x, y)].symbol() == " ") {
+        b.set_string(area.x, y, text, t.key_desc());
+    }
+}
 #[derive(Default)]
 pub(super) struct Projects {
     rows: Option<Vec<Project>>,
@@ -59,26 +77,45 @@ impl Projects {
             };
             return format!("{label} · {path}");
         }
-        let count = (|| -> Option<(usize, usize)> {
+        let summary = (|| -> Option<String> {
             let recipe = effective(&p.root, &env).ok()??;
             let repo = vibe_wt::git::RepoContext::discover(&p.root).ok()?;
             let key = repo.git_common_dir.to_str()?;
             let store = ApprovalsStore::load(&env.approvals_path()?).ok()?;
-            Some((
-                recipe
-                    .scripts()
-                    .filter(|s| store.is_approved(key, s))
-                    .count(),
-                recipe.scripts().count(),
-            ))
+            let (mut trusted, mut pending) = (Vec::new(), Vec::new());
+            for script in recipe.scripts() {
+                let names = if store.is_approved(key, script) {
+                    &mut trusted
+                } else {
+                    &mut pending
+                };
+                names.push(script.to_string());
+            }
+            Some(Self::trust(&trusted, &pending, l))
         })();
-        match count {
-            Some((n, total)) => format!("{} {n}/{total} · {path}", l.tr("Trusted", "Доверено")),
+        match summary {
+            Some(text) => text,
             None => format!(
                 "{} · {path}",
                 l.tr("No readable recipe", "Нет доступного рецепта")
             ),
         }
+    }
+    fn trust(trusted: &[String], pending: &[String], l: UiLang) -> String {
+        let n = trusted.len();
+        let mut text = format!("{} {n}/{}", l.tr("Trusted", "Доверено"), n + pending.len());
+        for (scripts, permission) in [
+            (
+                trusted,
+                l.tr("run without confirmation", "запуск без подтверждения"),
+            ),
+            (pending, l.tr("require review", "нужна проверка")),
+        ] {
+            if !scripts.is_empty() {
+                text.push_str(&format!(" · {} — {permission}", scripts.join(", ")));
+            }
+        }
+        text
     }
     pub(super) fn handle(&mut self, event: &Event, l: UiLang) -> bool {
         let Event::Key(k) = event else { return false };
@@ -163,6 +200,7 @@ impl Projects {
         if a.height < 4 {
             return;
         }
+        breadcrumb(a, b, t, l.tr("Projects", "Проекты"));
         let title = if self.moving.is_some() {
             l.tr("Move to group", "В группу")
         } else {
@@ -181,31 +219,39 @@ impl Projects {
         let h = inner.height.saturating_sub(1) as usize;
         let start = (self.cursor + 1).saturating_sub(h);
         for (i, p) in self.list().iter().enumerate().skip(start).take(h) {
-            let kind = match p.kind {
-                Kind::Git => "Git",
-                Kind::Group => l.tr("Group", "Группа"),
-                Kind::Folder => l.tr("Folder", "Папка"),
-                Kind::Task => l.tr("Task folder", "Папка задачи"),
+            let (icon, kind) = match p.kind {
+                Kind::Git => ("⎇", "Git"),
+                Kind::Group => ("◆", l.tr("Group", "Группа")),
+                Kind::Folder => ("▣", l.tr("Folder", "Папка")),
+                Kind::Task => ("▤", l.tr("Task folder", "Папка задачи")),
             };
-            let role = if i == self.cursor {
-                Role::Iris
-            } else {
-                Role::Text
-            };
+            let selected = i == self.cursor;
             let name = super::agents_bridge::display_text(&p.name, false, l);
             let line = Line::from(vec![
                 Span::styled(
-                    format!(
-                        "{} [{}] ",
-                        if i == self.cursor { ">" } else { " " },
-                        p.monogram()
-                    ),
-                    t.role_fg_bold(Role::Foam),
+                    if selected { "▎ " } else { "  " },
+                    t.role_fg_bold(Role::Rose),
                 ),
-                Span::styled(format!("{name:28} {kind:18}"), t.role_fg(role)),
+                Span::styled(
+                    format!("{name:28} "),
+                    if selected {
+                        t.role_fg_bold(Role::Text)
+                    } else {
+                        t.role_fg(Role::Text)
+                    },
+                ),
+                Span::styled(format!("{icon} {kind:18}"), t.role_fg(Role::Foam)),
                 Span::styled(
                     super::agents_bridge::display_text(
-                        &format!("{} · {}", p.host, p.root.display()),
+                        &format!(
+                            "{} · {}",
+                            if p.host == "local" {
+                                l.tr("local", "локально")
+                            } else {
+                                &p.host
+                            },
+                            p.root.display()
+                        ),
                         false,
                         l,
                     ),
@@ -239,9 +285,16 @@ impl Projects {
                 ..a
             },
             &[
+                ("F1", l.tr("Search", "Поиск")),
+                ("F2", "—"),
                 ("F3", l.tr("Recipe", "Рецепт")),
+                ("F4", "—"),
                 ("F5", l.tr("Refresh", "Обновить")),
                 ("F6", l.tr("Move to group", "В группу")),
+                ("F7", "—"),
+                ("F8", "—"),
+                ("F9", l.tr("Menu", "Меню")),
+                ("F10", l.tr("Quit", "Выход")),
             ],
             t,
             b,
