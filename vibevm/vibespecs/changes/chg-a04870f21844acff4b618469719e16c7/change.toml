@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-a04870f21844acff4b618469719e16c7"
+selected_node = "."
+slug = "fold-24-plain-links-and-workspace-card-order"
+title = "Fold FOLD-24 plain-links and workspace card property order"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true
