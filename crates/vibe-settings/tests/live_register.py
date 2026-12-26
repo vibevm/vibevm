@@ -185,7 +185,13 @@ for key, spec in contracts.items():
     if kind == 'enum':
         if isinstance(domain, list):
             compare(key, {'choices': [v for v in domain if v is not None]})
-        elif ' | ' in domain and '49 supported' not in domain:
+        elif key == 'SET-EDITOR-DIFF-FILE-ENCODING':
+            choices = ('utf8 utf16le utf16be gbk gb18030 gb2312 cp950 big5hkscs shiftjis eucjp euckr'.split()
+                       + [f'windows{n}' for n in range(1250, 1259)] + ['windows874']
+                       + [f'iso8859{n}' for n in range(1, 17)]
+                       + 'macroman cp437 cp850 cp852 cp857 cp865 cp866 cp1125 koi8r koi8u koi8ru koi8t'.split())
+            compare(key, {'choices': choices})
+        elif ' | ' in domain:
             options = [opt.split(' (')[0] for opt in domain.split(' | ')]
             # Register labels may use spaces for kebab-case TOML choices.
             if all(' ' not in choice for choice in row.get('choices', [])):
