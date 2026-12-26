@@ -86,8 +86,59 @@ pub fn daemon(o: Daemon) -> Result<Value> {
         )
         .map_err(local_error);
     }
-    local::serve(&dir, socket)?;
+    serve(&dir, socket)?;
     Ok(json!({"running":false}))
+}
+
+fn serve(dir: &Path, socket: Option<&Path>) -> Result<()> {
+    #[cfg(unix)]
+    let _mcp = {
+        use std::os::unix::fs::DirBuilderExt;
+        let state = dir.parent().context("missing agents state")?;
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(state)?;
+        let root = vibe_safefs::Project::open(state)?.root_dir()?;
+        root.verify_user_private()?;
+        // Serialize publication, not service lifetime: a competing startup must
+        // fail promptly rather than wait on the listener's lifetime lease.
+        let _publication = root.private_lock("mcp-start.lock")?;
+        ensure!(
+            vibe_mcp::bridge::local::Local::live_port(state).is_none(),
+            "MCP listener already running"
+        );
+        super::mcp::listen(state)?
+    };
+    local::serve(dir, socket)?;
+    Ok(())
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn daemon_owns_mcp_listener() {
+    use std::{os::unix::fs::PermissionsExt, thread};
+    use vibe_mcp::bridge::local::Local;
+    let tmp = tempfile::tempdir().unwrap();
+    let state = tmp.path().join("state");
+    let dir = state.join("runtime");
+    thread::scope(|scope| {
+        let daemon = scope.spawn(|| serve(&dir, None));
+        let until = Instant::now() + Duration::from_secs(10);
+        while !dir.join("runtime.json").exists() && !daemon.is_finished() && Instant::now() < until
+        {
+            thread::sleep(Duration::from_millis(20));
+        }
+        let port = Local::live_port(&state);
+        let metadata = state.join("mcp/listener.json").metadata();
+        let shutdown = local::call(&dir, None, "service.shutdown", json!({}));
+        daemon.join().unwrap().unwrap();
+        shutdown.unwrap();
+        assert!(port.is_some());
+        assert_eq!(metadata.unwrap().permissions().mode() & 0o777, 0o600);
+        assert!(Local::live_port(&state).is_none());
+        assert!(!state.join("mcp/listener.json").exists());
+    });
 }
 pub(crate) fn ensure_running() -> Result<()> {
     let dir = root()?;
