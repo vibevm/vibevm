@@ -2,6 +2,8 @@
 use super::*;
 mod actions;
 mod composer;
+#[cfg(test)]
+mod input_tests;
 use crate::commands::tree::tui::ui::{
     editor_chrome::{ModeToggle, StatusSegmentStyled, draw_agents_status},
     system::panel::{ChromePanelSpec, Panel},
