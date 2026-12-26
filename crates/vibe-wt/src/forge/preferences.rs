@@ -302,12 +302,11 @@ impl GitPreferences {
         args: &[String],
         run: impl FnOnce(&str, &[String], Duration) -> T,
     ) -> T {
-        let ms = if program == "gh" {
-            self.github_cli_timeout.unwrap_or(30000).clamp(1, 86400)
-        } else {
-            30000
-        };
-        run(program, args, Duration::from_millis(ms))
+        run(
+            program,
+            args,
+            super::cli::cli_deadline(program, self.github_cli_timeout),
+        )
     }
 }
 impl CliTransport for GitPreferences {
