@@ -17,7 +17,7 @@ impl Launcher {
                     || self
                         .overrides
                         .get(&e.key)
-                        .map_or(e.terminal, |k| k != "gui")
+                        .map_or(e.terminal, |k| !k.eq_ignore_ascii_case("gui"))
                     || e.favorite
                     || e.last_started.is_some()
                     || (e.path_command()
@@ -44,11 +44,7 @@ impl Launcher {
                     .map_or("system", String::as_str)
             };
             let kind = if let Some(k) = self.overrides.get(&entry.key) {
-                match k.as_str() {
-                    "gui" => "GUI",
-                    "tui" => "TUI",
-                    _ => "command",
-                }
+                override_label(l, k)
             } else if !entry.terminal && !entry.path_command() {
                 "GUI"
             } else if entry.is_tui() || info.is_some_and(|d| d.tui) {
@@ -122,7 +118,7 @@ impl Launcher {
                 && (entry.favorite
                     || (!local
                         && (entry.last_started.is_some()
-                            || (source.ends_with("PATH") && kind != "TUI"))))
+                            || (source.ends_with("PATH") && !kind.eq_ignore_ascii_case("tui")))))
             {
                 continue;
             }
@@ -139,4 +135,24 @@ impl Launcher {
         hits.extend(recent.into_iter().map(|(_, hit)| hit));
         gallery::populate(hits, l, gallery, installed, system);
     }
+}
+
+fn override_label(l: UiLang, k: &str) -> &'static str {
+    if k.eq_ignore_ascii_case("gui") {
+        "GUI"
+    } else if k.eq_ignore_ascii_case("tui") {
+        "TUI"
+    } else {
+        l.tr("command", "команда")
+    }
+}
+#[test]
+fn localized_overrides() {
+    assert_eq!(override_label(UiLang::Ru, "command"), "команда");
+    assert_eq!(override_label(UiLang::Ru, "COMMAND"), "команда");
+    assert_eq!(
+        override_label(UiLang::Ru, "TUI"),
+        override_label(UiLang::Ru, "tui")
+    );
+    assert_eq!(override_label(UiLang::En, "Gui"), "GUI");
 }

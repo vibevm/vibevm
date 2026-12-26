@@ -1,9 +1,10 @@
 #![deny(unsafe_code)]
 use super::*;
-const LOCAL: [&str; 5] = [
+const LOCAL: [&str; 6] = [
     "direct_keys",
     "tmux_shim",
-    "launch_show",
+    "launch.show",
+    "theme",
     "restore.program",
     "restore.allow_list",
 ];
@@ -44,7 +45,7 @@ impl Editor {
                 let mut fields = line.splitn(3, '\t');
                 if let (Some(scope), Some(source), Some(rest)) =
                     (fields.next(), fields.next(), fields.next())
-                    && matches!(scope, "-s" | "-w" | "-p")
+                    && matches!(scope, "-g" | "-s" | "-w" | "-p")
                 {
                     let (key, value) = rest.split_once(' ')?;
                     self.origins
@@ -68,7 +69,9 @@ impl Views {
         use serde_json::json;
         let value = match key {
             "direct_keys" | "tmux_shim" => json!(text.parse::<bool>().map_err(|_| "true / false")?),
-            "launch_show" if matches!(text, "terminal" | "all") => json!(text),
+            "theme" if matches!(text, "system" | "dark" | "light") => json!(text),
+            "theme" => return Err("Invalid vibemux.theme: expected system, dark or light".into()),
+            "launch.show" if matches!(text, "terminal" | "all") => json!(text),
             "restore.program"
                 if !text.starts_with('-')
                     && text
@@ -92,7 +95,15 @@ impl Views {
             serde_json::to_value(prefs.effective()).map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())?;
+        extra.launch_filter = prefs.launch_filter().into();
         self.persist_preferences()?;
+        if key == "theme" {
+            self.settings.as_mut().unwrap().draft.theme = match extra.theme.as_str() {
+                "light" => settings::Appearance::Light,
+                "dark" => settings::Appearance::Dark,
+                _ => settings::Appearance::System,
+            };
+        }
         extra.kinds = std::mem::take(&mut self.config.extra.kinds);
         self.config.extra = extra;
         Ok(())
@@ -131,19 +142,20 @@ impl Views {
         entries.extend(
             LOCAL
                 .into_iter()
-                .zip(["false", "true", "terminal", "", "[]"]),
+                .zip(["false", "true", "terminal", "system", "", "[]"]),
         );
         let e = &mut self.config.options;
         let extra = &self.config.extra;
         for (k, v) in LOCAL.into_iter().zip([
             extra.direct_keys.to_string(),
             extra.tmux_shim.to_string(),
-            if extra.launch_show == "all" {
+            if extra.launch_filter == "all" {
                 "all"
             } else {
                 "terminal"
             }
             .into(),
+            extra.theme.clone(),
             extra.restore.program.clone().unwrap_or_default(),
             serde_json::json!(extra.restore.allow_list).to_string(),
         ]) {
@@ -308,7 +320,7 @@ impl Views {
 }
 
 fn label(key: &str) -> String {
-    if LOCAL.contains(&key) {
+    if LOCAL.contains(&key) && key != "launch.show" {
         format!("vibemux.{key}")
     } else {
         key.into()
@@ -317,9 +329,23 @@ fn label(key: &str) -> String {
 fn scope(key: &str) -> &'static str {
     match key {
         "remain-on-exit" | "allow-passthrough" | "synchronize-panes" => "-p",
-        "window-size" | "mode-keys" | "monitor-activity" | "monitor-silence"
-        | "aggressive-resize" | "automatic-rename" | "main-pane-width" | "main-pane-height"
+        "window-size"
+        | "mode-keys"
+        | "monitor-activity"
+        | "monitor-silence"
+        | "aggressive-resize"
+        | "automatic-rename"
+        | "main-pane-width"
+        | "main-pane-height"
+        | "switch-mode-match-style"
         | "pane-border-status" => "-w",
+        "mouse"
+        | "history-limit"
+        | "repeat-time"
+        | "focus-follows-mouse"
+        | "default-size"
+        | "base-index" => "-g",
+        k if k.starts_with("status") => "-g",
         _ => "-s",
     }
 }

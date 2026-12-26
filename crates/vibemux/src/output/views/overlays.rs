@@ -353,9 +353,10 @@ impl Views {
         out: &mut Pending,
         name: &str,
     ) {
-        let prefs = self
-            .preferences
-            .get_or_insert_with(|| VibemuxSettings::load("", "", "", "").unwrap());
+        if self.preferences.is_none() {
+            self.load_path(d, self.config.path.clone());
+        }
+        let prefs = self.preferences.as_mut().unwrap();
         let gallery = self
             .gallery
             .get_or_insert_with(|| grids::Gallery::load(prefs));
@@ -413,6 +414,9 @@ impl Views {
                 }
             }
             gallery.render(b, d.tier, 1, name);
+            if gallery.query.is_none() {
+                self.grid_trust(d, b, key);
+            }
         }
         if changed && self.persist_preferences().is_err() {
             self.config.error = true;

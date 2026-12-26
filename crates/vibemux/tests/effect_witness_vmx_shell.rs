@@ -6,23 +6,52 @@ use vibemux::services::settings::VibemuxSettings;
 fn layered_user_edit_never_promotes_repository_commands() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.toml");
-    let shared = "[vibemux.grids.dev]\nstart_cmd='shared'";
-    let local = "[vibemux.grids.dev]\nstart_cmd='local'";
-    let user = "vibemux.trusted_repos=['repo']";
-    let mut prefs = VibemuxSettings::load(user, shared, local, "repo").unwrap();
-    assert_eq!(prefs.start_cmd("dev"), Some("local"));
-    prefs.edit(|p| p.reduced_motion = true).unwrap();
+    let repo = dir.path();
+    let nested = repo.join(".vibevm");
+    std::fs::create_dir(repo.join(".git")).unwrap();
+    std::fs::create_dir(&nested).unwrap();
+    let mut prefs = VibemuxSettings::load_user("").unwrap();
+    for (name, cmd) in [
+        ("settings.toml", "shared"),
+        ("settings.local.toml", "local"),
+    ] {
+        let mut layer = VibemuxSettings::load_user("").unwrap();
+        layer
+            .put_grid(
+                "dev".into(),
+                vibemux::services::settings::Grid {
+                    start_cmd: Some(cmd.into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        layer.save(&nested.join(name)).unwrap();
+        prefs = VibemuxSettings::load_for_dir(
+            &std::fs::read_to_string(&path).unwrap_or_default(),
+            &nested,
+        )
+        .unwrap();
+        if cmd == "shared" {
+            assert_eq!(prefs.start_cmd("dev"), None);
+            prefs.set_repository_trust(true).unwrap();
+            prefs.save(&path).unwrap();
+        }
+        assert_eq!(prefs.start_cmd("dev"), Some(cmd));
+    }
+    prefs
+        .put_grid("personal".into(), Default::default())
+        .unwrap();
     prefs.save(&path).unwrap();
     let saved = std::fs::read_to_string(path).unwrap();
-    for (l2, l3, expected) in [
-        ("", "", None),
-        (shared, "", Some("shared")),
-        (shared, local, Some("local")),
-    ] {
-        let p = VibemuxSettings::load(&saved, l2, l3, "repo").unwrap();
-        assert!(p.effective().reduced_motion);
-        assert_eq!(p.start_cmd("dev"), expected);
-    }
+    let standalone = VibemuxSettings::load_user(&saved).unwrap();
+    assert!(standalone.effective().grids.contains_key("personal"));
+    assert!(!standalone.effective().grids.contains_key("dev"));
+    assert_eq!(
+        VibemuxSettings::load_for_dir(&saved, repo)
+            .unwrap()
+            .start_cmd("dev"),
+        Some("local")
+    );
 }
 // effect-witness: window-size
 #[test]
@@ -82,6 +111,7 @@ fn desktop_geometry_uses_all_four_window_policies() {
 // of the option map. Each server owns a private config and socket directory.
 #[cfg(unix)]
 mod live {
+    use super::VibemuxSettings;
     use serde_json::{Value, json};
     use std::{
         os::unix::net::UnixStream,
@@ -107,17 +137,42 @@ mod live {
             assert!(start.elapsed() < Duration::from_secs(5), "{text}");
             std::thread::sleep(Duration::from_millis(15));
         }
+        for (key, label) in [
+            (b"\x1b[B".as_slice(), "All windows"),
+            (b"\x1b[A", "All desktops"),
+            (b"\t", "Tab — next"),
+        ] {
+            d.prefix(key);
+            d.tick(b"");
+            let overlay = (3..33).map(|row| d.row(row)).collect::<Vec<_>>().join("\n");
+            assert!(
+                d.text().contains(label)
+                    && (overlay.contains("× 101") || overlay.contains("code 101")),
+                "{label}: {}",
+                d.text()
+            );
+            d.tick(b"\x1b");
+        }
     }
     #[test]
     fn live_keys_and_option_sources() {
         let tmp = tempfile::tempdir().unwrap();
-        let home = tmp.path().join(".vibe");
-        std::fs::create_dir(&home).unwrap();
-        std::fs::write(home.join("settings.toml"), "vibemux.direct_keys=true").unwrap();
+
         let mut d = Display::start(tmp.path());
         d.set("repeat-time", "800");
         d.prefix(b"T");
+        for k in [b"a".as_slice(), b"\x1b[A", b"\r", b""] {
+            d.tick(k);
+        }
+        for k in b"/direct_keys\r\x7f\x7f\x7f\x7f\x7ftrue\r" {
+            d.tick(&[*k]);
+        }
+        d.tick(b"\x1b");
+        d.tick(b"\x1b");
+        d.tick(b"\x1b");
+        d.prefix(b"T");
         d.tick(b"a");
+        d.tick(b"\x1b[B");
         d.tick(b"");
         let keys = d.text();
         assert!(keys.contains("0.8 s") && keys.contains("enabled"), "{keys}");
@@ -129,11 +184,66 @@ mod live {
         }
         let text = d.text();
         assert!(
-            text.contains("-s repeat-time")
+            text.contains("-g repeat-time")
                 && text.contains("vibemux.conf:")
                 && text.contains("/ filter"),
             "{text}"
         );
+        for k in b"\r\x7f\x7f\x7f650\r" {
+            d.tick(&[*k]);
+        }
+        assert_eq!(d.run("show-options -gv repeat-time").trim(), "650");
+        d.tick(b"");
+        assert!(d.text().contains("650"));
+    }
+    // effect-witness: vibemux.trusted_repos vibemux.grids vibemux.*
+    #[test]
+    fn grid_trust_requires_explicit_gallery_action() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir(root.join(".git")).unwrap();
+        let layers = root.join(".vibevm");
+        std::fs::create_dir(&layers).unwrap();
+        for (file, command) in [
+            ("settings.toml", "shared"),
+            ("settings.local.toml", "local"),
+        ] {
+            let mut layer = VibemuxSettings::load_user("").unwrap();
+            layer
+                .put_grid(
+                    "dev".into(),
+                    vibemux::services::settings::Grid {
+                        start_cmd: Some(command.into()),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            layer.save(&layers.join(file)).unwrap();
+        }
+        let read = || {
+            VibemuxSettings::load_for_dir(
+                &std::fs::read_to_string(root.join(".vibe/settings.toml")).unwrap_or_default(),
+                root,
+            )
+            .unwrap()
+        };
+        assert_eq!(read().start_cmd("dev"), None);
+        let mut d = Display::start(root);
+        d.prefix(b"T");
+        d.tick(b"a");
+        for _ in 0..8 {
+            d.tick(b"\x1b[B");
+        }
+        d.tick(b"\r");
+        d.tick(b"");
+        assert!(d.text().contains("Trust grid commands"), "{}", d.text());
+        d.tick(b"T");
+        d.tick(b"");
+        assert!(d.text().contains("Revoke trust"), "{}", d.text());
+        assert_eq!(read().start_cmd("dev"), Some("local"));
+        d.tick(b"T");
+        d.tick(b"");
+        assert_eq!(read().start_cmd("dev"), None);
     }
     struct Display {
         process: Child,

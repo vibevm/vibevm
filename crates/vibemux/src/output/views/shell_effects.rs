@@ -189,14 +189,10 @@ fn restore_only_explicit_local_target() {
     let p = tmp.path().join("settings.toml");
     let mut v = fresh(&p);
     v.save_extra("tmux_shim", "false").unwrap();
-    fs::create_dir(tmp.path().join("vibemux")).unwrap();
-    let snapshot = tmp.path().join("vibemux/session.json");
-    fs::write(&snapshot, r#"{"program":"nvim"}"#).unwrap();
-    assert_eq!(fresh(&p).fresh_session(), "new-session");
+    assert_eq!(fresh(&p).restore_session(Some("nvim")), "new-session");
     v.save_extra("restore.allow_list", r#"["nvim"]"#).unwrap();
-    assert_eq!(fresh(&p).fresh_session(), "new-session nvim");
-    fs::write(&snapshot, r#"{"program":"other"}"#).unwrap();
-    assert_eq!(fresh(&p).fresh_session(), "new-session");
+    assert_eq!(fresh(&p).restore_session(Some("nvim")), "new-session nvim");
+    assert_eq!(fresh(&p).restore_session(Some("other")), "new-session");
     v.page = "settings";
     v.settings.as_mut().unwrap().selected = Restore;
     let mut b = Buffer::empty(Area::new(0, 0, 120, 36));
@@ -308,7 +304,7 @@ fn light_and_dark_settings_chrome() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("settings.toml");
     let frame = |theme: &str| {
-        fs::write(&path, format!("vibemux.theme=\"{theme}\"")).unwrap();
+        fresh(&path).save_extra("theme", theme).unwrap();
         let mut v = fresh(&path);
         v.page = "settings";
         let mut b = Buffer::empty(Area::new(0, 0, 120, 36));
@@ -318,9 +314,26 @@ fn light_and_dark_settings_chrome() {
     };
     let dark = frame("dark");
     let light = frame("light");
+    assert!(
+        light
+            .content
+            .iter()
+            .any(|c| c.fg == ratatui_core::style::Color::Rgb(20, 20, 19))
+    );
+    assert!(
+        light
+            .content
+            .iter()
+            .any(|c| c.bg == ratatui_core::style::Color::Rgb(240, 238, 230))
+    );
     for xy in [(0, 0), (0, 1), (90, 3)] {
         assert_ne!(dark[xy].bg, light[xy].bg);
-        assert!(matches!(light[xy].bg, ratatui_core::style::Color::Rgb(..)));
+        use vibe_tui_kit::theme::light_palette::*;
+        assert!(
+            matches!(light[xy].bg, BG | PANEL | CARD | SEL),
+            "{:?}",
+            light[xy]
+        );
     }
 }
 #[test]
@@ -353,4 +366,79 @@ fn filter_metadata_and_reset_persist() {
     }
     live.tick(b"\x1b[3~");
     assert!(!fresh(&path).config.extra.direct_keys);
+}
+
+#[test]
+fn theme_editor_enum() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("settings.toml");
+    for (before, value) in [
+        ("system", "light"),
+        ("light", "neon"),
+        ("light", "dark"),
+        ("dark", "system"),
+    ] {
+        let mut v = fresh(&path);
+        let mut b = Buffer::empty(Area::new(0, 0, 120, 36));
+        for k in "/vibemux.theme"
+            .chars()
+            .map(K::Char)
+            .chain([K::Enter])
+            .chain(std::iter::repeat_n(K::Backspace, before.len()))
+            .chain(value.chars().map(K::Char))
+            .chain([K::Enter])
+        {
+            v.option_page(DISPLAY, Some(k), &mut b, &mut Pending::default());
+        }
+        v.option_page(DISPLAY, None, &mut b, &mut Pending::default());
+        if value == "neon" {
+            let text: String = b.content.iter().map(|c| c.symbol()).collect();
+            assert!(text.contains("system, dark or light"), "{text}");
+        }
+        assert_eq!(
+            fresh(&path).config.extra.theme,
+            if value == "neon" { before } else { value }
+        );
+    }
+}
+#[test]
+fn settings_mouse_dispatch() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("settings.toml");
+    for (enabled, cmd) in [
+        (false, "set-option -g mouse off"),
+        (true, "set-option -g mouse on"),
+    ] {
+        let mut v = fresh(&path);
+        edit(&mut v, Mouse, &[K::Enter]);
+        let mut out = Pending::default();
+        v.child_path(&mut out);
+        assert_eq!(out.script.as_deref(), Some(cmd));
+        assert_eq!(fresh(&path).draft().mouse, enabled);
+    }
+}
+
+#[test]
+fn annotated_session_scope_saves_global_command() {
+    let mut live = Live::new(false);
+    live.views.page = "options";
+    live.views
+        .config
+        .options
+        .load("-g\tvibemux.conf:7\trepeat-time 800");
+    for k in b"/repeat-time" {
+        live.tick(&[*k]);
+    }
+    let text = live.rows.join("\n");
+    assert!(
+        text.contains("-g repeat-time") && text.contains("vibemux.conf:7"),
+        "{text}"
+    );
+    for k in b"\r\x7f\x7f\x7f650" {
+        live.tick(&[*k]);
+    }
+    assert_eq!(
+        live.tick(b"\r").script.as_deref(),
+        Some("set-option -g repeat-time '650'")
+    );
 }

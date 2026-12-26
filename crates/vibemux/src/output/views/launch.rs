@@ -255,7 +255,7 @@ impl Views {
             self.launching = false;
             let desktop = self.search.launcher.desktop;
             let service = self.catalog.get_or_insert_with(discovery);
-            service.show_all = self.config.extra.launch_show == "all";
+            service.show_all = self.config.extra.launch_filter == "all";
             self.search.launcher = Launcher::open(service);
             self.search.launcher.overrides = self.config.extra.kinds.clone();
             self.search.launcher.desktop = desktop;
@@ -275,7 +275,7 @@ impl Views {
         if self.preferences.is_some()
             && self
                 .save_extra(
-                    "launch_show",
+                    "launch.show",
                     if self.catalog.as_ref().is_some_and(|s| s.show_all) {
                         "all"
                     } else {

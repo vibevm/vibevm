@@ -7,7 +7,9 @@ use std::collections::BTreeMap;
 pub(crate) struct Extra {
     pub direct_keys: bool,
     pub tmux_shim: bool,
-    pub launch_show: String,
+    pub theme: String,
+    #[serde(skip)]
+    pub launch_filter: String,
     #[serde(skip)]
     pub kinds: BTreeMap<String, String>,
     pub restore: Restore,
@@ -17,7 +19,8 @@ impl Default for Extra {
         Self {
             direct_keys: false,
             tmux_shim: true,
-            launch_show: "terminal".into(),
+            theme: "system".into(),
+            launch_filter: "terminal".into(),
             kinds: Default::default(),
             restore: Default::default(),
         }
@@ -45,31 +48,46 @@ impl Views {
         if d.tier != vibe_tui_kit::UiTier::T3 {
             return;
         }
+        use vibe_tui_kit::theme::{light_palette as light, palette::*};
         let (bg, fg) = match self.draft().theme {
             settings::Appearance::System => return,
             settings::Appearance::Dark => (Color::Black, Color::White),
-            settings::Appearance::Light => (Color::White, Color::Black),
+            settings::Appearance::Light => (light::BG, light::TXT),
         };
-        use vibe_tui_kit::theme::mix_color;
-        use vibe_tui_kit::theme::palette::*;
-        let light = |color| match color {
-            BG => mix_color(TXT, AMBER, 0.06),
-            PANEL => mix_color(TXT, DIM, 0.08),
-            CARD => TXT,
-            BAR => mix_color(TXT, DIM, 0.18),
-            CARD2 => mix_color(TXT, ACC, 0.13),
-            SEL => mix_color(TXT, ACC, 0.45),
-            TXT => BG,
-            DIM => FAINT,
-            FAINT => mix_color(FAINT, DIM, 0.4),
-            ACC => mix_color(ACCD, BG, 0.25),
-            TEAL => mix_color(TEAL, BG, 0.65),
+        let map = |color| match color {
+            BG => light::BG,
+            PANEL => light::PANEL,
+            CARD => light::CARD,
+            BAR => light::BAR,
+            CARD2 => light::CARD2,
+            SEL => light::SEL,
+            TXT => light::TXT,
+            DIM => light::DIM,
+            FAINT => light::FAINT,
+            ACC => light::ACC,
+            ACCD => light::ACCD,
+            TEAL => light::TEAL,
+            AMBER => light::AMBER,
+            RED => light::RED,
+            BLUE => light::BLUE,
+            GREEN => light::GREEN,
+            PINK => light::PINK,
+            ORANGE => light::ORANGE,
             other => other,
         };
         for cell in &mut b.content {
-            if bg == Color::White && matches!(cell.bg, BG | PANEL | CARD | BAR | CARD2 | SEL) {
-                cell.bg = light(cell.bg);
-                cell.fg = light(cell.fg);
+            if bg == light::BG
+                && matches!(
+                    cell.bg,
+                    BG | PANEL | CARD | BAR | CARD2 | SEL | ACC | Color::Reset
+                )
+            {
+                cell.bg = map(cell.bg);
+                cell.fg = if matches!(cell.bg, light::SEL | light::ACC) {
+                    light::TXT
+                } else {
+                    map(cell.fg)
+                };
             }
             if cell.bg == Color::Reset {
                 cell.bg = bg;
@@ -94,19 +112,19 @@ impl Views {
             let opts = &m.sessions[&m.clients[&id].session].options;
             page.repeat_ms = opts.number("repeat-time");
             let mouse = opts.value("mouse") == "on";
-            if !matches!(self.page, "settings" | "quick") {
-                let previous = self.config.last_mouse.replace(mouse);
-                // Preserve a local preview until the relay has applied it.
-                if previous.is_some_and(|old| old != mouse)
+            let previous = self.config.last_mouse.replace(mouse);
+            if self.config.pending_mouse.is_none()
+                && (previous.is_some_and(|old| old != mouse)
                     || (previous.is_none()
-                        && (!mouse
-                            || self
-                                .preferences
-                                .as_ref()
-                                .is_none_or(|p| !p.has_local("mouse"))))
-                {
-                    page.draft.mouse = mouse;
-                }
+                        && self
+                            .preferences
+                            .as_ref()
+                            .is_none_or(|p| !p.has_local("mouse"))))
+            {
+                page.draft.mouse = mouse;
+                // A server-side set-option can update L1 between UI edits.
+                self.config
+                    .refresh_mouse_source(&mut self.preferences, mouse);
             }
             if self.page == "options" {
                 self.config.options.seed(opts);
@@ -267,6 +285,15 @@ impl Views {
         out.bytes = bytes;
     }
     pub(crate) fn child_path(&mut self, out: &mut Pending) {
+        if out.script.is_none()
+            && let Some(mouse) = self.config.pending_mouse.take()
+        {
+            out.script = Some(format!(
+                "set-option -g mouse {}",
+                if mouse { "on" } else { "off" }
+            ));
+            return;
+        }
         if !self.config.extra.tmux_shim {
             return;
         }
@@ -315,8 +342,6 @@ impl Views {
     // Explicit L1 takes precedence over allow-listed snapshot programs.
     // Never use pane titles, terminal output, arguments or expansion.
     pub(crate) fn fresh_session(&mut self) -> String {
-        let restore = &self.config.extra.restore;
-        let mut cmd = String::from("new-session");
         // Only a bare executable from a saved user session can be auto-restored.
         #[derive(Deserialize)]
         struct Snapshot {
@@ -329,12 +354,18 @@ impl Views {
             .and_then(|p| p.parent())
             .and_then(|dir| std::fs::read(dir.join("vibemux/session.json")).ok())
             .and_then(|bytes| serde_json::from_slice::<Snapshot>(&bytes).ok())
-            .filter(|s| restore.allow_list.contains(&s.program));
+            .map(|s| s.program);
+        self.restore_session(saved.as_deref())
+    }
+    pub(super) fn restore_session(&mut self, saved: Option<&str>) -> String {
+        let restore = &self.config.extra.restore;
+        let mut cmd = String::from("new-session");
+        let saved = saved.filter(|s| restore.allow_list.iter().any(|v| v == s));
         if let Some(program) = restore
             .program
             .as_deref()
             .filter(|s| !s.is_empty())
-            .or_else(|| saved.as_ref().map(|s| s.program.as_str()))
+            .or(saved)
             && !program.is_empty()
             && !program.starts_with('-')
             && program

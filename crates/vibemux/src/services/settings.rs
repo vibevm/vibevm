@@ -4,9 +4,37 @@ use std::path::Path;
 pub use vibe_settings::vibemux::{DockVisibility, Grid, Leader, Preferences, RibbonMode};
 use vibe_settings::{
     loader::LayeredRaw,
-    vibemux::{parse, render, resolve},
+    vibemux::{parse, render},
 };
 
+// The shared resolver guards L2. Treat checkout-local L3 as equally
+// untrusted, retaining the original layers for a later trust change.
+fn resolve(mut raw: LayeredRaw, repo: &str) -> Result<Preferences, String> {
+    let trusted = !repo.is_empty()
+        && raw
+            .l1
+            .get("vibemux")
+            .and_then(|v| v.get("trusted_repos"))
+            .and_then(|v| v.as_array())
+            .is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(repo)));
+    if !trusted {
+        for layer in [&mut raw.l2, &mut raw.l3] {
+            if let Some(grids) = layer
+                .get_mut("vibemux")
+                .and_then(|v| v.get_mut("grids"))
+                .and_then(|v| v.as_table_mut())
+            {
+                for (_, grid) in grids.iter_mut() {
+                    if let Some(t) = grid.as_table_mut() {
+                        t.remove("start_cmd");
+                    }
+                }
+            }
+        }
+    }
+    vibe_settings::vibemux::resolve(raw, repo)
+}
+#[derive(Clone)]
 pub struct VibemuxSettings {
     raw: LayeredRaw,
     repo: String,
@@ -14,10 +42,66 @@ pub struct VibemuxSettings {
     effective: Preferences,
 }
 impl VibemuxSettings {
+    pub fn load_for_dir(user: &str, dir: &Path) -> Result<Self, String> {
+        let dir = dir.canonicalize().map_err(|e| e.to_string())?;
+        let Some(root) = dir.ancestors().find(|r| r.join(".git").exists()) else {
+            return Self::load_user(user);
+        };
+        // Bind trust to this checkout, never to a path supplied by a gitfile.
+        let repo = root.to_str().ok_or("non-UTF8 repository path")?;
+        let read = |file: &str| match std::fs::read_to_string(root.join(".vibevm").join(file)) {
+            Ok(text) => Ok(text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+            Err(e) => Err(e.to_string()),
+        };
+        Self::load(
+            user,
+            &read("settings.toml")?,
+            &read("settings.local.toml")?,
+            repo,
+        )
+    }
+    pub fn load_user(user: &str) -> Result<Self, String> {
+        Self::load(user, "", "", "")
+    }
+    pub fn repository_trust(&self) -> Option<(&str, bool)> {
+        let trusted = self.user.trusted_repos.contains(&self.repo);
+        let commands = [&self.raw.l2, &self.raw.l3].iter().any(|layer| {
+            layer
+                .get("vibemux")
+                .and_then(|v| v.get("grids"))
+                .and_then(|v| v.as_table())
+                .map(|grids| grids.values().any(|g| g.get("start_cmd").is_some()))
+                .unwrap_or(false)
+        });
+        (!self.repo.is_empty() && (commands || trusted)).then_some((&self.repo, trusted))
+    }
+    pub fn set_repository_trust(&mut self, trust: bool) -> Result<(), String> {
+        let (repo, _) = self.repository_trust().ok_or("no repository commands")?;
+        let mut ids = self.user.trusted_repos.clone();
+        ids.retain(|id| id != repo);
+        if trust {
+            ids.push(repo.to_owned());
+        }
+        self.set_local(&["trusted_repos"], serde_json::json!(ids))
+    }
+    pub fn launch_filter(&self) -> &str {
+        self.raw
+            .l1
+            .get("launch")
+            .and_then(|v| v.get("show"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("terminal")
+    }
     /// `repo` is the canonical identity supplied by the host.
     pub fn load(user: &str, shared: &str, local: &str, repo: &str) -> Result<Self, String> {
         let mut raw = LayeredRaw::new();
         raw.l1 = parse(user)?;
+        if let Some(show) = raw.l1.get("launch").and_then(|v| v.get("show"))
+            && !matches!(show.as_str(), Some("terminal" | "all"))
+        {
+            return Err("expected terminal or all for launch.show".into());
+        }
         let user = resolve(raw.clone(), "")?;
         raw.l2 = parse(shared)?;
         raw.l3 = parse(local)?;
@@ -40,6 +124,10 @@ impl VibemuxSettings {
         change(&mut user);
         let mut raw = self.raw.clone();
         raw.l1 = parse(&render(raw.l1, &user)?)?;
+        // Older schemas include a synthetic default in flattened preferences.
+        if let Some(t) = raw.l1.get_mut("vibemux").and_then(|v| v.as_table_mut()) {
+            t.remove("launch_show");
+        }
         let effective = resolve(raw.clone(), &self.repo)?;
         self.raw = raw;
         self.user = user;
@@ -55,7 +143,8 @@ impl VibemuxSettings {
         let mut raw = self.raw.clone();
         let mut table = &mut raw.l1;
         let (key, parents) = path.split_last().ok_or("empty key")?;
-        for part in std::iter::once(&"vibemux").chain(parents) {
+        let prefix = (path != ["launch", "show"]).then_some(&"vibemux");
+        for part in prefix.into_iter().chain(parents) {
             table = table
                 .entry((*part).to_owned())
                 .or_insert_with(|| vibe_settings::vibemux::parse("").unwrap().into())
@@ -104,6 +193,14 @@ impl VibemuxSettings {
 
 impl VibemuxSettings {
     pub(crate) fn has_local(&self, key: &str) -> bool {
+        if key == "launch.show" {
+            return self
+                .raw
+                .l1
+                .get("launch")
+                .and_then(|v| v.get("show"))
+                .is_some();
+        }
         key.split('.')
             .try_fold(self.raw.l1.get("vibemux"), |v, k| Some(v?.get(k)))
             .flatten()
@@ -119,19 +216,26 @@ impl VibemuxSettings {
         else {
             return Ok(false);
         };
-        let Some(legacy) = t.get_mut("launcher").and_then(|v| v.as_table_mut()) else {
-            return Ok(false);
-        };
-        let show = legacy.remove("show");
-        let kinds = legacy.remove("kind_override");
-        if show.is_none() && kinds.is_none() {
+        let legacy = t.remove("launcher");
+        let show = t
+            .remove("launch_show")
+            .or_else(|| legacy.as_ref()?.get("show").cloned());
+        if legacy.is_none() && show.is_none() {
             return Ok(false);
         }
-        if legacy.is_empty() {
-            t.remove("launcher");
-        }
+        let kinds = legacy.as_ref().and_then(|v| v.get("kind_override"));
         if let Some(show) = show {
-            t.entry("launch_show").or_insert(show);
+            let launch = self
+                .raw
+                .l1
+                .entry("launch")
+                .or_insert(parse("")?.into())
+                .as_table_mut()
+                .ok_or("invalid launch table")?;
+            let value = launch.entry("show").or_insert(show);
+            if !matches!(value.as_str(), Some("terminal" | "all")) {
+                return Err("expected terminal or all for launch.show".into());
+            }
         }
         if let Some(kinds) = kinds {
             use vibe_app::{EventKind, HomeEvent, SettingsRoot, UserLauncher, UserLaunchers};
@@ -157,8 +261,14 @@ impl VibemuxSettings {
                 .save(&home, &HomeEvent::new(EventKind::LaunchersChanged))
                 .map_err(|e| e.to_string())?;
         }
-        self.effective = resolve(self.raw.clone(), "")?;
-        self.user = self.effective.clone();
+        self.user = resolve(
+            LayeredRaw {
+                l1: self.raw.l1.clone(),
+                ..LayeredRaw::new()
+            },
+            "",
+        )?;
+        self.effective = resolve(self.raw.clone(), &self.repo)?;
         Ok(true)
     }
 }

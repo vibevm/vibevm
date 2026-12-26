@@ -221,18 +221,20 @@ fn persisted_filters_change_fresh_launch_results() {
         v.search_input(None, &[], UiLang::En, &mut Pending::default());
         v
     };
-    let mut v = fresh();
+    let v = fresh();
     assert!(v.search.activate().is_some());
-    fs::write(
-        &path,
+    VibemuxSettings::load_user(
         "[vibemux.launcher]\nshow=\"terminal\"\nkind_override={installed=\"gui\"}",
     )
+    .unwrap()
+    .save(&path)
     .unwrap();
     let mut v = fresh();
     assert!(v.search.activate().is_none());
     let migrated = fs::read_to_string(&path).unwrap();
     assert!(
-        migrated.contains("launch_show")
+        migrated.contains("[launch]")
+            && !migrated.contains("launch_show")
             && !migrated.contains("kind_override")
             && !migrated.contains("[vibemux.launcher]")
     );
@@ -247,6 +249,15 @@ fn persisted_filters_change_fresh_launch_results() {
     );
     v.toggle_filter(&[], UiLang::En);
     assert!(fresh().search.activate().is_some());
+    let read = || vibe_settings::vibemux::parse(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(read()["launch"]["show"].as_str(), Some("all"));
+    VibemuxSettings::load_user("vibemux.launch_show=\"all\"")
+        .unwrap()
+        .save(&path)
+        .unwrap();
+    assert!(fresh().search.activate().is_some());
+    assert_eq!(read()["launch"]["show"].as_str(), Some("all"));
+    assert!(read()["vibemux"].get("launch_show").is_none());
 }
 #[test]
 fn live_gallery_discovery_and_drawer_round_trip() {

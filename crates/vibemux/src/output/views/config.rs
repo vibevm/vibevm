@@ -38,7 +38,51 @@ pub(crate) struct Config {
     pub options: super::options::Editor,
     pub error: bool,
     pub last_mouse: Option<bool>,
+    pub pending_mouse: Option<bool>,
     pub hits: Vec<(RibbonTarget, Rect)>,
+}
+impl Config {
+    pub(super) fn refresh_mouse_source(
+        &mut self,
+        prefs: &mut Option<VibemuxSettings>,
+        mouse: bool,
+    ) {
+        let Some(path) = &self.path else { return };
+        let Ok(current) = fs::read_to_string(path) else {
+            return;
+        };
+        if current == self.source {
+            return;
+        }
+        let (Ok(mut old), Ok(mut new)) = (
+            vibe_settings::vibemux::parse(&self.source),
+            vibe_settings::vibemux::parse(&current),
+        ) else {
+            return;
+        };
+        if new
+            .get("vibemux")
+            .and_then(|v| v.get("mouse"))
+            .and_then(|v| v.as_bool())
+            != Some(mouse)
+        {
+            return;
+        }
+        for layer in [&mut old, &mut new] {
+            if let Some(t) = layer.get_mut("vibemux").and_then(|v| v.as_table_mut()) {
+                t.remove("mouse");
+                if t.is_empty() {
+                    layer.remove("vibemux");
+                }
+            }
+        }
+        if old == new
+            && let Some(p) = prefs
+            && p.set_local(&["mouse"], serde_json::json!(mouse)).is_ok()
+        {
+            self.source = current;
+        }
+    }
 }
 impl Views {
     pub fn load_config(&mut self, d: Display) {
@@ -59,10 +103,13 @@ impl Views {
                 Err(_) => self.config.error = true,
             }
         }
-        let mut prefs =
-            VibemuxSettings::load(&self.config.source, "", "", "").unwrap_or_else(|_| {
+        let mut prefs = env::current_dir()
+            .map_err(|e| e.to_string())
+            .and_then(|dir| VibemuxSettings::load_for_dir(&self.config.source, &dir))
+            .unwrap_or_else(|_| {
                 self.config.error = true;
-                VibemuxSettings::load("", "", "", "").unwrap()
+                VibemuxSettings::load_user(&self.config.source)
+                    .unwrap_or_else(|_| VibemuxSettings::load_user("").unwrap())
             });
         if let Some(path) = &self.config.path {
             match prefs.migrate(path) {
@@ -82,6 +129,7 @@ impl Views {
         let p = prefs.effective();
         let values = serde_json::to_value(p).unwrap_or_default();
         self.config.extra = serde_json::from_value(values.clone()).unwrap_or_default();
+        self.config.extra.launch_filter = prefs.launch_filter().into();
         if let Some(root) = self.config.path.as_deref().and_then(|p| p.parent())
             && let Ok(layer) = vibe_app::UserLaunchers::load(&vibe_app::SettingsRoot::new(root))
         {
@@ -151,26 +199,86 @@ impl Views {
                     settings::Appearance::Light => "light",
                 }),
             )?,
-            _ => prefs.edit(|p| {
-                p.reduced_motion = draft.reduce_motion;
-                p.leader = if draft.leader == LeaderKey::F12 {
+            Motion => prefs.set_local(&["reduced_motion"], json!(draft.reduce_motion))?,
+            Leader => prefs.set_local(
+                &["leader"],
+                json!(if draft.leader == LeaderKey::F12 {
                     Leader::F12
                 } else {
                     Leader::CtrlB
-                };
-                p.ribbon_mode = match draft.ribbon {
+                }),
+            )?,
+            Ribbon => prefs.set_local(
+                &["ribbon_mode"],
+                json!(match draft.ribbon {
                     RibbonMode::Expanded => Mode::Expanded,
                     RibbonMode::TabsOnly => Mode::TabsOnly,
                     _ => Mode::AutoHide,
-                };
-                p.dock_visibility = match draft.dock {
+                }),
+            )?,
+            Dock => prefs.set_local(
+                &["dock_visibility"],
+                json!(match draft.dock {
                     DockMode::Always => Dock::Always,
                     DockMode::Hide => Dock::AutoHide,
                     DockMode::Off => Dock::Off,
-                };
-            })?,
+                }),
+            )?,
+            _ => return Ok(()),
         }
-        self.persist_preferences()
+        self.persist_preferences()?;
+        if field == Theme {
+            self.config.extra.theme = match draft.theme {
+                settings::Appearance::System => "system",
+                settings::Appearance::Light => "light",
+                settings::Appearance::Dark => "dark",
+            }
+            .into();
+        }
+        if field == Mouse {
+            self.config.pending_mouse = Some(draft.mouse);
+        }
+        Ok(())
+    }
+    pub(super) fn grid_trust(&mut self, d: Display, b: &mut Buffer, key: Option<KeyEvent>) {
+        let Some(prefs) = self.preferences.as_ref() else {
+            return;
+        };
+        let Some((repo, trusted)) = prefs.repository_trust() else {
+            return;
+        };
+        if d.height == 0 {
+            return;
+        }
+        let action = if trusted {
+            d.lang.tr("Revoke trust", "Отозвать доверие")
+        } else {
+            d.lang.tr("Trust grid commands", "Доверять командам сеток")
+        };
+        b.set_stringn(
+            0,
+            d.height - 1,
+            format!("T — {action}: {repo}"),
+            d.width as usize,
+            vibe_tui_kit::UiTokens::for_tier(d.tier).ribbon,
+        );
+        if key
+            .is_some_and(|k| k.kind == crate::input::KeyEventKind::Press && k.code == K::Char('T'))
+            && self.config.path.is_some()
+        {
+            let mut next = prefs.clone();
+            if next.set_repository_trust(!trusted).is_err() {
+                self.config.error = true;
+                return;
+            }
+            let prev = self.preferences.replace(next);
+            if self.persist_preferences().is_err() {
+                self.preferences = prev;
+                self.config.error = true;
+            } else {
+                self.gallery = None;
+            }
+        }
     }
     pub(super) fn persist_preferences(&mut self) -> Result<(), String> {
         let prefs = self.preferences.as_ref().ok_or("missing preferences")?;
@@ -215,7 +323,19 @@ impl Views {
             }
             SettingsIntent::OpenGridEditor => self.page = "grids",
             SettingsIntent::Preview(field, _) => {
+                let previous = self.preferences.clone();
                 if self.save(field).is_err() {
+                    self.preferences = previous;
+                    if field == Mouse {
+                        self.settings.as_mut().unwrap().draft.mouse =
+                            self.config.last_mouse.unwrap_or_else(|| {
+                                self.preferences
+                                    .as_ref()
+                                    .and_then(|p| serde_json::to_value(p.effective()).ok())
+                                    .and_then(|v| v["mouse"].as_bool())
+                                    .unwrap_or(true)
+                            });
+                    }
                     self.config.error = true;
                 }
             }

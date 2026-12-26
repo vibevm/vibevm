@@ -148,18 +148,8 @@ pub(in crate::shell::nav::launcher) fn draw(
             );
         }
     }
-    let n = app.path_commands.as_deref().unwrap_or("0");
-    let mut line = if l == vibe_tui_kit::UiLang::Ru {
-        let noun = gallery::plural(
-            n.parse().unwrap_or_default(),
-            "команда",
-            "команды",
-            "команд",
-        );
-        format!("{n} {noun} в PATH — находятся поиском")
-    } else {
-        format!("{n} PATH commands — use search")
-    };
+    let count = app.entries.iter().filter(|e| e.path_command()).count();
+    let mut line = path_summary(l, count);
     if !app.show_all && app.hidden_graphical > 0 {
         line += l.tr(
             " · Graphical apps hidden",
@@ -207,5 +197,46 @@ fn first_launch_in_both_languages() {
         ] {
             assert!(text.contains(label), "{label}");
         }
+    }
+}
+
+fn path_summary(l: vibe_tui_kit::UiLang, n: usize) -> String {
+    if l == vibe_tui_kit::UiLang::En {
+        let noun = if n == 1 { "command" } else { "commands" };
+        return format!("{n} PATH {noun} — use search");
+    }
+    let mut grouped = n.to_string();
+    let mut i = grouped.len();
+    while i > 3 {
+        i -= 3;
+        grouped.insert(i, '\u{202f}');
+    }
+    let words = gallery::plural(
+        n,
+        "команда в PATH — находится поиском",
+        "команды в PATH — находятся поиском",
+        "команд в PATH — находятся поиском",
+    );
+    format!("{grouped} {words}")
+}
+#[test]
+fn path_count_agreement() {
+    use vibe_tui_kit::UiLang::*;
+    for (n, ru) in [
+        (1, "1 команда в PATH — находится поиском"),
+        (2, "2 команды в PATH — находятся поиском"),
+        (5, "5 команд в PATH — находятся поиском"),
+        (11, "11 команд в PATH — находятся поиском"),
+        (21, "21 команда в PATH — находится поиском"),
+        (2321, "2\u{202f}321 команда в PATH — находится поиском"),
+    ] {
+        assert_eq!(path_summary(Ru, n), ru);
+        assert_eq!(
+            path_summary(En, n),
+            format!(
+                "{n} PATH command{} — use search",
+                if n == 1 { "" } else { "s" }
+            )
+        );
     }
 }

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Explicit rendering capabilities and semantic styles.
 use ratatui_core::style::{Color, Modifier, Style};
 
@@ -148,4 +149,27 @@ mod tests {
         assert_ne!(t.window_active, t.window_inactive);
         assert_eq!(t.selection.bg, Some(Color::Rgb(51, 45, 74)));
     }
+}
+
+/// MisanthropicLight roles and rainbow slots, shared without a CLI dependency.
+pub mod light_palette {
+    use super::Color;
+    pub const BG: Color = Color::Rgb(250, 249, 245);
+    pub const PANEL: Color = Color::Rgb(240, 238, 230);
+    pub const CARD: Color = Color::Rgb(229, 226, 215);
+    pub const BAR: Color = Color::Rgb(229, 226, 215);
+    pub const CARD2: Color = Color::Rgb(240, 238, 230);
+    pub const SEL: Color = Color::Rgb(217, 119, 87);
+    pub const TXT: Color = Color::Rgb(20, 20, 19);
+    pub const DIM: Color = Color::Rgb(94, 93, 89);
+    pub const FAINT: Color = Color::Rgb(135, 133, 126);
+    pub const ACC: Color = Color::Rgb(193, 95, 60);
+    pub const ACCD: Color = Color::Rgb(158, 80, 30);
+    pub const TEAL: Color = Color::Rgb(47, 111, 109);
+    pub const AMBER: Color = Color::Rgb(166, 109, 31);
+    pub const RED: Color = Color::Rgb(181, 51, 51);
+    pub const BLUE: Color = Color::Rgb(55, 0, 175);
+    pub const GREEN: Color = Color::Rgb(50, 116, 82);
+    pub const PINK: Color = Color::Rgb(167, 62, 105);
+    pub const ORANGE: Color = Color::Rgb(158, 80, 30);
 }

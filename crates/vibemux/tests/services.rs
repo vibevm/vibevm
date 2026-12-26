@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use std::{
     sync::mpsc,
     time::{Duration, Instant},
@@ -10,12 +11,28 @@ use vibemux::services::{
     clipboard::ClipboardShelf, launcher::*, notifications::Notifications, sessions::*, settings::*,
 };
 
+// effect-witness: vibemux.grids
+// effect-witness: vibemux.trusted_repos
 #[test]
 fn grid_round_trip_and_revocation() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.toml");
-    let shared = "vibemux.trusted_repos=['repo']\n[vibemux.grids.dev]\nstart_cmd='repo-command'";
-    let mut prefs = VibemuxSettings::load("[other]\nkey=42", shared, "", "repo").unwrap();
+    let root = dir.path();
+    std::fs::create_dir(root.join(".git")).unwrap();
+    let layers = root.join(".vibevm");
+    std::fs::create_dir(&layers).unwrap();
+    let mut shared = VibemuxSettings::load_user("").unwrap();
+    shared
+        .put_grid(
+            "dev".into(),
+            Grid {
+                start_cmd: Some("repo-command".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    shared.save(&layers.join("settings.toml")).unwrap();
+    let mut prefs = VibemuxSettings::load_for_dir("[other]\nkey=42", root).unwrap();
     assert_eq!(prefs.start_cmd("dev"), None);
     prefs
         .put_grid(
@@ -27,7 +44,7 @@ fn grid_round_trip_and_revocation() {
         )
         .unwrap();
     assert_eq!(prefs.start_cmd("dev"), Some("personal"));
-    prefs.edit(|p| p.trusted_repos.push("repo".into())).unwrap();
+    prefs.set_repository_trust(true).unwrap();
     assert_eq!(prefs.start_cmd("dev"), Some("repo-command"));
     prefs.save(&path).unwrap();
     let saved = std::fs::read_to_string(path).unwrap();
@@ -36,9 +53,9 @@ fn grid_round_trip_and_revocation() {
             && saved.contains("[other]")
             && !saved.contains("repo-command")
     );
-    let mut reloaded = VibemuxSettings::load(&saved, shared, "", "repo").unwrap();
+    let mut reloaded = VibemuxSettings::load_for_dir(&saved, &layers).unwrap();
     assert_eq!(reloaded.start_cmd("dev"), Some("repo-command"));
-    reloaded.edit(|p| p.trusted_repos.clear()).unwrap();
+    reloaded.set_repository_trust(false).unwrap();
     assert_eq!(reloaded.start_cmd("dev"), Some("personal"));
     reloaded.remove_grid("dev").unwrap();
     assert_eq!(reloaded.start_cmd("dev"), None);
