@@ -10,6 +10,8 @@ use crate::commands::tree::tui::{
 use ratatui_core::{style::Style, text::Line};
 use vibe_agents::automations::{Caller, Cause, Lane, Rule, preferences::Defaults};
 mod local;
+#[cfg(test)]
+mod prefs_effects_tests;
 mod render;
 use local::*;
 #[cfg(test)]
