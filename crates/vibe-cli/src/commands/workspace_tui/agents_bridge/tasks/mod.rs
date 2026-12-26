@@ -3,13 +3,16 @@ use super::*;
 use serde_json::{Value, json};
 use std::path::Path;
 use vibe_agents::orchestration::{Actor, Engine, Status, Task};
+mod forge;
 mod render;
+mod selection;
 pub(super) use screen::draw;
 #[cfg(test)]
 mod frames;
 mod screen;
 #[derive(Default)]
 struct Row {
+    forge: Option<forge::Item>,
     task: Task,
     run: String,
     source: String,
@@ -82,6 +85,9 @@ fn tracker(t: &Value, run: &Value, task: &Task) -> (String, Tracker) {
             break;
         }
     }
+    if source.is_empty() {
+        source = "local".into();
+    }
     (source, info)
 }
 impl Row {
@@ -106,6 +112,9 @@ impl Row {
 #[derive(Default)]
 pub(super) struct ViewState {
     initialized: bool,
+    cache: forge::Cache,
+    labels: Vec<String>,
+    states: Vec<String>,
     source: String,
     preset: String,
     repos: Vec<String>,
@@ -120,90 +129,6 @@ pub(super) struct ViewState {
     filter: usize,
     notice: String,
     detail: bool,
-}
-impl ViewState {
-    fn defaults(&mut self, raw: &vibe_settings::loader::LayeredRaw) {
-        let Ok(settings) = vibe_settings::agents::AgentSettings::resolve(raw) else {
-            return;
-        };
-        let Some(tasks) = settings.values.get("tasks") else {
-            return;
-        };
-        let text = |key: &str| tasks.get(key).and_then(toml::Value::as_str);
-        self.preset = text("default_group_by")
-            .or_else(|| text("default_view_preset"))
-            .unwrap_or("all")
-            .into();
-        self.source = text("default_source")
-            .filter(|s| matches!(*s, "github" | "gitlab" | "linear" | "jira"))
-            .unwrap_or_default()
-            .into();
-        if let Some(filters) = tasks
-            .get("default_filters")
-            .or_else(|| tasks.get("default_filter_selections"))
-        {
-            let list = |key: &str| {
-                filters
-                    .get(key)
-                    .and_then(toml::Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(toml::Value::as_str)
-                    .map(String::from)
-                    .collect::<Vec<_>>()
-            };
-            self.repos = list("repositories");
-            self.repos.extend(list("repos"));
-            self.teams = list("teams");
-        }
-    }
-    fn includes(&self, r: &Row) -> bool {
-        if r.source.is_empty() {
-            return matches!(self.preset.as_str(), "" | "all");
-        }
-        let t = &r.tracker;
-        let scope = if matches!(r.source.as_str(), "github" | "gitlab") {
-            self.repos.is_empty() || self.repos.contains(&t.repo)
-        } else {
-            self.teams.is_empty() || self.teams.contains(&t.team)
-        };
-        (self.source.is_empty() || self.source == r.source)
-            && scope
-            && match self.preset.as_str() {
-                "issues" => !t.pr,
-                "prs" => t.pr,
-                "review" => t.pr && t.review,
-                "my-issues" => !t.pr && t.mine,
-                "my-prs" => t.pr && t.mine,
-                _ => true,
-            }
-    }
-    fn visible(&self) -> Vec<&Row> {
-        let q = self.query.to_lowercase();
-        let mut rows = self
-            .rows
-            .iter()
-            .filter(|r| {
-                (self.mode == 3
-                    || self.includes(r)
-                        && (self.closed || r.group() != 3)
-                        && (self.filter == 0 || self.filter == 1 + r.group()))
-                    && format!(
-                        "#{} {} {} {} {}",
-                        r.task.item, r.task.title, r.task.brief, r.source, r.labels
-                    )
-                    .to_lowercase()
-                    .contains(&q)
-            })
-            .collect::<Vec<_>>();
-        match self.mode {
-            1 => rows.sort_by(|a, b| a.source.cmp(&b.source)),
-            2 => rows.sort_by(|a, b| a.run.cmp(&b.run)),
-            3 => {}
-            _ => rows.sort_by_key(|r| r.group()),
-        }
-        rows
-    }
 }
 fn load(e: &Engine) -> vibe_agents::orchestration::Result<(Vec<Row>, Vec<Value>)> {
     let a = Actor {
@@ -324,8 +249,11 @@ pub(super) fn refresh(r: &mut Roster, path: &Path) {
             r.tasks.defaults(&loaded.raw);
         }
     }
+    if r.tasks_active {
+        r.tasks.refresh_forge(path);
+    }
     if !path.join("orch.db").is_file() {
-        r.tasks.rows.clear();
+        r.tasks.replace_local(vec![]);
         r.decisions.replace(vec![]);
         r.pult.crew.reset();
         return;
@@ -334,7 +262,7 @@ pub(super) fn refresh(r: &mut Roster, path: &Path) {
         .is_ok_and(|v| v["running"] == true);
     if !online {
         r.pult.crew.reset();
-        r.tasks.rows.clear();
+        r.tasks.replace_local(vec![]);
         r.decisions.offline();
         r.tasks.notice = if r.pult.stage.ru {
             "Хост недоступен"
@@ -350,7 +278,7 @@ pub(super) fn refresh(r: &mut Roster, path: &Path) {
     let Ok(engine) = Engine::observer(path) else {
         r.pult.crew.reset();
         r.decisions.replace(vec![]);
-        r.tasks.rows.clear();
+        r.tasks.replace_local(vec![]);
         return;
     };
     let current = r.pult.selected().cloned();
@@ -359,22 +287,11 @@ pub(super) fn refresh(r: &mut Roster, path: &Path) {
         return;
     }
     if let Ok((rows, pending)) = load(&engine) {
-        let id = r
-            .tasks
-            .visible()
-            .get(r.tasks.cursor)
-            .map(|t| t.task.id.clone());
-        r.tasks.rows = rows;
-        r.tasks.cursor = r
-            .tasks
-            .visible()
-            .iter()
-            .position(|t| Some(&t.task.id) == id.as_ref())
-            .unwrap_or_default();
+        r.tasks.replace_local(rows);
         r.decisions.replace(pending)
     } else {
         r.decisions.replace(vec![]);
-        r.tasks.rows.clear();
+        r.tasks.replace_local(vec![]);
     }
 }
 pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEvent>> {
@@ -422,6 +339,9 @@ pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEv
             v.detail = false;
             v.cursor = 0;
         }
+        K::Char('s' | 'S' | 'ы' | 'Ы') => v.cycle_source(),
+        K::Char('f' | 'F' | 'а' | 'А') => v.cycle_preset(),
+        K::Char('r' | 'R' | 'к' | 'К') => v.clear_scope(),
         K::F(9) => v.expanded = !v.expanded,
         K::Left | K::Right => {
             v.filter = (v.filter + if k.code == K::Right { 1 } else { 3 }) % 4;

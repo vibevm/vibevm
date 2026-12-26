@@ -113,8 +113,24 @@ pub(in super::super) fn draw(a: Rect, b: &mut Buffer, v: &ViewState, t: &Theme, 
     if rows.is_empty() {
         p.put(center, 1, 4, l.tr("No tasks", "Нет задач"), t.dim())
     }
+    let source = if v.active_source().is_empty() {
+        l.tr("All", "Все")
+    } else {
+        v.active_source()
+    };
+    let controls = format!(
+        "{}: {source} · {}: {} · {} · {}",
+        l.tr("S source", "Ы источник"),
+        l.tr("F preset", "А набор"),
+        v.preset_label(l),
+        l.tr("R clear filters", "К сброс фильтров"),
+        l.tr(
+            "Enter Take into work · Q quote · P Pocket · / search · m view",
+            "Enter Взять в работу · Ц цитировать · В Карман · / поиск · ь вид"
+        )
+    );
     let hint = if v.notice.is_empty() {
-        l.tr("Tasks: ↑↓ task · Enter launch · / filter · m view · Tab graph · O open · Q quote · P Pocket","Задачи: ↑↓ — задача · Enter — запустить агента · / — фильтр · ь — вид · Tab — граф · О — открыть · Ц — цитировать · В — Карман")
+        controls.as_str()
     } else {
         &v.notice
     };
@@ -129,8 +145,7 @@ pub(in super::super) fn draw(a: Rect, b: &mut Buffer, v: &ViewState, t: &Theme, 
     .map(|(i, (label, role))| StatusSegmentStyled {
         text: format!(
             "{} {label}",
-            v.rows
-                .iter()
+            rows.iter()
                 .filter(|r| r.group() != 3 && (i == 0 || r.group() + 1 == i))
                 .count()
         ),

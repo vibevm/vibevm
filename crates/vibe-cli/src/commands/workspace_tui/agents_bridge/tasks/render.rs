@@ -34,6 +34,7 @@ impl Paint<'_> {
     }
     pub(super) fn rail(&mut self, a: Rect, v: &ViewState) {
         let (t, l) = (self.t, self.l);
+        let source_filter = v.active_source();
         self.b.set_style(a, t.surface_band());
         for (y, label) in [
             (1, l.tr("SOURCES", "ИСТОЧНИКИ")),
@@ -58,7 +59,17 @@ impl Paint<'_> {
         }
         for (i, s) in sources.iter().take(4).enumerate() {
             self.put(a, 2, 2 + i as u16, "●", t.role_fg(Role::Success));
-            self.put(a, 4, 2 + i as u16, s, t.text());
+            self.put(
+                a,
+                4,
+                2 + i as u16,
+                s,
+                if *s == v.active_source() {
+                    t.role_fg_bold(Role::Iris)
+                } else {
+                    t.text()
+                },
+            );
             self.put(
                 a,
                 a.width - 3,
@@ -79,7 +90,9 @@ impl Paint<'_> {
             let n = v
                 .rows
                 .iter()
-                .filter(|r| r.group() != 3 && (i == 0 || r.group() + 1 == i))
+                .filter(|r| {
+                    v.matches(r, source_filter) && r.group() != 3 && (i == 0 || r.group() + 1 == i)
+                })
                 .count();
             let y = 8 + i as u16;
             if i == v.filter {
@@ -127,6 +140,7 @@ impl Paint<'_> {
     }
     pub(super) fn list(&mut self, a: Rect, v: &ViewState, rows: &[&Row]) {
         let (t, l) = (self.t, self.l);
+        let source_filter = v.active_source();
         self.b.set_style(row(a, 1), t.surface_band());
         self.put(
             a,
@@ -222,7 +236,10 @@ impl Paint<'_> {
                 format!(
                     "▸ {} {}",
                     l.tr("Closed", "Закрытые"),
-                    v.rows.iter().filter(|r| r.group() == 3).count()
+                    v.rows
+                        .iter()
+                        .filter(|r| v.matches(r, source_filter) && r.group() == 3)
+                        .count()
                 ),
                 t.dim(),
             )
