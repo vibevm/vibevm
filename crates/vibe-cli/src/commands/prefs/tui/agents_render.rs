@@ -239,6 +239,7 @@ fn block(app: &PrefsApp, row: &pages::Row, sel: bool, w: usize) -> Vec<L> {
     let a = &app.agents;
     let mut value = match f {
         Notice(name) => Value::Toggle(a.notices.events.iter().any(|e| e == name)),
+        Activity(i) => a.activity.value(i, l),
         Muted => Value::Text(a.notices.muted.join(", ")),
         TargetWindows => Value::Toggle(a.windows()),
         _ => f.value(&a.draft, l),
@@ -434,7 +435,16 @@ fn body(app: &mut PrefsApp, page: usize, b: &mut Buffer, r: Rect) {
             y += 1;
         }
     }
-    let layer = if r.width < 72 && !app.agents.layer_info {
+    let local =
+        matches!(rows.get(idx).map(|r|r.field),Some(Activity(i)) if app.agents.activity.local(i));
+    let layer = if local {
+        format!(
+            "L3 ({}) · {}: {}",
+            l.tr("local", "локальный"),
+            l.tr("changed", "изменено"),
+            app.agents.dirty
+        )
+    } else if r.width < 72 && !app.agents.layer_info {
         format!(
             "{}: L1 · {}: {}",
             l.tr("Layer", "Слой"),

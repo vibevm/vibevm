@@ -3,7 +3,7 @@ use super::{registry::PageDecl, settings::GROUP_AGENTS};
 use crate::commands::tg_i18n::UiLang;
 use crate::commands::workspace_tui::agents_stage::settings::Settings;
 
-pub(super) const PAGES: [(&str, &str, &str); 11] = [
+pub(super) const PAGES: [(&str, &str, &str); 13] = [
     ("general", "Launch", "Запуск"),
     ("attention", "Attention", "Внимание"),
     ("terminal", "Terminal", "Терминал"),
@@ -15,6 +15,8 @@ pub(super) const PAGES: [(&str, &str, &str); 11] = [
     ("secrets", "Secrets", "Секреты"),
     ("mcp-skills", "MCP & Skills", "MCP и скиллы"),
     ("links", "Links", "Ссылки"),
+    ("chat", "Chat", "Чат"),
+    ("bots", "Bots", "Боты"),
 ];
 // Keep the renderer and selection slots stable; slot 8 was the retired Hosts page.
 pub(super) fn slot(i: usize) -> usize {
@@ -80,8 +82,13 @@ pub(super) fn description(i: usize, l: UiLang) -> &'static str {
             "Сон системы и отключение экрана.",
         ),
         7 => l.tr(
-            "Automatic actions in terminal windows.",
-            "Автоматические действия в окнах терминала.",
+            "Workspace and session defaults for automated runs.",
+            "Рабочее дерево и сеанс для автоматических запусков.",
+        ),
+        12 => l.tr("Chat layout and messages.", "Вид чата и сообщения."),
+        13 => l.tr(
+            "Bot identity and proactive scans.",
+            "Имя бота и автоматические проверки.",
         ),
         9 => l.tr(
             "Secret storage and protection",
@@ -103,6 +110,7 @@ pub(super) fn description(i: usize, l: UiLang) -> &'static str {
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Field {
+    Activity(usize),
     Launch(usize),
     Teams,
     Notifications,
@@ -332,7 +340,7 @@ pub(super) fn rows(
                 "Минут до сна (1–1440)"
             );
         }
-        7 => {}
+        7 | 12 | 13 => return super::agents_activity::rows(page, l),
         11 => {
             row!(
                 Click,
@@ -407,7 +415,7 @@ pub(super) fn persist_controls(
             )?;
         }
     }
-    Ok(())
+    a.activity.persist(&app.paths)
 }
 
 #[test]
@@ -486,6 +494,7 @@ impl super::state::PrefsApp {
             return;
         }
         a.controls_loaded = true;
+        a.activity = super::agents_activity::Activity::load(&self.paths);
         let path = self.paths.path(Layer::L1);
         if !path.is_file() {
             return;

@@ -38,8 +38,9 @@ pub(crate) struct AgentsPagesState {
     pub(super) saved_notices: pages::Notices,
     pub(super) target_windows: bool,
     pub(super) controls_loaded: bool,
-    pub(super) selected: [usize; 12],
-    pub(super) offset: [usize; 12],
+    pub(super) activity: super::agents_activity::Activity,
+    pub(super) selected: [usize; pages::PAGES.len() + 1],
+    pub(super) offset: [usize; pages::PAGES.len() + 1],
     pub(super) edit: Option<String>,
     pub(super) hosts: Vec<Host>,
     pub(super) host_index: usize,
@@ -85,7 +86,7 @@ impl Field {
                 ],
             ),
             Notifications => Toggle(s.notifications),
-            Notice(_) | Muted | TargetWindows => Action,
+            Activity(_) | Notice(_) | Muted | TargetWindows => Action,
             Outside => Radio(
                 [1, 0, 2][s.outside_set],
                 vec![
@@ -273,6 +274,7 @@ impl AgentsPagesState {
         }
     }
     pub(super) fn discard(&mut self) {
+        self.activity.discard();
         self.notices = self.saved_notices.clone();
         self.draft = self.saved.clone();
         self.dirty = 0;
@@ -284,7 +286,8 @@ impl AgentsPagesState {
         if self.dirty > 0 {
             self.saved = self.draft.clone();
             self.saved_notices = self.notices.clone();
-            self.commit = true;
+            self.commit |= self.dirty > self.activity.dirty();
+            self.activity.accept();
             self.dirty = 0;
         }
     }
@@ -306,7 +309,7 @@ impl AgentsPagesState {
     }
     fn recount(&mut self) {
         let mut seen = Vec::new();
-        for i in (0..8).chain([11]) {
+        for i in (0..7).chain([11]) {
             for row in pages::rows(i, UiLang::En, &self.draft, true, true) {
                 let f = row.field;
                 if !seen.contains(&f)
@@ -323,6 +326,7 @@ impl AgentsPagesState {
                 .map(|x| &x.0)
                 .ne(self.saved.launch.iter().map(|x| &x.0)),
         ) + seen.len()
+            + self.activity.dirty()
             + usize::from(self.notices != self.saved_notices)
             + usize::from(
                 !self.draft.notifications && self.draft.outside_set != self.saved.outside_set,
@@ -388,7 +392,22 @@ impl PrefsApp {
             match k.code {
                 K::Esc => a.edit = None,
                 K::Enter => {
-                    if f == Muted {
+                    if let Activity(i) = f {
+                        if a.activity.assign(i, text) {
+                            a.edit = None;
+                            self.flash = None;
+                            a.recount();
+                        } else {
+                            self.flash = Some(
+                                self.lang
+                                    .tr(
+                                        "Name: 1–64 printable characters",
+                                        "Имя: 1–64 печатных символа",
+                                    )
+                                    .into(),
+                            );
+                        }
+                    } else if f == Muted {
                         a.notices.muted = text
                             .split(',')
                             .map(str::trim)
@@ -472,7 +491,9 @@ impl PrefsApp {
             K::End => a.selected[page] = last,
             K::Char('x') if f != Reset => {
                 let defaults = Settings::default();
-                if let Notice(name) = f {
+                if let Activity(i) = f {
+                    a.activity.reset(i);
+                } else if let Notice(name) = f {
                     if a.notices.events.iter().any(|e| e == name) != (name != "shell-bell") {
                         a.notices.toggle(name);
                     }
@@ -512,6 +533,7 @@ impl PrefsApp {
                     Reset if k.code == K::Enter && !a.draft.grants.is_empty() => {
                         a.reset_confirm = Some(DangerModalState::new())
                     }
+                    Activity(i) => a.edit = a.activity.change(i, enter, k.code == K::Left),
                     Notice(name) => a.notices.toggle(name),
                     Muted if enter => a.edit = Some(a.notices.muted.join(", ")),
                     TargetWindows => a.target_windows ^= true,

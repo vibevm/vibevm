@@ -56,6 +56,7 @@ impl From<Event> for AppEvent {
     }
 }
 
+mod agents_activity;
 mod agents_host_key;
 mod agents_pages_state;
 mod agents_render;
