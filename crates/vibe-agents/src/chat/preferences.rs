@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 //! Chat host operations against one snapshot of the resolved [agents] table.
+mod policy;
 use super::{markdown, media, view_bridge::Registry};
 use crate::sessions::{
     history::global_agents,
@@ -49,13 +50,6 @@ impl Chat {
             .as_str()
             .filter(|s| !s.trim().is_empty())
     }
-    fn number(&self, key: &str, min: i64, default: i64) -> usize {
-        self.chat
-            .get(key)
-            .and_then(Value::as_integer)
-            .filter(|n| (min..=86400).contains(n))
-            .unwrap_or(default) as usize
-    }
     /// None requests confirmation, Some reports whether the history line existed.
     pub fn delete_history(
         &self,
@@ -83,18 +77,7 @@ impl Chat {
         decline: Option<&str>,
         ru: bool,
     ) -> Result<Lease> {
-        let surface = self
-            .chat
-            .get("per_agent_surface")
-            .and_then(|v| v.get(&session.provider))
-            .and_then(Value::as_str)
-            .filter(|s| matches!(*s, "chat" | "terminal"))
-            .or_else(|| self.text("default_surface"));
-        session.kind = if surface == Some("chat") {
-            Kind::Chat
-        } else {
-            Kind::Terminal
-        };
+        session.kind = self.surface(&session.provider);
         j.create(&session, caller, decline, ru)
     }
     pub fn restore(
@@ -227,7 +210,13 @@ impl Chat {
         name: impl FnOnce(&str, &str) -> Option<String>,
     ) -> Option<String> {
         if !self.flag("auto_name", true)
-            || agent == "antigravity" && !self.flag("antigravity_naming", false)
+            || matches!(agent, "agy" | "antigravity")
+                && !self.flag("antigravity_naming", false)
+                && self
+                    .chat
+                    .get("naming_recipe")
+                    .and_then(agent_selection)
+                    .is_none_or(|a| a == "own")
             || prompt.trim().is_empty()
         {
             return None;
@@ -293,7 +282,7 @@ impl Chat {
         stop: impl FnOnce(),
         compact: impl FnOnce(),
     ) {
-        let limit = self.number("idle_stop_minutes", 0, 30);
+        let limit = self.idle_limit();
         if limit > 0 && idle_minutes.is_some_and(|m| m >= limit) {
             stop()
         } else if agent == "claude"
@@ -308,7 +297,7 @@ impl Chat {
         }
     }
     pub fn compose(&self, draft: &str, details: &str) -> String {
-        let mut text = if self.flag("composer_markdown", true) {
+        let mut text = if self.markdown_enabled() {
             markdown::render(draft)
         } else {
             draft.to_owned()
@@ -362,7 +351,7 @@ impl Chat {
         steer: bool,
         send: impl FnOnce(&str, bool) -> bool,
     ) {
-        if key != self.text("send_shortcut").unwrap_or("enter") {
+        if key != self.shortcut() {
             if matches!(key, "enter" | "shift-enter" | "mod-enter") {
                 state.draft.push('\n')
             }
@@ -380,14 +369,14 @@ impl Chat {
         if state.draft.trim().is_empty() {
             return;
         }
-        if busy && (!steer || self.flag("queue_follow_ups", true)) {
+        if busy && (!steer || self.queue_follow_ups()) {
             state.pending.push_back(std::mem::take(&mut state.draft));
         } else if send(&state.draft, busy) {
             state.draft.clear()
         } else {
             return;
         }
-        if self.flag("scroll_to_latest_on_send", true) {
+        if self.scroll_on_send() {
             state.scroll_back = 0
         }
     }

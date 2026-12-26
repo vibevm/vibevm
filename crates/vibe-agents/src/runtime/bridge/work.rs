@@ -2,7 +2,12 @@
 use super::*;
 use crate::{orchestration::Engine, trust::Profile};
 
-const CHAT: [&str; 3] = ["chat.create", "chat.after_reset", "chat.maintenance"];
+const CHAT: [&str; 4] = [
+    "chat.plan",
+    "chat.create",
+    "chat.after_reset",
+    "chat.maintenance",
+];
 
 pub(super) fn handles(method: &str) -> bool {
     CHAT.contains(&method)

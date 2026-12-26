@@ -1,6 +1,7 @@
 #![deny(unsafe_code)]
 use super::*;
 mod actions;
+mod composer;
 use crate::commands::tree::tui::ui::{
     editor_chrome::{ModeToggle, StatusSegmentStyled, draw_agents_status},
     system::panel::{ChromePanelSpec, Panel},
@@ -34,6 +35,7 @@ pub struct ViewState {
     pub status: String,
     pub stats: String,
     pub request: Option<Action>,
+    input: composer::Input,
     interaction: actions::Interaction,
     changes: bool,
     index: usize,
@@ -48,12 +50,7 @@ pub enum Action {
     Range(String, u32),
 }
 pub(super) fn key(s: &mut Pult, k: KeyEvent, rows: &[AgentStatusRecord]) -> bool {
-    if s.stage.agent
-        || s.stage.message.is_some()
-        || s.stage.dialog.is_some()
-        || desk::grid(s)
-        || k.modifiers.intersects(M::CONTROL | M::ALT)
-    {
+    if s.stage.agent || s.stage.message.is_some() || s.stage.dialog.is_some() || desk::grid(s) {
         return false;
     }
     let Some(id) = s.stage.layout.current().cloned() else {
@@ -62,6 +59,17 @@ pub(super) fn key(s: &mut Pult, k: KeyEvent, rows: &[AgentStatusRecord]) -> bool
     let Some(row) = rows.iter().find(|r| SetMember::agent(r) == id) else {
         return false;
     };
+    if let Some(v) = s
+        .conversations
+        .get_mut(&id)
+        .filter(|v| v.open && v.input.active)
+    {
+        v.input.key(&mut s.stage, &id, k);
+        return true;
+    }
+    if k.modifiers.intersects(M::CONTROL | M::ALT) {
+        return false;
+    }
     if let Some(v) = s.conversations.get_mut(&id).filter(|v| v.open)
         && v.interact(&s.stage, &id, row, k.code, s.now_ms)
     {
@@ -95,6 +103,9 @@ pub(super) fn key(s: &mut Pult, k: KeyEvent, rows: &[AgentStatusRecord]) -> bool
     };
     match k.code {
         K::Esc => v.open = false,
+        K::Char('i') => v.input.open(&s.stage, &id),
+        K::PageUp => v.input.back = v.input.back.saturating_add(5),
+        K::PageDown => v.input.back = v.input.back.saturating_sub(5),
         K::Char('y') => {
             let raw = details
                 .last_assistant_message
@@ -290,14 +301,17 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, body: Rect, rows: &[AgentSt
     if !hint.is_empty() {
         p.line(footer, 2, hint, t.role_fg_bold(Role::Gold));
     }
+    if v.input.active {
+        v.input.draw(p, footer, provider);
+    }
     let bar = Rect::new(body.x, body.bottom(), body.width, 2).intersection(p.buf.area);
     p.clear(bar);
     p.line(
         bar,
         0,
         l.tr(
-            "Review: 1 Accept and merge · 2 Send notes · 3 Compare",
-            "Проверка: 1 Принять и слить · 2 Отправить заметки · 3 Сравнить",
+            "i — Reply · Review: 1 Accept and merge · 2 Send notes · 3 Compare",
+            "i — Ответ · Проверка: 1 Принять и слить · 2 Отправить заметки · 3 Сравнить",
         ),
         p.style(role),
     );
@@ -393,7 +407,16 @@ fn chat_column(p: &mut Paint, a: Rect, v: &ViewState, count: usize, latest: &str
             .to_lowercase()
             .contains(&query.to_lowercase());
     let lines = crate::commands::tree::tui::ui::markdown_editor::render_safe(prefix, width, t);
-    for (row, line) in lines.into_iter().take(summary.height.into()).enumerate() {
+    let offset = lines
+        .len()
+        .saturating_sub(summary.height as usize)
+        .saturating_sub(v.input.back);
+    for (row, line) in lines
+        .into_iter()
+        .skip(offset)
+        .take(summary.height.into())
+        .enumerate()
+    {
         let mut x = 1;
         for span in line.spans {
             let ink = if matches {

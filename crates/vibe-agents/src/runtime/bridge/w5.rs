@@ -187,6 +187,18 @@ impl State {
                 self.codex_home(&prefs, &mut BTreeMap::new())?;
                 crate::accounts::reset_ledger::grant(&self.dir, target, &prefs["accounts"], p)
             }
+            "chat.plan" => {
+                let root = Path::new(text(p, "workspace")?);
+                if !root.is_absolute() || !root.is_dir() {
+                    return Err("invalid_argument");
+                }
+                let prefs = crate::chat::preferences::Chat::for_workspace(root);
+                Ok(prefs.plan(
+                    text(p, "provider")?,
+                    p["prompt"].as_str().unwrap_or_default(),
+                    p["native_suggestion"].as_str(),
+                ))
+            }
             "sessions.create" | "chat.create" => {
                 let kind = match method {
                     "chat.create" => Kind::default(),
