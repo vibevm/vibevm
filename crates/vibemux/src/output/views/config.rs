@@ -33,7 +33,7 @@ pub(super) fn root() -> Option<PathBuf> {
 #[derive(Default)]
 pub(crate) struct Config {
     pub(super) path: Option<PathBuf>,
-    source: String,
+    pub(super) source: String,
     pub(super) requested_origins: bool,
     pub extra: super::options::Extra,
     pub options: super::options::Editor,

@@ -40,6 +40,7 @@ pub(crate) fn clock() -> String {
         / 60;
     format!("{:02}:{:02}", minutes / 60 % 24, minutes % 60)
 }
+mod catalog;
 mod editor;
 pub(crate) use editor::Editor;
 impl Views {

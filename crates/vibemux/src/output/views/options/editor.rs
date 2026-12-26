@@ -19,7 +19,6 @@ pub(crate) struct Editor {
     filtering: bool,
 }
 impl Editor {
-    // Older relays do not return an option table for the annotated request.
     pub(in crate::output::views) fn origin(&self, key: &str, default: &str) -> Option<&str> {
         if let Some((_, source)) = self.origins.get(key)
             && source != "default"
@@ -31,6 +30,7 @@ impl Editor {
             .filter(|v| v.as_str() != default)
             .map(|_| "runtime")
     }
+    // Older relays do not return an option table for the annotated request.
     pub(super) fn seed(&mut self, opts: &vibe_mux::model::OptionStore) {
         for (k, _) in vibe_mux::model::options::list_all() {
             self.values
@@ -121,29 +121,12 @@ impl Views {
         b: &mut Buffer,
         out: &mut Pending,
     ) {
-        let mut entries: Vec<_> = vibe_mux::model::options::list_all()
-            .map(|(k, v)| {
-                (
-                    if k == "status-format[]" {
-                        "status-format[0]"
-                    } else {
-                        k
-                    },
-                    v,
-                )
-            })
-            .collect();
-        // Indexed rows and legacy server options also returned by show-options.
+        let mut entries: Vec<_> = catalog::entries().collect();
         entries.extend([
             ("status-format[1]", ""),
             ("status-format[2]", ""),
             ("status-format[3]", ""),
             ("status-format[4]", ""),
-            ("base-index", "0"),
-            ("remain-on-exit", "off"),
-            ("window-size", "latest"),
-            ("allow-passthrough", "off"),
-            ("prefix", "C-b"),
         ]);
         entries.extend(
             LOCAL
@@ -196,8 +179,14 @@ impl Views {
                 _ => (),
             }
         }
-        let mut seen = std::collections::BTreeSet::new();
-        entries.retain(|(k, _)| seen.insert(*k) && label(k).contains(&e.filter.to_lowercase()));
+        let query = e.filter.to_lowercase();
+        entries.retain(|(k, _)| {
+            if LOCAL.contains(k) {
+                label(k).contains(&query)
+            } else {
+                catalog::matches(k, &query, d.lang)
+            }
+        });
         e.index = e.index.min(entries.len().saturating_sub(1));
         if let Some(&(key, default)) = entries.get(e.index) {
             match (code, e.edit.as_mut()) {
@@ -222,7 +211,9 @@ impl Views {
                         }
                         return;
                     }
-                    let script = format!("set-option -g {key} '{}'", value.replace('\'', "'\\''"));
+                    let flag = catalog::scope(key);
+                    let script =
+                        format!("set-option {flag} {key} '{}'", value.replace('\'', "'\\''"));
                     if !vibe_mux::bus::parser::parse(&script).is_ok_and(|inv| {
                         inv.commands.len() == 1 && inv.commands[0].args == [key, &value]
                     }) {
@@ -242,7 +233,9 @@ impl Views {
                         .unwrap_or_default();
                     return;
                 }
-                (Some(K::Delete), None) => out.script = Some(format!("set-option -gu {key}")),
+                (Some(K::Delete), None) => {
+                    out.script = Some(format!("set-option {}u {key}", catalog::scope(key)))
+                }
                 (Some(K::Down), None) => e.index = (e.index + 1) % entries.len(),
                 (Some(K::Up), None) => e.index = (e.index + entries.len() - 1) % entries.len(),
                 _ => (),
@@ -281,20 +274,43 @@ impl Views {
             } else {
                 value
             };
-            let origin = if LOCAL.contains(k) {
-                self.preferences
-                    .as_ref()
-                    .filter(|p| p.has_local(k))
-                    .map(|_| "settings.toml".into())
+            let (badge, origin) = if LOCAL.contains(k) {
+                let name = if *k == "launch.show" {
+                    "agents.launch.show".into()
+                } else {
+                    label(k)
+                };
+                (
+                    "-s",
+                    self.preferences.as_ref().and_then(|prefs| {
+                        prefs.setting_origin(
+                            &name,
+                            &self.config.source,
+                            self.config.path.as_deref(),
+                        )
+                    }),
+                )
             } else {
-                source(&conf, k, value)
-            }
-            .unwrap_or_else(|| d.lang.tr("default", "по умолчанию").into());
-            let (badge, origin) = e
-                .origins
-                .get(*k)
-                .map(|(s, o)| (s.as_str(), o.as_str()))
-                .unwrap_or((scope(k), &origin));
+                let canonical = catalog::scope(k);
+                let badge = e
+                    .origins
+                    .get(*k)
+                    .map(|(flag, _)| flag.as_str())
+                    .filter(|flag| *flag != "-g" && !(canonical == "-p" && *flag == "-w"))
+                    .unwrap_or(canonical);
+                let source = match e.origin(k, default) {
+                    Some("runtime") | None if !e.origins.contains_key(*k) => {
+                        source(&conf, k, value).or_else(|| e.origin(k, default).map(String::from))
+                    }
+                    other => other.map(String::from),
+                };
+                (badge, source)
+            };
+            let origin = match origin.as_deref() {
+                Some("runtime") => d.lang.tr("runtime", "во время работы"),
+                Some(source) => source,
+                None => d.lang.tr("default", "по умолчанию"),
+            };
             b.set_stringn(
                 0,
                 (i % count + 1) as u16,
@@ -332,29 +348,6 @@ fn label(key: &str) -> String {
         key.into()
     }
 }
-fn scope(key: &str) -> &'static str {
-    match key {
-        "remain-on-exit" | "allow-passthrough" | "synchronize-panes" => "-p",
-        "window-size"
-        | "mode-keys"
-        | "monitor-activity"
-        | "monitor-silence"
-        | "aggressive-resize"
-        | "automatic-rename"
-        | "main-pane-width"
-        | "main-pane-height"
-        | "switch-mode-match-style"
-        | "pane-border-status" => "-w",
-        "mouse"
-        | "history-limit"
-        | "repeat-time"
-        | "focus-follows-mouse"
-        | "default-size"
-        | "base-index" => "-g",
-        k if k.starts_with("status") => "-g",
-        _ => "-s",
-    }
-}
 fn source(conf: &str, key: &str, value: &str) -> Option<String> {
     let mut origin = None;
     for (i, line) in conf.lines().enumerate() {
@@ -373,4 +366,32 @@ fn source(conf: &str, key: &str, value: &str) -> Option<String> {
         }
     }
     origin
+}
+
+#[test]
+fn localized_live_filter_and_scoped_reset() {
+    for (lang, query, key, flag) in [
+        (UiLang::Ru, "СКВОЗНАЯ", "allow-passthrough", "-p"),
+        (UiLang::En, "buffer-limit", "buffer-limit", "-s"),
+        (UiLang::En, "pane-base-index", "pane-base-index", "-w"),
+        (UiLang::Ru, "клавиша входа", "prefix", "-g"),
+    ] {
+        let mut v = Views::default();
+        let d = Display {
+            lang,
+            width: 120,
+            height: 22,
+            tier: vibe_tui_kit::UiTier::T3,
+        };
+        v.load_path(d, None);
+        let mut b = Buffer::empty(Rect::new(0, 0, d.width, d.height));
+        let mut out = Pending::default();
+        for c in format!("/{query}").chars() {
+            v.option_page(d, Some(K::Char(c)), &mut b, &mut out);
+        }
+        let row = (0..d.width).map(|x| b[(x, 1)].symbol()).collect::<String>();
+        assert!(row.starts_with(&format!("{flag} {key}")), "{row}");
+        v.option_page(d, Some(K::Delete), &mut b, &mut out);
+        assert_eq!(out.script, Some(format!("set-option {flag}u {key}")));
+    }
 }

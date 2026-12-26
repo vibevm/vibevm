@@ -334,7 +334,10 @@ impl VibemuxSettings {
                 return Some(location(&source, key, file));
             }
         }
-        if !self.has_local(key.strip_prefix("vibemux.")?) {
+        if !self.has_local(
+            key.strip_prefix("vibemux.")
+                .or_else(|| key.strip_prefix("agents."))?,
+        ) {
             return None;
         }
         let file = path
