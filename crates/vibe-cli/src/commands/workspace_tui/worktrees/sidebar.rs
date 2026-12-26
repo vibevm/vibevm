@@ -4,6 +4,7 @@ use super::*;
 #[path = "effect_witnesses.rs"]
 mod effect_witnesses;
 mod settings;
+mod template;
 use crate::commands::tg_i18n::UiLang;
 use vibe_agents::AttentionState as State;
 use vibe_wt::cards::{Agent, Rank, representative};
@@ -37,7 +38,7 @@ pub(super) struct Sidebar {
     sort: Sort,
     group: Group,
     tasks: HashMap<PathBuf, String>,
-    template: Option<vibe_wt::cards::Template>,
+    template: template::Cache,
     live: bool,
     hide_sleeping: bool,
     pub(super) cleanup: bool,
@@ -75,13 +76,13 @@ impl Sidebar {
             })
             .map(|p| (p.root, p.name))
             .collect();
-        self.template = env.vwt_config_dir().and_then(|d| {
+        let fallback = env.vwt_config_dir().and_then(|d| {
             let path = d.join("workspace-card.json");
             let m = path.symlink_metadata().ok()?;
             if !m.is_file() || m.len() > 65536 {
                 return None;
             }
-            vibe_wt::cards::Template::parse(&std::fs::read(path).ok()?)
+            std::fs::read(path).ok()
         });
         self.cleanup_policy = None;
         self.git = Default::default();
@@ -90,7 +91,7 @@ impl Sidebar {
             && let Ok(loaded) = crate::commands::prefs::load(root)
             && let Ok(resolved) = vibe_settings::agents::AgentSettings::resolve_checked(&loaded.raw)
         {
-            self.configure(&resolved.values);
+            self.configure_with_fallback(&resolved.values, fallback);
             self.git = resolved
                 .values
                 .get("git")
@@ -112,6 +113,8 @@ impl Sidebar {
             } else {
                 None
             });
+        } else {
+            self.template.load(fallback);
         }
         if let Ok(rows) = vibe_wt::ops_sleep::read_sleep_records_readonly(common) {
             self.sleeping = rows.into_iter().map(|r| r.worktree_path).collect();

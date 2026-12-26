@@ -34,8 +34,17 @@ impl ViewSettings {
     }
 }
 impl Sidebar {
+    #[cfg(test)]
     pub(super) fn configure(&mut self, values: &toml::Table) {
+        self.configure_with_fallback(values, None);
+    }
+    pub(super) fn configure_with_fallback(
+        &mut self,
+        values: &toml::Table,
+        fallback: Option<Vec<u8>>,
+    ) {
         let Some(t) = values.get("workspaces").and_then(|v| v.as_table()) else {
+            self.template.load(fallback);
             return;
         };
         self.view.values = t.clone();
@@ -57,16 +66,12 @@ impl Sidebar {
             _ => Group::None,
         };
         self.hide_sleeping = self.view.flag("hide_sleeping");
-        if let Some(value) = t.get("card_template") {
-            let raw = match value {
-                toml::Value::Table(map) if !map.is_empty() => serde_json::to_vec(map).ok(),
-                toml::Value::String(raw) if !raw.is_empty() => Some(raw.as_bytes().to_vec()),
-                _ => None,
-            };
-            if let Some(bytes) = raw {
-                self.template = vibe_wt::cards::Template::parse(&bytes);
-            }
-        }
+        let raw = t.get("card_template").and_then(|value| match value {
+            toml::Value::Table(map) if !map.is_empty() => serde_json::to_vec(map).ok(),
+            toml::Value::String(raw) if !raw.is_empty() => Some(raw.as_bytes().to_vec()),
+            _ => None,
+        });
+        self.template.load(raw.or(fallback));
     }
     pub(in crate::commands::workspace_tui::worktrees) fn fast_remove(
         &self,
