@@ -260,6 +260,62 @@ fn glob(pattern: &str, path: &str) -> bool {
         )
     })
 }
+#[cfg(test)]
+mod prefs_effects_tests {
+    use super::*;
+    use crate::{
+        cli::{AgentModeArg, PrefsArgs, PrefsSetArgs, PrefsSubcommand},
+        commands::{prefs, workspace_tui::prefs_effects_tests::World},
+        output,
+    };
+    use ratatui_crossterm::crossterm::event::{KeyEvent, KeyModifiers};
+
+    // witness: SET-REPO-EDITOR-FORMATTER
+    #[test]
+    fn personal_recipe_requires_its_exact_command() {
+        World::run(|w| {
+            let ctx = output::Context::from_flags(true, false, None, false, AgentModeArg::Auto);
+            let path = w.0.join("sample.rs");
+            std::fs::write(&path, "sample").unwrap();
+            let key = |code| Event::Key(KeyEvent::new(code, KeyModifiers::NONE));
+            for command in ["fmt-alpha", "fmt-beta"] {
+                let args = PrefsSetArgs {
+                    key: "agents.repo.editor_formatter".into(),
+                    value: format!("{{command='{command}',globs=['*.rs']}}"),
+                    layer: Some("L3".into()),
+                    path: w.0.clone(),
+                };
+                prefs::run(
+                    &ctx,
+                    PrefsArgs {
+                        command: Some(PrefsSubcommand::Set(args)),
+                    },
+                    true,
+                )
+                .unwrap();
+                let mut formatter = Options::load(&w.0).formatter;
+                assert_eq!(
+                    formatter
+                        .format(&path, "sample", UiLang::En)
+                        .unwrap()
+                        .as_deref(),
+                    Some("sample")
+                );
+                let prompt = formatter.confirm(&key(K::Enter)).unwrap();
+                assert!(prompt.contains(&format!("{command:?}")), "{prompt}");
+                for c in command.chars() {
+                    formatter.confirm(&key(K::Char(c))).unwrap();
+                }
+                assert_eq!(
+                    formatter.confirm(&key(K::Enter)).as_deref(),
+                    Some("Formatter approved for this file. Save again to run.")
+                );
+                assert!(formatter.confirm(&key(K::Enter)).is_none());
+            }
+        });
+    }
+}
+
 #[test]
 fn matching() {
     assert!(glob("**/*.rs", "src/main.rs"));
