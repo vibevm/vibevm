@@ -38,6 +38,7 @@ pub(crate) struct AgentsPagesState {
     pub(super) saved_notices: pages::Notices,
     pub(super) target_windows: bool,
     pub(super) controls_loaded: bool,
+    pub(super) search_history: bool,
     pub(super) activity: super::agents_activity::Activity,
     pub(super) selected: [usize; pages::PAGES.len() + 1],
     pub(super) offset: [usize; pages::PAGES.len() + 1],
@@ -146,7 +147,7 @@ impl Field {
                     l.tr("deny", "запрещать"),
                 ],
             ),
-            Reset => Action,
+            Reset | SearchHistory | DeleteIndex => Action,
             Trim => Toggle(s.trim),
             Right => Toggle(s.right),
             Middle => Toggle(s.middle),
@@ -482,6 +483,11 @@ impl PrefsApp {
                     a.selected[page] = j;
                     a.recount();
                 }
+            }
+            K::Enter if f == DeleteIndex => self.update_history(false, true),
+            K::Enter | K::Char(' ') | K::Left | K::Right if f == SearchHistory => {
+                let enabled = !a.search_history;
+                self.update_history(enabled, false);
             }
             K::Down => a.selected[page] = (i + 1).min(last),
             K::Up => a.selected[page] = i.saturating_sub(1),

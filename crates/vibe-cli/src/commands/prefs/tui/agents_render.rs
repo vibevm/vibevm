@@ -239,6 +239,7 @@ fn block(app: &PrefsApp, row: &pages::Row, sel: bool, w: usize) -> Vec<L> {
     let a = &app.agents;
     let mut value = match f {
         Notice(name) => Value::Toggle(a.notices.flags[name]),
+        SearchHistory => Value::Toggle(a.search_history),
         Activity(i) => a.activity.value(i, l),
         Muted => Value::Text(a.notices.muted.join(", ")),
         TargetWindows => Value::Toggle(a.windows()),
@@ -298,6 +299,11 @@ fn block(app: &PrefsApp, row: &pages::Row, sel: bool, w: usize) -> Vec<L> {
     } else {
         line.spans.extend(val.spans);
         lines.push(line)
+    }
+    if f == SearchHistory {
+        let size = l.tr("Index size", "Размер индекса");
+        let note = format!("  {size}: {}", app.history_size());
+        lines.push(Line::styled(note, t.dim()));
     }
     if f == Guard {
         lines.push(Line::styled(

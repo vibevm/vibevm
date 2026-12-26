@@ -3,7 +3,7 @@ use super::{registry::PageDecl, settings::GROUP_AGENTS};
 use crate::commands::tg_i18n::UiLang;
 use crate::commands::workspace_tui::agents_stage::settings::Settings;
 
-pub(super) const PAGES: [(&str, &str, &str); 13] = [
+pub(super) const PAGES: [(&str, &str, &str); 14] = [
     ("general", "Launch", "Запуск"),
     ("attention", "Attention", "Внимание"),
     ("terminal", "Terminal", "Терминал"),
@@ -17,6 +17,7 @@ pub(super) const PAGES: [(&str, &str, &str); 13] = [
     ("links", "Links", "Ссылки"),
     ("chat", "Chat", "Чат"),
     ("bots", "Bots", "Боты"),
+    ("history", "History", "История"),
 ];
 // Keep the renderer and selection slots stable; slot 8 was the retired Hosts page.
 pub(super) fn slot(i: usize) -> usize {
@@ -98,6 +99,10 @@ pub(super) fn description(i: usize, l: UiLang) -> &'static str {
             "Listener and owned entries",
             "Сервер и записи в сторонних файлах",
         ),
+        14 => l.tr(
+            "Local search index. Changes apply immediately.",
+            "Локальный индекс поиска. Изменения применяются сразу.",
+        ),
         11 => l.tr(
             "Link actions, previews and trusted UNC hosts.",
             "Действия со ссылками, описание и доверенные хосты UNC.",
@@ -110,6 +115,8 @@ pub(super) fn description(i: usize, l: UiLang) -> &'static str {
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Field {
+    SearchHistory,
+    DeleteIndex,
     Activity(usize),
     Launch(usize),
     Teams,
@@ -339,6 +346,14 @@ pub(super) fn rows(
             );
         }
         7 | 12 | 13 => return super::agents_activity::rows(page, l),
+        14 => {
+            row!(
+                SearchHistory,
+                "Search session text",
+                "Поиск по тексту сессий"
+            );
+            row!(DeleteIndex, "Delete index", "Удалить индекс");
+        }
         11 => {
             row!(
                 Click,
@@ -490,6 +505,7 @@ impl super::state::PrefsApp {
             return;
         }
         a.controls_loaded = true;
+        a.search_history = false;
         a.activity = super::agents_activity::Activity::load(&self.paths);
         let path = self.paths.path(Layer::L1);
         if !path.is_file() {
@@ -504,6 +520,12 @@ impl super::state::PrefsApp {
         }) else {
             return;
         };
+        a.search_history = settings
+            .values
+            .get("session_history")
+            .and_then(|v| v.get("search_enabled"))
+            .and_then(toml::Value::as_bool)
+            .unwrap_or(false);
         let prefs = settings.preferences;
         for (&name, flag) in &mut a.notices.flags {
             *flag = settings.values["attention"]["notify"][name]
@@ -528,3 +550,6 @@ impl super::state::PrefsApp {
         }
     }
 }
+
+#[path = "settings_agents_pages_history.rs"]
+mod settings_history_page;
