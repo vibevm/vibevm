@@ -62,6 +62,24 @@ impl ServerSettings {
         Catalog::access(state, Some((revision, Edit::Register(settings))))
     }
 
+    /// Apply only the named host register. Keep vault bindings and independent
+    /// disable/workspace guards; use the snapshot revision to reject a racing edit.
+    pub fn upsert(&self, state: &Path) -> Result<Catalog> {
+        let mut desired = Catalog::default();
+        self.clone().insert(&mut desired)?;
+        let (id, mut entry) = desired.entries.pop_first().unwrap();
+        let current = Catalog::access(state, None)?;
+        if let Some(old) = current.entries.get(&id) {
+            entry.credential_refs.clone_from(&old.credential_refs);
+            entry.workspace.clone_from(&old.workspace);
+            entry.enabled = old.enabled;
+            if serde_json::to_value(old)? == serde_json::to_value(&entry)? {
+                return Ok(current);
+            }
+        }
+        Catalog::access(state, Some((current.revision, Edit::Set(id, entry))))
+    }
+
     /// Register a new server without replacing an existing entry's exclusions or vault bindings.
     pub(super) fn insert(self, catalog: &mut Catalog) -> Result<()> {
         let server = &self.server_name_and_transport;
