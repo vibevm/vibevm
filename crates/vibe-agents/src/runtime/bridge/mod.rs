@@ -563,7 +563,7 @@ fn launch_planned_agent(
         env.insert("VIBE_LAUNCH_TOKEN".into(), token.into());
     }
     env.extend(context.environment());
-    let spec = LaunchSpec {
+    let mut spec = LaunchSpec {
         program: exe.to_str().ok_or(io::ErrorKind::InvalidInput)?.into(),
         args,
         env,
@@ -578,6 +578,7 @@ fn launch_planned_agent(
             encoding: "utf-8".into(),
         },
     };
+    rpc_pty::plan_terminal(&mut spec)?;
     Ok(Box::new(signals::Tracked(
         TerminalExecutor { scrollback: 2000 }
             .open(spec)
@@ -585,7 +586,6 @@ fn launch_planned_agent(
         exit,
     )))
 }
-
 fn dimensions(p: &Value) -> Result<Size, Code> {
     let [w, h]: [u16; 2] =
         serde_json::from_value(json!([p["cols"], p["rows"]])).map_err(|_| "invalid_argument")?;

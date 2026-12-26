@@ -540,7 +540,6 @@ pub(super) fn set_meta(host: &mut Daemon, id: &str, shell: bool, p: &Value) {
         };
     }
 }
-
 pub(super) fn exited(n: usize, en: bool) -> String {
     let tail = if en {
         if n == 1 {
@@ -560,7 +559,6 @@ pub(super) fn exited(n: usize, en: bool) -> String {
 }
 mod path;
 use path::shell_path;
-
 pub(super) fn executable(name: &str, cwd: &Path) -> io::Result<std::path::PathBuf> {
     use crate::{Tier1Agent, catalog::preflight::Search, launch_seam::LocalProcessExecutor};
     if let Some(agent) = Tier1Agent::from_app(name)
@@ -588,4 +586,13 @@ pub(super) fn executable(name: &str, cwd: &Path) -> io::Result<std::path::PathBu
         .map(|p| p.join(&file))
         .find(|p| p.is_file())
         .ok_or_else(|| io::ErrorKind::NotFound.into())
+}
+pub(super) fn plan_terminal(s: &mut crate::launch_seam::LaunchSpec) -> io::Result<()> {
+    crate::launch_seam::terminal::TerminalPlan::host()?.apply(s);
+    if s.program == "systemd-run" {
+        s.program = executable(&s.program, &s.cwd)?
+            .to_string_lossy()
+            .into_owned();
+    }
+    Ok(())
 }

@@ -97,3 +97,13 @@ impl TerminalPlan {
         }
     }
 }
+
+impl TerminalPlan {
+    pub(crate) fn host() -> std::io::Result<Self> {
+        let Some(dir) = crate::sessions::history::host_dir() else {
+            return Ok(Self::default());
+        };
+        Self::read(&dir.join("settings.toml"), std::env::consts::OS)
+            .map_err(|_| std::io::ErrorKind::InvalidData.into())
+    }
+}
