@@ -1,0 +1,288 @@
+#![deny(unsafe_code)]
+use super::{Access, AgentSettings, LayeredRaw, Platform, Preferences, REGISTER};
+use crate::{
+    loader::Layer,
+    schema::register::{Descriptor, descriptor},
+};
+use toml::{Table, Value};
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Problem {
+    ForbiddenLayer,
+    InvalidValue,
+    UnknownKey,
+    HumanOnly,
+    InvalidTable,
+}
+#[derive(Debug, thiserror::Error)]
+#[error("{layer:?} {key}: {problem:?} ({expected})")]
+pub struct SettingsIssue {
+    pub layer: Layer,
+    pub key: String,
+    pub problem: Problem,
+    pub expected: String,
+}
+impl SettingsIssue {
+    pub(super) fn new(
+        layer: Layer,
+        key: &str,
+        problem: Problem,
+        expected: impl Into<String>,
+    ) -> Self {
+        Self {
+            layer,
+            key: key.to_owned(),
+            problem,
+            expected: expected.into(),
+        }
+    }
+    pub(super) fn message(&self) -> &'static str {
+        match self.problem {
+            Problem::ForbiddenLayer => "agents: use personal settings",
+            _ => "agents: invalid settings",
+        }
+    }
+}
+fn insert(t: &mut Table, key: &str, v: Value) {
+    if let Some((head, rest)) = key.split_once('.') {
+        let next = t.entry(head).or_insert_with(|| Value::Table(Table::new()));
+        insert(next.as_table_mut().expect("registered namespace"), rest, v)
+    } else {
+        t.insert(key.to_owned(), v);
+    }
+}
+pub(super) fn defaults(platform: Platform) -> Table {
+    let mut t = Table::new();
+    for row in REGISTER.iter().filter(|r| r.access != Access::External) {
+        if let Some(v) = row.default_for(platform) {
+            insert(&mut t, row.relative(), v)
+        }
+    }
+    t
+}
+fn sensitive(v: &Value) -> bool {
+    match v {
+        Value::Table(t) => t.iter().any(|(key, value)| {
+            let k = key.to_ascii_lowercase().replace(['-', '_'], "");
+            [
+                "secret",
+                "credential",
+                "password",
+                "apikey",
+                "token",
+                "cookie",
+                "privatekey",
+                "authorization",
+                "permission",
+                "consent",
+                "trust",
+            ]
+            .iter()
+            .any(|s| k.contains(s))
+                || sensitive(value)
+        }),
+        Value::Array(a) => a.iter().any(sensitive),
+        _ => false,
+    }
+}
+fn valid_rule(v: &Value) -> bool {
+    v.as_table().is_some_and(|t| {
+        (t.contains_key("call") || t.contains_key("priority"))
+            && t.iter().all(|(k, v)| match k.as_str() {
+                "call" => matches!(v.as_str(), Some("never" | "always" | "failures")),
+                "priority" => matches!(v.as_str(), Some("high" | "normal" | "low")),
+                "agent" | "kind" | "task" | "label" | "worktree" | "set" | "state" => v.is_str(),
+                _ => false,
+            })
+    })
+}
+fn valid(row: &Descriptor, v: &Value) -> bool {
+    row.rule.valid(v)
+        && match row.relative() {
+            "newMenuOrder" | "newMenuHidden" | "quickCommands" => {
+                crate::portable::valid(row.relative(), v)
+            }
+            "attention.digest_minutes" => matches!(v.as_integer(), Some(0 | 15 | 30 | 60)),
+            "attention.rules" => v.as_array().unwrap().iter().all(valid_rule),
+            "links.unc_hosts" => v.as_array().unwrap().iter().all(|s| {
+                let s = s.as_str().unwrap();
+                !s.is_empty()
+                    && s.len() <= 253
+                    && s.split('.').all(|label| {
+                        !label.is_empty()
+                            && label.len() <= 63
+                            && !label.starts_with('-')
+                            && !label.ends_with('-')
+                            && label
+                                .bytes()
+                                .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+                    })
+            }),
+            "hosts.default_host" => v
+                .as_str()
+                .is_some_and(|s| s.trim() == s && !s.chars().any(char::is_control)),
+            "automations.webhook_listen" => v
+                .as_str()
+                .is_some_and(|s| s.is_empty() || s.parse::<std::net::SocketAddr>().is_ok()),
+            "repo.workspace_cleanup_policy" => {
+                v.as_str() == Some("off")
+                    || v.as_table().is_some_and(|t| {
+                        t.len() == 7
+                            && t.iter().all(|(k, x)| {
+                                descriptor(&format!("agents.cleanup.{k}"))
+                                    .is_some_and(|d| d.rule.valid(x))
+                            })
+                    })
+            }
+            _ => true,
+        }
+}
+fn overlay(
+    out: &mut Table,
+    layer: Layer,
+    table: &Table,
+    prefix: &str,
+) -> Result<(), SettingsIssue> {
+    for (name, value) in table {
+        let key = format!("{prefix}.{name}");
+        if name.contains('.') && prefix != "agents.cleanup" {
+            continue;
+        }
+        let canonical = match key.as_str() {
+            "agents.load_link_preview" | "agents.links.load_link_preview" => {
+                "agents.links.load_preview"
+            }
+            _ => &key,
+        };
+        let Some(row) = descriptor(canonical) else {
+            let child = format!("{key}.");
+            if REGISTER.iter().any(|d| d.key.starts_with(&child)) {
+                let sub = value.as_table().ok_or_else(|| {
+                    SettingsIssue::new(layer, &key, Problem::InvalidTable, "expected table")
+                })?;
+                if key == "agents.cleanup"
+                    && (sub.len() != 7 || sub.keys().any(|k| k.contains('.')))
+                {
+                    return Err(SettingsIssue::new(
+                        layer,
+                        &key,
+                        Problem::InvalidTable,
+                        "complete seven-rule cleanup policy",
+                    ));
+                }
+                overlay(out, layer, sub, &key)?;
+            } else if prefix == "agents.cleanup" {
+                return Err(SettingsIssue::new(
+                    layer,
+                    &key,
+                    Problem::UnknownKey,
+                    "known cleanup rule",
+                ));
+            }
+            continue;
+        };
+        // A repository can tighten, but never grant, clipboard permission.
+        if !row.access.layers().contains(&layer)
+            && !(canonical == "agents.osc52_policy"
+                && layer == Layer::L2
+                && value.as_str() == Some("deny"))
+        {
+            return Err(SettingsIssue::new(
+                layer,
+                &key,
+                Problem::ForbiddenLayer,
+                format!("allowed: {:?}", row.access.layers()),
+            ));
+        }
+        let mut v = value.clone();
+        if canonical == "agents.keepAwake"
+            && let Some(flag) = v.as_bool()
+        {
+            v = if flag { "while-working" } else { "off" }.into()
+        }
+        if !valid(row, &v) {
+            return Err(SettingsIssue::new(
+                layer,
+                &key,
+                Problem::InvalidValue,
+                format!("{:?}", row.rule),
+            ));
+        }
+        if canonical == "agents.attention.rules" {
+            if let Some(old) = out["attention"]["rules"].as_array() {
+                v.as_array_mut().unwrap().extend(old.iter().cloned())
+            }
+        }
+        insert(out, row.relative(), v);
+    }
+    Ok(())
+}
+impl AgentSettings {
+    pub fn resolve_checked(raw: &LayeredRaw) -> Result<Self, SettingsIssue> {
+        Self::resolve_for(raw, Platform::current())
+    }
+    pub fn resolve_for(raw: &LayeredRaw, platform: Platform) -> Result<Self, SettingsIssue> {
+        let mut values = defaults(platform);
+        for layer in [Layer::L1, Layer::L2, Layer::L3] {
+            if let Some(v) = raw.layer(layer).get("agents") {
+                if layer == Layer::L2 && sensitive(v) {
+                    return Err(SettingsIssue::new(
+                        layer,
+                        "agents",
+                        Problem::ForbiddenLayer,
+                        "keep credentials and permissions out of shared settings",
+                    ));
+                }
+                let t = v.as_table().ok_or_else(|| {
+                    SettingsIssue::new(layer, "agents", Problem::InvalidTable, "expected table")
+                })?;
+                overlay(&mut values, layer, t, "agents")?;
+            }
+        }
+        let mut result = Self::legacy(raw).map_err(|key| {
+            let layer = [Layer::L1, Layer::L2, Layer::L3]
+                .into_iter()
+                .find(|&l| {
+                    let mut one = LayeredRaw::new();
+                    one.l1 = raw.l1.clone();
+                    if l != Layer::L1 {
+                        one.l2 = raw.l2.clone()
+                    }
+                    if l == Layer::L3 {
+                        one.l3 = raw.l3.clone()
+                    }
+                    Self::legacy(&one).is_err()
+                })
+                .unwrap_or(Layer::L3);
+            SettingsIssue::new(
+                layer,
+                key,
+                Problem::InvalidValue,
+                "check provider, preset or delivery settings",
+            )
+        })?;
+        result.preferences = Preferences::from_values(&values).map_err(|_| {
+            SettingsIssue::new(
+                Layer::L3,
+                "agents",
+                Problem::InvalidTable,
+                "typed preference",
+            )
+        })?;
+        if let Some(policy) = values["repo"].get("workspace_cleanup_policy") {
+            result.preferences.cleanup = if policy.as_str() == Some("off") {
+                Preferences::default().cleanup
+            } else {
+                policy.clone().try_into().map_err(|_| {
+                    SettingsIssue::new(
+                        Layer::L3,
+                        "agents.repo.workspace_cleanup_policy",
+                        Problem::InvalidTable,
+                        "complete cleanup policy",
+                    )
+                })?
+            };
+        }
+        result.values = values;
+        Ok(result)
+    }
+}
