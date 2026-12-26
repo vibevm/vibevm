@@ -16,14 +16,14 @@ pub(super) fn host_path() -> io::Result<PathBuf> {
         .ok_or_else(|| io::Error::other("missing absolute settings directory"))?;
     Ok(dir.join("settings.toml"))
 }
-fn load(path: &Path) -> io::Result<Table> {
+pub(crate) fn load(path: &Path) -> io::Result<Table> {
     match fs::read_to_string(path) {
         Ok(data) => toml::from_str(&data).map_err(io::Error::other),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Table::new()),
         Err(e) => Err(e),
     }
 }
-fn section<'a>(table: &'a mut Table, key: &str) -> io::Result<&'a mut Table> {
+pub(crate) fn section<'a>(table: &'a mut Table, key: &str) -> io::Result<&'a mut Table> {
     table
         .entry(key)
         .or_insert_with(|| Toml::Table(Table::new()))
@@ -31,7 +31,10 @@ fn section<'a>(table: &'a mut Table, key: &str) -> io::Result<&'a mut Table> {
         .ok_or_else(|| io::Error::other("invalid policy table"))
 }
 // Use the host writer's lock. The agent crate has no dependency on the CLI settings library.
-fn update(path: &Path, edit: impl FnOnce(&mut Table) -> io::Result<()>) -> io::Result<Table> {
+pub(crate) fn update(
+    path: &Path,
+    edit: impl FnOnce(&mut Table) -> io::Result<()>,
+) -> io::Result<Table> {
     let dir = path
         .parent()
         .filter(|_| path.is_absolute())

@@ -43,6 +43,25 @@ impl Chat {
             .filter(|n| (min..=86400).contains(n))
             .unwrap_or(default) as usize
     }
+    /// None requests confirmation, Some reports whether the history line existed.
+    pub fn delete_history(
+        &self,
+        index: &mut crate::sessions::history::Index,
+        id: &str,
+        confirmed: bool,
+    ) -> Result<Option<bool>> {
+        if !confirmed
+            && self
+                .agents
+                .get("general")
+                .and_then(|v| v.get("confirm_delete_chat"))
+                .and_then(Value::as_bool)
+                != Some(false)
+        {
+            return Ok(None);
+        }
+        index.delete_line(id).map(Some)
+    }
     pub fn create(
         &self,
         j: &Journal,

@@ -452,3 +452,22 @@ pub(crate) fn installed(provider: vibe_agents::Tier1Agent) -> Result<bool> {
         .iter()
         .any(|r| r.provider == provider && r.managed_hooks_present))
 }
+
+pub(super) fn claude_plugins(args: &mut Vec<String>, hooks: bool) -> Result<()> {
+    let host = vibe_core::settings::settings_toml_path().context("Missing settings directory")?;
+    let root = host.parent().context("Missing settings directory")?;
+    vibe_agents::orchestration::skills::attach(&host, &root.join("builtin-skills"), args)?;
+    if hooks
+        && let Some(view) =
+            vibe_agents::chat::view_bridge::configured(&host, &super::state_dir()?, true, true)
+        && view.plugin.is_dir()
+        && !view.plugin.is_symlink()
+    {
+        // pty.open owns the consented hook overlay; never replace it with a second --settings.
+        args.extend([
+            "--plugin-dir".into(),
+            view.plugin.to_str().context("Invalid plugin path")?.into(),
+        ]);
+    }
+    Ok(())
+}

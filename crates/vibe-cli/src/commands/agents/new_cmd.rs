@@ -466,7 +466,10 @@ pub(super) fn start(options: Options, json_mode: bool, root: Option<&Path>) -> R
     }
     runtime::ensure_running()?;
     let target = checkout(&cwd, &r, a)?;
-    let spec = launch.spec;
+    let mut spec = launch.spec;
+    if a.slug() == "claude" {
+        runtime::claude_plugins(&mut spec.args, decision == Some(true) || installed)?;
+    }
     let mut prompt = vec![];
     if let PromptChannel::Argument { flag, text } = spec.prompt {
         prompt.extend(flag);

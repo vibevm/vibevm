@@ -146,6 +146,22 @@ impl<'a> Vault<'a> {
         }
         Ok(key)
     }
+    fn plaintext_allowed(&self) -> bool {
+        let path = self.parent.join("settings.toml");
+        if self.native.is_some() || path.is_symlink() {
+            return false;
+        }
+        std::fs::read_to_string(path)
+            .ok()
+            .and_then(|s| toml::from_str::<toml::Table>(&s).ok())
+            .is_some_and(|t| {
+                t.get("agents").and_then(|a| {
+                    a.get("remote")?
+                        .get("plaintext_credential_fallback")?
+                        .as_str()
+                }) == Some("plaintext")
+            })
+    }
     pub fn put(&self, id: &str, value: &[u8]) -> Result<(), Failure> {
         let mut cache = self.cache.lock().map_err(|_| Failure::Unavailable)?;
         *cache = None;
@@ -155,12 +171,22 @@ impl<'a> Vault<'a> {
             .map_err(|_| Failure::Unreadable)?;
         let name = format!("{:x}.json", Sha256::digest(id));
         let backend = self.backend;
-        let key = self.key(&root, backend, true)?;
-        let payload = self
-            .cipher
-            .seal_base64(&key, &format!("v1:{backend:?}:{name}"), value)?;
+        let sealed = self.key(&root, backend, true).and_then(|key| {
+            self.cipher
+                .seal_base64(&key, &format!("v1:{backend:?}:{name}"), value)
+        });
+        let (version, payload) = match sealed {
+            Ok(payload) => (1, payload),
+            Err(Failure::Unavailable) if self.plaintext_allowed() => (
+                2,
+                std::str::from_utf8(value)
+                    .map_err(|_| Failure::Corrupt)?
+                    .to_owned(),
+            ),
+            Err(e) => return Err(e),
+        };
         let data = serde_json::to_vec(&Envelope {
-            version: 1,
+            version,
             backend,
             protection_gap: backend.protection_gap(),
             payload,
@@ -190,6 +216,14 @@ impl<'a> Vault<'a> {
             return Ok(None);
         };
         let e: Envelope = serde_json::from_slice(&bytes).map_err(|_| Failure::Corrupt)?;
+        if e.version == 2 && e.backend == Backend::HostKey && e.protection_gap {
+            *cache = None;
+            return if self.plaintext_allowed() {
+                Ok(Some(e.payload.into_bytes()))
+            } else {
+                Err(Failure::Denied)
+            };
+        }
         if e.version != 1 || e.protection_gap != (e.backend == Backend::HostKey) {
             return Err(Failure::Corrupt);
         }
@@ -293,5 +327,33 @@ mod tests {
         assert_eq!(reopened.get("id").unwrap().unwrap(), b"first");
         assert_eq!(fs::read(root.join("host.key")).unwrap(), key);
         assert!(Backend::SecretService.warning(true).is_none());
+    }
+
+    // SET-REMOTE-PLAINTEXT-CREDENTIAL-FALLBACK
+    #[test]
+    fn plaintext_requires_opt_in_and_unavailable_sealing() {
+        struct Missing;
+        impl Cipher for Missing {
+            fn seal_base64(&self, _: &[u8; 32], _: &str, _: &[u8]) -> Result<String, Failure> {
+                Err(Failure::Unavailable)
+            }
+            fn open_base64(&self, _: &[u8; 32], _: &str, _: &str) -> Result<Vec<u8>, Failure> {
+                Err(Failure::Unavailable)
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let path = dir.path().join("settings.toml");
+        let vault = Vault::new(dir.path(), None, &Missing);
+        assert_eq!(vault.put("x", b"sample"), Err(Failure::Unavailable));
+        fs::write(
+            &path,
+            r#"agents.remote.plaintext_credential_fallback="plaintext""#,
+        )
+        .unwrap();
+        vault.put("x", b"sample").unwrap();
+        assert_eq!(vault.get("x").unwrap().unwrap(), b"sample");
+        fs::write(&path, "").unwrap();
+        assert_eq!(vault.get("x"), Err(Failure::Denied));
     }
 }

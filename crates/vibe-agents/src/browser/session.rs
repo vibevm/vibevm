@@ -76,7 +76,7 @@ impl From<Vec<Value>> for Capture {
         capture
     }
 }
-mod policy;
+pub(crate) mod policy;
 use policy::settings;
 fn sessions(dir: &Path) -> io::Result<BTreeMap<String, Session>> {
     match fs::read(dir.join("browser.sessions")) {
@@ -235,4 +235,36 @@ fn first_read_scrubs_without_replacing_clean_files() {
     let old = fs::metadata(&file).unwrap().modified().unwrap();
     read(dir, tree).unwrap();
     assert_eq!(fs::metadata(file).unwrap().modified().unwrap(), old);
+}
+
+/// Resolve the executable before constructing a headless browser command. An invalid override never falls back to PATH.
+pub fn chromium(path: &Path) -> io::Result<Option<std::process::Command>> {
+    let root = policy::load(path)?;
+    let Some(value) = root
+        .get("agents")
+        .and_then(|v| v.get("browser")?.get("chromium_binary_path"))
+    else {
+        return Ok(None);
+    };
+    let binary = Path::new(value.as_str().ok_or(io::ErrorKind::InvalidInput)?);
+    if !binary.is_absolute() || !binary.is_file() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if binary.metadata()?.permissions().mode() & 0o111 == 0 {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+    }
+    #[cfg(windows)]
+    if !binary
+        .extension()
+        .is_some_and(|s| s.eq_ignore_ascii_case("exe"))
+    {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let mut cmd = std::process::Command::new(binary);
+    cmd.arg("--headless");
+    Ok(Some(cmd))
 }

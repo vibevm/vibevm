@@ -1,5 +1,7 @@
 #![deny(unsafe_code)]
+mod clicks;
 use super::{hint_mode::Hit, *};
+pub(super) use clicks::click_mode;
 use vibe_agents::term::links::{safety, unc};
 impl Hit {
     pub fn web(&self) -> bool {

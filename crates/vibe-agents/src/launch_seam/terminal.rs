@@ -1,0 +1,99 @@
+#![deny(unsafe_code)]
+use super::{LaunchError, LaunchSpec};
+use crate::sessions::history::agents_at;
+use std::path::Path;
+
+#[derive(Default, Debug, PartialEq)]
+pub struct TerminalPlan {
+    pub scope: Vec<String>,
+    pub job_process_limit: Option<u32>,
+    pub conpty_library: Option<String>,
+}
+fn bytes(raw: &str) -> Option<u64> {
+    let shift = match raw.as_bytes().last()? {
+        b'K' => 10,
+        b'M' => 20,
+        b'G' => 30,
+        b'T' => 40,
+        _ => 0,
+    };
+    raw[..raw.len() - usize::from(shift != 0)]
+        .parse::<u64>()
+        .ok()?
+        .checked_mul(1 << shift)
+}
+impl TerminalPlan {
+    pub fn read(path: &Path, os: &str) -> Result<Self, LaunchError> {
+        let mut plan = Self::default();
+        let Some(a) = agents_at(path) else {
+            return Ok(plan);
+        };
+        let cli = |k: &str| a.get("cli")?.get(k);
+        if matches!(os, "linux" | "windows")
+            && let Some(n) = cli("terminal_max_processes")
+        {
+            let n = n
+                .as_integer()
+                .and_then(|n| u32::try_from(n).ok())
+                .filter(|n| *n >= 64)
+                .ok_or(LaunchError::Invalid)?;
+            if os == "linux" {
+                plan.scope.push(format!("--property=TasksMax={n}"))
+            } else {
+                plan.job_process_limit = Some(n)
+            }
+        }
+        if os == "linux"
+            && let Some(v) = cli("terminal_memory_limits")
+        {
+            let v = v.as_str().ok_or(LaunchError::Invalid)?;
+            let (ram, swap) = v.split_once(':').unwrap_or((v, "0"));
+            let ram = bytes(ram)
+                .filter(|n| *n >= 256 << 20)
+                .ok_or(LaunchError::Invalid)?;
+            let swap = bytes(swap).ok_or(LaunchError::Invalid)?;
+            plan.scope.extend([
+                format!("--property=MemoryMax={ram}"),
+                format!("--property=MemorySwapMax={swap}"),
+            ]);
+        }
+        if os == "windows"
+            && let Some(v) = a
+                .get("terminal")
+                .and_then(|t| t.get("windows_conpty_library"))
+        {
+            let path = v.as_str().ok_or(LaunchError::Invalid)?;
+            if !matches!(
+                path.as_bytes(),
+                [b'a'..=b'z' | b'A'..=b'Z', b':', b'\\' | b'/', ..]
+            ) || path.contains('\0')
+                || !path.to_ascii_lowercase().ends_with(".dll")
+                || path.split(['/', '\\']).any(|s| s == "..")
+            {
+                return Err(LaunchError::Invalid);
+            }
+            plan.conpty_library = Some(path.into());
+        }
+        Ok(plan)
+    }
+    pub fn apply(self, s: &mut LaunchSpec) {
+        if !self.scope.is_empty() {
+            let original = std::mem::replace(&mut s.program, "systemd-run".into());
+            s.args.splice(
+                0..0,
+                ["--user", "--scope", "--quiet"]
+                    .map(String::from)
+                    .into_iter()
+                    .chain(self.scope)
+                    .chain(["--".into(), original]),
+            );
+        }
+        if let Some(path) = self.conpty_library {
+            s.env.insert("VIBE_WINDOWS_CONPTY_LIBRARY".into(), path);
+        }
+        if let Some(n) = self.job_process_limit {
+            s.env
+                .insert("VIBE_TERMINAL_MAX_PROCESSES".into(), n.to_string());
+        }
+    }
+}

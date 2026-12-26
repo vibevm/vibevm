@@ -81,7 +81,7 @@ pub struct Index(Connection);
 
 // Only the user-machine settings file can authorize deletion or team provisioning.
 // This crate cannot depend on the settings resolver.
-pub(crate) fn global_agents() -> Option<toml::Table> {
+pub(crate) fn host_dir() -> Option<PathBuf> {
     let dir = std::env::var_os("VIBE_SETTINGS")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
@@ -92,7 +92,13 @@ pub(crate) fn global_agents() -> Option<toml::Table> {
     if !dir.is_absolute() {
         return None;
     }
-    let raw = std::fs::read_to_string(dir.join("settings.toml")).ok()?;
+    Some(dir)
+}
+pub(crate) fn global_agents() -> Option<toml::Table> {
+    agents_at(&host_dir()?.join("settings.toml"))
+}
+pub fn agents_at(path: &Path) -> Option<toml::Table> {
+    let raw = std::fs::read_to_string(path).ok()?;
     let mut root: toml::Table = toml::from_str(&raw).ok()?;
     match root.remove("agents")? {
         toml::Value::Table(t) => Some(t),
@@ -168,6 +174,16 @@ impl Index {
         })?;
         rows.map(|row| serde_json::from_slice(&row?).map_err(|_| Error::Unreadable))
             .collect()
+    }
+    pub(crate) fn delete_line(&mut self, id: &str) -> Result<bool> {
+        let tx = self.0.transaction()?;
+        tx.execute(
+            "DELETE FROM search WHERE rowid IN (SELECT rowid FROM history WHERE id=?)",
+            [id],
+        )?;
+        let deleted = tx.execute("DELETE FROM history WHERE id=?", [id])?;
+        tx.commit()?;
+        Ok(deleted == 1)
     }
     pub fn retain_month(&mut self, now: i64) -> Result<usize> {
         let Some(days) = retention_days() else {

@@ -2,6 +2,59 @@
 use super::{Caller, Refusal};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+use std::{collections::BTreeSet, io, path::Path};
+
+/// Pass the validated hosts.json snapshot. On read migrate its default once;
+/// on explicit edits publish the new selection (None means this computer).
+pub fn active_runtime(
+    path: &Path,
+    hosts: &BTreeSet<String>,
+    default: &mut Option<String>,
+    publish: bool,
+) -> io::Result<()> {
+    use crate::browser::session::policy::{load, section, update};
+    const KEY: &str = "active_runtime_environment";
+    let marker = path.with_file_name("active-runtime.migrated");
+    let selected = |root: &toml::Table| -> io::Result<Option<String>> {
+        let Some(value) = root.get("agents").and_then(|a| a.get("remote")?.get(KEY)) else {
+            return Ok(None);
+        };
+        let name = value
+            .as_str()
+            .filter(|n| hosts.contains(*n))
+            .ok_or(io::ErrorKind::InvalidData)?;
+        Ok(Some(name.to_owned()))
+    };
+    if path.is_symlink() || marker.is_symlink() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    if !publish && marker.try_exists()? {
+        *default = selected(&load(path)?)?;
+        return Ok(());
+    }
+    let root = update(path, |root| {
+        if !publish && (marker.try_exists()? || selected(root)?.is_some()) {
+            return Ok(());
+        }
+        let remote = section(section(root, "agents")?, "remote")?;
+        if let Some(name) = default.as_ref() {
+            if !hosts.contains(name) {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            remote.insert(KEY.into(), toml::Value::String(name.clone()));
+        } else {
+            remote.remove(KEY);
+        }
+        Ok(())
+    })?;
+    if let Err(e) = std::fs::File::create_new(marker)
+        && e.kind() != io::ErrorKind::AlreadyExists
+    {
+        return Err(e);
+    }
+    *default = selected(&root)?;
+    Ok(())
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Health {
     Available,

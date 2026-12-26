@@ -60,3 +60,43 @@ fn explicit_channels() {
         assert!(!h.alive().unwrap())
     }
 }
+
+// SET-CLI-TERMINAL-MAX-PROCESSES / SET-CLI-TERMINAL-MEMORY-LIMITS / SET-TERMINAL-WINDOWS-CONPTY-LIBRARY
+#[test]
+fn terminal_plan_applies_to_spec() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("settings.toml");
+    let launch = |os| {
+        let mut s = request();
+        s.args.push("argument".into());
+        terminal::TerminalPlan::read(&path, os)
+            .unwrap()
+            .apply(&mut s);
+        s
+    };
+    std::fs::write(&path, "").unwrap();
+    assert_eq!(launch("linux").program, "/bin/sh");
+    assert!(launch("windows").env.is_empty());
+    std::fs::write(
+        &path,
+        r#"[agents]
+cli.terminal_max_processes=88
+cli.terminal_memory_limits="1G:256M"
+terminal.windows_conpty_library='D:\host\conpty.dll'"#,
+    )
+    .unwrap();
+    let s = launch("linux");
+    assert_eq!(s.program, "systemd-run");
+    assert!(
+        s.args
+            .ends_with(&["--".into(), "/bin/sh".into(), "argument".into()])
+    );
+    assert!(
+        s.args
+            .iter()
+            .any(|a| a == "--property=MemorySwapMax=268435456")
+    );
+    let s = launch("windows");
+    assert_eq!(s.env["VIBE_WINDOWS_CONPTY_LIBRARY"], r"D:\host\conpty.dll");
+    assert_eq!(s.env["VIBE_TERMINAL_MAX_PROCESSES"], "88");
+}

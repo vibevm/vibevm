@@ -150,6 +150,23 @@ impl Journal {
         if s.kind == Kind::Chat && matches!(s.provider.as_str(), "claude" | "codex") {
             crate::chat::preferences::Chat::load().launch_args(&s.provider, &mut spec.args);
         }
+        if spec.host_target.0 == "local"
+            && let Some(dir) = super::history::host_dir()
+        {
+            let path = dir.join("settings.toml");
+            if s.provider == "claude" {
+                crate::orchestration::skills::attach(
+                    &path,
+                    &dir.join("builtin-skills"),
+                    &mut spec.args,
+                )?;
+            }
+            if s.kind == Kind::Terminal {
+                crate::launch_seam::terminal::TerminalPlan::read(&path, std::env::consts::OS)
+                    .map_err(|_| Error::Invalid)?
+                    .apply(&mut spec);
+            }
+        }
         let lease = self.create(s, caller, decline, ru)?;
         match exec.spawn(spec) {
             Ok(child) => Ok((lease, child)),

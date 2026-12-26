@@ -365,13 +365,21 @@ impl Stage {
                 .push_back(Request::OpenImage(self.target(&id), *left, *top));
             return true;
         }
-        if (m.kind == Mouse::Down(B::Left)
-            && (ctrl || !self.agent && self.settings.click != 2 && m.modifiers.is_empty())
+        if (m.kind == Mouse::Down(B::Left) && (ctrl || !self.agent && m.modifiers.is_empty())
             || m.kind == Mouse::Down(B::Middle) && !self.agent)
             && let Some(raw) = links::at(&t.grid().viewport(scroll), x as usize, y as usize)
         {
             if let Some(link) = links::resolve(&raw, &s.cwd, &s.root, slot) {
                 if m.kind == Mouse::Down(B::Middle) && !matches!(link, links::Target::Browser(_)) {
+                    return false;
+                }
+                let mode = super::link_menu::click_mode(
+                    vibe_core::settings::settings_toml_path().as_deref(),
+                    m.kind == Mouse::Down(B::Middle),
+                    ctrl && m.kind == Mouse::Down(B::Left),
+                    self.settings.click,
+                );
+                if mode == 2 {
                     return false;
                 }
                 drop(t);
@@ -385,7 +393,7 @@ impl Stage {
                     label: String::new(),
                     picked: false,
                 };
-                if ctrl || m.kind == Mouse::Down(B::Middle) || self.settings.click == 1 {
+                if mode == 1 {
                     self.adjacent = None;
                     self.open_hit(hit, false);
                 } else {

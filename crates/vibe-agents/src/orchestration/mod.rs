@@ -381,3 +381,5 @@ pub fn recovery(request: &str, args: &[String]) -> Value {
     });
     json!({"request":request,"blocked":blocked,"lookup":(!blocked).then_some("request_show")})
 }
+
+pub mod skills;

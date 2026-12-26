@@ -271,3 +271,5 @@ impl ProcessHandle for Stub {
 
 #[cfg(test)]
 mod tests;
+
+pub mod terminal;

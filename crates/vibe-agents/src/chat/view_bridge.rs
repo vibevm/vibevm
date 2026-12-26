@@ -152,3 +152,19 @@ impl Launch {
             .arg(&self.overlay);
     }
 }
+
+pub fn configured(
+    path: &Path,
+    state: &Path,
+    cli_present: bool,
+    plugins_allowed: bool,
+) -> Option<Launch> {
+    let a = crate::sessions::history::agents_at(path).unwrap_or_default();
+    let enabled = |k: &str| a.get(k).and_then(toml::Value::as_bool).unwrap_or(true);
+    plan(
+        state,
+        cli_present,
+        enabled("status_hooks"),
+        plugins_allowed && enabled("claude_subagent_navigation"),
+    )
+}

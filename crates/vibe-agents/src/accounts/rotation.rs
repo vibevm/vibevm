@@ -87,6 +87,8 @@ pub struct Registry {
     floor: u64,
     tried: BTreeSet<String>,
     chain_until: u64,
+    #[serde(skip)]
+    pending_terminals: Option<TerminalPolicy>,
 }
 impl Registry {
     pub fn new(provider: &str, accounts: Vec<Account>, active: &str) -> Option<Self> {
@@ -109,6 +111,7 @@ impl Registry {
             floor: 0,
             tried: BTreeSet::new(),
             chain_until: 0,
+            pending_terminals: None,
         })
     }
     /// Apply the host account preferences before issuing any rotation plans.
@@ -187,6 +190,22 @@ impl Registry {
     pub fn move_down(&mut self, id: &str) -> bool {
         self.reorder(id, 1)
     }
+    /// Consume once after a successful switch, while the host owns the session lock.
+    pub fn take_terminal_policy(&mut self) -> Option<TerminalPolicy> {
+        self.pending_terminals.take()
+    }
+    fn switching_terminals(&mut self) {
+        if matches!(self.provider.as_str(), "claude" | "antigravity" | "agy") {
+            self.pending_terminals = Some(
+                crate::sessions::history::host_dir()
+                    .map(|dir| {
+                        super::placement::Placement::read(&dir.join("settings.toml"))
+                            .switch(&self.provider)
+                    })
+                    .unwrap_or_default(),
+            );
+        }
+    }
     pub fn manual(&mut self, id: &str, now: u64) -> bool {
         if !self
             .accounts
@@ -194,6 +213,9 @@ impl Registry {
             .any(|a| a.id == id && a.runtime == self.active().runtime)
         {
             return false;
+        }
+        if self.active != id {
+            self.switching_terminals();
         }
         self.active = id.into();
         self.revision += 1;
@@ -252,6 +274,7 @@ impl Registry {
             return None;
         }
         let to = self.accounts.iter().find(|a| a.id == s.to)?.label.clone();
+        self.switching_terminals();
         let from = self.accounts.iter_mut().find(|a| a.id == s.from)?;
         from.cooldown_ms = from.cooldown_ms.max(s.cut.reset_ms);
         if now >= self.chain_until {
