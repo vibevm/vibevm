@@ -97,7 +97,7 @@ impl Snapshot {
             if note.source == Some(Source::Diff)
                 && let Some(line) = note.selected_text.as_deref().filter(|s| !s.is_empty())
             {
-                note.body = format!("+{line}\n{}", note.body);
+                note.body = format!("+{}\n{}", line.replace("\n", "\n+"), note.body);
             }
         }
         self.prompt(None)
@@ -117,6 +117,17 @@ impl Snapshot {
                 )
             })
             .collect();
+        if self.0.iter().any(|c| c.line_number == 0 || c.outdated) {
+            let mut parts = Vec::new();
+            for (note, path) in self.0.iter().zip(&paths) {
+                if note.line_number == 0 || note.outdated {
+                    parts.push(format!("{path} ({})\n{}", note.anchor(false), note.body));
+                } else {
+                    parts.push(Self(vec![note.clone()]).prompt(root)?);
+                }
+            }
+            return Some(parts.join("\n\n"));
+        }
         review(
             &self
                 .0
@@ -280,4 +291,32 @@ fn only_markdown_notes_quote_markdown_source() {
         assert_eq!(prompt.contains("Markdown source:"), source == "markdown");
         assert_eq!(prompt.contains("excerpt"), source == "markdown");
     }
+}
+
+#[test]
+fn review_range_file_and_drift() {
+    let mut range: Comment=serde_json::from_value(serde_json::json!({"id":"a","worktreeId":"w","filePath":"a.rs","startLine":2,"lineNumber":3,"body":"note","createdAt":1.0,"side":"modified"})).unwrap();
+    let mut file = range.clone();
+    file.id = "b".into();
+    file.line_number = 0;
+    assert!(!file.valid());
+    file.start_line = None;
+    assert!(file.valid());
+    let before = ["a", "b", "c", "d"];
+    let after = ["x", "a", "b", "c", "y"];
+    range.refresh(&before, &after);
+    file.refresh(&before, &after);
+    assert_eq!(range.anchor(false), "3-4");
+    assert_eq!(file.anchor(false), "file");
+    let text = Snapshot(vec![range.clone(), file.clone()])
+        .conversation_draft()
+        .unwrap();
+    assert!(
+        text.contains("3-4") && text.contains("a.rs (file)"),
+        "{text}"
+    );
+    range.refresh(&after, &["a", "b", "y"]);
+    assert!(range.outdated && range.anchor(true).contains("устарело"));
+    let bytes = serde_json::to_vec(&[range.clone(), file]).unwrap();
+    assert_eq!(super::comments::parse("w", &bytes).unwrap()["a"], range);
 }

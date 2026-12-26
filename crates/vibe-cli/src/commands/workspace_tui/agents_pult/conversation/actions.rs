@@ -10,6 +10,8 @@ use vibe_agents::review::comments::{Comment, Side, Source};
 #[derive(Default)]
 pub(super) struct Interaction {
     draft: Option<(String, u32, String)>,
+    start: Option<u32>,
+    originals: std::collections::BTreeMap<String, String>,
     choice: Option<Choice>,
     notice: String,
 }
@@ -120,7 +122,41 @@ fn changes(root: &Path, base: &str) -> Option<Vec<Change>> {
     }
     Some(files)
 }
+fn snapshot(root: &Path, path: &str) -> Option<String> {
+    use std::io::Read;
+    let file = root.join(path);
+    if !file.symlink_metadata().ok()?.is_file() || !file.canonicalize().ok()?.starts_with(root) {
+        return None;
+    }
+    let mut text = String::new();
+    std::fs::File::open(file)
+        .ok()?
+        .take(2_000_001)
+        .read_to_string(&mut text)
+        .ok()?;
+    (text.len() <= 2_000_000).then_some(text)
+}
 impl ViewState {
+    pub(super) fn refresh_notes(&mut self, stage: &Stage, id: &SetMember) {
+        if let Some(root) = local(stage, id) {
+            self.remap_notes(&root);
+        }
+    }
+    fn remap_notes(&mut self, root: &Path) {
+        for (path, before) in &mut self.interaction.originals {
+            let after = snapshot(root, path).unwrap_or_default();
+            if after == *before {
+                continue;
+            }
+            let old: Vec<_> = before.lines().collect();
+            let new: Vec<_> = after.lines().collect();
+            for note in self.notes.values_mut().filter(|n| n.file_path == *path) {
+                note.refresh(&old, &new);
+            }
+            *before = after;
+        }
+    }
+
     pub(super) fn refresh(&mut self, stage: &Stage, id: &SetMember) {
         let Some(root) = local(stage, id) else { return };
         let base = choice(&root, false)
@@ -129,6 +165,7 @@ impl ViewState {
         self.load_diff(&root, &base, stage.ru);
     }
     fn load_diff(&mut self, root: &Path, base: &str, ru: bool) {
+        self.remap_notes(root);
         self.index = 0;
         let result = changes(root, base);
         self.interaction.notice = if result.is_none() {
@@ -147,9 +184,32 @@ impl ViewState {
         let Some(action) = self.request.take() else {
             return;
         };
+        let range = matches!(action, Action::Range(..));
+        if matches!(action, Action::Note(..) | Action::Range(..)) {
+            self.refresh_notes(stage, id);
+        }
         let ui = &mut self.interaction;
         match action {
-            Action::Note(path, line) => ui.draft = Some((path, line.max(1), String::new())),
+            Action::Note(path, line) | Action::Range(path, line) => {
+                if line > 0
+                    && !ui.originals.contains_key(&path)
+                    && let Some(text) = local(stage, id).and_then(|root| snapshot(&root, &path))
+                {
+                    ui.originals.insert(path.clone(), text);
+                }
+                ui.start = range.then_some(line);
+                let end = if range {
+                    line.saturating_add(1).min(
+                        ui.originals
+                            .get(&path)
+                            .map_or(line, |s| s.lines().count() as u32)
+                            .max(line),
+                    )
+                } else {
+                    line
+                };
+                ui.draft = Some((path, end, String::new()));
+            }
             Action::Open(path) => {
                 let Some(path) = local(stage, id).and_then(|root| {
                     root.join(path)
@@ -198,27 +258,45 @@ impl ViewState {
     ) -> bool {
         let ui = &mut self.interaction;
         ui.notice.clear();
-        if let Some((path, line, mut body)) = ui.draft.take() {
+        if let Some((path, mut line, mut body)) = ui.draft.take() {
             match k {
                 K::Esc => return true,
+                K::Up if ui.start.is_some() => line = line.saturating_sub(1).max(ui.start.unwrap()),
+                K::Down
+                    if ui.start.is_some()
+                        && ui
+                            .originals
+                            .get(&path)
+                            .is_some_and(|s| s.lines().count() > line as usize) =>
+                {
+                    line += 1
+                }
                 K::Backspace => {
                     body.pop();
                 }
                 K::Char(c) if !c.is_control() && body.len() < 4096 => body.push(c),
                 K::Enter if !body.trim().is_empty() => {
                     let file = &mut self.files[self.index];
-                    let quote = file
-                        .diff
-                        .iter()
-                        .find_map(|s| s.strip_prefix('+'))
-                        .map(String::from);
+                    let quote = if line == 0 {
+                        None
+                    } else {
+                        let start = ui.start.unwrap_or(line);
+                        ui.originals.get(&path).map(|s| {
+                            s.lines()
+                                .skip((start - 1) as usize)
+                                .take((line - start + 1) as usize)
+                                .collect::<Vec<_>>()
+                                .join("\n")
+                        })
+                    };
                     let key = format!("desk-{now}-{}", self.notes.len());
                     let note = Comment {
                         id: key.clone(),
                         worktree_id: row.owner.workspace.worktree_id.clone(),
                         file_path: path,
                         line_number: line,
-                        start_line: None,
+                        start_line: ui.start,
+                        outdated: false,
                         body: body.clone(),
                         created_at: now as f64,
                         updated_at: None,
@@ -233,7 +311,11 @@ impl ViewState {
                     };
                     if note.valid() {
                         self.notes.insert(key, note);
-                        file.annotation = body;
+                        file.annotation = if line == file.line && ui.start.is_none() {
+                            body
+                        } else {
+                            String::new()
+                        };
                     }
                     return true;
                 }
@@ -288,6 +370,11 @@ impl ViewState {
 impl Interaction {
     pub(super) fn hint(&self, l: UiLang) -> String {
         if let Some((path, line, text)) = &self.draft {
+            let line = match (self.start, *line) {
+                (_, 0) => l.tr("file", "файл").to_string(),
+                (Some(n), end) => format!("{n}-{end} ↑↓"),
+                (_, n) => n.to_string(),
+            };
             return format!("{path}:{line} · Enter / Esc · {text}_");
         }
         if let Some(c) = &self.choice {

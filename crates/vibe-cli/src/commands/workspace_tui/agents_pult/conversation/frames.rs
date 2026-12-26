@@ -152,6 +152,32 @@ fn review_actions_are_consumed() -> anyhow::Result<()> {
         text.contains("new") && text.contains("a.rs") && text.contains('x'),
         "{text:?}"
     );
+    app.roster.pult.stage.message = None;
+    std::fs::write(root.join("a.rs"), "new\nsecond")?;
+    for key in ['R', 'F'] {
+        for k in [K::Char(key), K::Char('y'), K::Enter] {
+            press(&mut app, k);
+        }
+    }
+    let p = &mut app.roster.pult;
+    let v = p.conversations.get_mut(&id).unwrap();
+    assert!(
+        v.notes
+            .values()
+            .any(|n| n.selected_text.as_deref() == Some("new\nsecond"))
+    );
+    assert!(
+        v.notes
+            .values()
+            .any(|n| n.line_number == 0 && n.selected_text.is_none())
+    );
+    std::fs::write(root.join("a.rs"), "shift\nnew\nsecond")?;
+    v.refresh(&p.stage, &id);
+    assert!(v.notes.values().any(|n| n.anchor(false) == "2-3"));
+    std::fs::write(root.join("a.rs"), "new")?;
+    v.refresh(&p.stage, &id);
+    let drift = v.notes.values().find(|n| n.outdated).unwrap();
+    assert!(drift.anchor(false).contains("outdated") && drift.anchor(true).contains("устарело"));
     let target = tempfile::tempdir()?;
     let dest = target.path().join("review");
     run(&[

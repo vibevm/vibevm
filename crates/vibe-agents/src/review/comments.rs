@@ -25,8 +25,11 @@ pub struct Comment {
     pub id: String,
     pub worktree_id: String,
     pub file_path: String,
+    /// Inclusive end; zero denotes a whole-file note, never a line.
     pub line_number: u32,
     pub start_line: Option<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outdated: bool,
     pub body: String,
     pub created_at: f64,
     pub updated_at: Option<f64>,
@@ -47,9 +50,70 @@ impl Comment {
             && self
                 .start_line
                 .is_none_or(|n| n > 0 && n <= self.line_number)
+            && (self.line_number != 0 || (!self.outdated && self.selected_text.is_none()))
             && self.created_at.is_finite()
             && self.updated_at.is_none_or(f64::is_finite)
             && self.sent_at.is_none_or(f64::is_finite)
+    }
+    pub fn anchor(&self, ru: bool) -> String {
+        let label = match (self.start_line, self.line_number) {
+            (_, 0) => if ru { "файл" } else { "file" }.to_owned(),
+            (Some(start), end) if start != end => format!("{start}-{end}"),
+            (_, end) => end.to_string(),
+        };
+        if self.outdated {
+            format!(
+                "{} {label}",
+                if ru {
+                    "[устарело]"
+                } else {
+                    "[outdated]"
+                }
+            )
+        } else {
+            label
+        }
+    }
+    /// Keep the original coordinates if the entire selection cannot be located safely.
+    pub fn refresh<T: Eq>(&mut self, before: &[T], after: &[T]) {
+        if self.line_number == 0 || self.outdated {
+            return;
+        }
+        let start = self.start_line.unwrap_or(self.line_number);
+        let end = self.line_number as usize;
+        let Some(block) = before
+            .get(start.saturating_sub(1) as usize..end)
+            .filter(|b| !b.is_empty())
+        else {
+            self.outdated = true;
+            return;
+        };
+        let prefix = before.iter().zip(after).take_while(|(a, b)| a == b).count();
+        if end <= prefix {
+            return;
+        }
+        let suffix = before[prefix..]
+            .iter()
+            .rev()
+            .zip(after[prefix..].iter().rev())
+            .take_while(|(a, b)| a == b)
+            .count();
+        let offset = if start as usize > before.len() - suffix {
+            after.len() - (before.len() - end) - block.len()
+        } else {
+            // Edits on both sides: reject missing or ambiguous matches.
+            let mut matches = after
+                .windows(block.len())
+                .enumerate()
+                .filter(|(_, w)| *w == block);
+            let Some((offset, _)) = matches.next().filter(|_| matches.next().is_none()) else {
+                self.outdated = true;
+                return;
+            };
+            offset
+        };
+        self.line_number = (offset + block.len()) as u32;
+        self.start_line = self.start_line.map(|_| offset as u32 + 1);
     }
     pub fn edit(&mut self, body: String, now: f64) -> bool {
         if body.trim().is_empty() || body.contains('\0') || !now.is_finite() {
@@ -63,6 +127,7 @@ impl Comment {
     pub fn matches(&self, b: &Self) -> bool {
         self.id == b.id
             && self.worktree_id == b.worktree_id
+            && self.outdated == b.outdated
             && self.body == b.body
             && self.file_path == b.file_path
             && self.line_number == b.line_number
@@ -149,10 +214,7 @@ impl Drafts {
             .chain(self.pending.values_mut())
             .chain(self.failed.iter_mut())
         {
-            c.line_number = remap(c.line_number, before, after);
-            c.start_line = c
-                .start_line
-                .map(|n| remap(n, before, after).min(c.line_number))
+            c.refresh(before, after);
         }
     }
     pub fn submit(&mut self) -> Option<u64> {

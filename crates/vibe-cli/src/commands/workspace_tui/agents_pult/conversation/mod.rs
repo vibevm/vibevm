@@ -45,6 +45,7 @@ pub enum Action {
     Compare,
     Open(String),
     Note(String, u32),
+    Range(String, u32),
 }
 pub(super) fn key(s: &mut Pult, k: KeyEvent, rows: &[AgentStatusRecord]) -> bool {
     if s.stage.agent
@@ -105,6 +106,7 @@ pub(super) fn key(s: &mut Pult, k: KeyEvent, rows: &[AgentStatusRecord]) -> bool
         }
         K::Char('3') => v.request = Some(Action::Compare),
         K::Char('2') => {
+            v.refresh_notes(&s.stage, &id);
             let menu = Menu {
                 owner: row.owner.workspace.worktree_id.clone(),
                 host: String::new(),
@@ -121,12 +123,16 @@ pub(super) fn key(s: &mut Pult, k: KeyEvent, rows: &[AgentStatusRecord]) -> bool
                 }
             }
         }
-        K::Enter | K::Char('n' | 'N' | 'н' | 'Н') => {
+        K::Enter | K::Char('n' | 'N' | 'н' | 'Н' | 'F' | 'f' | 'R' | 'r') => {
             if let Some(file) = v.files.get(v.index) {
                 v.request = Some(if k.code == K::Enter {
                     Action::Open(file.path.clone())
                 } else {
-                    Action::Note(file.path.clone(), file.line)
+                    match k.code {
+                        K::Char('f' | 'F') => Action::Note(file.path.clone(), 0),
+                        K::Char('r' | 'R') => Action::Range(file.path.clone(), file.line),
+                        _ => Action::Note(file.path.clone(), file.line),
+                    }
                 })
             }
         }
@@ -268,8 +274,8 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, body: Rect, rows: &[AgentSt
         footer,
         2,
         l.tr(
-            " Enter — open file · N — line note · Tab — chat / changes",
-            " Enter — открыть файл · Н — заметка к строке · Tab — беседа / изменения",
+            " Enter — open file · N — line · R — range · F — file note · Tab — chat / changes",
+            " Enter — открыть файл · Н — строка · R — диапазон · F — файл · Tab — беседа / изменения",
         ),
         t.dim(),
     );
@@ -407,7 +413,7 @@ fn chat_column(p: &mut Paint, a: Rect, v: &ViewState, count: usize) {
         for (j, s) in format!(
             "✎ {}:{} {}",
             review::notes::basename(&c.file_path),
-            c.line_number,
+            c.anchor(matches!(l, UiLang::Ru)),
             c.body
         )
         .lines()
