@@ -494,7 +494,7 @@ impl PrefsApp {
                 if let Activity(i) = f {
                     a.activity.reset(i);
                 } else if let Notice(name) = f {
-                    if a.notices.events.iter().any(|e| e == name) != (name != "shell-bell") {
+                    if a.notices.flags[name] != (name != "shell-bell") {
                         a.notices.toggle(name);
                     }
                 } else if f == Muted {

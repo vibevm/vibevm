@@ -434,3 +434,42 @@ fn decimal_and_resource_boundaries() {
     assert!(Rule::MemoryLimits.valid(&"256M:0".into()));
     assert!(!Rule::MemoryLimits.valid(&"255M".into()));
 }
+
+#[test]
+fn legacy_notifications_migrate_on_first_leaf_edit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("settings.toml");
+    let old = "notify = ['asking', 'ci'] # saved events";
+    fs::write(&path, format!("[agents.attention]\n{old}\n")).unwrap();
+    let save = |key, flag: bool| {
+        save_setting(&path, Layer::L1, Writer::LocalCli, key, flag.into()).unwrap()
+    };
+    save("agents.bell", true);
+    assert!(fs::read_to_string(&path).unwrap().contains(old));
+    let mut raw = LayeredRaw::new();
+    raw.l1 = load_layer(&path).unwrap();
+    raw.l3 = toml::from_str("agents.attention.notify.review=true").unwrap();
+    let resolved = AgentSettings::resolve_checked(&raw).unwrap();
+    let flags = &resolved.values["attention"]["notify"];
+    assert_eq!(flags["asking"].as_bool(), Some(true));
+    assert_eq!(flags["review"].as_bool(), Some(true));
+    assert_eq!(flags["failed"].as_bool(), Some(false));
+    save("agents.attention.notify.shell-bell", true);
+    assert!(
+        fs::read_to_string(&path)
+            .unwrap()
+            .contains("# saved events")
+    );
+    let layer = load_layer(&path).unwrap();
+    let flags = &layer["agents"]["attention"]["notify"];
+    for (name, enabled) in [
+        ("asking", true),
+        ("ci", true),
+        ("review", false),
+        ("failed", false),
+        ("shell-bell", true),
+    ] {
+        assert_eq!(flags[name].as_bool(), Some(enabled));
+    }
+    assert!(descriptor("agents.attention.notify").is_none());
+}

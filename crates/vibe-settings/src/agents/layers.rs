@@ -182,6 +182,25 @@ pub(super) fn normalize(row: &Descriptor, v: &Value) -> Value {
         _ => v.clone(),
     }
 }
+// The legacy list was exhaustive: omitted events are explicitly off, not inherited.
+pub(super) fn notification_flags(value: &Value) -> Option<Table> {
+    if !crate::schema::register::Rule::Events.valid(value) {
+        return None;
+    }
+    let events = value.as_array()?;
+    Some(
+        REGISTER
+            .iter()
+            .filter_map(|row| {
+                let name = row.relative().strip_prefix("attention.notify.")?;
+                Some((
+                    name.to_owned(),
+                    events.iter().any(|e| e.as_str() == Some(name)).into(),
+                ))
+            })
+            .collect(),
+    )
+}
 fn overlay(
     out: &mut Table,
     layer: Layer,
@@ -191,6 +210,18 @@ fn overlay(
     for (name, value) in table {
         let key = format!("{prefix}.{name}");
         if name.contains('.') && prefix != "agents.cleanup" {
+            continue;
+        }
+        if key == "agents.attention.notify" && value.is_array() {
+            let flags = notification_flags(value).ok_or_else(|| {
+                SettingsIssue::new(
+                    layer,
+                    &key,
+                    Problem::InvalidValue,
+                    "known notification events",
+                )
+            })?;
+            overlay(out, layer, &flags, &key)?;
             continue;
         }
         let canonical = match key.as_str() {

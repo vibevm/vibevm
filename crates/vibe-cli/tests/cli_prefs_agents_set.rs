@@ -153,6 +153,17 @@ fn patch_preserves_neighbors_and_reports_normalized_values() {
 }
 
 #[test]
+fn notification_flags_round_trip() {
+    let w = World::new();
+    for name in ["asking", "review", "shell-bell"] {
+        let key = format!("agents.attention.notify.{name}");
+        for value in [false, true] {
+            w.round_trip(&key, &value.to_string(), json!(value), "L3");
+        }
+    }
+}
+
+#[test]
 fn invalid_or_forbidden_edits_leave_layers_intact() {
     let w = World::new();
     w.ok(&["set", "agents.bell", "true"]);
@@ -162,7 +173,7 @@ fn invalid_or_forbidden_edits_leave_layers_intact() {
         ("agents.theme", "unknown", "L3", "InvalidValue"),
         ("agents.scrollback", "100001", "L3", "InvalidValue"),
         ("agents.does_not_exist", "true", "L1", "unknown"),
-        ("agents.attention.notify.asking", "false", "L3", "external"),
+        ("agents.repo.project_secrets", "[]", "L3", "external"),
         ("agents.bell", "false", "L2", "ForbiddenLayer"),
         ("agents.osc52_policy", "deny", "L3", "ForbiddenLayer"),
         (

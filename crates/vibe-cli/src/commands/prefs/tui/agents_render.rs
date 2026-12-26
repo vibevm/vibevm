@@ -238,7 +238,7 @@ fn block(app: &PrefsApp, row: &pages::Row, sel: bool, w: usize) -> Vec<L> {
     }
     let a = &app.agents;
     let mut value = match f {
-        Notice(name) => Value::Toggle(a.notices.events.iter().any(|e| e == name)),
+        Notice(name) => Value::Toggle(a.notices.flags[name]),
         Activity(i) => a.activity.value(i, l),
         Muted => Value::Text(a.notices.muted.join(", ")),
         TargetWindows => Value::Toggle(a.windows()),

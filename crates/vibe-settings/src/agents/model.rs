@@ -73,6 +73,16 @@ impl Preferences {
         if let Some(n) = view["orchestration"]["worker_nesting_limit"].as_integer() {
             view["orchestration"]["worker_nesting_limit"] = n.min(u8::MAX as i64).into();
         }
+        // Keep the event-list API for consumers, never for persistence.
+        view["attention"]["notify"] = Value::Array(
+            values["attention"]["notify"]
+                .as_table()
+                .expect("registered notification flags")
+                .iter()
+                .filter(|(_, enabled)| enabled.as_bool() == Some(true))
+                .map(|(name, _)| Value::from(name.clone()))
+                .collect(),
+        );
         let muted = view["attention"]["muted_workspaces"].as_bool();
         view["attention"]
             .as_table_mut()

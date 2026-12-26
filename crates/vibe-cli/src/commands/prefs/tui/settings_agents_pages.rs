@@ -160,24 +160,21 @@ pub(super) struct Row {
 pub(super) const TEAMS: [&str; 3] = ["off", "in-process", "native-panes-shim"];
 #[derive(Clone, PartialEq)]
 pub(super) struct Notices {
-    pub events: Vec<String>,
+    pub flags: std::collections::BTreeMap<&'static str, bool>,
     pub muted: Vec<String>,
 }
 impl Default for Notices {
     fn default() -> Self {
         Self {
-            events: ["asking", "failed", "review"].map(String::from).into(),
+            flags: [("asking", true), ("review", true), ("shell-bell", false)].into(),
             muted: vec![],
         }
     }
 }
 impl Notices {
     pub fn toggle(&mut self, name: &str) {
-        if self.events.iter().any(|e| e == name) {
-            self.events.retain(|e| e != name);
-        } else {
-            self.events.push(name.into());
-        }
+        let flag = self.flags.get_mut(name).expect("known switch");
+        *flag = !*flag;
     }
 }
 pub(super) fn rows(
@@ -393,27 +390,25 @@ pub(super) fn persist_controls(
         }
     }
     let a = &app.agents;
-    for (key, before, after) in [
-        (
-            "agents.attention.notify",
-            &a.saved_notices.events,
-            &a.notices.events,
-        ),
-        (
-            "agents.attention.muted_hosts",
-            &a.saved_notices.muted,
-            &a.notices.muted,
-        ),
-    ] {
-        if before != after {
+    for (&name, &flag) in &a.notices.flags {
+        if a.saved_notices.flags[name] != flag {
             save_setting(
                 path,
                 Layer::L1,
                 Writer::InteractiveTui,
-                key,
-                toml::Value::try_from(after)?,
+                &format!("agents.attention.notify.{name}"),
+                flag.into(),
             )?;
         }
+    }
+    if a.saved_notices.muted != a.notices.muted {
+        save_setting(
+            path,
+            Layer::L1,
+            Writer::InteractiveTui,
+            "agents.attention.muted_hosts",
+            toml::Value::try_from(&a.notices.muted)?,
+        )?;
     }
     a.activity.persist(&app.paths)
 }
@@ -462,8 +457,8 @@ fn launch_and_attention_edit_canonical_settings() -> anyhow::Result<()> {
         Some("never")
     );
     assert_eq!(
-        raw["agents"]["attention"]["notify"].as_array().unwrap(),
-        &vec![toml::Value::from("failed"), toml::Value::from("review")]
+        raw["agents"]["attention"]["notify"]["asking"].as_bool(),
+        Some(false)
     );
     assert!(!raw.contains_key("agents_native"));
     Ok(())
@@ -509,10 +504,12 @@ impl super::state::PrefsApp {
             return;
         };
         let prefs = settings.preferences;
-        a.notices = Notices {
-            events: prefs.attention.notify,
-            muted: prefs.attention.muted_hosts,
-        };
+        for (&name, flag) in &mut a.notices.flags {
+            *flag = settings.values["attention"]["notify"][name]
+                .as_bool()
+                .expect("resolved switch");
+        }
+        a.notices.muted = prefs.attention.muted_hosts;
         a.saved_notices = a.notices.clone();
         for s in [&mut a.draft, &mut a.saved] {
             s.notifications = prefs.attention.enabled;

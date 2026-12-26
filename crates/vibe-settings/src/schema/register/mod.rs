@@ -100,9 +100,6 @@ impl Descriptor {
                 Ownership::External("fixed keybinding")
             }
             Unavailable | Chord => Ownership::Deferred(self.class),
-            _ if self.relative().starts_with("attention.notify.") => {
-                Ownership::External("agents.attention.notify")
-            }
             _ if self.key == "worktree_path_template" => {
                 Ownership::External("worktree_path_template")
             }
@@ -215,7 +212,11 @@ const EXTRA: &[NativeRow]=&[
  ("NATIVE-MENU-HIDDEN",Native,"newMenuHidden",Strings,Shared,""),
  ("NATIVE-QUICK-COMMANDS",Native,"quickCommands",Strings,Shared,""),
  ("NATIVE-HIBERNATION",Native,"hibernation",Hibernate,Shared,""),
- ("NATIVE-ATTENTION-NOTIFY",Native,"attention.notify",Events,Shared,""),
+ ("NATIVE-ATTENTION-NOTIFY-FAILED",Native,"attention.notify.failed",Flag(true),Shared,""),
+ ("NATIVE-ATTENTION-NOTIFY-CI",Native,"attention.notify.ci",Flag(false),Shared,""),
+ ("NATIVE-ATTENTION-NOTIFY-PR",Native,"attention.notify.pr",Flag(false),Shared,""),
+ ("NATIVE-ATTENTION-NOTIFY-SUGGESTION",Native,"attention.notify.suggestion",Flag(false),Shared,""),
+ ("NATIVE-ATTENTION-NOTIFY-AUTOMATION",Native,"attention.notify.automation",Flag(false),Shared,""),
  ("NATIVE-ATTENTION-BELL",Native,"attention.bell",Flag(false),Shared,""),
  ("NATIVE-ATTENTION-TITLE",Native,"attention.window_title",Flag(false),Shared,""),
  ("NATIVE-ATTENTION-OS",Native,"attention.os_notification",Flag(true),Shared,""),

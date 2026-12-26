@@ -160,6 +160,32 @@ fn save_value(
         .trim_start_matches('\u{feff}')
         .parse::<DocumentMut>()
         .map_err(|_| SaveError::Document)?;
+    // Convert the entire legacy list in the same transaction as the first flag edit.
+    if key.starts_with("agents.attention.notify.") {
+        if let Some(old) = doc
+            .get_mut("agents")
+            .and_then(|a| a.get_mut("attention"))
+            .and_then(|a| a.get_mut("notify"))
+            .and_then(Item::as_value_mut)
+            .filter(|v| v.is_array())
+        {
+            let events = old
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().map(Value::from).ok_or(SaveError::Document))
+                .collect::<Result<Vec<_>, _>>()?;
+            let flags = super::layers::notification_flags(&Value::Array(events))
+                .ok_or(SaveError::Document)?;
+            let mut table = toml_edit::InlineTable::new();
+            for (name, enabled) in flags {
+                table.insert(name, enabled.as_bool().unwrap().into());
+            }
+            let mut new = toml_edit::Value::InlineTable(table);
+            *new.decor_mut() = old.decor().clone();
+            *old = new;
+        }
+    }
     if key.starts_with("agents.cleanup.")
         && doc.get("agents").and_then(|a| a.get("cleanup")).is_none()
     {

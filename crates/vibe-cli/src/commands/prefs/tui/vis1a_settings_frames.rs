@@ -466,12 +466,85 @@ notify=["asking","failed","review","automation"]"#,
     let raw = vibe_settings::loader::load_layer(&path)?;
     let t = &raw["agents"]["attention"];
     assert_eq!(t["muted_hosts"][0].as_str(), Some("ssh:build"));
-    let events = t["notify"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(toml::Value::as_str)
-        .collect::<Vec<_>>();
-    assert_eq!(events, ["asking", "failed", "automation", "shell-bell"]);
+    let flags = t["notify"].as_table().unwrap();
+    for name in ["asking", "failed", "automation", "shell-bell"] {
+        assert_eq!(flags[name].as_bool(), Some(true), "{name}");
+    }
+    assert_eq!(flags["review"].as_bool(), Some(false));
+    Ok(())
+}
+
+#[test]
+fn attention_switches_drive_delivery_after_reload() -> anyhow::Result<()> {
+    use vibe_agents::{
+        AttentionState, PaneOwner, StatusEngine, Tier1Agent, WorkspaceRef,
+        attention::{Context, Router},
+    };
+    let mut engine = StatusEngine::default();
+    assert!(engine.register(
+        PaneOwner {
+            id: "a".into(),
+            workspace: WorkspaceRef {
+                host: "h".into(),
+                worktree_id: "w".into()
+            },
+            provider: Some(Tier1Agent::Pi),
+            pid: None,
+            session_id: Some("session".into()),
+            launch_token: "private".into(),
+            structured: true,
+            local: true,
+        },
+        0
+    ));
+    let mut row = engine.snapshot().rows.remove(0);
+    row.turn_id = Some("turn".into());
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("settings.toml");
+    std::fs::write(&path, "agents.attention.notify=['review','failed']")?;
+    for (offset, (name, initial)) in [("asking", false), ("review", true), ("shell-bell", false)]
+        .into_iter()
+        .enumerate()
+    {
+        for expected in [!initial, initial] {
+            let mut app = fixture(1, En, Tier::T3);
+            app.bind_paths(
+                path.clone(),
+                tmp.path().join("repo"),
+                tmp.path().join("local"),
+            );
+            key(&mut app, K::Home);
+            for _ in 0..offset + 2 {
+                key(&mut app, K::Down);
+            }
+            assert_eq!(app.agents.notices.flags[name], !expected);
+            key(&mut app, K::Right);
+            key(&mut app, K::F(2));
+            assert_eq!(app.agents.dirty, 0, "{:?}", app.flash);
+            let raw = vibe_settings::loader::load_layer(&path)?;
+            let agents = raw["agents"].as_table().unwrap();
+            assert_eq!(
+                agents["attention"]["notify"][name].as_bool(),
+                Some(expected)
+            );
+            let mut router = Router::default();
+            router.apply_preferences(agents);
+            let ctx = Context::default();
+            let delivered = if name == "shell-bell" {
+                router.terminal_bell(&row.owner.id, ctx, 1);
+                router
+                    .poll_bell(&row.owner.id, "shell", ctx, false, false, 300)
+                    .is_some()
+            } else {
+                row.attention_state = if name == "asking" {
+                    AttentionState::Asking
+                } else {
+                    AttentionState::Review
+                };
+                router.route(&row, ctx, false, 1).phone.is_some()
+            };
+            assert_eq!(delivered, expected, "{name}");
+        }
+    }
     Ok(())
 }
