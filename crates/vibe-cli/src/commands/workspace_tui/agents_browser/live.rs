@@ -2,7 +2,7 @@
 use super::*;
 use std::path::PathBuf;
 use vibe_agents::browser::{
-    Route,
+    Find, Route,
     session::{self, Session},
 };
 
@@ -10,6 +10,7 @@ use vibe_agents::browser::{
 pub(super) struct Pane {
     root: Option<(PathBuf, String)>,
     replace: bool,
+    cycling: bool,
     displayed: Option<u64>,
 }
 impl Pane {
@@ -33,14 +34,33 @@ impl Pane {
         ))
     }
 }
-fn page_text(s: &Session, id: u64) -> String {
-    s.pages
-        .get(&id)
+fn search_page(nodes: &[serde_json::Value], find: &mut Find, query: &str) -> Option<usize> {
+    let mut text = String::new();
+    let mut starts = Vec::new();
+    for (i, node) in nodes.iter().enumerate() {
+        if node["ignored"] == true || node["role"]["value"] == "RootWebArea" {
+            continue;
+        }
+        if let Some(name) = node["name"]["value"].as_str().filter(|v| !v.is_empty()) {
+            if !text.is_empty() {
+                text.push(' ');
+            }
+            starts.push((text.len(), i));
+            text.push_str(name);
+        }
+    }
+    let current = find.current;
+    let same = find.query == query;
+    find.search(query, &text);
+    if same && current < find.matches.len() {
+        find.current = current;
+    }
+    let offset = *find.matches.get(find.current)?;
+    starts
         .into_iter()
-        .flat_map(|p| &p.nodes)
-        .filter_map(|n| n["name"]["value"].as_str())
-        .collect::<Vec<_>>()
-        .join(" ")
+        .rev()
+        .find(|(start, _)| *start <= offset)
+        .map(|(_, i)| i)
 }
 impl Preview {
     #[cfg(test)]
@@ -83,6 +103,14 @@ impl Preview {
             }
             return None;
         }
+        if key.starts_with("tab:")
+            || matches!(
+                key,
+                "Ctrl+Tab" | "Ctrl+Shift+Tab" | "Ctrl+F" | "F7" | "Esc" | "Ctrl+L"
+            )
+        {
+            self.live.cycling = false;
+        }
         if matches!(key, "Ctrl+T" | "Home")
             && !s
                 .tabs
@@ -116,8 +144,17 @@ impl Preview {
             self.selected = false;
             return None;
         }
-        let text = page_text(s, id);
         let tab = s.tabs.page(id).ok()?;
+        let nodes = s.pages.get(&id).map_or(&[][..], |p| p.nodes.as_slice());
+        let finding =
+            !tab.entered && tab.address.is_none() && tab.find.as_ref().is_some_and(|f| f.focused);
+        // Keep n/N typeable until the first navigation command.
+        let key = match key {
+            "n" if finding && self.live.cycling => "Enter",
+            "N" if finding && self.live.cycling => "Shift+Enter",
+            "Shift+Enter" if tab.address.is_some() => "Enter",
+            _ => key,
+        };
         let edit = key.chars().count() == 1 || key == "Backspace";
         if !tab.entered && edit {
             let mut change = |v: &mut String| {
@@ -137,7 +174,10 @@ impl Preview {
             if let Some(find) = tab.find.as_mut().filter(|f| f.focused) {
                 let mut query = find.query.clone();
                 change(&mut query);
-                find.search(&query, &text);
+                self.live.cycling = false;
+                if let Some(i) = search_page(nodes, find, &query) {
+                    self.window.scroll = i;
+                }
                 return None;
             }
         }
@@ -149,12 +189,21 @@ impl Preview {
             tab.key(key, true, false)
         };
         s.gate.entered = tab.entered;
+        self.live.replace = key == "Ctrl+L";
+        self.inspector = tab.inspector_on_stage;
+        if finding && matches!(key, "Enter" | "Shift+Enter" | "Up" | "F3" | "Ctrl+G") {
+            self.live.cycling = true;
+            let find = tab.find.as_mut()?;
+            let query = find.query.clone();
+            if let Some(i) = search_page(nodes, find, &query) {
+                self.window.scroll = i;
+            }
+            return None;
+        }
         if tab.url() != before {
             self.selected = false;
             s.pages.remove(&id);
         }
-        self.live.replace = key == "Ctrl+L";
-        self.inspector = tab.inspector_on_stage;
         if route != Route::Desk || !self.selected {
             return None;
         }
@@ -191,6 +240,35 @@ impl Preview {
 mod tests {
     use super::*;
     use vibe_agents::browser::gate::{Agent, Caller, Class};
+    #[test]
+    fn find_cycles_visible_nodes_and_closes() {
+        let mut s = Session::default();
+        let id = s.tabs.open("localhost:8080", None, 0).unwrap().unwrap();
+        s.pages.entry(id).or_default().nodes = ["é one", "one", "one", "one"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| serde_json::json!({"name":{"value":name},"ignored":i==1}))
+            .collect();
+        let mut preview = Preview::default();
+        for key in ["Ctrl+F", "o", "n", "e"] {
+            preview.route(&mut s, key);
+        }
+        for (key, current, node) in [
+            ("Enter", 1, 2),
+            ("n", 2, 3),
+            ("n", 0, 0),
+            ("Shift+Enter", 2, 3),
+            ("N", 1, 2),
+        ] {
+            preview.route(&mut s, key);
+            let find = s.tabs.page(id).unwrap().find.as_ref().unwrap();
+            assert_eq!(find.query, "one");
+            assert_eq!(find.matches.len(), 3);
+            assert_eq!((find.current, preview.window.scroll), (current, node));
+        }
+        preview.route(&mut s, "Esc");
+        assert!(s.tabs.page(id).unwrap().find.is_none());
+    }
     #[test]
     fn workspace_home_and_search() {
         let root = tempfile::tempdir().unwrap();

@@ -221,7 +221,7 @@ impl Preview {
                 0,
                 bottom,
                 &format!(
-                    "{}: {} · {}/{}",
+                    "{}: {} · {}/{}  {}",
                     l.tr("Find", "Найти"),
                     f.query,
                     if f.matches.is_empty() {
@@ -229,7 +229,11 @@ impl Preview {
                     } else {
                         f.current + 1
                     },
-                    f.matches.len()
+                    f.matches.len(),
+                    l.tr(
+                        "Enter/Shift+Enter · then n/N · Esc close",
+                        "Enter/Shift+Enter · затем n/N · Esc закрыть"
+                    )
                 ),
                 t.role_fg(Role::Gold),
             );

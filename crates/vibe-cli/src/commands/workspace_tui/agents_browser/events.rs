@@ -41,6 +41,7 @@ impl Pult {
                     }
                     K::Esc => "Esc".into(),
                     K::Home if !v.window.editing || k.modifiers.contains(M::ALT) => "Home".into(),
+                    K::Enter if shift && v.window.editing => "Shift+Enter".into(),
                     K::Enter => "Enter".into(),
                     K::Up => "Up".into(),
                     K::Down => "Down".into(),
