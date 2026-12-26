@@ -127,6 +127,20 @@ pub enum Destination {
     Stay,
 }
 impl GitPreferences {
+    pub fn normalize_poll(cadence: &mut toml::Value) -> Option<u64> {
+        let seconds = cadence
+            .as_integer()
+            .and_then(|n| u64::try_from(n).ok())
+            .or_else(|| cadence.as_str()?.parse::<u64>().ok())
+            .or_else(|| {
+                (cadence.as_bool() == Some(false) || cadence.as_str() == Some("disabled"))
+                    .then_some(0)
+            });
+        if let Some(n) = seconds {
+            *cadence = if n == 0 { "off" } else { "normal" }.into();
+        }
+        seconds
+    }
     pub(crate) fn for_checkout(
         env: &crate::WtEnv,
         root: &std::path::Path,
@@ -311,6 +325,17 @@ impl GitPreferences {
         self.ai_action_recipes
             .prepare(targets, models, age, kind, vars)
             .map(Some)
+    }
+    // Offline preview has no fresh runnable-model catalog. Only a pinned model
+    // can be previewed; never invoke a provider or use prompt text as PR copy.
+    pub(super) fn pr_recipe(&self, branch: &str, base: &str) -> Result<Option<Prepared>, Error> {
+        self.prepare(
+            "pr",
+            &[&self.ai_action_recipes.target],
+            &[],
+            u64::MAX,
+            &[("branch", branch), ("base", base)],
+        )
     }
     pub fn open(
         &self,

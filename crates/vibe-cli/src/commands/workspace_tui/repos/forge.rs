@@ -36,6 +36,8 @@ impl Preview {
 #[derive(Default)]
 pub(super) struct Strip {
     current: Option<Snapshot>,
+    planning: Option<Receiver<String>>,
+    proposal: Option<String>,
     painted: std::cell::Cell<Option<std::time::Instant>>,
     watched: bool,
     transition: Option<Transition>,
@@ -136,21 +138,14 @@ fn preferences(
     // The registered selector accepts only named modes. Normalize the
     // numeric file form in the layered host table before validation,
     // then restore seconds only for the scheduler.
-    let cadence = raw
-        .l1
-        .get_mut("agents")?
-        .get_mut("git")?
-        .get_mut("pr_auto_refresh")?;
-    let seconds = cadence
-        .as_integer()
-        .and_then(|n| u64::try_from(n).ok())
-        .or_else(|| cadence.as_str()?.parse::<u64>().ok())
-        .or_else(|| {
-            (cadence.as_bool() == Some(false) || cadence.as_str() == Some("disabled")).then_some(0)
-        });
-    if let Some(n) = seconds {
-        *cadence = if n == 0 { "off" } else { "normal" }.into();
-    }
+    let seconds = (|| {
+        let cadence = raw
+            .l1
+            .get_mut("agents")?
+            .get_mut("git")?
+            .get_mut("pr_auto_refresh")?;
+        vibe_wt::forge::preferences::GitPreferences::normalize_poll(cadence)
+    })();
     let mut git = vibe_settings::agents::AgentSettings::resolve_checked(&raw)
         .ok()?
         .values
@@ -189,6 +184,15 @@ impl Strip {
         });
     }
     pub(super) fn poll(&mut self, root: &Path, offline: bool) -> bool {
+        if let Some(rx) = &self.planning {
+            match rx.try_recv() {
+                Ok(text) => self.proposal = Some(text),
+                Err(mpsc::TryRecvError::Empty) => return false,
+                Err(_) => (),
+            }
+            self.planning = None;
+            return true;
+        }
         if !offline
             && !self.active()
             && self
@@ -278,6 +282,33 @@ impl Strip {
         }
     }
     pub(super) fn handle(&mut self, key: KeyEvent, root: &Path, offline: bool, l: UiLang) -> bool {
+        if self.proposal.take().is_some() && key.code == KeyCode::Esc {
+            return true;
+        }
+        if !self.active()
+            && key.modifiers == KeyModifiers::CONTROL
+            && key.code == KeyCode::Char('p')
+        {
+            if self.planning.is_none() {
+                let root = root.to_owned();
+                let base = self.current.as_ref().map(|s| s.review.base.clone());
+                let (tx, rx) = mpsc::channel();
+                self.planning = Some(rx);
+                std::thread::spawn(move || {
+                    let prefs = crate::commands::prefs::load(&root)
+                        .ok()
+                        .and_then(|v| preferences(v.raw));
+                    let plan =
+                        prefs.and_then(|p| workspace::proposal(&root, &p, base.as_deref()).ok());
+                    let text = match plan {
+                        Some(p) => p.summary(matches!(l, UiLang::Ru)),
+                        None => l.tr("Preview unavailable", "Просмотр недоступен").into(),
+                    };
+                    let _ = tx.send(text);
+                });
+            }
+            return true;
+        }
         let Some(s) = &self.current else { return false };
         if let Some(a) = self.preview {
             match key.code {
@@ -329,6 +360,13 @@ impl Strip {
         true
     }
     pub(super) fn paint(&self, area: Rect, buf: &mut Buffer, theme: &Theme, l: UiLang) -> Rect {
+        if let Some(text) = &self.proposal {
+            let [body, dock] =
+                Layout::vertical([Constraint::Min(0), Constraint::Length(4)]).areas(area);
+            let inner = Panel::paint(dock, "PR · Esc", true, theme, buf);
+            Paragraph::new(text.as_str()).render(inner, buf);
+            return body;
+        }
         let Some(s) = &self.current else { return area };
         if area.height < 10 {
             return area;
@@ -370,8 +408,8 @@ impl Strip {
                 State::Closed => l.tr("Ctrl+J Reopen", "Ctrl+J Открыть снова"),
                 State::Merged => "",
                 _ => l.tr(
-                    "Ctrl+G Merge · Ctrl+J Close · Ctrl+W Watch",
-                    "Ctrl+G Слить · Ctrl+J Закрыть · Ctrl+W Следить",
+                    "Ctrl+G Merge · Ctrl+J Close · Ctrl+W Watch · Ctrl+P Preview",
+                    "Ctrl+G Слить · Ctrl+J Закрыть · Ctrl+W Следить · Ctrl+P Просмотр",
                 ),
             }
         };

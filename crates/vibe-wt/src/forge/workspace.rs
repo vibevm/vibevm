@@ -69,6 +69,147 @@ pub struct Snapshot {
     pub review: Review,
     pub details: Vec<Detail>,
 }
+// The workspace has no named sign-in store. A binding must not silently
+// inherit ambient credentials, even when it differs only in case.
+fn workspace_identity(
+    project: &super::Project,
+    env: &crate::WtEnv,
+    token: bool,
+) -> Result<Identity, E> {
+    let bindings = auth::bindings(env)?;
+    let repository = format!("{}/{}", project.host(), project.slug());
+    if bindings
+        .iter()
+        .any(|b| b.repo.eq_ignore_ascii_case(&repository))
+    {
+        return Err(E::ChooseAccount);
+    }
+    let account = auth::Account {
+        host: project.host(),
+        name: if token { "environment" } else { "anonymous" }.into(),
+        login: String::new(),
+        method: auth::Method::Token,
+        scopes: vec![],
+        available: true,
+    };
+    project.select("workspace", &bindings, &[account])
+}
+
+/// Local-only proposal. Neither a background refresh nor this preview writes refs or submits reviews.
+pub struct Proposal {
+    pub form: super::preferences::Composer,
+    pub recipe: Result<Option<super::drafts::Prepared>, super::drafts::Error>,
+    pub on_success: super::preferences::Destination,
+    pub base: String,
+    pub update: Option<Vec<String>>,
+    pub sync: crate::repo_settings::SyncAction,
+}
+impl Proposal {
+    pub fn summary(&self, ru: bool) -> String {
+        let label = |yes| match (ru, yes) {
+            (true, true) => "да",
+            (true, false) => "нет",
+            (false, true) => "yes",
+            _ => "no",
+        };
+        let sync = match self.sync {
+            crate::repo_settings::SyncAction::Skip => label(false),
+            crate::repo_settings::SyncAction::Prompt => {
+                if ru {
+                    "спросить"
+                } else {
+                    "ask"
+                }
+            }
+            crate::repo_settings::SyncAction::FastForwardOnly => "ff-only",
+        };
+        let draft = label(self.form.draft);
+        let template = label(!self.form.body.is_empty());
+        let recipe = label(matches!(self.recipe, Ok(Some(_))));
+        let open = label(self.on_success == super::preferences::Destination::Review);
+        let update = label(self.update.is_some());
+        if ru {
+            format!(
+                "Просмотр · черновик: {draft} · шаблон: {template} · ИИ: {recipe} · открыть: {open}\nОбновить {}: {update} · синхронизация: {sync}",
+                self.base
+            )
+        } else {
+            format!(
+                "Preview · draft: {draft} · template: {template} · AI: {recipe} · open after create: {open}\nUpdate {}: {update} · fork sync: {sync}",
+                self.base
+            )
+        }
+    }
+}
+pub fn proposal(
+    root: &Path,
+    prefs: &super::preferences::GitPreferences,
+    review_base: Option<&str>,
+) -> Result<Proposal, E> {
+    let repo = crate::git::RepoContext::discover(root).map_err(|_| E::NotFound)?;
+    let env = crate::WtEnv::from_process();
+    let (project, source, _) = target(&repo, root, &env)?;
+    let fork = source != project.slug();
+    let git = |args: &[&str]| repo.git_checked(root, args).ok();
+    let branch = git(&["symbolic-ref", "--short", "HEAD"]).ok_or(E::NotFound)?;
+    let base = match review_base {
+        Some(b) => b.to_owned(),
+        None => {
+            repo.default_branch_with_offline(true)
+                .map_err(|_| E::NotFound)?
+                .branch
+        }
+    };
+    crate::git::validate_branch_name(&base).map_err(|_| E::Invalid)?;
+    let oid =
+        |reference: String| git(&["rev-parse", "--verify", &format!("{reference}^{{commit}}")]);
+    let remote = if git(&["remote", "get-url", "upstream"])
+        .and_then(|u| auth::remote(&u, &env).ok())
+        .is_some_and(|p| p.api_url() == project.api_url() && p.slug() == project.slug())
+    {
+        "upstream"
+    } else {
+        "origin"
+    };
+    let new = oid(format!("refs/remotes/{remote}/{base}"));
+    let ancestor = |old: &str, new: &str| {
+        old != new && git(&["merge-base", "--is-ancestor", old, new]).is_some()
+    };
+    let update = oid(format!("refs/heads/{base}"))
+        .zip(new.as_ref())
+        .and_then(|(old, new)| {
+            let checked = repo
+                .list_worktrees()
+                .ok()?
+                .iter()
+                .any(|w| w.branch.as_deref() == Some(&base));
+            prefs.base_update(&base, &old, new, ancestor(&old, new), checked)
+        });
+    let clean = fork
+        && oid(format!("refs/remotes/origin/{base}"))
+            .zip(new)
+            .is_some_and(|(old, new)| ancestor(&old, &new))
+        && git(&["status", "--porcelain"]).is_some_and(|s| s.is_empty());
+    let sync = crate::repo_settings::Settings::for_checkout(&env, &repo.repo_root)
+        .map_err(|_| E::Invalid)?
+        .fork_sync(fork, clean);
+    let mut form = super::preferences::Composer::default();
+    let template = if project.kind() == Forge::GitLab {
+        ".gitlab/merge_request_templates/Default.md"
+    } else {
+        ".github/pull_request_template.md"
+    };
+    prefs.open(&mut form, true, Some((&repo.repo_root, template)), || None);
+    let recipe = prefs.pr_recipe(&branch, &base);
+    Ok(Proposal {
+        form,
+        recipe,
+        on_success: prefs.after_submit(true),
+        base,
+        update,
+        sync,
+    })
+}
 struct Token(crate::env::SecretToken);
 impl Credentials for Token {
     fn resolve(&self, _: &Identity) -> Result<&str, E> {
@@ -86,7 +227,8 @@ pub fn refresh(
     let git = |args: &[&str]| repo.git_checked(root, args).map_err(|_| E::NotFound);
     let branch = git(&["symbolic-ref", "--short", "HEAD"])?;
     let head = git(&["rev-parse", "HEAD"])?;
-    let env = crate::WtEnv::from_process();
+    let mut env = crate::WtEnv::from_process();
+    env.repo_root_hint = Some(repo.repo_root.clone());
     let (project, source, stamp) = match target(&repo, root, &env) {
         Ok(t) => t,
         Err(e) => {
@@ -126,24 +268,7 @@ pub fn refresh(
         _ => None,
     }
     .map(Token);
-    if auth::bindings(&env)?
-        .iter()
-        .any(|b| b.repo.eq_ignore_ascii_case(&repository))
-    {
-        return Err(E::ChooseAccount);
-    }
-    let identity = Identity {
-        runtime: "workspace".into(),
-        host: project.host(),
-        repo: project.slug().into(),
-        api: project.api_url().to_string(),
-        account: if token.is_some() {
-            "environment"
-        } else {
-            "anonymous"
-        }
-        .into(),
-    };
+    let identity = workspace_identity(&project, &env, token.is_some())?;
     let mut client = Client {
         project: &project,
         identity: &identity,
