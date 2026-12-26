@@ -57,9 +57,15 @@ impl Sidebar {
             _ => Group::None,
         };
         self.hide_sleeping = self.view.flag("hide_sleeping");
-        let raw = self.view.text("card_template");
-        if !raw.is_empty() {
-            self.template = vibe_wt::cards::Template::parse(raw.as_bytes())
+        if let Some(value) = t.get("card_template") {
+            let raw = match value {
+                toml::Value::Table(map) if !map.is_empty() => serde_json::to_vec(map).ok(),
+                toml::Value::String(raw) if !raw.is_empty() => Some(raw.as_bytes().to_vec()),
+                _ => None,
+            };
+            if let Some(bytes) = raw {
+                self.template = vibe_wt::cards::Template::parse(&bytes);
+            }
         }
     }
     pub(in crate::commands::workspace_tui::worktrees) fn fast_remove(

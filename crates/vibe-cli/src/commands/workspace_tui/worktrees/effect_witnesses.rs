@@ -32,7 +32,14 @@ fn filter(key: &str, origin: &str) {
     assert_eq!(f(true), [0]);
 }
 fn card(raw: &str) -> String {
-    let mut s = sidebar(raw);
+    let mut config = raw.to_owned();
+    if !raw.contains("group_by") {
+        config.push_str("\ngroup_by='none'");
+    }
+    if !raw.contains("card_properties") {
+        config.push_str("\ncard_properties=['status','unread','inline-agents']");
+    }
+    let mut s = sidebar(&config);
     let mut m = tests_views::model(1, false);
     let n = &mut m.nodes[0];
     n.branch = Some("topic".into());
@@ -143,10 +150,10 @@ fn card_properties() {
 #[test]
 // effect-witness: SET-WORKSPACES-CARD-TEMPLATE
 fn card_template() {
-    assert_eq!(card("card_template=''"), "Title");
+    assert_eq!(card("card_template={}"), "Title");
     assert_eq!(
         card(
-            r#"card_template='{"version":1,"facts_version":1,"root":{"element":"Text","props":{"text":"Custom"}}}'"#
+            r#"card_template={version=1,facts_version=1,root={element='Text',props={text='Custom'}}}"#
         ),
         "Custom"
     );
