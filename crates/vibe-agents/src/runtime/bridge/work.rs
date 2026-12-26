@@ -12,7 +12,7 @@ impl Bridge {
         if !dir.is_absolute() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let env = ["HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR"]
+        let env = ["HOME", "USERPROFILE"]
             .into_iter()
             .filter_map(|k| Some((k.to_owned(), std::env::var(k).ok()?)))
             .collect();
@@ -190,6 +190,31 @@ fn worker_launch_auth_and_replay() {
         b.session_request(&json!({"token":token,"method":"orch.run_list","params":{}})),
         Err("unidentified")
     );
+    let mut current = row;
+    for attempt in 1..=3 {
+        let session = current["session"].as_str().unwrap();
+        b.host.close(session, true).unwrap();
+        b.reap();
+        let info = b
+            .handle(&request(
+                "orch.worker_show",
+                json!({"dispatch":current["dispatch"]}),
+            ))
+            .unwrap();
+        assert_eq!(info["outcome"], "failed");
+        assert_eq!(info["attention"], json!(["failed"]));
+        assert_eq!(
+            info["observation"]["attention"],
+            if attempt == 3 {
+                "circuit_breaker"
+            } else {
+                "unexpected_exit"
+            }
+        );
+        if attempt < 3 {
+            current=b.handle(&request("orch.worker_start",json!({"request":format!("retry{attempt}"),"item":task["item"],"cwd":dir.path(),"agent":"codex"}))).unwrap();
+        }
+    }
 }
 #[test]
 fn bridge_work_roundtrip() {
@@ -266,7 +291,15 @@ fn bridge_work_roundtrip() {
     }
     let path = dir.path().canonicalize().unwrap().join("project");
     std::fs::create_dir(&path).unwrap();
+    let child = dir.path().canonicalize().unwrap().join("child");
+    std::fs::create_dir(&child).unwrap();
+    let scoped = call(
+        "trust.plan",
+        json!({"workspace":path,"env":{"CLAUDE_CONFIG_DIR":child}}),
+    );
+    assert_eq!(scoped["file"], json!(child.join(".claude.json")));
     let plan = call("trust.plan", json!({"workspace":path}));
+    assert_ne!(plan["file"], scoped["file"]);
     assert_eq!(
         call(
             "trust.apply",

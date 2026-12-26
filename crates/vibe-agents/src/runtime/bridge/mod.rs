@@ -193,11 +193,20 @@ impl Bridge {
         }
         self.drain_signals(tick);
         self.host.reap();
+        if let Some(w) = &self.work {
+            w.expire_waits();
+        }
         let stops = &mut self.stops;
         self.live.retain(|id, item| {
             if self.host.session(id).is_some() {
                 true
             } else {
+                if let Some(w) = &self.work
+                    && let Some(dispatch) = item.row["dispatch"].as_str()
+                    && w.engine.reaped(dispatch, id, &item.token).is_err()
+                {
+                    return true;
+                }
                 if item.row["kind"] == "agent"
                     && let Some(service) = &self.service
                 {

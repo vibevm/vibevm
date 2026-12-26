@@ -13,6 +13,7 @@ pub struct WorkApi {
     pub trust: Profile,
     sessions: BTreeMap<String, (String, bool)>,
     subscriptions: ApprovalStream,
+    waits: std::sync::Mutex<BTreeMap<(String, String), std::time::Instant>>,
 }
 impl WorkApi {
     pub fn new(engine: Engine, trust: Profile) -> Self {
@@ -22,6 +23,24 @@ impl WorkApi {
             teams: Default::default(),
             sessions: BTreeMap::new(),
             subscriptions: ApprovalStream::default(),
+            waits: Default::default(),
+        }
+    }
+    pub(crate) fn expire_waits(&self) {
+        if let Ok(mut waits) = self.waits.lock() {
+            waits.retain(|(session, id), until| {
+                *until > std::time::Instant::now()
+                    || self
+                        .engine
+                        .cancel_question(
+                            Actor {
+                                session,
+                                person: false,
+                            },
+                            id,
+                        )
+                        .is_err_and(|e| !matches!(e, Error::Invalid("not_found")))
+            });
         }
     }
     pub fn bind(&mut self, token: &str, session: &str, human_ui: bool) {
@@ -90,6 +109,26 @@ impl WorkApi {
                         .map_err(code)?
                 ));
             }
+            if method == "ask" && p["poll"] == true {
+                if p["timeout_ms"] != 0 {
+                    return Err("invalid_argument");
+                }
+                let v = self.engine.call_until(a, method, p, cancel).map_err(code)?;
+                let key = (
+                    session.clone(),
+                    v["id"].as_str().ok_or("bad_response")?.to_owned(),
+                );
+                let mut waits = self.waits.lock().map_err(|_| "offline")?;
+                if v["timed_out"] == true && p["final_poll"] != true {
+                    waits.insert(
+                        key,
+                        std::time::Instant::now() + std::time::Duration::from_secs(5),
+                    );
+                } else {
+                    waits.remove(&key);
+                }
+                return Ok(v);
+            }
             return match self.engine.call_until(a, method, p, cancel) {
                 Err(_) if method == "crew" => Ok(
                     json!({"known":false,"message":"Connections are currently unknown","managed_by":[],"managing":[],"talking_with":[]}),
@@ -123,10 +162,14 @@ impl WorkApi {
                 if !cwd.is_absolute() || !cwd.is_dir() || !shim.is_dir() {
                     return Err("invalid_directory");
                 }
-                let base = ["PATH", "HOME", "USERPROFILE", "SystemRoot"]
-                    .into_iter()
-                    .filter_map(|k| Some((k.to_owned(), std::env::var(k).ok()?)))
-                    .collect();
+                let mut base: BTreeMap<String, String> =
+                    ["PATH", "HOME", "USERPROFILE", "SystemRoot", "SHELL"]
+                        .into_iter()
+                        .filter_map(|k| Some((k.to_owned(), std::env::var(k).ok()?)))
+                        .collect();
+                if p.get("shell").is_some() {
+                    base.insert("SHELL".into(), text("shell")?.into());
+                }
                 let env = crate::teams::environment(
                     mode,
                     base,
@@ -178,7 +221,28 @@ impl WorkApi {
                 } else {
                     p["apply"].as_str()
                 };
-                self.trust
+                let mut env: BTreeMap<String, String> = match p.get("env") {
+                    Some(v) => serde_json::from_value(v.clone()).map_err(|_| "invalid_argument")?,
+                    None => Default::default(),
+                };
+                if !env.contains_key("HOME") && !env.contains_key("USERPROFILE") {
+                    env.insert(
+                        "HOME".into(),
+                        self.trust.home.to_str().ok_or("invalid_directory")?.into(),
+                    );
+                }
+                if p.get("claude_config_dir").is_some()
+                    && env
+                        .insert(
+                            "CLAUDE_CONFIG_DIR".into(),
+                            text("claude_config_dir")?.into(),
+                        )
+                        .is_some()
+                {
+                    return Err("invalid_argument");
+                }
+                let child = Profile::from_child(&env, self.trust.ledger.clone()).map_err(code)?;
+                child
                     .claude(
                         Path::new(text("workspace")?),
                         r.method == "trust.undo",
@@ -189,4 +253,51 @@ impl WorkApi {
             _ => Err("method_not_found"),
         }
     }
+}
+
+#[test]
+fn abandoned_poll_expires_but_completed_timeout_is_resumable() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::memory().unwrap();
+    let a = Actor {
+        session: "owner",
+        person: true,
+    };
+    engine
+        .call(
+            a,
+            "run_create",
+            &json!({"request":"run","objective":"test"}),
+        )
+        .unwrap();
+    let profile = Profile {
+        home: dir.path().into(),
+        claude_dir: None,
+        ledger: dir.path().join("ledger"),
+    };
+    let work = WorkApi::new(engine, profile);
+    let q = work
+        .engine
+        .call(
+            a,
+            "ask",
+            &json!({"request":"question","question":"continue?","wait":true,"timeout_ms":0}),
+        )
+        .unwrap();
+    let resume = json!({"resume":q["id"],"timeout_ms":0});
+    work.expire_waits();
+    assert_eq!(
+        work.engine.call(a, "ask", &resume).unwrap()["timed_out"],
+        true
+    );
+    work.waits.lock().unwrap().insert(
+        (a.session.into(), q["id"].as_str().unwrap().into()),
+        std::time::Instant::now(),
+    );
+    work.expire_waits();
+    assert!(work.waits.lock().unwrap().is_empty());
+    assert_eq!(
+        work.engine.call(a, "ask", &resume).unwrap()["status"],
+        "cancelled"
+    );
 }

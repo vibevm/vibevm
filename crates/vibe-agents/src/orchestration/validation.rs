@@ -117,9 +117,12 @@ pub fn validate(method: &str, p: &Value) -> Result<()> {
             }
         }
         "ask" => {
-            if opt(p, "question")?.is_some() == opt(p, "resume")?.is_some()
-                || p.get("resume").is_some() && p.get("options").is_some()
-            {
+            if p.get("resume").is_some() && p.get("options").is_some() {
+                return Err(Error::Invalid(
+                    "--options applies only to new questions; omit --options when using --resume",
+                ));
+            }
+            if opt(p, "question")?.is_some() == opt(p, "resume")?.is_some() {
                 return Err(BAD);
             }
             if let Some(options) = p.get("options") {
@@ -159,6 +162,16 @@ pub fn validate(method: &str, p: &Value) -> Result<()> {
             {
                 return Err(BAD);
             }
+            if kind == "worker_done" && p["to"].as_str().is_some_and(|s| s.starts_with("@")) {
+                return Err(Error::Invalid(
+                    "worker_done requires a single dispatch; omit the group --to and specify --dispatch and --task",
+                ));
+            }
+            if matches!(kind, "decision_gate" | "escalation")
+                && p.get("payload").is_some_and(|v| !v.is_object())
+            {
+                return Err(BAD);
+            }
             if kind == "worker_done" {
                 req(p, "body")?;
             }
@@ -176,6 +189,11 @@ pub fn validate(method: &str, p: &Value) -> Result<()> {
             req(p, "body")?;
         }
         "task_update" => {
+            if p.get("status").is_some() && p.get("note").is_some() {
+                return Err(Error::Invalid(
+                    "use --status or --note, not both; send progress separately",
+                ));
+            }
             let note = opt(p, "note")?;
             if note.is_some() == p.get("status").is_some()
                 || note.is_some() && p.get("result").is_some()

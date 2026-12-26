@@ -41,6 +41,12 @@ pub type Result<T> = std::result::Result<T, Error>;
 const BAD: Error = Error::Invalid("invalid_argument");
 const NO: Error = Error::Invalid("forbidden");
 const MISSING: Error = Error::Invalid("not_found");
+fn warning(event: &str) {
+    eprintln!(
+        "{}",
+        json!({"level":"warn","component":"orchestration","event":event})
+    );
+}
 pub(crate) fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -102,7 +108,9 @@ struct Run {
 #[serde(rename_all = "snake_case")]
 pub enum Status {
     #[default]
+    #[serde(rename = "planned", alias = "scheduled")]
     Scheduled,
+    #[serde(alias = "in-progress")]
     InProgress,
     WaitingForYou,
     Done,
@@ -227,6 +235,19 @@ impl Engine {
         self.call_until(a, m, p, &AtomicBool::new(false))
     }
     pub fn call_until(&self, a: Actor, m: &str, p: &Value, cancel: &AtomicBool) -> Result<Value> {
+        let result = self.wait_for(a, m, p, cancel);
+        if matches!(result, Err(Error::Invalid(_))) {
+            match (m, p["type"].as_str()) {
+                ("send", Some("escalation")) => warning("rejected_escalation"),
+                ("send", Some("decision_gate")) | ("gate_create", _) => {
+                    warning("rejected_decision_gate")
+                }
+                _ => {}
+            }
+        }
+        result
+    }
+    fn wait_for(&self, a: Actor, m: &str, p: &Value, cancel: &AtomicBool) -> Result<Value> {
         validate(m, p)?;
         if a.session.trim().is_empty() || !p.is_object() {
             return Err(BAD);
@@ -251,6 +272,9 @@ impl Engine {
                 return Ok(v);
             }
             if cancel.load(Ordering::Acquire) {
+                if m == "ask" {
+                    return self.cancel_question(a, req(&v, "id")?);
+                }
                 v["status"] = json!("cancelled");
                 v["reason"] = json!("connection lost");
                 return Ok(v);

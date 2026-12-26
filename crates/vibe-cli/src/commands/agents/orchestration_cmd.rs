@@ -19,7 +19,7 @@ pub const SPECS: &[Spec] = &[
     ("task-list", "run ?all ?removed limit cursor", ""),
     (
         "send",
-        "run from to item !type !subject body outcome dispatch task priority thread-id ?interrupt request",
+        "run from to item !type !subject body payload outcome dispatch task priority thread-id ?interrupt request",
         "",
     ),
     ("reply", "run from !id !body request", "id"),
@@ -69,7 +69,7 @@ pub const SPECS: &[Spec] = &[
     ("deny", "run !dispatch !prompt !reason request", ""),
 ];
 pub fn statuses() -> Value {
-    json!({"scheduled":"запланирована","in_progress":"в работе","waiting_for_you":"ждёт вас","done":"готово","cancelled":"отменена"})
+    json!({"planned":"запланирована","in_progress":"в работе","waiting_for_you":"ждёт вас","done":"готово","cancelled":"отменена"})
 }
 fn labels(v: &mut Value) {
     if let Some(items) = v.as_array_mut() {
@@ -92,6 +92,11 @@ fn labels(v: &mut Value) {
 pub fn run(command: &str, mut p: Value) -> Result<Value> {
     let method = command.replace('-', "_");
     if let Some(s) = p["status"].as_str() {
+        let s = match s {
+            "in-progress" => "in_progress",
+            "scheduled" => "planned",
+            s => s,
+        };
         let states = statuses();
         let key = states
             .as_object()
@@ -111,6 +116,14 @@ pub fn run(command: &str, mut p: Value) -> Result<Value> {
                 == 1,
             "expected one task selector or brief"
         )
+    }
+    if let Some(raw) = p["payload"].as_str() {
+        p["payload"] = serde_json::from_str(raw).context("--payload expects JSON")?;
+    }
+    if matches!(command, "trust-plan" | "trust-apply")
+        && let Ok(dir) = std::env::var("CLAUDE_CONFIG_DIR")
+    {
+        p["claude_config_dir"] = json!(dir);
     }
     vibe_agents::orchestration::validate(&method, &p)?;
     if p.get("request").is_none() {
@@ -132,7 +145,11 @@ pub fn run(command: &str, mut p: Value) -> Result<Value> {
         "trust_apply" => "trust.apply".to_owned(),
         _ => format!("orch.{method}"),
     };
-    let mut result = rpc(&verb, p.clone())?;
+    let mut result = if command == "ask" && (p["wait"] == true || p.get("resume").is_some()) {
+        poll_question(p.clone())?
+    } else {
+        rpc(&verb, p.clone())?
+    };
     if result.is_object() {
         result["request"] = p["request"].clone()
     }
@@ -140,4 +157,31 @@ pub fn run(command: &str, mut p: Value) -> Result<Value> {
         labels(&mut result)
     }
     Ok(result)
+}
+
+// Never monopolize the daemon reader while another connection needs to reply.
+fn poll_question(mut p: Value) -> Result<Value> {
+    use std::time::{Duration, Instant};
+    let timeout = p["timeout_ms"].as_u64().unwrap_or(600000);
+    let deadline = Instant::now() + Duration::from_millis(timeout);
+    loop {
+        let last = Instant::now() >= deadline;
+        p["poll"] = json!(true);
+        p["timeout_ms"] = json!(0);
+        p["final_poll"] = json!(last);
+        let mut v = rpc("orch.ask", p)?;
+        if v["timed_out"] != true {
+            return Ok(v);
+        }
+        let id = text(&v, "id")?;
+        if last {
+            v["resume_hint"] = json!(format!("--resume {id} --timeout-ms {timeout}"));
+            v["timeout_ms"] = json!(timeout);
+            return Ok(v);
+        }
+        p = json!({"resume":id,"run":v["run"]});
+        std::thread::sleep(
+            Duration::from_millis(200).min(deadline.saturating_duration_since(Instant::now())),
+        );
+    }
 }

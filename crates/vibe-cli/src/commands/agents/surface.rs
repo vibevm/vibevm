@@ -397,7 +397,10 @@ pub fn execute(
             )
         }
         if session()?.is_some() {
-            rpc("identity", json!({}))?;
+            // Orchestration validates first; rpc authenticates immediately before dispatch.
+            if group != "orchestration" {
+                rpc("identity", json!({}))?;
+            }
             ensure!(
                 matches!(group, "orchestration" | "terminal" | "chat" | "agent"),
                 "forbidden"

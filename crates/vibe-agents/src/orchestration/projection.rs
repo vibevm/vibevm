@@ -32,8 +32,8 @@ impl ApprovalStream {
     }
     pub fn publish(&self, value: &Value) -> Result<()> {
         let mut all = self.0.lock().map_err(|_| NO)?;
-        for ((_, id), sub) in all.iter_mut() {
-            if value["run"] != sub.run {
+        for ((session, id), sub) in all.iter_mut() {
+            if value["run"] != sub.run || value.get("manager").is_some_and(|v| v != session) {
                 continue;
             }
             if sub.pending.len() >= 100 {
@@ -124,6 +124,17 @@ pub(super) fn delegated(c: &Connection, runs: &[Run], actor: &str) -> Result<Val
     Ok(json!({"leads":active,"items":items}))
 }
 impl Run {
+    pub(super) fn mailbox_manager(&self, a: Actor) -> bool {
+        self.manager(a) || self.workers.iter().any(|w| w.manager == a.session)
+    }
+    pub(super) fn in_mailbox(&self, a: Actor, w: &Worker) -> bool {
+        w.manager
+            == if a.person {
+                &self.coordinator
+            } else {
+                a.session
+            }
+    }
     pub(super) fn project(
         &mut self,
         c: &Connection,
@@ -185,10 +196,20 @@ impl Run {
             return Ok(json!({"ended":count}));
         }
         if m == "approvals" {
-            if !self.manager(a) {
+            if !self.mailbox_manager(a) {
                 return Err(NO);
             }
-            let mut rows = self.approvals.iter().collect::<Vec<_>>();
+            let scope = self
+                .workers
+                .iter()
+                .filter(|w| self.in_mailbox(a, w))
+                .map(|w| w.id.as_str())
+                .collect::<BTreeSet<_>>();
+            let mut rows = self
+                .approvals
+                .iter()
+                .filter(|v| v["dispatch"].as_str().is_some_and(|d| scope.contains(d)))
+                .collect::<Vec<_>>();
             rows.sort_by_key(|v| match v["closed"].as_i64() {
                 Some(t) => (1, -t),
                 None => (0, v["opened"].as_i64().unwrap_or_default()),
@@ -214,7 +235,7 @@ impl Run {
             }
             let scope = &p["persist"];
             let offered = scope == &json!({"scope":"session","id":"allow_for_session"});
-            let v = json!({"run":self.id,"prompt":prompt,"dispatch":d,"opened":now(),"expires":now()+600000,"session_offered":offered,"status":"pending"});
+            let v = json!({"run":self.id,"manager":manager,"prompt":prompt,"dispatch":d,"opened":now(),"expires":now()+600000,"session_offered":offered,"status":"pending"});
             self.approvals.push(v.clone());
             return Ok(v);
         }
@@ -240,6 +261,7 @@ impl Run {
         } else {
             req(p, "reason")?.into()
         };
+        v["manager"] = json!(manager);
         v["closed"] = json!(now());
         v["status"] = json!(m);
         v["reason"] = json!(reason);

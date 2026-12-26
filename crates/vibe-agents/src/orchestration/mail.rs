@@ -169,7 +169,7 @@ impl Run {
             thread = req(msg, "thread_id")?.into();
             to = req(msg, "from")?.into();
             if msg["type"] == "question" {
-                if msg["status"] == "answered" {
+                if msg["status"] != "pending" {
                     return Err(Error::Invalid("answer_conflict"));
                 }
                 msg["status"] = json!("answered");
@@ -192,6 +192,7 @@ impl Run {
             }
             to = w.session.clone();
         }
+        let mut coerced = false;
         let payload = &p["payload"];
         let binding = |k: &str| -> Result<Option<&str>> {
             let top = opt(p, k)?;
@@ -235,7 +236,7 @@ impl Run {
                 }
                 "escalation" => {
                     let w = self.workers.iter_mut().find(|w| w.id == d).ok_or(MISSING)?;
-                    w.escalations += 1;
+                    w.escalations = w.escalations.saturating_add(1);
                     if w.escalations >= 3 {
                         self.settle(c, d, "failed", Some("circuit breaker"), policy)?
                     }
@@ -246,7 +247,9 @@ impl Run {
                         return Err(BAD);
                     }
                     arg["task"] = json!(task);
-                    gate = self.gate(&arg)?["id"].clone()
+                    let opened = self.gate(&arg)?;
+                    coerced = opened["coerced"] == true;
+                    gate = opened["id"].clone()
                 }
                 _ => {}
             }
@@ -258,10 +261,12 @@ impl Run {
             let mut arg = p.clone();
             arg["task"] = json!(task);
             arg["question"] = json!(subject);
-            gate = self.gate(&arg)?["id"].clone()
+            let opened = self.gate(&arg)?;
+            coerced = opened["coerced"] == true;
+            gate = opened["id"].clone()
         }
         let stamp = now();
-        let v = json!({"id":id,"run":self.id,"thread_id":thread,"from":a.session,"to":to,"type":kind,"subject":subject,"body":body,"payload":payload,"attachments":p["attachments"],"options":p["options"],"priority":priority,"read":false,"time":stamp,"dispatch":dispatch,"task":task,"gate":gate,"status":"pending","outcome":p["outcome"],"sequence":self.mail.len()+1});
+        let v = json!({"id":id,"run":self.id,"thread_id":thread,"from":a.session,"to":to,"type":kind,"subject":subject,"body":body,"payload":payload,"coerced":coerced,"attachments":p["attachments"],"options":p["options"],"priority":priority,"read":false,"time":stamp,"dispatch":dispatch,"task":task,"gate":gate,"status":"pending","outcome":p["outcome"],"sequence":self.mail.len()+1});
         if kind == "handoff" && p["non_delegating"] != true && a.session.starts_with("chat:") {
             let target = if to == mailbox {
                 &self.coordinator

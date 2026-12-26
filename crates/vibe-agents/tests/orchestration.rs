@@ -57,6 +57,7 @@ fn dag_gates_reset() {
         &json!({"request":"b","brief":"second","dependencies":["task_1"]}),
     )
     .unwrap();
+    assert_eq!(tasks(&e)[1]["suffix_ru"], "ждёт №1");
     assert_eq!(tasks(&e)[1]["suffix"], "waiting on #1");
     for params in [
         json!({"request":"c","id":"task_2","status":"done"}),
@@ -93,6 +94,7 @@ fn dag_gates_reset() {
         &json!({"request":"done","id":"task_1","status":"done"}),
     )
     .unwrap();
+    assert_eq!(tasks(&e)[1]["status"], "planned");
     assert_eq!(tasks(&e)[1]["ready"], true);
     let plan = e.call(A, "reset", &json!({"tasks":true})).unwrap();
     assert_eq!(plan["exit_code"], 8);
@@ -458,4 +460,101 @@ fn mail_is_consumed_even_on_gate_blocked_tick() {
         e.call(A, "check", &json!({"peek":true})).unwrap()["items"],
         json!([])
     );
+}
+
+#[test]
+fn cancel_wait_persists_and_fences_late_replies() {
+    let e = engine();
+    let q=e.call_until(A,"ask",&json!({"request":"q","question":"continue?","wait":true,"to":B.session,"task":"task_1"}),&AtomicBool::new(true)).unwrap();
+    assert_eq!(q["reason"], "connection lost");
+    assert_eq!(
+        e.call(A, "ask", &json!({"resume":q["id"],"timeout_ms":0}))
+            .unwrap()["status"],
+        "cancelled"
+    );
+    assert!(
+        e.call(
+            B,
+            "reply",
+            &json!({"request":"late","id":q["id"],"body":"yes"})
+        )
+        .is_err()
+    );
+    assert_eq!(tasks(&e)[0]["status"], "planned");
+}
+#[test]
+fn malformed_reports_rollback_and_gate_receipt_records_coercion() {
+    let e = engine();
+    let d = start(&e);
+    for kind in ["escalation", "decision_gate"] {
+        let p = json!({"type":kind,"request":"bad","subject":"bad","task":d["task"],"dispatch":d["dispatch"],"payload":false});
+        assert!(e.call(B, "send", &p).is_err());
+    }
+    assert_eq!(e.call(A, "inbox", &json!({})).unwrap()["items"], json!([]));
+    let g=e.call(B,"send",&json!({"request":"gate","subject":"go?","type":"decision_gate","payload":{"dispatch":d["dispatch"],"task":d["task"],"question":"go?","options":["yes",false]}})).unwrap();
+    assert_eq!(g["coerced"], true);
+    assert_eq!(
+        e.call(A, "gate_list", &json!({})).unwrap()[0]["options"],
+        json!(["yes", "false"])
+    );
+}
+#[test]
+fn nested_mailboxes_separate_local_and_remote_prompts() {
+    let mut e = engine();
+    let d = start(&e);
+    struct Remote;
+    impl Host for Remote {
+        fn launch(&self, _: &str, _: &str, _: &Value) -> Result<Launch> {
+            Ok(Launch {
+                session: "chat:c".into(),
+                incarnation: "second".into(),
+                flags: None,
+            })
+        }
+        fn stop(&self, _: &str, _: &str) -> Vec<bool> {
+            vec![true]
+        }
+    }
+    e.host = Box::new(Remote);
+    let c = Actor {
+        session: "chat:c",
+        person: false,
+    };
+    let helper = e
+        .call(
+            B,
+            "worker_start",
+            &json!({"request":"second","brief":"work","host":"remote"}),
+        )
+        .unwrap();
+    let stream = ApprovalStream::default();
+    let run = e.call(A, "approval_scope", &json!({})).unwrap();
+    for actor in [A, B] {
+        stream
+            .open(actor.session, "s", run.as_str().unwrap())
+            .unwrap();
+    }
+    for (actor, worker) in [(B, &d), (c, &helper)] {
+        let prompt = e
+            .call(
+                actor,
+                "prompt",
+                &json!({"dispatch":worker["dispatch"],"prompt":"allow?","request":"ask"}),
+            )
+            .unwrap();
+        stream.publish(&prompt).unwrap();
+    }
+    for (actor, worker) in [(A, &d), (B, &helper)] {
+        let approvals = e.call(actor, "approvals", &json!({})).unwrap();
+        assert_eq!(approvals.as_array().unwrap().len(), 1);
+        assert_eq!(approvals[0]["dispatch"], worker["dispatch"]);
+        let rows = e.call(actor, "worker_list", &json!({})).unwrap();
+        assert_eq!(rows["items"].as_array().unwrap().len(), 1);
+        assert_eq!(rows["items"][0]["id"], worker["dispatch"]);
+        let frames = stream
+            .snapshot(actor.session, "s", run.as_str().unwrap(), &[])
+            .unwrap();
+        assert_eq!(frames.len(), 3);
+        assert_eq!(frames[1]["value"]["dispatch"], worker["dispatch"]);
+    }
 }

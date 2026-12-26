@@ -299,6 +299,24 @@ impl Team {
                     self.members.lock().unwrap().remove(&key);
                     return fail();
                 };
+                // Membership alone is stale if a process exited during spawn.
+                if split
+                    && (!auth()
+                        || [target, caller].into_iter().any(|pane| {
+                            pane != "%1"
+                                && !panes
+                                    .live
+                                    .get_mut(pane)
+                                    .is_some_and(|source| matches!(source.alive(), Ok(true)))
+                        }))
+                {
+                    self.members.lock().unwrap().remove(&key);
+                    if h.terminate().is_err() || !matches!(h.alive(), Ok(false)) {
+                        panes.blocked.insert(key.clone());
+                        panes.live.insert(key, h);
+                    }
+                    return fail();
+                }
                 if let Some(input) = h.take_stdin() {
                     panes.inputs.insert(key.clone(), input);
                 }
@@ -353,4 +371,56 @@ impl Drop for Team {
     fn drop(&mut self) {
         let _ = self.close();
     }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn split_rechecks_the_source_after_spawn() {
+    struct ExitOnSplit(std::sync::atomic::AtomicUsize);
+    impl ProcessExecutor for ExitOnSplit {
+        fn spawn(
+            &self,
+            spec: LaunchSpec,
+        ) -> std::result::Result<Box<dyn ProcessHandle>, LaunchError> {
+            let n = self.0.fetch_add(1, Ordering::SeqCst);
+            if n == 1 {
+                // The first child waits for this marker before exiting.
+                std::fs::write(spec.cwd.join("exit"), b"x").unwrap();
+                for _ in 0..200 {
+                    if spec.cwd.join("done").exists() {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            LocalProcessExecutor.spawn(spec)
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let env = environment(Mode::NativePanes, Env::new(), dir.path(), None).unwrap();
+    let team = Team::new(
+        env.clone(),
+        dir.path().to_owned(),
+        Box::new(ExitOnSplit(Default::default())),
+    )
+    .unwrap();
+    let split = |target: &str, cmd: &str| {
+        team.command(
+            &env["VIBE_TEAM_ID"],
+            &env["VIBE_TEAM_TOKEN"],
+            "%1",
+            &["split-window", "-t", target, "--", "/bin/sh", "-c", cmd].map(String::from),
+            &AtomicBool::new(false),
+        )
+    };
+    assert_eq!(
+        split(
+            "%1",
+            "while [ ! -f exit ]; do /bin/sleep 0.01; done; : > done"
+        )["exit_code"],
+        0
+    );
+    assert_eq!(split("%2", "exit 0")["exit_code"], 1);
+    assert!(!team.members.lock().unwrap().contains("%3"));
 }

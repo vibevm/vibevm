@@ -84,7 +84,9 @@ impl Engine {
         if named.is_some_and(|s| s.trim().is_empty() || explicit.is_some_and(|e| s != e)) {
             return Err(BAD);
         }
-        let dispatch = opt(p, "dispatch")?.or_else(|| p["to"].as_str()?.strip_prefix("dispatch:"));
+        let dispatch = opt(p, "dispatch")?
+            .or_else(|| p["payload"]["dispatch"].as_str())
+            .or_else(|| p["to"].as_str()?.strip_prefix("dispatch:"));
         let inferred = all
             .iter()
             .find(|r| {
@@ -137,7 +139,7 @@ impl Engine {
             "gate_resolve" if manager => r.resolve(p)?,
             "send" => r.send(c, a, p, self)?,
             "reply" | "inbox" | "check" | "ask" => r.mail_op(c, a, m, p, &self.policy)?,
-            "approval_scope" if manager => json!(r.id),
+            "approval_scope" if r.mailbox_manager(a) => json!(r.id),
             "crew" | "approvals" | "approve" | "deny" | "prompt" | "handoff_end" => {
                 r.project(c, a, m, p, &self.policy)?
             }
@@ -236,6 +238,11 @@ impl Run {
         let mut v = json!(t);
         let dep = self.blocked(t);
         v["run"] = json!(self.id);
+        v["suffix_ru"] = match t.status {
+            Scheduled => json!(dep.map(|d| format!("ждёт №{d}"))),
+            InProgress if t.failed => json!("попытка не удалась"),
+            _ => Value::Null,
+        };
         v["ready"] = json!(t.status == Scheduled && dep.is_none());
         v["suffix"] = match t.status {
             Scheduled => json!(dep.map(|d| format!("waiting on #{d}"))),
@@ -345,6 +352,9 @@ impl Run {
             _ => return Err(BAD),
         };
         let g = json!({"id":nonce()?,"question":req(p,"question")?,"task":task,"options":options,"coerced":warn});
+        if warn {
+            warning("decision_gate_options_coerced");
+        }
         self.gates.push(g.clone());
         self.rehold();
         Ok(g)

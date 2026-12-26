@@ -140,6 +140,7 @@ fn live_socket_work() {
     assert!(refusal["result"]["notice"].is_string());
     let task = r.json(&["orchestration", "task-create", "--brief", "test"]);
     assert_eq!(task["result"]["status_ru"], "запланирована");
+    assert_eq!(task["result"]["status"], "planned");
     let id = task["result"]["id"].as_str().unwrap();
     let g = r.json(&[
         "orchestration",
@@ -156,14 +157,27 @@ fn live_socket_work() {
         "--resolution",
         "yes",
     ]);
-    r.json(&[
+    assert_eq!(
+        r.json(&[
+            "orchestration",
+            "task-update",
+            id,
+            "--status",
+            "in-progress"
+        ])["result"]["status"],
+        "in_progress"
+    );
+    let sent = r.json(&[
         "orchestration",
         "send",
+        "--payload",
+        r#"{"test":42}"#,
         "--type",
         "status",
         "--subject",
         "ready",
     ]);
+    assert_eq!(sent["result"]["payload"]["test"], 42);
     assert_eq!(
         r.json(&["orchestration", "check"])["result"]["items"][0]["subject"],
         "ready"
@@ -254,4 +268,74 @@ fn remove_requires_exact_checkout_consent() {
         plan["plan_hash"].as_str().unwrap(),
     ]);
     assert!(!r.0.path().join("topic").exists());
+}
+
+#[test]
+fn preflight_precedes_session_identity() {
+    let rig = Rig::new();
+    for (args, expected) in [
+        ("ask --resume q --options a,b", "only to new questions"),
+        (
+            "task-update task_1 --status done --note hi",
+            "--status or --note",
+        ),
+        (
+            "send --type worker_done --subject done --body ok --to @all",
+            "single dispatch",
+        ),
+    ] {
+        let result = rig
+            .command()
+            .env("VIBE_SESSION_TOOL_TOKEN", "invalid")
+            .arg("orchestration")
+            .args(args.split_whitespace())
+            .arg("--json")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(expected),
+            "{result:?}"
+        );
+    }
+}
+#[cfg(unix)]
+#[test]
+fn native_teams_cli_roundtrip() {
+    let rig = Rig::new();
+    let dir = rig.0.path();
+    fs::create_dir(dir.join(".vibe")).unwrap();
+    fs::write(
+        dir.join(".vibe/settings.toml"),
+        "agents.agent_teams_mode=\"native-panes\"",
+    )
+    .unwrap();
+    let output = rig
+        .command()
+        .env("SHELL", "/bin/custom")
+        .args(["teams", "provision", "--shim-dir", ".", "--json"])
+        .output()
+        .unwrap();
+    let result: Value =
+        serde_json::from_slice(&output.stdout).unwrap_or_else(|_| panic!("{output:?}"));
+    let team = &result["result"];
+    let mut cmd = rig.command();
+    for key in ["VIBE_TEAM_ID", "VIBE_TEAM_TOKEN", "TMUX_PANE"] {
+        cmd.env(key, team["env"][key].as_str().unwrap());
+    }
+    let shown = cmd
+        .args([
+            "teams",
+            "command",
+            "--",
+            "show-options",
+            "-v",
+            "default-shell",
+        ])
+        .output()
+        .unwrap();
+    let closed = rig.call(&["teams", "close", "--team", team["team"].as_str().unwrap()]);
+    let _ = rig.call(&["daemon", "--stop"]);
+    assert!(closed.status.success(), "{closed:?}");
+    assert_eq!(shown.stdout, b"/bin/custom\n", "{shown:?}");
 }

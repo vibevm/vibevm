@@ -131,6 +131,12 @@ impl Run {
             id,
             task: task.clone(),
             attempt,
+            escalations: self
+                .workers
+                .iter()
+                .rev()
+                .find(|w| w.task == task && w.outcome == "failed")
+                .map_or(0, |w| w.escalations),
             manager: a.session.into(),
             host: p["host"].as_str().unwrap_or("local").into(),
             agent: p["agent"].as_str().unwrap_or("default").into(),
@@ -239,7 +245,7 @@ impl Run {
             return self.start(c, a, p, e, depth);
         }
         if m == "worker_list" {
-            if !manager {
+            if !self.mailbox_manager(a) {
                 return Err(NO);
             }
             let state = opt(p, "terminal_state")?;
@@ -260,7 +266,7 @@ impl Run {
                 p,
                 self.workers
                     .iter()
-                    .filter(|w| state.is_none_or(|s| s == w.state))
+                    .filter(|w| self.in_mailbox(a, w) && state.is_none_or(|s| s == w.state))
                     .map(|w| json!(w))
                     .collect(),
                 100,

@@ -18,6 +18,7 @@ pub(crate) mod runtime;
 mod set_cmd;
 pub(crate) mod status;
 mod surface;
+mod teams_cmd;
 mod terminal_cmd;
 mod worktree_cmd;
 use anyhow::{Context, Result, ensure};
@@ -58,6 +59,9 @@ enum Command {
     Browser(browser_cmd::Command),
     /// Coordinate runs, tasks, gates, mail and workers.
     Orchestration(surface::Invocation),
+    /// Provision a team, route a tmux command, or close the team.
+    #[command(subcommand)]
+    Teams(teams_cmd::Command),
     /// Inspect, launch and message coding sessions.
     Agent(surface::Invocation),
     /// Rename a conversation.
@@ -111,6 +115,7 @@ pub fn run(ctx: &crate::output::Context, args: Args) -> Result<()> {
             Command::HookEmit { .. }
                 | Command::Browser(_)
                 | Command::Schema
+                | Command::Teams(teams_cmd::Command::Command { .. })
                 | Command::Orchestration(_)
                 | Command::Agent(_)
                 | Command::Chat(_)
@@ -157,6 +162,7 @@ pub fn run(ctx: &crate::output::Context, args: Args) -> Result<()> {
         Command::Doctor(o) => doctor_cmd::run(o)?,
         Command::Schema => surface::schema(None),
         Command::Browser(_) => unreachable!(),
+        Command::Teams(o) => teams_cmd::run(o, ctx.is_json())?,
         Command::Orchestration(o) => execute("orchestration", o)?,
         Command::Agent(o) => execute("agent", o)?,
         Command::Chat(o) => execute("chat", o)?,

@@ -1,6 +1,53 @@
 #![deny(unsafe_code)]
 use super::*;
 impl Engine {
+    pub(crate) fn cancel_question(&self, a: Actor, id: &str) -> Result<Value> {
+        let mut db = self.db.lock().map_err(|_| NO)?;
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        for mut r in runs(&tx)? {
+            if let Some(q) = r
+                .mail
+                .iter_mut()
+                .find(|q| q["id"] == id && q["from"] == a.session && q["type"] == "question")
+            {
+                if q["status"] == "pending" {
+                    q["status"] = json!("cancelled");
+                    q["reason"] = json!("connection lost");
+                    q["read"] = json!(true);
+                    let gate = q["gate"].clone();
+                    if gate.is_string() {
+                        r.gates
+                            .retain(|g| g["id"] != gate || !g["resolution"].is_null());
+                        r.rehold();
+                    }
+                    r.save(&tx)?;
+                }
+                let result = r.mail.into_iter().find(|q| q["id"] == id).ok_or(MISSING)?;
+                tx.commit()?;
+                return Ok(result);
+            }
+        }
+        Err(MISSING)
+    }
+    pub(crate) fn reaped(&self, dispatch: &str, session: &str, token: &str) -> Result<()> {
+        let mut db = self.db.lock().map_err(|_| NO)?;
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        for mut r in runs(&tx)? {
+            if let Some(i) = r.workers.iter().position(|w| {
+                w.id == dispatch
+                    && w.session == session
+                    && w.active()
+                    && w.incarnation == hash(token)
+            }) {
+                r.disappeared(&tx, i, self, json!({"agent_alive":false}))?;
+                r.save(&tx)?;
+                break;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// A newly opened host has no inherited process handles. Never automatically
     /// repeat a launch whose external effects cannot be verified.
     pub(super) fn reconcile(&self) -> Result<()> {
@@ -53,34 +100,47 @@ impl Run {
                 continue;
             }
             let id = self.workers[i].id.clone();
-            let mut obs = e.host.observe(&id).unwrap_or(Value::Null);
+            let obs = e.host.observe(&id).unwrap_or(Value::Null);
             if obs["agent_alive"] != true {
-                let missing = obs["agent_alive"].is_null();
-                if !obs.is_object() {
-                    obs = json!({});
-                }
-                obs["unverifiable"] = json!(missing);
-                obs["attention"] = json!(if missing {
-                    "unverifiable"
-                } else {
-                    "unexpected_exit"
-                });
-                obs["next"] = json!("worker_start");
-                self.settle(
-                    c,
-                    &id,
-                    "failed",
-                    Some(if missing {
-                        "worker process unverifiable"
-                    } else {
-                        "unexpected exit"
-                    }),
-                    &e.policy,
-                )?;
+                self.disappeared(c, i, e, obs)?;
+            } else {
+                self.workers[i].observation = obs;
             }
-            self.workers[i].observation = obs;
         }
         Ok(())
+    }
+    fn disappeared(&mut self, c: &Connection, i: usize, e: &Engine, mut obs: Value) -> Result<()> {
+        let w = &mut self.workers[i];
+        let id = w.id.clone();
+        let missing = obs["agent_alive"].is_null();
+        if !obs.is_object() {
+            obs = json!({});
+        }
+        w.escalations = w.escalations.saturating_add(1);
+        let tripped = w.escalations >= 3;
+        obs["unverifiable"] = json!(missing);
+        obs["attention"] = json!(if tripped {
+            "circuit_breaker"
+        } else if missing {
+            "unverifiable"
+        } else {
+            "unexpected_exit"
+        });
+        obs["next"] = json!("worker_start");
+        w.observation = obs;
+        self.settle(
+            c,
+            &id,
+            "failed",
+            Some(if tripped {
+                "circuit breaker"
+            } else if missing {
+                "worker process unverifiable"
+            } else {
+                "unexpected exit"
+            }),
+            &e.policy,
+        )
     }
     fn redirect(&mut self, c: &Connection, old: &str, new: &str) -> Result<()> {
         for helper in &mut self.workers {
