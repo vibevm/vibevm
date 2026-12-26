@@ -214,7 +214,7 @@ pub fn materialize(root: &Path, branch: &str, members: &[Member]) -> WtResult<Ta
                 });
                 task.members.last_mut().unwrap().marker = stamp(&p.join(".git"))?;
                 RecipePair::load(&p)?;
-                apply_defaults(&m.source, &p, defaults)?;
+                apply_defaults(&m.source, &p, defaults, false)?;
             } else if link(&m.source, &p).is_ok() {
                 links.push(p)
             } else {
@@ -354,7 +354,9 @@ fn apply_defaults(
     root: &Path,
     dest: &Path,
     defaults: preferences::WorktreeDefaults,
+    cow: bool,
 ) -> WtResult<()> {
+    let cache = vibe_reflink::CapabilityCache::new();
     for (paths, shared) in [
         (defaults.shared_directories, true),
         (defaults.untracked_includes, false),
@@ -378,7 +380,21 @@ fn apply_defaults(
             }
             let parent = target.parent().ok_or_else(|| invalid("missing parent"))?;
             fs::create_dir_all(parent).map_err(|e| WtError::io(parent, e))?;
-            if shared && source.is_dir() {
+            if cow {
+                use vibe_reflink::{LinkMode, LinkOptions, link_file, link_tree};
+                // Never merge into a checkout directory or replace existing files.
+                if target.try_exists().map_err(|e| WtError::io(&target, e))? {
+                    return Err(invalid("shared target already exists"));
+                }
+                let options = LinkOptions::with_link_mode(LinkMode::Auto);
+                if shared && source.is_dir() {
+                    link_tree(&source, &target, options, &cache)?;
+                } else if !shared && source.is_file() {
+                    link_file(&source, &target, options, &cache)?;
+                } else {
+                    return Err(invalid("wrong worktree path type"));
+                }
+            } else if shared && source.is_dir() {
                 link(&source, &target).map_err(|e| WtError::io(&target, e))?;
             } else if !shared && source.is_file() {
                 let mut input = fs::File::open(&source).map_err(|e| WtError::io(&source, e))?;
@@ -404,8 +420,12 @@ pub(crate) fn install_shares(
     dest: &Path,
     shares: Vec<crate::repo_settings::Share>,
 ) -> WtResult<()> {
-    let mut defaults = preferences::WorktreeDefaults::default();
+    let mut plans = [
+        preferences::WorktreeDefaults::default(),
+        preferences::WorktreeDefaults::default(),
+    ];
     for share in shares {
+        let defaults = &mut plans[usize::from(share.reflink)];
         let relative = share
             .source
             .strip_prefix(primary)
@@ -420,5 +440,62 @@ pub(crate) fn install_shares(
         };
         paths.push(path_str(relative)?.to_owned());
     }
-    apply_defaults(primary, dest, defaults)
+    let [ordinary, cloned] = plans;
+    apply_defaults(primary, dest, ordinary, false)?;
+    apply_defaults(primary, dest, cloned, true)
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn recipe_shared_paths_honor_checkout_cow() {
+    use crate::{WtEnv, repo_settings::Settings};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    assert!(
+        std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(root)
+            .status()
+            .unwrap()
+            .success()
+    );
+    fs::create_dir(root.join(".vibe")).unwrap();
+    fs::create_dir(root.join("cache")).unwrap();
+    fs::write(root.join("cache/data"), "source").unwrap();
+    fs::write(root.join("note"), "source").unwrap();
+    let mut env = WtEnv::empty();
+    env.vibe_settings = Some(root.into());
+    fs::write(
+        root.join("settings.toml"),
+        "[agents.repo]\ncow=true\nworktree_shared_paths=[\"cache\",\"note\"]",
+    )
+    .unwrap();
+    for cow in [true, false] {
+        let dest = root.join(cow.to_string());
+        if !cow {
+            fs::write(
+                root.join(".vibe/settings.local.toml"),
+                "[agents.repo]\ncow=false",
+            )
+            .unwrap();
+        }
+        let settings = Settings::for_checkout(&env, root).unwrap();
+        let shares = settings
+            .shared_paths(root, &dest, settings.cow().unwrap())
+            .unwrap();
+        install_shares(root, &dest, shares).unwrap();
+        assert_eq!(dest.join("cache").is_symlink(), !cow);
+        assert_eq!(
+            fs::read_to_string(dest.join("cache/data")).unwrap(),
+            "source"
+        );
+        fs::write(dest.join("cache/data"), "changed").unwrap();
+        assert_eq!(
+            fs::read_to_string(root.join("cache/data")).unwrap() == "source",
+            cow
+        );
+        assert_eq!(fs::read_to_string(dest.join("note")).unwrap(), "source");
+        fs::write(dest.join("note"), "changed").unwrap();
+        assert_eq!(fs::read_to_string(root.join("note")).unwrap(), "source");
+    }
 }

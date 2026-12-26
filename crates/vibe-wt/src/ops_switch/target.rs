@@ -84,7 +84,7 @@ pub(super) fn resolve_or_create_target(
 
     let prefs = crate::forge::preferences::GitPreferences::host(env)?;
     let settings = crate::repo_settings::Settings::for_checkout(env, &repo.repo_root)?;
-    let shares = settings.shared_paths(&repo.repo_root, &dest, false)?;
+    let shares = settings.shared_paths(&repo.repo_root, &dest, settings.cow()?)?;
     let clobbered_backup = if fs::symlink_metadata(&dest).is_ok() {
         if !opts.clobber {
             return Err(WtError::PathOverlap {
