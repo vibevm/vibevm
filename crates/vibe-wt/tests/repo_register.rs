@@ -126,7 +126,7 @@ fn repo_cleanup_override() {
         let mut policy = Policy::default();
         policy.global.merged = true;
         let p = policy.with_repository("a", &env).unwrap();
-        let v = evaluate_cleanup_plan(std::slice::from_ref(&c), &p, 0, false);
+        let v = evaluate_cleanup_plan(std::slice::from_ref(&c), &p, 86_400_000, false);
         assert_eq!(v[0].decision.is_ok(), !off);
     }
 }
