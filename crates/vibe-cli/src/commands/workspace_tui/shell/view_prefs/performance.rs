@@ -3,6 +3,64 @@ use super::{Duration, Instant, Path, ResolvedPrefs, UiLang, Value};
 use std::sync::mpsc::{self, Receiver};
 use vibe_agents::browser::{Tabs, session};
 const GIB: u64 = 1 << 30;
+const SCAN_LIMIT: Duration = Duration::from_secs(15);
+const HISTORY_INTERVAL: Duration = Duration::from_secs(86_400);
+
+#[derive(Default, Clone, Copy)]
+struct History {
+    completed: Option<Instant>,
+}
+impl History {
+    fn measure(
+        &mut self,
+        now: impl Fn() -> Instant,
+        force: bool,
+        scan: impl FnOnce(Instant) -> Option<u64>,
+    ) -> u64 {
+        let start = now();
+        if !force
+            && self
+                .completed
+                .is_some_and(|t| start.duration_since(t) < HISTORY_INTERVAL)
+        {
+            return 0;
+        }
+        let Some(bytes) = scan(start + SCAN_LIMIT) else {
+            return 0;
+        };
+        self.completed = Some(now());
+        bytes
+    }
+}
+
+// Only the session journal and session trees belong to chat history. In
+// particular, the sibling history directory stores shell commands.
+fn history_bytes(state: &Path, deadline: Instant) -> Option<u64> {
+    let mut pending = vec![state.join("sessions.db"), state.join("sessions")];
+    let mut total = 0u64;
+    while let Some(path) = pending.pop() {
+        if Instant::now() >= deadline {
+            return None;
+        }
+        let meta = match path.symlink_metadata() {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return None,
+        };
+        if meta.is_file() {
+            total = total.saturating_add(meta.len());
+        } else if meta.is_dir() {
+            for entry in path.read_dir().ok()? {
+                if Instant::now() >= deadline {
+                    return None;
+                }
+                pending.push(entry.ok()?.path());
+            }
+        }
+    }
+    (Instant::now() < deadline).then_some(total)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Notice {
     Disk,
@@ -12,9 +70,10 @@ pub(super) enum Notice {
 #[derive(Default)]
 pub(super) struct Monitor {
     settings: toml::Table,
-    disk_probe: Option<fn(&Path) -> Option<(u64, u64)>>,
+    disk_probe: Option<fn(&Path, Instant) -> Option<(u64, u64)>>,
     last: Option<Instant>,
-    pending: Option<Receiver<Option<Notice>>>,
+    history: History,
+    pending: Option<Receiver<(Option<Notice>, History)>>,
     active: Option<Notice>,
 }
 fn discardable(tabs: &Tabs) -> usize {
@@ -49,19 +108,53 @@ fn evaluate(
         None
     }
 }
-#[cfg(unix)]
-fn space(root: &Path) -> Option<(u64, u64)> {
-    if !root.is_dir() || !root.is_absolute() {
+// Filesystem calls can stall on an unplugged volume. Bound the caller's
+// wait independently of the worker's cooperative deadline checks.
+fn bounded<T: Send + 'static>(
+    deadline: Instant,
+    probe: impl FnOnce() -> Option<T> + Send + 'static,
+) -> Option<T> {
+    if Instant::now() >= deadline {
         return None;
     }
-    let out = std::process::Command::new("/bin/df")
+    let (tx, rx) = mpsc::channel();
+    std::thread::Builder::new()
+        .spawn(move || {
+            let _ = tx.send(probe());
+        })
+        .ok()?;
+    rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        .ok()?
+}
+#[cfg(unix)]
+fn space(root: &Path, deadline: Instant) -> Option<(u64, u64)> {
+    if !root.is_absolute() || !root.is_dir() || Instant::now() >= deadline {
+        return None;
+    }
+    let mut child = std::process::Command::new("/bin/df")
         .arg("-Pk")
         .arg(root)
         .env("LC_ALL", "C")
         .stdin(std::process::Stdio::null())
-        .output()
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
         .ok()?;
-    if !out.status.success() {
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    let out = child.wait_with_output().ok()?;
+    if !out.status.success() || !root.is_dir() {
         return None;
     }
     let parts: Vec<_> = std::str::from_utf8(&out.stdout)
@@ -74,7 +167,7 @@ fn space(root: &Path) -> Option<(u64, u64)> {
     Some((bytes(3)?, bytes(1)?))
 }
 #[cfg(not(unix))]
-fn space(_: &Path) -> Option<(u64, u64)> {
+fn space(_: &Path, _: Instant) -> Option<(u64, u64)> {
     None
 }
 impl Monitor {
@@ -96,7 +189,10 @@ impl Monitor {
     pub(super) fn poll(&mut self, root: &Path, lang: UiLang) -> Option<&'static str> {
         if let Some(rx) = &self.pending {
             match rx.try_recv() {
-                Ok(result) => self.active = result,
+                Ok((notice, history)) => {
+                    self.active = notice;
+                    self.history = history;
+                }
                 Err(mpsc::TryRecvError::Empty) => return None,
                 Err(_) => self.active = None,
             }
@@ -110,6 +206,7 @@ impl Monitor {
             self.pending = Some(rx);
             self.last = Some(Instant::now());
             let disk = self.disk_probe.unwrap_or(space);
+            let mut history = self.history;
             let prefs = self.settings.clone();
             let root = root.to_owned();
             let _ = std::thread::Builder::new()
@@ -118,7 +215,11 @@ impl Monitor {
                     let state = crate::commands::agents::state_dir().ok();
                     let notice = evaluate(
                         &prefs,
-                        || disk(&root),
+                        || {
+                            let deadline = Instant::now() + SCAN_LIMIT;
+                            let path = root.clone();
+                            bounded(deadline, move || disk(&path, deadline))
+                        },
                         || {
                             state
                                 .as_ref()
@@ -126,14 +227,13 @@ impl Monitor {
                                 .map_or(0, |s| discardable(&s.tabs))
                         },
                         || {
-                            state
-                                .as_ref()
-                                .and_then(|d| d.join("sessions.db").symlink_metadata().ok())
-                                .filter(|m| m.is_file())
-                                .map_or(0, |m| m.len())
+                            history.measure(Instant::now, false, |deadline| {
+                                let dir = state.clone()?;
+                                bounded(deadline, move || history_bytes(&dir, deadline))
+                            })
                         },
                     );
-                    let _ = tx.send(notice);
+                    let _ = tx.send((notice, history));
                 });
         }
         self.active.map(|n| match n {
@@ -155,6 +255,49 @@ impl Monitor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn history_scan_obeys_deadline_and_counts_nested_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path();
+        let nested = state.join("sessions/2026/01");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::write(nested.join("chat"), b"chat").unwrap();
+        std::fs::write(state.join("sessions.db"), b"db").unwrap();
+        std::fs::write(state.join("other"), b"unrelated").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(state, nested.join("loop")).unwrap();
+        let now = Instant::now();
+        assert_eq!(history_bytes(state, now), None);
+        assert_eq!(bounded::<u64>(now, || panic!("expired probe")), None);
+        assert_eq!(history_bytes(state, now + SCAN_LIMIT), Some(6));
+    }
+
+    #[test]
+    fn history_floor_starts_on_completion_and_allows_force() {
+        let mut history = History::default();
+        let start = Instant::now();
+        let end = start + Duration::from_secs(3);
+        let clock = std::cell::Cell::new(start);
+        let now = || clock.get();
+        assert_eq!(history.measure(now, false, |_| None), 0);
+        assert_eq!(history.completed, None);
+        assert_eq!(
+            history.measure(now, false, |deadline| {
+                assert_eq!(deadline, start + Duration::from_secs(15));
+                clock.set(end);
+                Some(7)
+            }),
+            7
+        );
+        for seconds in [600, 86_399] {
+            clock.set(end + Duration::from_secs(seconds));
+            assert_eq!(history.measure(now, false, |_| panic!("early scan")), 0);
+        }
+        clock.set(end + Duration::from_secs(86_400));
+        assert_eq!(history.measure(now, false, |_| Some(8)), 8);
+        assert_eq!(history.measure(now, true, |_| Some(9)), 9);
+    }
+
     fn prefs(key: &str, value: bool) -> toml::Table {
         let raw: toml::Table =
             toml::from_str(&format!("agents.perf_notices.{key}={value}")).unwrap();
