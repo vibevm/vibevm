@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A08-pult-and-sets#rail");
 pub mod consent_modal;
+pub mod conversation;
 mod crew;
 mod desk;
 mod filter;
@@ -42,6 +43,7 @@ pub struct Pult {
     pub stage: super::agents_stage::Stage,
     pub sets: SetStore,
     pub crew: crew::Crew,
+    pub conversations: BTreeMap<SetMember, conversation::ViewState>,
     pub view: View,
     pub info: BTreeMap<SetMember, CardInfo>,
     pub query: String,
@@ -258,7 +260,21 @@ impl Pult {
         };
         let right = Rect::new(a.x + w, a.y, a.width - w, a.height);
         let left = Rect::new(a.x, a.y, w.saturating_sub(u16::from(!live)), a.height);
-        panels::draw(self, &mut p, right, a, rows, live);
+        if live
+            && !grid
+            && self.stage.dialog.is_none()
+            && self
+                .stage
+                .layout
+                .current()
+                .and_then(|id| self.conversations.get(id))
+                .is_some_and(|v| v.open)
+        {
+            self.stage.rail_height = a.height;
+            conversation::draw(self, &mut p, right, a, rows);
+        } else {
+            panels::draw(self, &mut p, right, a, rows, live);
+        }
         if self.stage.page.is_none() && self.stage.recovery.is_none() {
             let left = Rect {
                 height: self.stage.rail_height,
@@ -394,6 +410,9 @@ impl Pult {
                 _ => {}
             }
             self.sync(rows);
+            return A::None;
+        }
+        if conversation::key(self, k, rows) {
             return A::None;
         }
         let items = self.sync(rows);
