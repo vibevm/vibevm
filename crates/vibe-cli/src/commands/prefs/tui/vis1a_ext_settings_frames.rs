@@ -11,14 +11,14 @@ use crate::commands::{
 use ratatui_crossterm::crossterm::event::KeyCode as K;
 fn sample(page: usize, l: UiLang, t: Tier) -> PrefsApp {
     let mut a = fixture(page, l, t);
-    let online = l.tr("● online", "● на связи");
+    let online = l.tr("● available", "● доступен");
     let mut live = a.agents.draft.clone();
     live.limit = 256;
     live.awake = 0;
     a.agents.sync(&live);
     a.agents.usage = Some([9, 4, 1]);
     if page == 6 {
-        key(&mut a, K::Left);
+        key(&mut a, K::Right);
         a.agents.awake_by = Some(
             l.tr("migrate-db and bench-x", "migrate-db и bench-x")
                 .into(),
@@ -39,7 +39,7 @@ fn sample(page: usize, l: UiLang, t: Tier) -> PrefsApp {
             "⇄",
             "build-01",
             "SSH",
-            l.tr("● online · 18 ms", "● на связи · 18 мс"),
+            l.tr("● online · 18 ms", "● доступен · 18 мс"),
             "2",
             "/srv/vibevm",
             l.tr(
@@ -65,7 +65,7 @@ fn sample(page: usize, l: UiLang, t: Tier) -> PrefsApp {
             "▢",
             "dev-vm",
             l.tr("VM", "ВМ"),
-            l.tr("○ stopped", "○ остановлена"),
+            l.tr("○ stopped", "○ отключён"),
             "—",
             "/work/vibevm",
             "dev-vm",
@@ -75,7 +75,7 @@ fn sample(page: usize, l: UiLang, t: Tier) -> PrefsApp {
             "⇄",
             "gpu-box",
             "SSH",
-            l.tr("× offline 2 h", "× нет связи 2 ч"),
+            l.tr("× offline 2 h", "× отключён 2 ч"),
             "1*",
             "/data/vibevm",
             "ml@gpu-box.example.org:2222",
@@ -152,7 +152,7 @@ fn host_confirmation_is_docked() {
     assert!(!a.agent_captures());
     key(&mut a, K::Home);
     key(&mut a, K::Enter);
-    assert!(text(&mut a, 120, 36).contains("PowerShell"));
+    assert_eq!(text(&mut a, 120, 36).contains("PowerShell"), cfg!(windows));
 }
 #[test]
 fn export_extended_frames() {

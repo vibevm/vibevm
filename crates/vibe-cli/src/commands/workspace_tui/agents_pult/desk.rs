@@ -383,7 +383,7 @@ pub(super) fn chrome(s: &mut Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRe
         format!(
             "{} {}",
             p.glyph("||", "‖"),
-            l.tr("automation paused", "автоматика на паузе")
+            l.tr("automation paused", "автоматизации на паузе")
         )
     });
     if grid {

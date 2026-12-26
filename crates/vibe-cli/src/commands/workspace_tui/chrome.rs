@@ -87,10 +87,7 @@ impl WorkspaceApp {
                 (theme.glyphs().flag_off.to_string(), None, theme.dim())
             });
         }
-        if self.offline
-            && !compact_agents
-            && !(self.active == Screen::Agents && self.roster.pult.stage.paused.is_some())
-        {
+        if self.offline && !compact_agents {
             pills.push((l.tr("OFFLINE", "АВТОНОМНО").into(), None, theme.warning()));
         }
         let mut right = bar.right();
@@ -381,7 +378,7 @@ impl WorkspaceApp {
                 l.tr("Tasks", "Задачи"),
                 l.tr("Pocket", "Карман"),
                 l.tr("History", "История"),
-                l.tr("Automations", "Автоматика"),
+                l.tr("Automations", "Автоматизации"),
             ];
             if !compact_agents {
                 x = bar.x.saturating_add(2).min(bar.right());

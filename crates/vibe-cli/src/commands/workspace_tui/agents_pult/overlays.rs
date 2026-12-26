@@ -26,7 +26,9 @@ pub(super) fn draw_popups(s: &mut Pult, p: &mut Paint, r: Rect, all: Rect) {
                 Item::Pick(id) if s.sets.sets().iter().any(|set| set.members.contains(id)) => {
                     format!("★ {label}")
                 }
-                Item::Rename(_) => format!("{}▏", d.rename.as_deref().unwrap_or_default()),
+                Item::Rename(_) | Item::EditPreset(_) => {
+                    format!("{}▏", d.rename.as_deref().unwrap_or_default())
+                }
                 _ => label.clone(),
             })
             .collect();
@@ -87,14 +89,14 @@ pub(super) fn overlay(p: &mut Paint, r: Rect, title: &str, rows: Vec<String>, in
     } else {
         p.tr(
             if p.ascii {
-                " Up/Down Select   Enter Confirm   Esc Close"
+                " Up/Down Select   Enter Confirm   Esc — cancel"
             } else {
-                " ↑/↓ Select   Enter Confirm   Esc Close"
+                " ↑/↓ Select   Enter Confirm   Esc — cancel"
             },
             if p.ascii {
-                " Вверх/Вниз Выбор   Enter Подтвердить   Esc Закрыть"
+                " Вверх/Вниз Выбор   Enter Подтвердить   Esc — отмена"
             } else {
-                " ↑/↓ Выбор   Enter Подтвердить   Esc Закрыть"
+                " ↑/↓ Выбор   Enter Подтвердить   Esc — отмена"
             },
         )
     };
@@ -104,7 +106,7 @@ pub(super) fn overlay(p: &mut Paint, r: Rect, title: &str, rows: Vec<String>, in
         {
             let hint = super::super::agents_bridge::display_text(footer, p.ascii, p.lang);
             let hint = if hint.width() > r.width as usize {
-                p.tr(" Enter OK   Esc Close", " Enter Выбор   Esc Закрыть")
+                p.tr(" Enter OK   Esc — cancel", " Enter Выбор   Esc — отмена")
             } else {
                 &hint
             };
@@ -234,14 +236,15 @@ pub(super) fn show(
 fn normal(l: UiLang, title: &str, action: &str, yes: bool) -> DangerModal {
     let footer = if yes {
         format!(
-            "Enter — {} · Esc — {}",
+            "Enter — {} · {} · Esc — {}",
             action.to_lowercase(),
+            l.tr("Tab — switch", "Tab — к кнопке"),
             l.tr("cancel", "отмена")
         )
     } else {
         l.tr(
-            "Enter — cancel · Tab — switch · Esc",
-            "Enter — отмена · Tab — к кнопке · Esc",
+            "Enter — cancel · Tab — switch · Esc — cancel",
+            "Enter — отмена · Tab — к кнопке · Esc — отмена",
         )
         .into()
     };
@@ -271,19 +274,19 @@ pub(super) fn resume(
     let mut m = normal(
         l,
         l.tr("Resume automations?", "Возобновить автоматизации?"),
-        l.tr("Resume", "Возобновить"),
+        l.tr("Yes", "Да"),
         yes,
     )
     .with_max_width(72)
-    .with_highlighted_headline(prefix, reason, Role::Warning)
-    .with_subheadline(format!(
-        "{}: {n}",
-        l.tr(
-            "Runs skipped while paused will not start",
-            "Пропущенные на паузе запуски не выполнятся"
-        )
-    ));
+    .with_highlighted_headline(prefix, reason, Role::Warning);
     if n > 0 {
+        m = m.with_subheadline(format!(
+            "{}: {n}",
+            l.tr(
+                "Runs skipped while paused will not start",
+                "Пропущенные на паузе запуски не выполнятся"
+            )
+        ));
         // The daemon currently reports only an aggregate, never infer job identities.
         let rows = if rows.is_empty() {
             vec![DangerRow {
@@ -325,13 +328,18 @@ pub(super) fn stop(
         )
     };
     let footer = if yes {
-        format!("Enter — {} · Tab · Esc", action.to_lowercase())
-    } else if quit && l == UiLang::Ru {
-        "Enter — отмена · Tab — к кнопке · Alt+В — выйти и остановить · Esc".into()
+        format!(
+            "Enter — {} · {}",
+            action.to_lowercase(),
+            l.tr(
+                "Tab — switch · Esc — cancel",
+                "Tab — к кнопке · Esc — отмена"
+            )
+        )
     } else {
         l.tr(
-            "Enter — cancel · Tab — switch · Esc",
-            "Enter — отмена · Tab — к кнопке · Esc",
+            "Enter — cancel · Tab — switch · Esc — cancel",
+            "Enter — отмена · Tab — к кнопке · Esc — отмена",
         )
         .into()
     };
@@ -378,15 +386,49 @@ pub(crate) fn confirmations(
     records: &[AgentStatusRecord],
 ) {
     let st = &s.stage;
+    if st.pause_details {
+        let m = DangerModal::new(
+            st.pause_reason(),
+            vec![],
+            l.tr("Enter · Esc", "Enter · Esc"),
+            l,
+        )
+        .with_tone(ConfirmTone::Normal)
+        .with_title(l.tr("Automations paused", "Автоматизации на паузе"))
+        .with_subheadline(format!(
+            "{} {} · {}: {}",
+            l.tr("Since", "С"),
+            st.paused_since.as_deref().unwrap_or("—"),
+            l.tr("Skipped runs", "Пропущено запусков"),
+            st.paused_pending
+        ))
+        .with_buttons(l.tr("Close", "Закрыть"), "OK");
+        show(
+            a,
+            b,
+            t,
+            l,
+            m,
+            &DangerModalState::normal(),
+            ConfirmTone::Normal,
+        );
+        return;
+    }
     if st.confirm_resume || st.unc {
-        let state = st.normal_focus.unwrap_or_else(DangerModalState::normal);
+        let state = st.normal_focus.unwrap_or_else(|| {
+            if st.unc {
+                DangerModalState::new()
+            } else {
+                DangerModalState::normal()
+            }
+        });
         let m = if st.confirm_resume {
             resume(
                 l,
                 state.confirmed_selected,
                 st.pause_reason(),
                 st.paused_pending,
-                None,
+                st.paused_since.as_deref(),
                 vec![],
                 l.tr(
                     "Future runs follow the schedule.",
@@ -402,6 +444,7 @@ pub(crate) fn confirmations(
                 (h.x, h.y),
                 state.confirmed_selected,
             )
+            .with_alternate(l.tr("Always allow", "Разрешать всегда"), st.unc_choice == 2)
         } else {
             return;
         };

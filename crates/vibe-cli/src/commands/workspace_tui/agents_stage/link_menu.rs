@@ -17,7 +17,7 @@ const WEB_LABELS_EN: [&str; 5] = [
     "Enter Open in browser",
     "D Add to Pocket",
     "W Quote in Message",
-    "C Copy URL",
+    "C Copy address",
     "Tab next link · Esc",
 ];
 const FILE_LABELS_RU: [&str; 8] = [
@@ -114,12 +114,24 @@ impl Stage {
         if !self.valid(&hit.target) {
             return;
         }
-        if !confirmed && unc::host(&hit.raw).is_some() {
+        if !confirmed
+            && let Some(host) = unc::host(&hit.raw)
+            && !self
+                .unc_session
+                .iter()
+                .any(|v| v.eq_ignore_ascii_case(host))
+            && !self
+                .settings
+                .unc_hosts
+                .split([',', ' '])
+                .any(|v| v.eq_ignore_ascii_case(&host))
+        {
+            self.unc_choice = 0;
             self.preview = None;
             self.link = Some(hit);
             self.link_popup = true;
             self.unc = true;
-            self.normal_focus = Some(DangerModalState::normal());
+            self.normal_focus = Some(DangerModalState::new());
             return;
         }
         let s = &self.sessions[&hit.target.0];
@@ -200,29 +212,7 @@ impl Stage {
     }
     pub(super) fn link_key(&mut self, k: KeyEvent) -> bool {
         if self.unc {
-            if let K::Char(c) = k.code
-                && "сСкКcC".contains(c)
-                && let Some(h) = &self.link
-            {
-                self.copy_text(h.raw.clone());
-                return true;
-            }
-            match self
-                .normal_focus
-                .get_or_insert_with(DangerModalState::normal)
-                .handle_key(k)
-            {
-                DangerOutcome::Confirmed => {
-                    if let Some(h) = self.link.clone() {
-                        self.open_hit(h, true);
-                    }
-                }
-                DangerOutcome::Cancelled => {
-                    self.unc = false;
-                    self.link_popup = false;
-                }
-                DangerOutcome::Pending => (),
-            }
+            self.unc_key(k);
             return true;
         }
         if self.layout.rail {
@@ -269,7 +259,8 @@ impl Stage {
                 match c.to_lowercase().next().unwrap_or(c) {
                     'в' | 'd' => self.take_hit(h, false),
                     'ц' | 'w' => self.take_hit(h, true),
-                    'с' | 'c' => self.copy_text(h.raw),
+                    'с' if self.ru => self.copy_text(h.raw),
+                    'c' if !self.ru => self.copy_text(h.raw),
                     'ф' | 'a' | 'ж' | ';' => {
                         if unc::host(&h.raw).is_some() {
                             self.open_hit(h, false);
@@ -508,10 +499,14 @@ mod panel_tests {
         p.stage.open_hit(unc_hit, false);
         assert!(p.stage.unc && p.stage.link_popup);
         let link = p.stage.link.clone().unwrap();
+        p.stage.ru = true;
         for c in "КкСсCc".chars() {
             p.stage.clipboard = None;
             assert!(p.stage.link_key(KeyEvent::new(K::Char(c), M::NONE)));
-            assert_eq!(p.stage.clipboard.as_deref(), Some(link.raw.as_str()));
+            assert_eq!(
+                p.stage.clipboard.as_deref(),
+                "Сс".contains(c).then_some(link.raw.as_str())
+            );
         }
         assert!(p.stage.link_key(KeyEvent::new(K::Esc, M::NONE)));
         let after = p.stage.link.as_ref().unwrap();
@@ -561,7 +556,7 @@ mod panel_tests {
             .into_iter()
             .map(|(_, _, s)| s)
             .collect();
-        assert!(en_web_rows.contains(&"C Copy URL".to_string()));
+        assert!(en_web_rows.contains(&"C Copy address".to_string()));
     }
 
     #[test]
@@ -576,10 +571,13 @@ mod panel_tests {
             assert!(st.link_key(KeyEvent::new(K::Char(c), M::NONE)));
             assert_eq!(
                 st.clipboard.as_deref(),
-                "cCсС".contains(c).then_some(h.raw.as_str())
+                (if st.ru { "сС" } else { "cC" })
+                    .contains(c)
+                    .then_some(h.raw.as_str())
             );
         }
     }
+    mod network;
     #[test]
     fn fold21_frames() {
         super::super::vis1b_m4_m9_frames::fold21(fixture);

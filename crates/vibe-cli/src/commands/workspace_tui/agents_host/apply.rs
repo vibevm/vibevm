@@ -157,6 +157,16 @@ impl Host {
                 st.paused = None;
                 st.paused_pending = 0;
             }
+            Request::Pin(id, preset) => {
+                let i = st
+                    .pocket
+                    .entries()
+                    .iter()
+                    .position(|e| e.id == id)
+                    .ok_or_else(|| anyhow::anyhow!("Missing fragment"))?;
+                self.karman_pin(st, i, &preferences::to_wire_preset(&preset))?;
+                st.status = app.lang.tr("Pinned", "Закреплено").into();
+            }
             Request::SaveSettings => {
                 self.prefs.save(&st.settings)?;
                 self.sync_power(st);

@@ -106,6 +106,8 @@ fn fixture(l: UiLang) -> Stage {
                     agent_id: (!agent.is_empty()).then(|| agent.into()),
                     host: Some("local".into()),
                     turn_id: (i == 0).then(|| "14".into()),
+                    terminal_title: (i == 0)
+                        .then(|| l.tr("Retry strategy", "Стратегия повторов").into()),
                     path: path.map(Into::into),
                     line_range: lines,
                     captured_at_ms: time * 60_000,
@@ -115,7 +117,7 @@ fn fixture(l: UiLang) -> Stage {
             },
         });
     }
-    st.pocket = KarmanStore::projection(entries);
+
     for (i, (label, text, shell)) in [
         ("retry.rs:88–90", code, false),
         (
@@ -139,6 +141,20 @@ fn fixture(l: UiLang) -> Stage {
     .enumerate()
     {
         let slot = "абвгде".chars().nth(i).unwrap();
+        if i >= 3 {
+            entries.push(KarmanEntry {
+                id: format!("pin-{i}"),
+                fragment: Fragment {
+                    text: text.into(),
+                    provenance: Provenance {
+                        agent_id: Some(["auth-retry", "ui-polish", "bench-x"][i - 3].into()),
+                        source_kind: [SourceKind::Reply, SourceKind::Link, SourceKind::Code][i - 3],
+                        ..Default::default()
+                    },
+                    secret: false,
+                },
+            });
+        }
         st.slots.insert(
             slot,
             Preset {
@@ -157,6 +173,7 @@ fn fixture(l: UiLang) -> Stage {
             },
         );
     }
+    st.pocket = KarmanStore::projection(entries);
     st
 }
 fn key(v: &mut PocketView, st: &mut Stage, code: K) -> Action {
@@ -181,7 +198,7 @@ fn navigation_and_filter_chips() {
             .iter()
             .all(|e| e.fragment.provenance.source_kind == SourceKind::Code)
     );
-    for _ in 0..5 {
+    for _ in 0..6 {
         key(&mut v, &mut st, K::Tab);
     }
     assert_eq!(v.kind(), None);
@@ -202,7 +219,7 @@ fn search_filters_without_triggering_actions() {
     assert!(!v.searching);
     assert_eq!(v.entries(&st).len(), 2);
     key(&mut v, &mut st, K::Esc);
-    assert_eq!(v.entries(&st).len(), 13);
+    assert_eq!(v.entries(&st).len(), 16);
 }
 #[test]
 fn filtered_delete_removes_exact_ring_entry() {
@@ -213,11 +230,12 @@ fn filtered_delete_removes_exact_ring_entry() {
         ..Default::default()
     };
     key(&mut v, &mut st, K::Delete);
-    assert_eq!(st.pocket.entries().len(), 6);
+    assert_eq!(st.pocket.entries().len(), 9);
     assert!(st.pocket.entries().iter().all(|e| e.id != "fragment-1"));
     assert_eq!(st.slots.len(), 6);
     key(&mut v, &mut st, K::Delete);
-    assert_eq!(st.pocket.entries().len(), 6);
+    assert_eq!(st.pocket.entries().len(), 9);
+    assert_eq!(st.slots.len(), 5);
 }
 #[test]
 fn quote_copy_send_pin_and_source_use_existing_stage_operations() {
@@ -227,9 +245,10 @@ fn quote_copy_send_pin_and_source_use_existing_stage_operations() {
     let m = st.message.take().unwrap();
     assert!(m.quote.unwrap().1.contains("pub fn"));
     assert!(m.recipient.is_some());
-    key(&mut v, &mut st, K::Char('C'));
+    key(&mut v, &mut st, K::Char('С'));
     assert!(st.clipboard.take().unwrap().contains("backoff"));
     assert!(v.key(KeyEvent::new(K::Enter, M::CONTROL), &mut st, UiLang::Ru) == Action::Desk);
+    st.modal(KeyEvent::new(K::Enter, M::NONE), false);
     assert_eq!(st.message.take().unwrap().mode, 1);
     assert!(key(&mut v, &mut st, K::Char('О')) == Action::Desk);
     assert!(matches!(
@@ -239,8 +258,11 @@ fn quote_copy_send_pin_and_source_use_existing_stage_operations() {
     v.cursor = 6;
     key(&mut v, &mut st, K::Char('П'));
     key(&mut v, &mut st, K::Char('ж'));
-    assert!(st.slots.contains_key(&'ж'));
-    assert!(v.key(KeyEvent::new(K::Char('a'), M::ALT), &mut st, UiLang::En) == Action::Desk);
+    assert!(
+        matches!(st.requests.pop_back(),Some(super::super::agents_stage::Request::Pin(id,p)) if id=="fragment-0" && p.slot=='ж')
+    );
+    key(&mut v, &mut st, K::Char('\"'));
+    assert!(v.key(KeyEvent::new(K::Char('a'), M::NONE), &mut st, UiLang::En) == Action::Desk);
     assert!(matches!(
         st.requests.pop_back(),
         Some(super::super::agents_stage::Request::Delivery(
@@ -262,7 +284,7 @@ fn release_events_do_not_delete_or_quote() {
         &mut st,
         UiLang::Ru,
     );
-    assert_eq!(st.pocket.entries().len(), 7);
+    assert_eq!(st.pocket.entries().len(), 10);
 }
 #[test]
 fn occupied_pin_is_preserved_and_empty_search_is_safe() {
@@ -280,7 +302,7 @@ fn occupied_pin_is_preserved_and_empty_search_is_safe() {
     for code in [K::Down, K::Up, K::Delete, K::Char('Ц')] {
         key(&mut v, &mut st, code);
     }
-    assert_eq!(st.pocket.entries().len(), 7);
+    assert_eq!(st.pocket.entries().len(), 10);
     assert!(st.message.is_none());
 }
 #[test]

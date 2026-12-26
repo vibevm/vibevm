@@ -18,6 +18,8 @@ pub(super) struct PocketView {
     searching: bool,
     preview: bool,
     pinning: bool,
+    prefix: bool,
+    agent: Option<String>,
     expanded: bool,
 }
 #[derive(PartialEq, Eq)]
@@ -35,7 +37,7 @@ struct Entry {
 }
 impl PocketView {
     pub fn editing(&self) -> bool {
-        self.searching || self.pinning
+        self.searching || self.pinning || self.prefix
     }
     fn kind(&self) -> Option<SourceKind> {
         [
@@ -45,6 +47,7 @@ impl PocketView {
             Some(SourceKind::Reply),
             Some(SourceKind::Path),
             Some(SourceKind::Link),
+            Some(SourceKind::Commit),
         ][self.chip]
     }
     fn entries(&self, st: &Stage) -> Vec<Entry> {
@@ -76,7 +79,11 @@ impl PocketView {
                     },
                     ..Default::default()
                 });
-            if self.kind().is_some_and(|k| k != f.provenance.source_kind)
+            if self
+                .agent
+                .as_ref()
+                .is_some_and(|id| Some(id) != f.provenance.agent_id.as_ref())
+                || self.kind().is_some_and(|k| k != f.provenance.source_kind)
                 || !format!("{} {}", p.label, p.text)
                     .to_lowercase()
                     .contains(&self.query.to_lowercase())
@@ -91,7 +98,11 @@ impl PocketView {
                 shell: p.kind == Kind::ShellCommand,
             });
         }
-        for f in st.pocket.search(self.kind(), None, &self.query) {
+        for f in st
+            .pocket
+            .search(self.kind(), self.agent.as_deref(), &self.query)
+            .take(st.settings.ring)
+        {
             let id = st
                 .pocket
                 .entries()
@@ -151,27 +162,28 @@ impl PocketView {
                         )
                         .into();
                 } else {
-                    st.slots.insert(
+                    let preset = Preset {
                         slot,
-                        Preset {
-                            slot,
-                            id: format!("pocket-{slot}"),
-                            label: e.title.chars().take(80).collect(),
-                            text: e.fragment.text.clone(),
-                            kind: Kind::AgentPrompt,
-                            scope: PresetScope::Global,
-                            enter: Some(false),
-                            origin: Origin::User,
-                        },
-                    );
-                    st.status = l.tr("Pinned", "Закреплено").into();
+                        id: format!("pocket-{slot}"),
+                        label: e.title.chars().take(80).collect(),
+                        text: e.fragment.text.clone(),
+                        kind: Kind::AgentPrompt,
+                        scope: PresetScope::Global,
+                        enter: Some(false),
+                        origin: Origin::User,
+                    };
+                    if let Some(id) = &e.id {
+                        st.requests
+                            .push_back(super::agents_stage::Request::Pin(id.clone(), preset));
+                    }
                 }
             }
             return Action::Changed;
         }
-        if k.modifiers == M::ALT
-            && let K::Char(c) = k.code
-        {
+        if std::mem::take(&mut self.prefix) {
+            let K::Char(c) = k.code else {
+                return Action::Changed;
+            };
             if let Some(slot) = slot_key(c, st, l).filter(|c| st.slots.contains_key(c)) {
                 st.perform(super::agents_stage::menu::Item::Slot(slot));
                 return Action::Desk;
@@ -182,8 +194,26 @@ impl PocketView {
             || k.modifiers.is_empty() && k.code == K::F(5)
         {
             if let Some(e) = selected {
-                quote(st, e);
-                st.message.as_mut().unwrap().mode = 1;
+                let mut d = super::agents_stage::menu::Dialog::new(
+                    l.tr("Send to agent…", "Отправить агенту…"),
+                );
+                for id in &st.order {
+                    if st.live(id) && !st.sessions[id].shell {
+                        d.add(
+                            st.title(id),
+                            super::agents_stage::menu::Item::Recipient(
+                                st.target(id),
+                                e.title.clone(),
+                                e.fragment.text.clone(),
+                            ),
+                        );
+                    }
+                }
+                if d.rows.is_empty() {
+                    st.status = l.tr("No available agents", "Нет доступных агентов").into();
+                    return Action::Changed;
+                }
+                st.dialog = Some(d);
                 return Action::Desk;
             }
             return Action::Changed;
@@ -211,7 +241,7 @@ impl PocketView {
                 .min(entries.len().saturating_sub(1))
             }
             K::Tab => {
-                self.chip = (self.chip + 1) % 6;
+                self.chip = (self.chip + 1) % 7;
                 self.cursor = 0;
             }
             K::Char('/') | K::F(7) => self.searching = true,
@@ -228,13 +258,36 @@ impl PocketView {
                     return Action::Desk;
                 }
             }
-            K::Char('c') if l == UiLang::Ru => {
+            K::Char('\"') => {
+                self.prefix = true;
+                st.status = l.tr("Slot letter", "Буква ячейки").into();
+            }
+            K::Char('@') => {
+                let agents = st
+                    .pocket
+                    .entries()
+                    .iter()
+                    .filter_map(|e| e.fragment.provenance.agent_id.clone())
+                    .collect::<std::collections::BTreeSet<_>>();
+                self.agent = agents
+                    .into_iter()
+                    .find(|id| self.agent.as_ref().is_none_or(|a| id > a));
+                self.cursor = 0;
+            }
+            K::F(4) => {
                 if let Some(e) = selected {
-                    quote(st, e);
+                    if let Some(slot) = e.slot {
+                        st.edit_preset(Some(slot));
+                    } else {
+                        st.compose(None);
+                        if let Some(m) = &mut st.message {
+                            m.draft = e.fragment.text.clone();
+                        }
+                    }
                     return Action::Desk;
                 }
             }
-            K::Char('C' | 'c') => {
+            K::Char('C' | 'c' | 'С' | 'с') => {
                 if let Some(e) = selected {
                     st.copy_text(e.fragment.text.clone());
                     #[cfg(not(test))]
@@ -249,7 +302,12 @@ impl PocketView {
                 }
             }
             K::Delete | K::Backspace => {
-                if let Some(id) = selected.and_then(|e| e.id.as_deref()) {
+                if let Some(slot) = selected.and_then(|e| e.slot) {
+                    st.slots.remove(&slot);
+                    st.requests
+                        .push_back(super::agents_stage::Request::SaveSettings);
+                    self.cursor = self.cursor.min(entries.len().saturating_sub(2));
+                } else if let Some(id) = selected.and_then(|e| e.id.as_deref()) {
                     #[cfg(test)]
                     let removed = true;
                     #[cfg(not(test))]

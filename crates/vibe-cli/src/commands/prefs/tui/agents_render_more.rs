@@ -125,7 +125,7 @@ impl Page<'_> {
                     "{} {agents} · {} {terms} · {} {auto}",
                     l.tr("agents", "агенты"),
                     l.tr("terminals", "терминалы"),
-                    l.tr("automation", "автоматика")
+                    l.tr("automation", "автоматизации")
                 ),
                 t.dim(),
             );
@@ -165,12 +165,12 @@ impl Page<'_> {
             if self.small {
                 l.tr(
                     "Automation waits in the queue.",
-                    "Автоматика ждёт: «в очереди · предел автоматики».",
+                    "Автоматизации ждут: «в очереди · предел автоматизаций».",
                 )
             } else {
                 l.tr(
                     "Automation waits on its card: “queued · automation limit”.",
-                    "Запуск автоматики ждёт на карточке: «в очереди · предел автоматики».",
+                    "Запуск автоматизаций ждёт на карточке: «в очереди · предел автоматизаций».",
                 )
             },
             sub,
@@ -221,12 +221,7 @@ impl Page<'_> {
         let top = if self.small { 0 } else { 3 };
         let screen = a.agents.selected[6] == 1;
         self.section(top, l.tr("SLEEP", "СОН"));
-        self.at(
-            0,
-            top + 1,
-            l.tr("Prevent computer sleep", "Не давать компьютеру уснуть"),
-            bold,
-        );
+        self.at(0, top + 1, l.tr("Prevent sleep", "Не давать уснуть"), bold);
         let opts = [
             (
                 l.tr("no", "нет"),
@@ -358,150 +353,8 @@ impl Page<'_> {
             );
         }
     }
-    fn hosts(&mut self, a: &PrefsApp) {
-        let (t, l, h) = (self.t, a.lang, &a.agents);
-        let sub = t.role_fg(Role::Subtext);
-        let bold = t.role_fg_bold(Role::Text);
-        let y = if self.small { 0 } else { 3 };
-        let (kind, status, count) = if self.small {
-            (18, 26, 47)
-        } else {
-            (20, 31, 52)
-        };
-        self.b.set_style(
-            Rect::new(
-                self.r.x + 2,
-                self.r.y + y,
-                self.r.width.saturating_sub(4),
-                1,
-            ),
-            t.surface_band(),
-        );
-        for (x, label) in [
-            (1, l.tr("Host", "Хост")),
-            (kind, l.tr("Kind", "Вид")),
-            (status, l.tr("Status", "Состояние")),
-            (count, l.tr("Agents", "Агентов")),
-            (62, l.tr("Project", "Проект")),
-        ] {
-            self.at(x, y, label, t.dim());
-        }
-        if h.hosts.is_empty() {
-            self.raise(y + 1, true);
-            self.at(1, y + 1, l.tr("◉ here", "◉ здесь"), bold);
-            self.at(kind, y + 1, l.tr("this PC", "этот ПК"), sub);
-            self.at(
-                status,
-                y + 1,
-                l.tr("● online", "● на связи"),
-                t.role_fg(Role::Success),
-            );
-            self.at(
-                0,
-                y + 3,
-                l.tr("Enter — local shells", "Enter — локальные оболочки"),
-                sub,
-            );
-            return;
-        }
-        for (i, host) in h.hosts.iter().enumerate() {
-            let y = y + 1 + i as u16;
-            if h.host_index == i {
-                self.raise(y, true)
-            }
-            self.at(1, y, host.icon, t.role_fg(Role::Iris));
-            self.at(3, y, host.name, bold);
-            self.at(kind, y, host.kind, sub);
-            self.at(
-                status,
-                y,
-                host.status,
-                t.role_fg(match host.status.chars().next() {
-                    Some('●') => Role::Success,
-                    Some('○') => Role::Muted,
-                    _ => Role::Love,
-                }),
-            );
-            self.at(count, y, host.count, t.text());
-            self.at(62, y, host.path, sub);
-        }
-        if !self.small {
-            self.at(
-                1,
-                y + 6,
-                l.tr(
-                    "* last known: the agent on gpu-box may have kept working offline",
-                    "* последнее известное: агент на gpu-box мог продолжить работу без связи",
-                ),
-                t.dim(),
-            );
-        }
-        let host = &h.hosts[h.host_index];
-        let y = y + if self.small { 6 } else { 8 };
-        self.section(y, &host.name.to_uppercase());
-        let project = format!(
-            "{} · {}",
-            host.path,
-            l.tr("same branches as here", "ветки как здесь")
-        );
-        let key = if host.trusted && host.public_key.is_some() {
-            l.tr("trusted", "доверен")
-        } else {
-            host.key
-        };
-        for (i, (label, value)) in [
-            (l.tr("Address", "Адрес"), host.address),
-            (l.tr("Host key", "Ключ хоста"), key),
-            (l.tr("Project", "Проект"), &project),
-            (
-                l.tr("Agents", "Агенты"),
-                l.tr(
-                    "claude, codex · vibe installs on first start",
-                    "claude, codex · ставит vibe при первом запуске",
-                ),
-            ),
-            (
-                l.tr("Disconnect", "Обрыв связи"),
-                l.tr(
-                    "agents continue; Console shows last known state",
-                    "агенты продолжают; Пульт покажет «последнее известное»",
-                ),
-            ),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            self.at(0, y + 1 + i as u16, label, sub);
-            self.at_words(16, y + 1 + i as u16, value, t.text());
-        }
-        let y = y + if self.small { 6 } else { 7 };
-        let band = t.surface_band();
-        self.at(
-            0,
-            y,
-            l.tr("Launch new agents on", "Запускать новых агентов"),
-            sub,
-        );
-        self.at(26, y, l.tr(" here ▾ ", " здесь ▾ "), band);
-        let y = y + if self.small { 1 } else { 2 };
-        self.at(
-            0,
-            y,
-            l.tr(" + Add host… ", " + Добавить хост… "),
-            band.patch(bold),
-        );
-        self.at(
-            21,
-            y,
-            l.tr(" P Test connection ", " П Проверить связь "),
-            band,
-        );
-        self.at(43, y, l.tr("SSH · WSL · VM", "SSH · WSL · ВМ"), t.dim());
-        if !self.small {
-            self.at(0,y+2,l.tr("VM and WSL hosts start on demand; agents need only a terminal and git.","Хост ВМ или WSL запускается по требованию; агентам нужен только терминал и git."),t.dim());
-        }
-    }
 }
+mod hosts;
 
 pub(super) fn draw(a: &PrefsApp, page: usize, b: &mut Buffer, r: Rect) -> bool {
     let l = a.lang;
@@ -509,7 +362,7 @@ pub(super) fn draw(a: &PrefsApp, page: usize, b: &mut Buffer, r: Rect) -> bool {
     let desc = match page {
         5 => l.tr(
             "Protect your computer when agents or automation start many processes.",
-            "Защита компьютера, когда агенты или автоматика запускают много процессов.",
+            "Защита компьютера, когда агенты или автоматизации запускают много процессов.",
         ),
         6 => l.tr(
             "Let the computer sleep while agents work? By default the system decides.",

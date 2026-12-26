@@ -100,6 +100,7 @@ impl DangerModalState {
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct Rich {
+    pub(super) alternate: Option<(String, bool)>,
     pub(super) tone: ConfirmTone,
     icon: Option<String>,
     pub(super) highlight: Option<(String, Role)>,

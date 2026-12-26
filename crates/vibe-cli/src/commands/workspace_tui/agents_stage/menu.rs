@@ -21,8 +21,8 @@ impl Quick {
         let mut s = self
             .text
             .trim_end()
-            .replace("\r\n", " ")
-            .replace(['\r', '\n'], " ");
+            .replace("\r\n", "\n")
+            .replace(['\r', '\n'], "; ");
         if self.enter {
             s.push('\r')
         }
@@ -36,6 +36,8 @@ pub enum Item {
     Quit(Vec<Target>),
     Consent(Target, u64, &'static str),
     Slot(char),
+    Recipient(Target, String, String),
+    EditPreset(char),
     Pocket(usize),
     Pick(Id),
     Rail(&'static str, Target),
@@ -342,6 +344,13 @@ impl Stage {
     pub fn perform(&mut self, item: Item) {
         match item {
             Item::Cancel => (),
+            Item::Recipient(target, title, text) if self.valid(&target) => {
+                self.compose(Some((title, text)));
+                if let Some(m) = &mut self.message {
+                    m.recipient = Some(target);
+                    m.mode = 1;
+                }
+            }
             Item::Consent(t, n, key) => self.consent_choice = Some((t, n, key)),
             Item::Slot(slot) => self.run_slot(slot),
             Item::Pocket(index) => {
@@ -473,6 +482,9 @@ impl Stage {
                     self.dialog = Some(d)
                 }
             }
+            return;
+        }
+        if self.preset_key(&mut d, k) {
             return;
         }
         if let Some(text) = &mut d.rename {

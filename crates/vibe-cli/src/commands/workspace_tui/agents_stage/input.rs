@@ -385,11 +385,7 @@ impl Stage {
                     label: String::new(),
                     picked: false,
                 };
-                if ctrl
-                    || m.kind == Mouse::Down(B::Middle)
-                    || self.settings.plain_links
-                    || self.settings.click == 1
-                {
+                if ctrl || m.kind == Mouse::Down(B::Middle) || self.settings.click == 1 {
                     self.adjacent = None;
                     self.open_hit(hit, false);
                 } else {
@@ -443,6 +439,7 @@ impl Stage {
                 self.layout.focus(slot);
                 self.action("pane.menu", None)
             }
+            Mouse::Down(B::Middle) if !self.settings.middle => return false,
             Mouse::Down(B::Middle | B::Right) => {
                 if !self.agent || self.layout.current() != Some(&id) {
                     self.paste_hint()

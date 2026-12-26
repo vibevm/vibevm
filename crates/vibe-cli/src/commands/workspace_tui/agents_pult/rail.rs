@@ -209,7 +209,7 @@ pub(super) fn draw(
                 if session.sleeping {
                     text.push_str(p.tr(" · sleeping", " · спит"))
                 } else if session.queued {
-                    text.push_str(p.tr(" · queued", " · в очереди · предел автоматики"))
+                    text.push_str(p.tr(" · queued", " · в очереди · предел автоматизаций"))
                 }
             }
             let mut role = Role::Iris;

@@ -29,7 +29,9 @@ pub struct Settings {
     pub middle: bool,
     pub follow: bool,
     pub separators: String,
-    pub plain_links: bool,
+    pub unc_hosts: String,
+    pub ssh_hosts: Vec<String>,
+    pub launch_host: String,
     pub guard: bool,
     pub sleep: usize,
     pub awake: usize,
@@ -54,7 +56,7 @@ impl Default for Settings {
             windows: String::new(),
             powershell: String::new(),
             history: true,
-            bell: true,
+            bell: false,
             wrap: true,
             scrollback: 10000,
             speed: 3,
@@ -62,10 +64,12 @@ impl Default for Settings {
             copy_on_select: false,
             trim: true,
             right: cfg!(windows),
-            middle: true,
+            middle: cfg!(target_os = "linux"),
             follow: false,
-            separators: " /\\()[]{}<>\"'".into(),
-            plain_links: false,
+            separators: " ()[]{}',\"`".into(),
+            unc_hosts: String::new(),
+            ssh_hosts: vec![],
+            launch_host: String::new(),
             guard: true,
             sleep: 0,
             awake: 0,
@@ -185,7 +189,7 @@ impl Page {
                 format!("Фокус за мышью: {}", on(s.follow)),
                 format!(
                     "Открывать ссылки: {}",
-                    if s.plain_links {
+                    if s.click == 1 {
                         "щелчок"
                     } else {
                         "Ctrl+щелчок"
@@ -464,7 +468,7 @@ impl Page {
                 (0, 10) if cfg!(target_os = "linux") => s.middle = !s.middle,
                 (0, i) if i == 10 + usize::from(cfg!(target_os = "linux")) => s.follow = !s.follow,
                 (0, i) if i == 11 + usize::from(cfg!(target_os = "linux")) => {
-                    s.plain_links = !s.plain_links
+                    s.click = usize::from(s.click != 1)
                 }
                 (0, i) if i == 12 + usize::from(cfg!(target_os = "linux")) => s.guard = !s.guard,
                 (0, 13) => self.edit = Some(s.windows.clone()),

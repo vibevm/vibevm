@@ -25,7 +25,7 @@ impl Default for Appearance {
             inactive_dim: true,
             cursor: 2,
             blink: true,
-            bright: None,
+            bright: Some(true),
         }
     }
 }

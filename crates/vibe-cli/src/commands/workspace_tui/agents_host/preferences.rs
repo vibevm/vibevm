@@ -13,15 +13,12 @@ pub(super) struct Preferences {
 // Native-only controls are user preferences, not portable repository overrides.
 fn native(s: &Settings) -> Table {
     let mut t = Table::new();
-    for (k, v) in [
-        ("bell", s.bell),
-        ("wrap", s.wrap),
-        ("history", s.history),
-        ("plain_links", s.plain_links),
-    ] {
+    for (k, v) in [("bell", s.bell), ("wrap", s.wrap), ("history", s.history)] {
         t.insert(k.into(), V::Boolean(v));
     }
     for (k, v) in [
+        ("launch_host", &s.launch_host),
+        ("unc_hosts", &s.unc_hosts),
         ("args", &s.args),
         ("windows", &s.windows),
         ("powershell", &s.powershell),
@@ -29,6 +26,10 @@ fn native(s: &Settings) -> Table {
     ] {
         t.insert(k.into(), V::String(v.clone()));
     }
+    t.insert(
+        "ssh_hosts".into(),
+        V::try_from(&s.ssh_hosts).expect("host list"),
+    );
     t.insert(
         "launch".into(),
         V::try_from(&s.launch).expect("launch pairs"),
@@ -57,6 +58,7 @@ fn values(s: &Settings) -> Table {
         ("middleClickPaste", s.middle),
         ("focusFollowsMouse", s.follow),
         ("cursorBlink", s.appearance.blink),
+        ("boldBright", s.appearance.bright.unwrap_or(true)),
     ] {
         t.insert(k.into(), V::Boolean(v));
     }
@@ -140,19 +142,26 @@ impl Preferences {
                 &layers[1].status().path,
                 &layers[2].status().path,
             )?;
+            if let Some(value) = [&raw.l3, &raw.l2, &raw.l1]
+                .into_iter()
+                .find_map(|layer| layer.get("agents")?.get("middleClickPaste")?.as_bool())
+            {
+                stage.settings.middle = value;
+            }
             if let Some(native) = raw.l1.get("agents_native").and_then(V::as_table) {
                 let s = &mut stage.settings;
                 for (k, v) in [
                     ("bell", &mut s.bell),
                     ("wrap", &mut s.wrap),
                     ("history", &mut s.history),
-                    ("plain_links", &mut s.plain_links),
                 ] {
                     if let Some(b) = native.get(k).and_then(V::as_bool) {
                         *v = b;
                     }
                 }
                 for (k, v) in [
+                    ("launch_host", &mut s.launch_host),
+                    ("unc_hosts", &mut s.unc_hosts),
                     ("args", &mut s.args),
                     ("windows", &mut s.windows),
                     ("powershell", &mut s.powershell),
@@ -161,6 +170,9 @@ impl Preferences {
                     if let Some(text) = native.get(k).and_then(V::as_str) {
                         *v = text.into();
                     }
+                }
+                if let Some(hosts) = native.get("ssh_hosts") {
+                    s.ssh_hosts = hosts.clone().try_into()?;
                 }
                 if let Some(launch) = native.get("launch") {
                     s.launch = launch.clone().try_into()?;
@@ -185,7 +197,6 @@ impl Preferences {
             ("copyOnSelect", &mut s.copy_on_select),
             ("trimGutter", &mut s.trim),
             ("rightClickPaste", &mut s.right),
-            ("middleClickPaste", &mut s.middle),
             ("focusFollowsMouse", &mut s.follow),
             ("cursorBlink", &mut s.appearance.blink),
         ] {
@@ -206,6 +217,7 @@ impl Preferences {
         s.shell = t["shell"].as_str().unwrap_or_default().into();
         s.awake = awake(t.get("keepAwake"));
         s.screen = t.get("keepDisplayOn").and_then(V::as_bool).unwrap_or(false);
+        s.appearance.bright = t["boldBright"].as_bool();
         s.appearance.inactive_dim = t["inactiveDim"].as_integer() != Some(0);
         s.appearance.cursor = match t["cursorStyle"].as_str() {
             Some("bar") => 6,
@@ -517,7 +529,8 @@ fn native_settings_screen_restart() -> Result<()> {
         s.bell = false;
         s.wrap = false;
         s.history = false;
-        s.plain_links = true;
+        s.appearance.bright = Some(false);
+        s.unc_hosts = "files".into();
         s.launch[0].1 = false;
         s.args = "-l".into();
         s.separators = ";".into();
@@ -540,8 +553,9 @@ fn native_settings_screen_restart() -> Result<()> {
         drop((host, app));
         let (mut app, mut host) = open()?;
         let s = &app.roster.pult.stage.settings;
-        assert_eq!((s.awake, s.threshold), (2, 65536));
+        assert_eq!((s.awake, s.threshold), (1, 65536));
         assert_eq!(native(s), expected);
+        assert_eq!(s.appearance.bright, Some(false));
         assert!(s.grants.contains("claude"));
         assert!(
             app.settings

@@ -1,4 +1,5 @@
 #![deny(unsafe_code)]
+mod hosts;
 use super::{
     settings_agents_pages::{
         self as pages,
@@ -33,11 +34,13 @@ pub(crate) struct AgentsPagesState {
     pub(super) draft: Settings,
     pub(super) default_shell: String,
     saved: Settings,
-    pub(super) selected: [usize; 11],
-    pub(super) offset: [usize; 11],
+    pub(super) selected: [usize; 12],
+    pub(super) offset: [usize; 12],
     pub(super) edit: Option<String>,
     pub(super) hosts: Vec<Host>,
     pub(super) host_index: usize,
+    pub(super) adding_host: Option<String>,
+    pub(super) probes: BTreeMap<String, std::sync::Arc<std::sync::OnceLock<bool>>>,
     pub(super) local_shells: bool,
     pub(super) host_confirm: Option<super::agents_host_key::Contact>,
     #[cfg(test)]
@@ -127,16 +130,18 @@ impl Field {
             Middle => Toggle(s.middle),
             Limit => Text(s.limit().count.to_string()),
             Awake => Radio(
-                2 - s.awake.min(2),
+                s.awake.min(2),
                 vec![
-                    l.tr("prevent sleep", "не давать уснуть"),
-                    l.tr("only while agents work", "только пока работают агенты"),
-                    l.tr("allow sleep", "не мешать"),
+                    l.tr("no", "нет"),
+                    l.tr("while agents work", "пока агенты работают"),
+                    l.tr("always", "всегда"),
                 ],
             ),
             Screen => Toggle(s.screen),
             Follow => Toggle(s.follow),
-            Plain => Toggle(s.plain_links),
+            Bright => Toggle(s.appearance.bright.unwrap_or(true)),
+            Dim => Toggle(s.appearance.inactive_dim),
+            Unc => Text(s.unc_hosts.clone()),
             Windows => Text(s.windows.clone()),
             Powershell => Text(s.powershell.clone()),
         }
@@ -163,10 +168,11 @@ impl Field {
             Trim => s.trim ^= true,
             Right => s.right ^= true,
             Middle => s.middle ^= true,
-            Awake => s.awake = step(s.awake, &[2, 1, 0], back),
+            Awake => s.awake = step(s.awake, &[0, 1, 2], back),
             Screen => s.screen ^= true,
             Follow => s.follow ^= true,
-            Plain => s.plain_links ^= true,
+            Bright => s.appearance.bright = Some(!s.appearance.bright.unwrap_or(true)),
+            Dim => s.appearance.inactive_dim ^= true,
             Limit if s.limit().editable => {
                 s.limit = if back {
                     s.limit.saturating_sub(1)
@@ -182,7 +188,14 @@ impl Field {
         match self {
             Shell => s.shell = text,
             Args => s.args = text,
-            Separators => s.separators = text,
+            Separators => {
+                s.separators = if text.is_empty() {
+                    Settings::default().separators
+                } else {
+                    text
+                }
+            }
+            Unc => s.unc_hosts = text,
             Windows => s.windows = text,
             Powershell => s.powershell = text,
             Scroll | Limit => {
@@ -205,7 +218,11 @@ impl Field {
 impl AgentsPagesState {
     pub(crate) fn sync(&mut self, live: &Settings) {
         self.default_shell = std::env::var("SHELL").unwrap_or_default();
-        if self.dirty == 0 && self.reset_confirm.is_none() && self.edit.is_none() {
+        if self.dirty == 0
+            && self.reset_confirm.is_none()
+            && self.edit.is_none()
+            && self.adding_host.is_none()
+        {
             self.saved = live.clone();
             self.discard();
         }
@@ -214,6 +231,13 @@ impl AgentsPagesState {
         self.draft = self.saved.clone();
         self.dirty = 0;
         self.edit = None;
+        self.adding_host = None;
+        self.host_index = self.host_index.min(
+            self.draft
+                .ssh_hosts
+                .len()
+                .max(self.hosts.len().saturating_sub(1)),
+        );
     }
     pub(super) fn save(&mut self) {
         if self.dirty > 0 {
@@ -240,7 +264,7 @@ impl AgentsPagesState {
     }
     fn recount(&mut self) {
         let mut seen = Vec::new();
-        for i in 0..9 {
+        for i in (0..9).chain([11]) {
             for row in pages::rows(i, UiLang::En, &self.draft) {
                 let f = row.field;
                 if !seen.contains(&f)
@@ -250,7 +274,16 @@ impl AgentsPagesState {
                 }
             }
         }
-        self.dirty = seen.len() + usize::from(self.draft.grants != self.saved.grants);
+        self.dirty = usize::from(
+            self.draft
+                .launch
+                .iter()
+                .map(|x| &x.0)
+                .ne(self.saved.launch.iter().map(|x| &x.0)),
+        ) + seen.len()
+            + usize::from(self.draft.grants != self.saved.grants)
+            + usize::from(self.draft.ssh_hosts != self.saved.ssh_hosts)
+            + usize::from(self.draft.launch_host != self.saved.launch_host);
     }
 }
 impl PrefsApp {
@@ -259,6 +292,7 @@ impl PrefsApp {
     }
     pub(super) fn agent_captures(&self) -> bool {
         self.agents.edit.is_some()
+            || self.agents.adding_host.is_some()
             || self.agents.reset_confirm.is_some()
             || self.agents.host_confirm.is_some()
     }
@@ -269,6 +303,10 @@ impl PrefsApp {
             return Some(Control::Unchanged);
         }
         let a = &mut self.agents;
+        if a.adding_host.is_some() {
+            a.host_input(k.code, self.lang);
+            return Some(Control::Changed);
+        }
         if a.host_confirm.is_some() {
             super::agents_host_key::handle(self, k.code, |s| {
                 crate::commands::workspace_tui::clipboard::write(s).is_ok()
@@ -292,7 +330,7 @@ impl PrefsApp {
         let rows = pages::rows(page, self.lang, &a.draft);
         let last = rows.len().saturating_sub(1);
         let i = a.selected[page].min(last);
-        let f = rows.get(i)?.field;
+        let f = rows.get(i).map_or(Reset, |r| r.field);
         if let Some(text) = &mut a.edit {
             match k.code {
                 K::Esc => a.edit = None,
@@ -329,7 +367,7 @@ impl PrefsApp {
                 return Some(self.request_leave(false));
             }
             _ if !self.form_focused => return None,
-            code if page >= 9 && code != K::Esc => {
+            code if matches!(page, 9 | 10) && code != K::Esc => {
                 let offset = &mut a.offset[page];
                 match code {
                     K::Up => *offset = offset.saturating_sub(1),
@@ -343,6 +381,10 @@ impl PrefsApp {
             K::Esc if page == 8 && a.local_shells => a.local_shells = false,
             K::Esc => return Some(self.request_leave(false)),
             code if page == 8 && !a.local_shells => {
+                if a.hosts.is_empty() {
+                    a.host_input(code, self.lang);
+                    return Some(Control::Changed);
+                }
                 let last = a.hosts.len().saturating_sub(1);
                 match code {
                     K::Down => a.host_index = (a.host_index + 1).min(last),
@@ -356,17 +398,25 @@ impl PrefsApp {
                             .get(a.host_index)
                             .and_then(super::agents_host_key::Contact::new);
                     }
-                    K::Char('n' | 'N') | K::Delete => {
-                        self.flash = Some(
-                            self.lang
-                                .tr(
-                                    "Host management unavailable",
-                                    "Управление хостами недоступно",
-                                )
-                                .into(),
-                        )
+                    K::Char('n' | 'N' | '+') | K::Delete | K::Left | K::Right => {
+                        a.host_input(code, self.lang)
                     }
                     _ => return None,
+                }
+            }
+            K::Left | K::Right | K::Up | K::Down
+                if page == 0
+                    && (matches!(k.code, K::Left | K::Right) || !k.modifiers.is_empty()) =>
+            {
+                let j = if matches!(k.code, K::Left | K::Up) {
+                    i.saturating_sub(1)
+                } else {
+                    (i + 1).min(last)
+                };
+                if !rows.is_empty() {
+                    a.draft.launch.swap(i, j);
+                    a.selected[page] = j;
+                    a.recount();
                 }
             }
             K::Down => a.selected[page] = (i + 1).min(last),
@@ -406,6 +456,8 @@ impl PrefsApp {
             K::Enter | K::Char(' ') | K::Left | K::Right => {
                 let enter = matches!(k.code, K::Enter | K::Char(' '));
                 match f {
+                    _ if rows.is_empty() => {}
+                    Launch(_) if k.code == K::Enter => {}
                     Reset if k.code == K::Enter && !a.draft.grants.is_empty() => {
                         a.reset_confirm = Some(DangerModalState::new())
                     }

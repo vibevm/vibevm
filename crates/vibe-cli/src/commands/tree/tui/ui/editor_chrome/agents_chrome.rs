@@ -110,7 +110,7 @@ pub fn draw_pause_banner(
         Span::styled(
             format!(
                 " {} ",
-                lang.tr("Automations paused", "Автоматизации на паузе")
+                lang.tr("Automations paused:", "Автоматизации на паузе:")
             ),
             gold,
         ),
@@ -129,9 +129,9 @@ pub fn draw_pause_banner(
     }
     let resume = lang.tr("resume", "возобновить");
     let action = if ascii {
-        format!("[{resume_key} - {resume}...]")
+        format!("[{resume_key} - {resume}]")
     } else {
-        format!(" {resume_key} — {resume}… ")
+        format!(" {resume_key} — {resume} ")
     };
     let mut right = vec![Span::styled(action, badge)];
     if a.width >= 80 {

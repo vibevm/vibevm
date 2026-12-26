@@ -27,9 +27,9 @@ fn grid_review_ink_and_paused_desktop_match_semantic_roles() {
         } else {
             let text: String = b.content.iter().map(|c| c.symbol()).collect();
             assert!(text.contains("с 14:20"));
-            assert!(text.contains("‖ автоматика на паузе"));
+            assert!(text.contains("‖ автоматизации на паузе"));
             assert!(text.contains("контекст 38%"));
-            assert!(!text.contains("АВТОНОМНО"));
+            assert!(text.contains("АВТОНОМНО"));
         }
     }
 }
@@ -348,9 +348,11 @@ fn composer_keeps_rail_footer_non_overlapping_stage_modal_and_localized_copy() {
     assert!(large_en.contains("Size: 40.0 KB of 32 KB"), "{large_en}");
     assert!(large_en.contains("* Pin  s Sets  f Finished"), "{large_en}");
     assert!(
-        large_en.lines().last().unwrap().contains(
-            "Desk · Agent · F2 / Ctrl+Enter Paste into input · F5 to · F6 Pocket · Esc close"
-        ),
+        large_en
+            .lines()
+            .last()
+            .unwrap()
+            .contains("Desk · Agent · F2 / Ctrl+Enter Insert · F5 to · F6 Pocket · Esc close"),
         "{large_en}"
     );
 }
@@ -426,12 +428,12 @@ fn pult_unc_and_link_popups_render_localized_rows_and_status_bar() {
         ru_unc.contains("Открыть сетевой путь?")
             && ru_unc.contains(r"\\server\share\main.rs")
             && ru_unc.contains("окно links")
-            && ru_unc.contains("▸ Открыть"),
+            && ru_unc.contains("▸ Отмена"),
         "{ru_unc}"
     );
     let en_unc = render_text(&mut p, &r, 120, Tier::T3, UiLang::En);
     assert!(
-        en_unc.contains("Open network path?") && en_unc.contains("▸ Open"),
+        en_unc.contains("Open network path?") && en_unc.contains("▸ Cancel"),
         "{en_unc}"
     );
     p.stage.link = Some(hits[0].clone());
@@ -466,7 +468,7 @@ fn pult_unc_and_link_popups_render_localized_rows_and_status_bar() {
         "{ru_web}"
     );
     let en_web = render_text(&mut p, &r, 120, Tier::T3, UiLang::En);
-    assert!(en_web.contains("C Copy URL"), "{en_web}");
+    assert!(en_web.contains("C Copy address"), "{en_web}");
     assert!(
         !en_web.lines().last().unwrap().trim().is_empty(),
         "{en_web}"
@@ -548,7 +550,7 @@ fn pause_above_workspace() {
             .unwrap()
             .contains("‖  Автоматизации на паузе")
     );
-    assert!(text.contains("‖ автоматика на паузе"));
+    assert!(text.contains("‖ автоматизации на паузе"));
 }
 
 #[test]
@@ -563,7 +565,7 @@ fn quit_and_resume_over_live_desk() {
         text.contains("⚠ Выйти и остановить агентов?")
             && text.contains("▸ Отмена")
             && text.contains("Выйти и остановить ")
-            && text.contains("Alt+В · Esc"),
+            && text.contains("Esc — отмена"),
         "{text}"
     );
     p.stage.modal(KeyEvent::new(K::Enter, M::NONE), false);
@@ -574,7 +576,7 @@ fn quit_and_resume_over_live_desk() {
     let text = render_text(&mut p, &r, 64, Tier::T3, UiLang::Ru);
     assert!(
         text.contains("‖ Возобновить автоматизации?")
-            && text.contains("▸ Возобновить")
+            && text.contains("▸ Да")
             && text.contains("высокая нагрузка"),
         "{text}"
     );

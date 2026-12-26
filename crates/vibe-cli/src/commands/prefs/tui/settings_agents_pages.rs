@@ -3,9 +3,9 @@ use super::{registry::PageDecl, settings::GROUP_AGENTS};
 use crate::commands::tg_i18n::UiLang;
 use crate::commands::workspace_tui::agents_stage::settings::Settings;
 
-pub(super) const PAGES: [(&str, &str, &str); 11] = [
+pub(super) const PAGES: [(&str, &str, &str); 12] = [
     ("general", "General", "Общие"),
-    ("attention", "Attention & bell", "Внимание и колокол"),
+    ("attention", "Attention", "Внимание"),
     ("terminal", "Terminal", "Терминал"),
     ("delivery", "Delivery", "Доставка"),
     ("clipboard", "Clipboard", "Буфер обмена"),
@@ -15,6 +15,7 @@ pub(super) const PAGES: [(&str, &str, &str); 11] = [
     ("hosts", "Hosts", "Хосты"),
     ("secrets", "Secrets", "Секреты"),
     ("mcp-skills", "MCP & Skills", "MCP и скиллы"),
+    ("links", "Links", "Ссылки"),
 ];
 pub(super) fn index(id: &str) -> Option<usize> {
     let suffix = id.strip_prefix("vibe.prefs.agents.")?;
@@ -57,8 +58,8 @@ pub(super) fn description(i: usize, l: UiLang) -> &'static str {
             "Оболочка, прокрутка и поведение окон агентов и терминалов.",
         ),
         3 => l.tr(
-            "How text reaches agents: paste, files, Pocket and links.",
-            "Как текст попадает к агентам: вставка, файлы, Карман и ссылки.",
+            "How text reaches agents: paste, files, and Pocket.",
+            "Как текст попадает к агентам: вставка, файлы, Карман.",
         ),
         4 => l.tr(
             "Copy, paste and program permissions.",
@@ -83,6 +84,10 @@ pub(super) fn description(i: usize, l: UiLang) -> &'static str {
         10 => l.tr(
             "Listener and owned entries",
             "Сервер и записи в сторонних файлах",
+        ),
+        11 => l.tr(
+            "Link actions, previews and trusted UNC hosts.",
+            "Действия со ссылками, описание и доверенные хосты UNC.",
         ),
         _ => l.tr(
             "Shell commands on the local host.",
@@ -118,7 +123,9 @@ pub(super) enum Field {
     Awake,
     Screen,
     Follow,
-    Plain,
+    Unc,
+    Bright,
+    Dim,
     Windows,
     Powershell,
 }
@@ -146,7 +153,6 @@ pub(super) fn rows(page: usize, l: UiLang, s: &Settings) -> Vec<Row> {
             }
         }
         1 => {
-            row!(Bell, "Terminal bell", "Звонок", "ATTENTION", "ВНИМАНИЕ");
             row!(Blink, "Blink cursor", "Мигание курсора");
         }
         2 => {
@@ -191,6 +197,10 @@ pub(super) fn rows(page: usize, l: UiLang, s: &Settings) -> Vec<Row> {
                 "ПРОЧЕЕ"
             );
             row!(Bell, "Bell", "Звонок");
+            row!(Bright, "Bold as bright", "Жирный как яркий");
+            row!(Dim, "Dim inactive panes", "Приглушать окна вне фокуса");
+            row!(Middle, "Middle-click paste", "Вставка средней кнопкой");
+            row!(Follow, "Focus follows mouse", "Фокус следует за мышью");
             row!(Wrap, "Line wrapping", "Переносы строк");
         }
         3 => {
@@ -202,18 +212,6 @@ pub(super) fn rows(page: usize, l: UiLang, s: &Settings) -> Vec<Row> {
                 "ВСТАВКА"
             );
             row!(Ring, "Pocket keeps", "Карман хранит");
-            row!(
-                Click,
-                "Link click in Console",
-                "Щелчок по ссылке в Пульте",
-                "LINKS",
-                "ССЫЛКИ"
-            );
-            row!(
-                Preview,
-                "Load link description",
-                "Загружать описание ссылки"
-            );
             row!(
                 Policy,
                 "Clipboard writes from programs",
@@ -233,7 +231,7 @@ pub(super) fn rows(page: usize, l: UiLang, s: &Settings) -> Vec<Row> {
             );
             row!(Trim, "Trim whitespace", "Убирать пробелы в конце");
             row!(Right, "Right-click paste", "Вставка правой кнопкой");
-            row!(Middle, "Middle-click paste", "Вставка средней кнопкой");
+
             row!(
                 Policy,
                 "Clipboard writes from programs",
@@ -251,27 +249,26 @@ pub(super) fn rows(page: usize, l: UiLang, s: &Settings) -> Vec<Row> {
             "ОКНА"
         ),
         6 => {
-            row!(Awake, "System sleep", "Сон системы", "SLEEP", "СОН");
+            row!(Awake, "Prevent sleep", "Не давать уснуть", "SLEEP", "СОН");
             row!(Screen, "Keep display awake", "Не выключать экран");
         }
-        7 => {
+        7 => {}
+        11 => {
             row!(
-                Follow,
-                "Follow output",
-                "Следить за выводом",
-                "AUTOMATIC ACTIONS",
-                "АВТОДЕЙСТВИЯ"
+                Click,
+                "Link click in Desk",
+                "Щелчок по ссылке в Пульте",
+                "LINKS",
+                "ССЫЛКИ"
             );
-            row!(
-                Preview,
-                "Load link description",
-                "Загружать описание ссылки"
-            );
-            row!(Plain, "Detect plain links", "Распознавать обычные ссылки");
+            row!(Preview, "Load link preview", "Загружать описание ссылки");
+            row!(Unc, "UNC hosts", "Хосты UNC");
         }
         _ => {
             row!(Shell, "Shell", "Оболочка", "LOCAL HOST", "ЛОКАЛЬНЫЙ ХОСТ");
+            #[cfg(windows)]
             row!(Windows, "Windows shell", "Оболочка Windows");
+            #[cfg(windows)]
             row!(Powershell, "PowerShell", "PowerShell");
         }
     }

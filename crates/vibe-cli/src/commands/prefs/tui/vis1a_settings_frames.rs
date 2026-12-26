@@ -176,10 +176,7 @@ fn reset_is_default_cancel_and_disabled_after_revocation() {
 fn terminal_scroll_and_edit() {
     let mut a = fixture(2, Ru, Tier::T3);
     let s = text(&mut a, 120, 36);
-    assert!(
-        s.contains("▼ ниже ещё 3: история команд, звонок, переносы строк"),
-        "{s}"
-    );
+    assert!(s.contains("▼ ниже ещё 7: история команд, звонок"), "{s}");
     key(&mut a, K::PageDown);
     let s = text(&mut a, 120, 36);
     assert!(
@@ -203,7 +200,7 @@ fn limits_and_power() {
     for (w, h) in [(120, 36), (64, 24)] {
         let s = text(&mut a, w, h);
         for label in [
-            "Не давать компьютеру уснуть",
+            "Не давать уснуть",
             "пока агенты работают",
             "всегда",
             "Не гасить экран",
@@ -211,7 +208,7 @@ fn limits_and_power() {
             assert!(s.contains(label), "{s}");
         }
     }
-    for i in [2, 1, 0] {
+    for i in [1, 2, 0] {
         key(&mut a, K::Right);
         assert_eq!(a.agents.draft.awake, i)
     }
@@ -297,4 +294,50 @@ fn export_frames() {
             .unwrap();
         }
     }
+}
+
+#[test]
+fn links_and_terminal_controls_are_distinct() {
+    let mut a = fixture(11, En, Tier::T3);
+    let frame = text(&mut a, 120, 36);
+    for label in ["Link click in Desk", "Load link preview", "UNC hosts"] {
+        assert!(frame.contains(label), "{frame}");
+    }
+    let before = a.agents.draft.load_link_preview;
+    key(&mut a, K::Down);
+    key(&mut a, K::Char(' '));
+    assert_ne!(before, a.agents.draft.load_link_preview);
+    assert_eq!(a.agents.dirty, 1);
+    let mut a = fixture(0, En, Tier::T3);
+    let first = a.agents.draft.launch[0].clone();
+    key(&mut a, K::Right);
+    assert_eq!(a.agents.draft.launch[1], first);
+    assert!(a.has_unsaved_changes());
+    key(&mut a, K::Left);
+    assert_eq!(a.agents.draft.launch[0], first);
+    let mut a = fixture(2, En, Tier::T3);
+    key(&mut a, K::End);
+    for _ in 0..4 {
+        key(&mut a, K::Up);
+    }
+    key(&mut a, K::Char(' '));
+    assert_eq!(a.agents.draft.appearance.bright, Some(false));
+    key(&mut a, K::Down);
+    key(&mut a, K::Char(' '));
+    assert!(!a.agents.draft.appearance.inactive_dim);
+}
+#[test]
+fn add_select_remove_host() {
+    let mut a = fixture(8, En, Tier::T3);
+    key(&mut a, K::Char('+'));
+    for c in "build.example".chars() {
+        key(&mut a, K::Char(c));
+    }
+    key(&mut a, K::Enter);
+    assert_eq!(a.agents.draft.ssh_hosts, ["build.example:22"]);
+    key(&mut a, K::Right);
+    assert_eq!(a.agents.draft.launch_host, "build.example:22");
+    key(&mut a, K::Delete);
+    assert!(a.agents.draft.launch_host.is_empty());
+    assert!(a.agents.draft.ssh_hosts.is_empty());
 }

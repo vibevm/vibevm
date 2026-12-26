@@ -133,7 +133,17 @@ impl Roster {
         }
         if self.pocket_active && self.pult.stage.page.is_none() {
             self.pult.stage.ru = lang == UiLang::Ru;
-            agents_pocket::draw(area, buf, &self.pocket_view, &self.pult.stage, theme, lang);
+            let body =
+                agents_pult::overlays::workspace(&mut self.pult.stage, area, buf, theme, lang);
+            agents_pocket::draw(body, buf, &self.pocket_view, &self.pult.stage, theme, lang);
+            agents_pult::overlays::confirmations(
+                &self.pult,
+                area,
+                buf,
+                theme,
+                lang,
+                &self.snapshot.rows,
+            );
             return;
         }
         if self.inbox_active {
@@ -174,7 +184,7 @@ impl Roster {
             let body = agents_pult::overlays::workspace(st, area, buf, theme, lang);
             agents_inbox::draw(body, buf, &self.inbox, theme, lang, preview);
             self.decisions.draw(body, buf, theme, lang);
-            if st.confirm_resume {
+            if st.confirm_resume || st.pause_details {
                 agents_pult::overlays::confirmations(
                     &self.pult,
                     area,

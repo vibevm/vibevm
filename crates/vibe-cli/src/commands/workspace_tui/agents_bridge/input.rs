@@ -196,6 +196,39 @@ impl WorkspaceApp {
             && !captures
         {
             let r = &mut self.roster;
+            if !r.pocket_view.editing() && k.modifiers.is_empty() {
+                match k.code {
+                    K::F(2) => {
+                        self.open_new_agent(0);
+                        return Some(Control::Changed);
+                    }
+                    K::F(6) => {
+                        r.pocket_active = false;
+                        return Some(Control::Changed);
+                    }
+                    K::F(8) => {
+                        let selected = r.pult.selected().cloned();
+                        r.pult.stage.action("agents.interrupt", selected);
+                        return Some(Control::Changed);
+                    }
+                    _ => {}
+                }
+            }
+            if r.pult.stage.paused.is_some()
+                && !r.pocket_view.editing()
+                && matches!(
+                    k.code,
+                    K::Char('a' | 'A' | 'ф' | 'Ф' | 'r' | 'R' | 'к' | 'К')
+                        | K::Esc
+                        | K::Enter
+                        | K::Tab
+                )
+                && let Some(result) =
+                    self.stage_event(&ratatui_crossterm::crossterm::event::Event::Key(k))
+            {
+                return Some(result);
+            }
+            let r = &mut self.roster;
             let result = r.pocket_view.key(k, &mut r.pult.stage, self.lang);
             if result == agents_pocket::Action::Desk {
                 r.pocket_active = false;
@@ -232,7 +265,13 @@ impl WorkspaceApp {
                         r.pult.stage.action("agents.shell.new", selected)
                     }
                 }
-                (K::F(6), M::NONE) if !r.inbox_active => {
+                (K::F(6), M::NONE) => {
+                    r.pocket_active = true;
+                    r.inbox_active = false;
+                    r.tasks_active = false;
+                    r.pult.stage.agent = false;
+                }
+                (K::F(6), M::SHIFT) if !r.inbox_active => {
                     let home = dirs::home_dir()?;
                     let dir = state_dir().ok()?;
                     let selected: Vec<_> = Search::local()
@@ -254,6 +293,16 @@ impl WorkspaceApp {
     fn roster_key(&mut self, k: KeyEvent) -> Option<Control<AppEvent>> {
         let r = &mut self.roster;
         if r.inbox_active {
+            if matches!(k.code, K::Char('w' | 'W' | 'ц' | 'Ц'))
+                && (k.modifiers - M::SHIFT).is_empty()
+                && let Some((id, quote)) = r.inbox.quote()
+            {
+                let _ = self.focus_agent(id, false);
+                if !self.roster.inbox_active {
+                    self.roster.pult.stage.compose(Some(quote));
+                }
+                return Some(Control::Changed);
+            }
             let scope = r.scope();
             let result = r.inbox.handle(
                 k,
@@ -276,6 +325,12 @@ impl WorkspaceApp {
                     serde_json::json!({"id": agent_id.0, "text": format!("{choice}\r"), "en": self.lang == UiLang::En}),
                 ).is_ok_and(|reply| reply["written"] == 2);
                 r.inbox.record_answer(choice, sent);
+                if sent && choice == 3 {
+                    let _ = self.focus_agent(agent_id, false);
+                    if !self.roster.inbox_active {
+                        self.roster.pult.stage.compose(None);
+                    }
+                }
                 return Some(Control::Changed);
             }
             if persist
@@ -346,6 +401,14 @@ impl WorkspaceApp {
     }
     pub(super) fn new_hosted(&mut self, args: Vec<String>, enter: bool) -> anyhow::Result<()> {
         use crate::commands::agents::runtime;
+        let destination = &self.roster.pult.stage.settings.launch_host;
+        if !destination.is_empty() {
+            anyhow::bail!(
+                "{}: {destination}",
+                self.lang
+                    .tr("Remote launch unavailable", "Удалённый запуск недоступен")
+            );
+        }
         let provider = args
             .windows(2)
             .find(|a| a[0] == "--agent")

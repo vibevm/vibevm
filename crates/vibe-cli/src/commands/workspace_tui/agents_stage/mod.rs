@@ -18,10 +18,12 @@ mod link_menu;
 pub mod links;
 pub mod menu;
 pub mod pane;
+mod preset_keys;
 mod quick;
 pub mod recovery;
 mod search;
 pub mod settings;
+mod unc_prompt;
 use crate::commands::tree::tui::ui::{DangerModalState, DangerOutcome};
 use layout::{Layout, Preset, SlotId};
 use menu::{Dialog, Item};
@@ -87,6 +89,7 @@ pub enum Request {
     OpenImage(Target, u16, i32),
     Refresh,
     SaveSettings,
+    Pin(String, vibe_settings::agents::Preset),
     PauseAutomation(String),
     ResumeAutomation,
     Batch(Vec<Target>, bool),
@@ -104,6 +107,9 @@ pub struct Stage {
     pub adjacent: Option<Target>,
     pub log_anchor: Option<(Target, usize)>,
     pub unc: bool,
+    pub unc_choice: usize,
+    pub unc_session: Vec<String>,
+    pub pause_details: bool,
     pub normal_focus: Option<DangerModalState>,
     pub preview: Option<Arc<Mutex<Option<String>>>>,
     pub message: Option<compose::Message>,
@@ -180,6 +186,7 @@ impl Stage {
     }
     pub fn captures(&self) -> bool {
         self.message.is_some()
+            || self.pause_details
             || self.confirm_resume
             || self.unc
             || self.agent

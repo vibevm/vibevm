@@ -198,7 +198,7 @@ pub(super) fn presets(p: &mut Paint, r: Rect, d: &Dialog, name: &str, st: &Stage
         );
     }
     p.line(b, mode, l.tr("Mode", "Как"), t.dim());
-    let insert = l.tr("Insert in input", "Вставить в ввод");
+    let insert = l.tr("Insert", "Вставить в ввод");
     let send = l.tr("Send now", "Отправить сразу");
     p.line(
         right,

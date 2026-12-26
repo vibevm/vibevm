@@ -80,7 +80,9 @@ impl Paint<'_> {
             search,
             3,
             0,
-            if view.query.is_empty() {
+            if let Some(agent) = &view.agent {
+                agent
+            } else if view.query.is_empty() {
                 l.tr("Search fragments", "Найти во фрагментах")
             } else {
                 &view.query
@@ -95,6 +97,8 @@ impl Paint<'_> {
             l.tr("reply", "ответ"),
             l.tr("path", "путь"),
             l.tr("link", "ссылка"),
+            l.tr("commit", "коммит"),
+            "@",
         ]
         .iter()
         .enumerate()
@@ -125,8 +129,8 @@ impl Paint<'_> {
             14,
             4,
             l.tr(
-                "a–z · Alt+letter inserts immediately",
-                "а–я · Alt+буква вставляет сразу",
+                "a–z · \" + letter inserts immediately",
+                "а–я · \" + буква вставляет сразу",
             ),
             t.dim(),
         );
@@ -168,9 +172,11 @@ impl Paint<'_> {
             a,
             1,
             11,
-            l.tr(
-                "RECENT · ring 50 · newest first",
-                "НЕДАВНИЕ · кольцо 50 · новые сверху",
+            &format!(
+                "{} {} · {}",
+                l.tr("RECENT · ring", "НЕДАВНИЕ · кольцо"),
+                st.settings.ring,
+                l.tr("newest first", "новые сверху")
             ),
             t.role_fg_bold(Role::Muted),
         );
@@ -346,7 +352,10 @@ impl Paint<'_> {
             ));
         }
         if let Some(turn) = &p.turn_id {
-            fields.push((l.tr("Turn", "Ход"), turn.clone()));
+            fields.push((
+                l.tr("Turn", "Ход"),
+                format!("{turn} {}", p.terminal_title.as_deref().unwrap_or_default()),
+            ));
         }
         if let Some(path) = &p.path {
             fields.push((
@@ -362,10 +371,20 @@ impl Paint<'_> {
         if let Some((_, s)) = session
             && !s.branch.is_empty()
         {
-            fields.push((l.tr("Branch", "Ветка"), format!("⎇ {}", s.branch)));
+            fields.push((
+                l.tr("Branch", "Ветка"),
+                format!("⎇ {} · {}", s.branch, s.root.display()),
+            ));
         }
         if p.captured_at_ms > 0 {
-            fields.push((l.tr("Taken", "Взято"), clock(p.captured_at_ms)));
+            fields.push((
+                l.tr("Taken", "Взято"),
+                format!(
+                    "{} · {}",
+                    clock(p.captured_at_ms),
+                    l.tr("with D", "клавишей В")
+                ),
+            ));
         }
         for (i, (key, val)) in fields.iter().take(if compact { 1 } else { 5 }).enumerate() {
             self.put(a, 0, 8 + i as u16, key, t.dim());
@@ -375,7 +394,7 @@ impl Paint<'_> {
         self.section(a, y, l.tr("ACTIONS", "ДЕЙСТВИЯ"));
         let alt = e
             .slot
-            .map(|k| format!("Alt+{}", slot_label(k, l)))
+            .map(|k| format!("\" + {}", slot_label(k, l)))
             .unwrap_or_else(|| l.tr("P", "П").into());
         for (i, (key, text)) in [
             (
@@ -383,13 +402,7 @@ impl Paint<'_> {
                 l.tr("Quote into message", "Цитировать в сообщение"),
             ),
             ("Ctrl+Enter", l.tr("Send to agent…", "Отправить агенту…")),
-            (
-                "C",
-                l.tr(
-                    "Copy · to system clipboard",
-                    "Копировать · в системный буфер",
-                ),
-            ),
+            (l.tr("C", "С"), clipboard_label(l)),
             (
                 l.tr("O", "О"),
                 l.tr("Open source in editor", "Открыть источник в редакторе"),
@@ -468,115 +481,6 @@ impl Paint<'_> {
         );
     }
 }
-fn row(a: Rect, y: u16) -> Rect {
-    Rect::new(a.x, a.y + y, a.width, 1).intersection(a)
-}
-pub(in super::super) fn draw(
-    area: Rect,
-    b: &mut Buffer,
-    view: &PocketView,
-    st: &Stage,
-    t: &Theme,
-    l: UiLang,
-) {
-    let a = area.intersection(b.area);
-    if a.width < 24 || a.height < 12 {
-        return;
-    }
-    b.set_style(a, t.base());
-    let rh = agents_ribbon_height(a.width, a.height, view.expanded);
-    ribbon(a, rh, view, t, l, b);
-    let body = Rect::new(a.x, a.y + rh, a.width, a.height - rh - 3);
-    let entries = view.entries(st);
-    let selected = entries.get(view.cursor.min(entries.len().saturating_sub(1)));
-    let mut p = Paint { b, t, l };
-    if a.width < 90 {
-        if view.preview {
-            p.preview(body, selected, st);
-        } else {
-            p.list(body, view, st, &entries);
-        }
-    } else {
-        let w = (a.width as u32 * 56 / 120) as u16;
-        p.list(
-            Rect {
-                width: w - 1,
-                ..body
-            },
-            view,
-            st,
-            &entries,
-        );
-        p.preview(
-            Rect::new(body.x + w, body.y, body.width - w, body.height),
-            selected,
-            st,
-        );
-    }
-    let hint = if !st.status.is_empty() {
-        st.status.as_str()
-    } else if a.width < 90 {
-        l.tr(
-            "↑↓ select · Enter preview · Q quote · / search · Tab kind",
-            "↑↓ выбор · Enter превью · Ц цитата · / поиск · Tab тип",
-        )
-    } else {
-        l.tr("↑↓ fragment · a–z slot · Q quote · C copy · P pin · / search · Del","↑↓ — фрагмент · а–я — ячейка · Ц — цитировать · C — копировать · П — закрепить · / — найти · Del")
-    };
-    p.put(
-        row(a, a.height - 3),
-        0,
-        0,
-        &format!("{}:", l.tr("Pocket", "Карман")),
-        t.role_fg(Role::Iris),
-    );
-    p.put(row(a, a.height - 3), 8, 0, hint, t.role_fg(Role::Subtext));
-    draw_agents_status(
-        row(a, a.height - 2),
-        &[
-            StatusSegmentStyled {
-                text: format!(
-                    "{} {}",
-                    st.pocket.entries().len(),
-                    l.tr("recent", "недавних")
-                ),
-                role: Some(Role::Text),
-                bold: false,
-            },
-            StatusSegmentStyled {
-                text: format!("{} {}", st.slots.len(), l.tr("pinned", "закреплено")),
-                role: Some(Role::Subtext),
-                bold: false,
-            },
-            StatusSegmentStyled {
-                text: clipboard_label(l).into(),
-                role: Some(Role::Muted),
-                bold: false,
-            },
-        ],
-        Some(&ModeToggle {
-            left: l.tr("Desk", "Пульт").into(),
-            right: l.tr("Agent", "Агент").into(),
-            right_active: false,
-        }),
-        t,
-        p.b,
-    );
-    draw_agents_fkeys(
-        row(a, a.height - 1),
-        &[
-            ("F1", l.tr("Search", "Поиск")),
-            ("F2", l.tr("New", "Новый")),
-            ("F3", l.tr("Changes", "Изменения")),
-            ("F4", l.tr("Edit", "Изменить")),
-            ("F5", l.tr("Send", "Отправить")),
-            ("F6", l.tr("Pocket", "Карман")),
-            ("F7", l.tr("Find", "Найти")),
-            ("F8", l.tr("Interrupt", "Прервать")),
-            ("F9", l.tr("Ribbon", "Лента")),
-            ("F10", l.tr("Exit", "Выход")),
-        ],
-        t,
-        p.b,
-    );
-}
+mod screen;
+pub(in super::super) use screen::draw;
+use screen::row;

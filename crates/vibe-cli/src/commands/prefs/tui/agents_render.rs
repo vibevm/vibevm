@@ -467,7 +467,7 @@ pub(super) fn draw(r: Rect, b: &mut Buffer, app: &mut PrefsApp, page: usize, hit
         tree(b, frame, app)
     } else {
         let inner = panel(b, right, &app.theme, title, app.form_focused);
-        if page >= 9 {
+        if matches!(page, 9 | 10) {
             super::agents_security::draw(app, page, b, inner)
         } else if !super::agents_render_more::draw(app, page, b, inner) {
             body(app, page, b, inner)
@@ -517,16 +517,14 @@ pub(super) fn draw(r: Rect, b: &mut Buffer, app: &mut PrefsApp, page: usize, hit
                 "Программы потеряют право писать в буфер без вопроса:",
             ),
             vec![],
-            l.tr(
-                "Enter — cancel · Tab — switch · Esc — close",
-                "Enter — отмена · Tab — к кнопке · Esc — закрыть",
-            ),
+            "",
             l,
         )
-        .with_title(l.tr(
-            "Reset clipboard permissions?",
-            "Сбросить разрешения буфера обмена?",
-        ))
+        .with_title(if l == crate::commands::tg_i18n::UiLang::Ru {
+            format!("Сбросить разрешения буфера обмена для всех провайдеров ({n})?")
+        } else {
+            format!("Reset clipboard permissions for all providers ({n})?")
+        })
         .with_affected(
             "",
             rows,
@@ -546,7 +544,7 @@ pub(super) fn draw(r: Rect, b: &mut Buffer, app: &mut PrefsApp, page: usize, hit
             .into(),
         )])
         .with_offset(8, 0)
-        .with_max_width(64)
+        .with_max_width(78)
         .with_buttons(l.tr("Cancel", "Отмена"), l.tr("Reset", "Сбросить"))
         .render_with_hits(frame, b, t, state, hits);
     }
