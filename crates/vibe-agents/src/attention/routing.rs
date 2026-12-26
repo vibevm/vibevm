@@ -193,7 +193,7 @@ pub struct Router {
     recent: VecDeque<(Target, AttentionState, u64)>,
     bells: BTreeMap<AgentId, u64>,
 }
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NotifiedTarget {
     pub target: Target,
     pub state: AttentionState,

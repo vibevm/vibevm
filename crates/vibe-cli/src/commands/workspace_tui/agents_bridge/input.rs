@@ -34,6 +34,7 @@ impl WorkspaceApp {
         let st = &mut self.roster.pult.stage;
         st.sync(&self.roster.snapshot.rows);
         st.place(member, st.layout.view.focus, enter);
+        self.roster.acknowledge_focus(&id);
         if enter
             && self
                 .roster
@@ -73,6 +74,11 @@ impl WorkspaceApp {
         self.roster.pult.new_dialog = Some(dialog);
     }
     pub(in super::super) fn waiting(&mut self, step: agents_nav::Direction) -> Control<AppEvent> {
+        if step == agents_nav::Direction::Forward
+            && let Some(id) = self.roster.take_waiting_target()
+        {
+            return self.focus_agent(id, false);
+        }
         let r = &self.roster;
         let current = r
             .pult

@@ -16,6 +16,7 @@ mod delivery;
 mod dormant;
 mod methods;
 mod signals;
+mod stream;
 mod transfers;
 mod w5;
 mod w9_w10;
@@ -159,6 +160,7 @@ impl Bridge {
             .register(owner, Caller::Owner)
             .map_err(io::Error::other)?;
         methods::register(&mut rpc)?;
+        stream::register(&mut rpc)?;
         let started = Instant::now();
         let epoch_ms = std::time::UNIX_EPOCH
             .elapsed()
@@ -324,6 +326,9 @@ impl Bridge {
         )?;
         if caller != Caller::Owner && self.rpc.scope(&r.method) != Some(Scope::Workspace) {
             return Err("forbidden");
+        }
+        if stream::METHODS.contains(&r.method.as_str()) {
+            return self.stream_request(r);
         }
         if crate::state_api::w9_w10::METHODS.contains(&r.method.as_str()) {
             return self.extension_call(r, caller);

@@ -124,8 +124,12 @@ impl Live {
                 );
             }
             let context = self.contexts.get(id).copied().unwrap_or_default();
-            let delivery =
+            let mut delivery =
                 marks.record_event(&mut self.router, &event, key.3.clone(), context, t, &path)?;
+            // Use the FIFO for local effects, not both copies of the notification.
+            let pending = self.router.drain_deliveries().pop();
+            delivery.bell = pending.as_ref().and_then(|d| d.bell);
+            delivery.osc = pending.and_then(|d| d.osc);
             if delivery.unread
                 || delivery.bell.is_some()
                 || delivery.osc.is_some()
@@ -145,6 +149,7 @@ impl Live {
 /// endpoint private; only supply it to consented launch overlays.
 pub struct AgentsService {
     server: HookServer,
+    subscription: String,
     live: Arc<Mutex<Live>>,
 }
 impl AgentsService {
@@ -181,6 +186,15 @@ impl AgentsService {
         }
         drop(store);
         engine.drain_events();
+        let subscription = engine
+            .hook_events()
+            .subscribe(
+                "workspace",
+                state_api::rpc::Caller::Owner,
+                &serde_json::Value::Null,
+                |_| serde_json::Value::Null,
+            )
+            .map_err(io::Error::other)?;
         let server = HookServer::held(dir.clone());
         let live = Arc::new(Mutex::new(Live {
             engine,
@@ -203,7 +217,11 @@ impl AgentsService {
                 .map_err(|_| io::Error::other("status service unavailable"))?
                 .transaction(|engine, n, now| n.ingest(engine, e, now))
         })?;
-        let service = Self { server, live };
+        let service = Self {
+            server,
+            live,
+            subscription,
+        };
         service.configure(config, BTreeMap::new())?;
         Ok(service)
     }
@@ -218,6 +236,46 @@ impl AgentsService {
         f: impl FnOnce(&mut state_api::events::Events) -> T,
     ) -> io::Result<T> {
         Ok(f(self.lock()?.engine.hook_events()))
+    }
+    pub fn poll_events(&self) -> io::Result<serde_json::Value> {
+        self.with_hook_events(|events| {
+            let mut frames = Vec::new();
+            let mut dropped = 0;
+            let mut bytes = 0;
+            while let Some((frame, lost)) = events.next("workspace", &self.subscription) {
+                bytes += frame.to_string().len();
+                frames.push(frame);
+                dropped += lost;
+                if bytes >= 256 * 1024 {
+                    break;
+                }
+            }
+            serde_json::json!({"frames":frames,"dropped":dropped})
+        })
+    }
+    pub fn last_notified(&self) -> io::Result<Option<NotifiedTarget>> {
+        Ok(self.lock()?.router.last_notified().cloned())
+    }
+    pub fn acknowledge(&self, seen: &NotifiedTarget) -> io::Result<bool> {
+        Ok(self.lock()?.router.acknowledge(seen))
+    }
+    pub fn take_waiting_target(&self, scope: Option<&SetScope>) -> io::Result<Option<Target>> {
+        let mut live = self.lock()?;
+        let Some(last) = live.router.last_notified().cloned() else {
+            return Ok(None);
+        };
+        let snapshot = live.engine.snapshot();
+        // Leave ordinary forward/backward cycling to the workspace.
+        Ok(live
+            .router
+            .take_waiting_target(&snapshot, scope)
+            .filter(|target| {
+                *target == last.target
+                    && snapshot
+                        .rows
+                        .iter()
+                        .any(|r| r.owner.id == target.agent_id && r.attention_state == last.state)
+            }))
     }
     pub fn open(&mut self) -> io::Result<()> {
         self.server.open()

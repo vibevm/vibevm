@@ -2,6 +2,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-106-vibevm-agentic#surfaces");
 pub(super) mod automations;
 mod history;
+mod stream;
 mod tasks;
 #[cfg(test)]
 mod vis1c_screens_frames;
@@ -37,6 +38,7 @@ pub(super) struct Roster {
     pub tasks_active: bool,
     tasks: tasks::ViewState,
     tab: Tab,
+    stream: stream::Consumer,
     history: history::ViewState,
     automation: automations::StateView,
     decisions: agents_inbox::decisions::Queue,
@@ -64,6 +66,7 @@ impl Roster {
         if !path.is_dir() {
             return;
         }
+        self.poll_stream();
         tasks::refresh(self, &path);
         if let Ok(s) = State::open() {
             let mut snapshot = s.engine.snapshot();
@@ -221,6 +224,7 @@ impl Roster {
                 );
             }
         } else {
+            self.observe_focus();
             self.pult
                 .render(buf, area, theme, lang, &self.snapshot.rows)
         }
@@ -285,7 +289,6 @@ pub(super) fn format_agent_detail(raw: &str, lang: UiLang) -> String {
     }
     strip_inline_json(raw, lang)
 }
-
 fn first_clean_line(s: &str) -> String {
     s.lines()
         .map(str::trim)
@@ -293,7 +296,6 @@ fn first_clean_line(s: &str) -> String {
         .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
         .unwrap_or_default()
 }
-
 fn pick_str<'a>(v: &'a serde_json::Value, keys: &[&str]) -> Option<&'a str> {
     keys.iter()
         .filter_map(|k| v.get(*k).and_then(serde_json::Value::as_str))
