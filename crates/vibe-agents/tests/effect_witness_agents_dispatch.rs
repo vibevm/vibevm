@@ -5,7 +5,7 @@ struct Local(bool);
 impl Host for Local {
     fn launch(&self, id: &str, _: &str, _: &Value) -> Result<Launch> {
         if self.0 {
-            std::thread::sleep(std::time::Duration::from_millis(1050));
+            std::thread::sleep(std::time::Duration::from_millis(80));
         }
         Ok(Launch {
             session: "worker".into(),
@@ -81,14 +81,26 @@ fn release() {
 #[test]
 // effect-witness: SET-ORCHESTRATION-WORKER-BOOT-TIMEOUT
 fn boot_timeout() {
-    for seconds in [1, 30] {
-        let mut e = engine(json!({"worker_boot_timeout":seconds}));
+    for millis in [40, 600_000] {
+        let mut e = engine(json!({"worker_boot_timeout":millis}));
         e.host = Box::new(Local(true));
         let result = start(&e);
-        if seconds == 1 {
+        if millis == 40 {
             assert!(matches!(result, Err(Error::Invalid("worker_boot_timeout"))));
         } else {
             assert_eq!(result.unwrap()["session"], "worker");
         }
     }
+}
+
+#[test]
+fn boot_timeout_bounds() {
+    assert_eq!(Policy::default().worker_boot_timeout, 600_000);
+    let read =
+        |n: u64| Policy::from_settings(&json!({"worker_boot_timeout":n})).worker_boot_timeout;
+    let max = i64::MAX as u64;
+    assert_eq!(
+        [read(0), read(1), read(max), read(max + 1)],
+        [600_000, 1, max, 600_000]
+    );
 }

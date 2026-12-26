@@ -11,7 +11,7 @@ pub struct Policy {
 impl Default for Policy {
     fn default() -> Self {
         Self {
-            worker_boot_timeout: 60,
+            worker_boot_timeout: 600_000,
             worker_nesting_limit: 4,
             worker_auto_release: true,
             coordinator_approvals: false,
@@ -25,8 +25,8 @@ impl Policy {
         Self {
             worker_boot_timeout: v["worker_boot_timeout"]
                 .as_u64()
-                .filter(|n| (1..=86400).contains(n))
-                .unwrap_or(60),
+                .filter(|n| (1..=i64::MAX as u64).contains(n))
+                .unwrap_or_else(|| Self::default().worker_boot_timeout),
             worker_nesting_limit: v["worker_nesting_limit"]
                 .as_u64()
                 .filter(|n| (1..=64).contains(n))
@@ -144,7 +144,7 @@ impl Run {
         let boot = Instant::now();
         let launch = e.host.launch(&id, &t.brief, p)?;
         // Never bind a late launch to the task, even if the host cannot interrupt startup.
-        if boot.elapsed() >= Duration::from_secs(e.policy.worker_boot_timeout) {
+        if boot.elapsed() >= Duration::from_millis(e.policy.worker_boot_timeout) {
             e.host.stop(&id, &launch.incarnation);
             return Err(Error::Invalid("worker_boot_timeout"));
         }

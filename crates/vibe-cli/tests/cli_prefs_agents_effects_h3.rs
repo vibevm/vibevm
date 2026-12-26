@@ -244,7 +244,7 @@ struct TestHost(bool);
 impl Host for TestHost {
     fn launch(&self, id: &str, _: &str, _: &Value) -> orchestration::Result<Launch> {
         if self.0 {
-            std::thread::sleep(std::time::Duration::from_millis(1050));
+            std::thread::sleep(std::time::Duration::from_millis(80));
         }
         Ok(Launch {
             session: format!("session_{id}"),
@@ -289,7 +289,7 @@ fn child(receipt: &Value) -> Actor<'_> {
 #[test]
 fn boot_deadline() {
     let p = Prefs::new();
-    for (timeout, late) in [("1", true), ("60", false)] {
+    for (timeout, late) in [("40", true), ("600000", false)] {
         let e = engine(&p, "worker_boot_timeout", timeout, true);
         let result = start(&e, MANAGER);
         // SET-ORCHESTRATION-WORKER-BOOT-TIMEOUT
