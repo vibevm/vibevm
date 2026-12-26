@@ -15,3 +15,61 @@ fn search_index() {
         }
     })
 }
+
+// witness: SET-CHAT-WIDTH SET-CHAT-TURN-DIFF-SUMMARY SET-CHAT-OPENED-PULL-REQUESTS
+// witness: SET-CHAT-INLINE-VISUALS SET-CHAT-CI-RESULT-LINES SET-CHAT-MARK-NEW-MESSAGES
+#[test]
+fn layered_chat_detail() {
+    use crate::{
+        cli::{AgentModeArg, PrefsArgs, PrefsSetArgs, PrefsSubcommand},
+        commands::prefs,
+        output,
+    };
+    World::run(|w| {
+        let global = |key: &str, value: &str| {
+            let ctx = output::Context::from_flags(true, false, None, false, AgentModeArg::Auto);
+            prefs::run(
+                &ctx,
+                PrefsArgs {
+                    command: Some(PrefsSubcommand::Set(PrefsSetArgs {
+                        key: format!("agents.chat.{key}"),
+                        value: value.into(),
+                        layer: Some("L1".into()),
+                        path: w.0.clone(),
+                    })),
+                },
+                true,
+            )
+            .unwrap();
+        };
+        let mut v = ViewState {
+            workspace: w.0.clone(),
+            ..Default::default()
+        };
+        let snapshot = vibe_agents::StatusEngine::default().snapshot();
+        let lines = "[new] answer\nPR: #123\nVisual: chart\nCI: green";
+        v.refresh(&snapshot, &w.0);
+        assert_eq!(v.chat.columns(160), 80);
+        assert_eq!(v.chat.diff("+123"), "+123");
+        assert_eq!(v.chat.filter(lines), lines);
+        global("width", "wide");
+        global("turn_diff_summary", "false");
+        v.refresh(&snapshot, &w.0);
+        assert_eq!(v.chat.columns(160), 120);
+        assert_eq!(v.chat.diff("+123"), "");
+        w.set("chat.width", "full");
+        w.set("chat.turn_diff_summary", true);
+        for key in [
+            "opened_pull_requests",
+            "inline_visuals",
+            "ci_result_lines",
+            "mark_new_messages",
+        ] {
+            w.set(&format!("chat.{key}"), false);
+        }
+        v.refresh(&snapshot, &w.0);
+        assert_eq!(v.chat.columns(160), 160);
+        assert_eq!(v.chat.diff("+123"), "+123");
+        assert_eq!(v.chat.filter(lines), "answer");
+    })
+}

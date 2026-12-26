@@ -7,6 +7,7 @@ use vibe_agents::{
 };
 mod actions;
 mod body;
+mod display;
 #[cfg(test)]
 mod frames;
 mod render;
@@ -24,7 +25,8 @@ pub(super) struct ViewState {
     notice: String,
     journal: Option<usize>,
     transcript: String,
-    chat: vibe_agents::chat::preferences::Chat,
+    pub(super) workspace: PathBuf,
+    chat: display::Display,
     turn: String,
     choosing: bool,
     now: i64,
@@ -64,7 +66,7 @@ impl ViewState {
             .collect()
     }
     pub(super) fn refresh(&mut self, s: &StatusSnapshot, path: &std::path::Path) {
-        self.chat = vibe_agents::chat::preferences::Chat::load();
+        self.chat = display::Display::load(&self.workspace);
         self.now = Utc::now().timestamp_millis();
         let preference = vibe_agents::sessions::history::search_enabled();
         if self.preference != Some(preference) {

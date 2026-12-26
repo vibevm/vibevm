@@ -145,7 +145,10 @@ impl WorkspaceApp {
                 self.roster.inbox_active = d == 2;
                 self.roster.pocket_active = d == 4;
                 self.roster.tab = match d {
-                    5 => Tab::History,
+                    5 => {
+                        self.roster.history.workspace = self.root.clone();
+                        Tab::History
+                    }
                     6 => {
                         self.roster.automation.load(&self.root, self.lang);
                         Tab::Automation

@@ -237,8 +237,11 @@ impl Paint<'_> {
             self.b,
         )
         .inner;
+        let width = v.chat.columns(a.width.into());
+        let diff = v.chat.diff(&e.diff);
         if let Some(top) = v.journal {
-            let lines = wrap(&v.transcript, v.chat.columns(a.width.into()));
+            let mut lines = wrap(&v.chat.filter(&v.transcript), width);
+            lines.extend(wrap(diff, width));
             for (y, line) in lines
                 .iter()
                 .skip(top.min(lines.len().saturating_sub(a.height.into())))
@@ -256,30 +259,39 @@ impl Paint<'_> {
             format!(
                 "⎇ {} · {} · {} {}",
                 e.path,
-                e.diff,
+                diff,
                 e.turns,
                 l.tr("turns", "ход")
             ),
             t.key_desc(),
         );
         self.heading(a, 3, l.tr("SUMMARY", "ИТОГ"));
-        for (i, line) in wrap(&e.summary, a.width.into()).iter().take(3).enumerate() {
+        for (i, line) in wrap(&v.chat.filter(&e.summary), width)
+            .iter()
+            .take(3)
+            .enumerate()
+        {
             self.put(a, 0, 4 + i as u16, line, t.text())
         }
         self.heading(a, 8, l.tr("LAST TURN", "ПОСЛЕДНИЙ ХОД"));
         self.put(a, 0, 9, ">", t.dim());
         self.put(a, 2, 9, &e.prompt, t.key_desc());
-        for (i, line) in e.text.lines().take(2).enumerate() {
+        let text = v.chat.filter(&e.text);
+        for (i, line) in wrap(&text, width.saturating_sub(2).max(2))
+            .iter()
+            .take(if v.query.is_empty() { 5 } else { 2 })
+            .enumerate()
+        {
             self.put(a, 0, 10 + i as u16, "●", t.role_fg(Role::Success));
             self.put(a, 2, 10 + i as u16, line, t.key_desc())
         }
         if let Some(term) = v.query.split_whitespace().next() {
             let stem = term.trim_end_matches('и').to_lowercase();
             if !stem.is_empty()
-                && let Some(line) = e
-                    .text
+                && let Some(line) = text
                     .lines()
-                    .chain([e.prompt.as_str(), e.summary.as_str()])
+                    .chain([e.prompt.as_str()])
+                    .chain(v.chat.filter(&e.summary).lines())
                     .find(|s| s.to_lowercase().contains(&stem))
             {
                 let label = l.tr("Match: ", "Совпадение: ");
