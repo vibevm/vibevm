@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A08-pult-and-sets#rail");
 pub mod consent_modal;
+mod crew;
 mod desk;
 mod filter;
 pub mod new_dialog;
@@ -40,6 +41,7 @@ pub struct CardInfo {
 pub struct Pult {
     pub stage: super::agents_stage::Stage,
     pub sets: SetStore,
+    pub crew: crew::Crew,
     pub view: View,
     pub info: BTreeMap<SetMember, CardInfo>,
     pub query: String,
@@ -52,6 +54,8 @@ pub struct Pult {
     cursor: usize,
     pub new_dialog: Option<new_dialog::NewDialog>,
     pub consent: Option<consent_modal::ConsentModal>,
+    pub review: Option<consent_modal::Review>,
+    pub review_result: Option<Option<String>>,
     manager: Option<sets_ui::Manager>,
 }
 #[derive(Debug, PartialEq)]
@@ -136,7 +140,11 @@ impl Pult {
         self.stage.captures() || self.other_modal()
     }
     pub fn other_modal(&self) -> bool {
-        self.search || self.manager.is_some() || self.new_dialog.is_some() || self.consent.is_some()
+        self.search
+            || self.manager.is_some()
+            || self.new_dialog.is_some()
+            || self.consent.is_some()
+            || self.review.is_some()
     }
     fn project(&self, rows: &[AgentStatusRecord]) -> VisibleGroups<'_> {
         let matches = filter::matches(&self.query, rows, &self.info);
@@ -290,6 +298,11 @@ impl Pult {
             }
             overlays::draw_popups(self, &mut p, right, a);
         }
+        self.crew.draw(&mut p, a);
+        if let Some(review) = &self.review {
+            review.draw(a, p.buf, theme, lang);
+            return;
+        }
         if let Some(d) = &self.new_dialog {
             d.draw(
                 &mut p,
@@ -334,6 +347,13 @@ impl Pult {
         }
         if k.modifiers.contains(M::CONTROL) && k.code == K::Char('k') {
             return A::Unhandled;
+        }
+        if let Some(review) = &mut self.review {
+            self.review_result = review.key(k);
+            if self.review_result.is_some() {
+                self.review = None
+            }
+            return A::None;
         }
         if let Some(mut m) = self.manager.take() {
             let (keep, action) = m.key(self, k);

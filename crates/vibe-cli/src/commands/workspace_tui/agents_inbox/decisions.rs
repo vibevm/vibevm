@@ -1,0 +1,363 @@
+#![deny(unsafe_code)]
+use super::UiLang;
+use crate::commands::{
+    agents::state_dir,
+    tree::tui::{
+        theme::{Role, Theme, Tier},
+        ui::system::panel::{ChromePanelSpec, Panel},
+    },
+};
+use ratatui_core::{buffer::Buffer, layout::Rect, text::Line};
+use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyEvent, KeyEventKind};
+use serde_json::{Value, json};
+use vibe_agents::orchestration::{Actor, Engine};
+#[derive(Default)]
+pub(crate) struct Queue {
+    rows: Vec<Value>,
+    cursor: usize,
+    hidden: bool,
+    draft: Option<String>,
+    comment: String,
+    notice: String,
+}
+fn options(v: &Value, l: UiLang) -> Vec<String> {
+    if v["type"] == "approval" {
+        let mut a = vec![
+            l.tr("Allow", "Разрешить").into(),
+            l.tr("Deny", "Отклонить").into(),
+        ];
+        if v["session_offered"] == true {
+            a.push(l.tr("Allow for session", "Разрешить на сеанс").into())
+        }
+        return a;
+    }
+    match &v["options"] {
+        Value::String(s) => s.split(',').map(|s| s.trim().into()).collect(),
+        Value::Array(a) => a
+            .iter()
+            .filter_map(|s| s.as_str().map(String::from))
+            .collect(),
+        _ => vec![],
+    }
+}
+fn resolve(
+    e: &Engine,
+    v: &Value,
+    choice: Option<usize>,
+    comment: &str,
+    l: UiLang,
+) -> anyhow::Result<()> {
+    let mut p = json!({"run":v["run"]});
+    let m = if v["type"] == "approval" {
+        let i = choice.ok_or_else(|| anyhow::anyhow!("choice"))?;
+        anyhow::ensure!(i < options(v, l).len());
+        p["dispatch"] = v["dispatch"].clone();
+        p["prompt"] = v["prompt"].clone();
+        if i == 2 {
+            p["session"] = json!(true)
+        }
+        if !comment.trim().is_empty() {
+            p["comment"] = json!(comment)
+        } else {
+            anyhow::ensure!(v["reason_required"] != true)
+        }
+        if i == 1 { "deny" } else { "approve" }
+    } else {
+        let opts = options(v, l);
+        let text = match choice {
+            Some(i) => opts.get(i).map(String::as_str).unwrap_or_default(),
+            None => comment,
+        };
+        anyhow::ensure!(!text.trim().is_empty());
+        p["id"] = v["id"].clone();
+        if v["type"] == "gate" {
+            p["resolution"] = json!(text);
+            "gate_resolve"
+        } else {
+            p["body"] = json!(text);
+            "reply"
+        }
+    };
+    p["request"] = json!(format!(
+        "tui-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos()
+    ));
+    e.call(
+        Actor {
+            session: "human",
+            person: true,
+        },
+        m,
+        &p,
+    )?;
+    Ok(())
+}
+impl Queue {
+    pub(crate) fn replace(&mut self, rows: Vec<Value>) {
+        let old = self.rows.get(self.cursor);
+        if let Some(i) = rows.iter().position(|v| Some(v) == old) {
+            self.cursor = i
+        } else {
+            self.draft = None;
+            self.comment.clear();
+            self.cursor = 0;
+            self.hidden = old.is_some() && !rows.is_empty()
+        }
+        self.rows = rows;
+    }
+    pub(crate) fn editing(&self) -> bool {
+        self.draft.is_some()
+    }
+    pub(crate) fn key(&mut self, k: KeyEvent, l: UiLang) -> bool {
+        if self.rows.is_empty() {
+            return false;
+        }
+        if self.draft.is_none() && matches!(k.code, K::Char('g' | 'G' | 'г' | 'Г')) {
+            self.hidden = !self.hidden;
+            return true;
+        }
+        if self.hidden {
+            return false;
+        }
+        if k.kind != KeyEventKind::Press {
+            return true;
+        }
+        let v = &self.rows[self.cursor];
+        let approval = v["type"] == "approval";
+        let choice = match k.code {
+            K::Esc => {
+                if self.draft.take().is_none() {
+                    self.hidden = true
+                }
+                return true;
+            }
+            K::Backspace if self.editing() => {
+                self.draft.as_mut().unwrap().pop();
+                return true;
+            }
+            K::Char(c) if self.editing() => {
+                self.draft.as_mut().unwrap().push(c);
+                return true;
+            }
+            K::Up => {
+                self.cursor = self.cursor.saturating_sub(1);
+                self.draft = None;
+                self.comment.clear();
+                return true;
+            }
+            K::Down => {
+                self.cursor = (self.cursor + 1).min(self.rows.len() - 1);
+                self.draft = None;
+                self.comment.clear();
+                return true;
+            }
+            K::Enter if self.editing() && !approval => None,
+            K::Enter if self.editing() => {
+                self.comment = self.draft.take().unwrap_or_default();
+                self.notice = l.tr("Choose 1 or 2", "Выберите 1 или 2").into();
+                return true;
+            }
+            K::Enter => {
+                self.draft = Some(String::new());
+                return true;
+            }
+            K::Char(c @ '1'..='9') if k.modifiers.is_empty() => Some(c as usize - '1' as usize),
+            _ => return false,
+        };
+        if approval && v["reason_required"] == true && self.comment.trim().is_empty() {
+            self.draft = Some(String::new());
+            return true;
+        }
+        let result = state_dir().and_then(|path| {
+            resolve(
+                &Engine::open(&path)?,
+                v,
+                choice,
+                self.draft.as_deref().unwrap_or(&self.comment),
+                l,
+            )
+        });
+        if result.is_ok() {
+            self.rows.remove(self.cursor);
+            self.cursor = self.cursor.min(self.rows.len().saturating_sub(1));
+            self.draft = None;
+            self.comment.clear();
+            self.notice.clear()
+        } else {
+            self.notice = l
+                .tr(
+                    "Not sent; check the request",
+                    "Не отправлено; проверьте запрос",
+                )
+                .into()
+        }
+        true
+    }
+    pub(crate) fn draw(&self, a: Rect, b: &mut Buffer, t: &Theme, l: UiLang) {
+        if self.rows.is_empty() || a.width < 30 || a.height < 10 {
+            return;
+        }
+        let title = l.tr("G Decisions", "Г Решения");
+        if self.hidden {
+            b.set_stringn(
+                a.x,
+                a.y,
+                format!("{title} ({})", self.rows.len()),
+                a.width as usize,
+                t.section_badge(Role::Gold),
+            );
+            return;
+        }
+        let w = a.width;
+        let r = Rect::new(a.right() - w, a.y + 1, w, a.height - 4);
+        for y in r.y..r.bottom() {
+            b.set_string(r.x, y, " ".repeat(w as usize), t.base());
+        }
+        let a = Panel::paint_chrome(
+            r,
+            ChromePanelSpec {
+                left_title: Line::styled(
+                    format!(" {title} · {}/{} ", self.cursor + 1, self.rows.len()),
+                    t.role_fg_bold(Role::Gold),
+                ),
+                right_title: None,
+                bottom_right: None,
+                border_style: t.role_fg(Role::Iris),
+                bg: t.base(),
+                rounded: true,
+                focused: true,
+                inset_x: 1,
+            },
+            t,
+            b,
+        )
+        .inner;
+        let mut put = |y: u16, s: String, style| {
+            if y < a.height {
+                let safe = super::super::agents_bridge::display_text(&s, t.tier() == Tier::T0, l);
+                b.set_stringn(a.x, a.y + y, safe, a.width as usize, style);
+            }
+        };
+        let v = &self.rows[self.cursor];
+        for (i, r) in self
+            .rows
+            .iter()
+            .skip(self.cursor.saturating_sub(2))
+            .take(4)
+            .enumerate()
+        {
+            let (label, key) = match r["type"].as_str() {
+                Some("gate") => (l.tr("Decision gate", "Решение"), "question"),
+                Some("approval") => (l.tr("Permission", "Разрешение"), "prompt"),
+                _ => (l.tr("Question", "Вопрос"), "subject"),
+            };
+            put(
+                i as u16,
+                format!("{label} · {}", r[key].as_str().unwrap_or_default()),
+                if r == v { t.row_selection() } else { t.text() },
+            );
+        }
+        let id = v["task"]
+            .as_str()
+            .or(v["dispatch"].as_str())
+            .unwrap_or_default();
+        put(
+            5,
+            format!("{} {id}", l.tr("Waiting:", "Ожидает:")),
+            t.role_fg(Role::Gold),
+        );
+        put(
+            6,
+            v["body"]
+                .as_str()
+                .or(v["prompt"].as_str())
+                .unwrap_or_default()
+                .into(),
+            t.text(),
+        );
+        for (i, s) in options(v, l).iter().take(9).enumerate() {
+            put(
+                8 + i as u16,
+                format!("{}  {s}", i + 1),
+                t.role_fg_bold(Role::Iris),
+            )
+        }
+        if v["type"] != "approval" && self.rows.iter().any(|r| r["type"] == "approval") {
+            put(
+                17,
+                l.tr(
+                    "Select a permission: 1 Allow · 2 Deny",
+                    "Выберите разрешение: 1 Разрешить · 2 Отклонить",
+                )
+                .into(),
+                t.dim(),
+            );
+        }
+        let label = if v["type"] == "approval" {
+            l.tr("Reason", "Причина")
+        } else {
+            l.tr("Custom answer", "Свой ответ")
+        };
+        put(
+            a.height.saturating_sub(3),
+            format!(
+                "Enter {label}: {}",
+                self.draft.as_deref().unwrap_or(&self.comment)
+            ),
+            t.text(),
+        );
+        put(a.height.saturating_sub(2), self.notice.clone(), t.danger());
+        put(
+            a.height.saturating_sub(1),
+            l.tr(
+                "Up/Down select · Esc back to Inbox",
+                "↑↓ выбор · Esc к Входящим",
+            )
+            .into(),
+            t.dim(),
+        );
+    }
+}
+#[test]
+fn gate_replay_and_question_reply() -> anyhow::Result<()> {
+    let e = Engine::memory()?;
+    let a = Actor {
+        session: "owner",
+        person: true,
+    };
+    let l = UiLang::En;
+    let run = e.call(
+        a,
+        "run_create",
+        &json!({"objective":"test","request":"run"}),
+    )?;
+    let task = e.call(a, "task_create", &json!({"brief":"one","request":"one"}))?;
+    let mut gate = e.call(
+        a,
+        "gate_create",
+        &json!({"question":"ready?","task":task["id"],"options":["yes","no"],"request":"gate"}),
+    )?;
+    gate["run"] = run["id"].clone();
+    gate["type"] = json!("gate");
+    resolve(&e, &gate, Some(0), "", l)?;
+    resolve(&e, &gate, Some(0), "", l)?;
+    assert!(resolve(&e, &gate, Some(1), "", l).is_err());
+    let q = e.call(
+        a,
+        "ask",
+        &json!({"question":"Which?","request":"ask","options":["A","B"]}),
+    )?;
+    resolve(&e, &q, None, "C", l)?;
+    assert_eq!(e.call(a, "inbox", &json!({}))?["items"][0]["answer"], "C");
+    Ok(())
+}
+#[test]
+fn approval_scope_is_explicit() {
+    let l = UiLang::En;
+    let mut v = json!({"type":"approval"});
+    assert_eq!(options(&v, l), ["Allow", "Deny"]);
+    v["session_offered"] = json!(true);
+    assert_eq!(options(&v, l).len(), 3);
+}

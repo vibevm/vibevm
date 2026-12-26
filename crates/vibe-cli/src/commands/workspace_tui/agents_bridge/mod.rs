@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-106-vibevm-agentic#surfaces");
+mod tasks;
 use super::*;
 use crate::commands::agents::{state_dir, status::State};
 use agents_inbox::{Inbox, InboxAction as I};
@@ -22,6 +23,9 @@ pub(super) struct Roster {
     pub inbox: Inbox,
     pub inbox_active: bool,
     pub pocket_active: bool,
+    pub tasks_active: bool,
+    tasks: tasks::ViewState,
+    decisions: agents_inbox::decisions::Queue,
     pub pocket_view: agents_pocket::PocketView,
     pub snapshot: StatusSnapshot,
     pub marks: ActivityMarksStore,
@@ -44,6 +48,7 @@ impl Roster {
         if !path.is_dir() {
             return;
         }
+        tasks::refresh(self, &path);
         if let Ok(s) = State::open() {
             let mut snapshot = s.engine.snapshot();
             let ids: std::collections::BTreeSet<_> =
@@ -95,6 +100,14 @@ impl Roster {
         )
     }
     pub fn draw(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
+        if self.tasks_active
+            && !self.inbox_active
+            && !self.pocket_active
+            && self.pult.stage.page.is_none()
+        {
+            tasks::draw(area, buf, &self.tasks, theme, lang);
+            return;
+        }
         if self.pocket_active && self.pult.stage.page.is_none() {
             self.pult.stage.ru = lang == UiLang::Ru;
             agents_pocket::draw(area, buf, &self.pocket_view, &self.pult.stage, theme, lang);
@@ -137,6 +150,7 @@ impl Roster {
             st.ru = matches!(lang, UiLang::Ru);
             let body = agents_pult::overlays::workspace(st, area, buf, theme, lang);
             agents_inbox::draw(body, buf, &self.inbox, theme, lang, preview);
+            self.decisions.draw(body, buf, theme, lang);
             if st.confirm_resume {
                 agents_pult::overlays::confirmations(
                     &self.pult,

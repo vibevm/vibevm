@@ -24,6 +24,7 @@ impl WorkspaceApp {
         }
         self.roster.inbox_active = false;
         self.roster.pocket_active = false;
+        self.roster.tasks_active = false;
         if self.roster.scope().is_some_and(|s| !s.contains(&id)) {
             self.roster.pult.view = View::All;
         }
@@ -53,6 +54,7 @@ impl WorkspaceApp {
         }
         self.roster.inbox_active = false;
         self.roster.pocket_active = false;
+        self.roster.tasks_active = false;
         let mut dialog = NewDialog::default();
         dialog.choices = self.roster.pult.stage.settings.providers();
         dialog.provider = provider;
@@ -97,17 +99,37 @@ impl WorkspaceApp {
         // Resolve ambiguous terminal punctuation before the stage's quote prefix.
         if self.active == Screen::Agents && !captures {
             use crate::commands::tree::tui::settings::physical_input::shifted_digit;
+            if !self.roster.tasks_active
+                && !self.roster.inbox_active
+                && !self.roster.pocket_active
+                && self.roster.pult.crew_key(k)
+            {
+                self.roster.last = None;
+                return Some(Control::Changed);
+            }
             if let Some(d @ 1..=4) = shifted_digit(k)
+                && !(self.roster.inbox_active && self.roster.decisions.editing())
+                && !(self.roster.tasks_active && self.roster.tasks.search)
                 && !(self.roster.pocket_active && self.roster.pocket_view.editing())
             {
-                if d != 3 {
-                    self.roster.inbox_active = d == 2;
-                    self.roster.pocket_active = d == 4;
-                    if d == 4 {
-                        self.roster.pult.stage.agent = false;
-                    }
+                self.roster.last = None;
+                self.roster.tasks_active = d == 3;
+                self.roster.inbox_active = d == 2;
+                self.roster.pocket_active = d == 4;
+                if d == 4 || d == 3 {
+                    self.roster.pult.stage.agent = false;
                 }
                 return Some(Control::Changed);
+            }
+            if self.roster.inbox_active && self.roster.decisions.key(k, self.lang) {
+                return Some(Control::Changed);
+            }
+            if self.roster.tasks_active
+                && !self.roster.inbox_active
+                && !self.roster.pocket_active
+                && self.roster.pult.stage.page.is_none()
+            {
+                return tasks::input(self, k);
             }
             if self.roster.inbox_active && self.roster.inbox.undo_key(k, self.roster.pult.now_ms) {
                 return self.roster_key(k);

@@ -1,0 +1,318 @@
+#![deny(unsafe_code)]
+use super::*;
+use serde_json::{Value, json};
+use std::path::Path;
+use vibe_agents::orchestration::{Actor, Engine, Status, Task};
+mod render;
+pub(super) use screen::draw;
+#[cfg(test)]
+mod frames;
+mod screen;
+#[derive(Default)]
+struct Row {
+    task: Task,
+    run: String,
+    source: String,
+    labels: String,
+    linked: String,
+    age: String,
+    gate: String,
+    suffix: String,
+    branch: String,
+}
+impl Row {
+    fn group(&self) -> usize {
+        match self.task.status {
+            Status::Scheduled => 0,
+            Status::InProgress | Status::WaitingForYou => 1,
+            Status::Done => 2,
+            Status::Cancelled => 3,
+        }
+    }
+    fn status(&self, l: UiLang) -> &'static str {
+        match self.task.status {
+            Status::Scheduled => l.tr("scheduled", "запланирована"),
+            Status::InProgress => l.tr("in progress", "в работе"),
+            Status::WaitingForYou => l.tr("waiting for you", "ждёт вас"),
+            Status::Done => l.tr("done", "готово"),
+            Status::Cancelled => l.tr("cancelled", "отменена"),
+        }
+    }
+}
+#[derive(Default)]
+pub(super) struct ViewState {
+    rows: Vec<Row>,
+    mode: usize,
+    cursor: usize,
+    query: String,
+    pub(super) search: bool,
+    closed: bool,
+    expanded: bool,
+    filter: usize,
+    notice: String,
+    detail: bool,
+}
+impl ViewState {
+    fn visible(&self) -> Vec<&Row> {
+        let q = self.query.to_lowercase();
+        let mut rows = self
+            .rows
+            .iter()
+            .filter(|r| {
+                (self.mode == 1
+                    || (self.closed || r.group() != 3)
+                        && (self.filter == 0 || self.filter == 1 + r.group()))
+                    && format!(
+                        "#{} {} {} {} {}",
+                        r.task.item, r.task.title, r.task.brief, r.source, r.labels
+                    )
+                    .to_lowercase()
+                    .contains(&q)
+            })
+            .collect::<Vec<_>>();
+        if self.mode != 1 {
+            rows.sort_by_key(|r| r.group())
+        }
+        rows
+    }
+}
+fn load(e: &Engine) -> vibe_agents::orchestration::Result<(Vec<Row>, Vec<Value>)> {
+    let a = Actor {
+        session: "human",
+        person: true,
+    };
+    let mut rows = vec![];
+    let mut pending = vec![];
+    let mut page = json!({"full":true,"limit":1000});
+    loop {
+        let runs = e.call(a, "run_list", &page)?;
+        for run in runs["items"].as_array().into_iter().flatten() {
+            let p = json!({"run":run["id"]});
+            let gates = e.call(a, "gate_list", &p)?;
+            let tasks = e.call(a, "task_list", &p)?;
+            let mut query = json!({"run":run["id"],"types":"question","limit":1000});
+            let mut asked = std::collections::BTreeSet::new();
+            loop {
+                let mail = e.call(a, "inbox", &query)?;
+                for m in mail["items"].as_array().into_iter().flatten().filter(|m| {
+                    m["status"] == "pending"
+                        && (m["to"] == format!("run:{}", run["id"].as_str().unwrap_or_default())
+                            || m["to"] == "human")
+                }) {
+                    if let Some(id) = m["gate"].as_str() {
+                        asked.insert(id.to_owned());
+                    }
+                    pending.push(m.clone());
+                }
+                if mail["cursor"].is_null() {
+                    break;
+                }
+                query["cursor"] = mail["cursor"].clone();
+            }
+            for mut v in gates
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|g| {
+                    g["resolution"].is_null()
+                        && !asked.contains(g["id"].as_str().unwrap_or_default())
+                })
+                .cloned()
+            {
+                v["run"] = run["id"].clone();
+                v["type"] = json!("gate");
+                pending.push(v);
+            }
+            for mut v in e
+                .call(a, "approvals", &p)?
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|v| v["status"] == "pending")
+                .cloned()
+            {
+                v["run"] = run["id"].clone();
+                v["type"] = json!("approval");
+                pending.push(v);
+            }
+            for t in tasks.as_array().into_iter().flatten() {
+                let task: Task = serde_json::from_value(t.clone())?;
+                let gate = gates
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|g| g["task"] == task.id && g["resolution"].is_null())
+                    .filter_map(|g| g["question"].as_str())
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                rows.push(Row {
+                    source: run["objective"].as_str().unwrap_or_default().into(),
+                    run: run["id"].as_str().unwrap_or_default().into(),
+                    suffix: t["suffix"].as_str().unwrap_or_default().into(),
+                    linked: task.dependencies.join(", "),
+                    task,
+                    gate,
+                    ..Default::default()
+                });
+            }
+        }
+        if runs["cursor"].is_null() {
+            break;
+        }
+        page["cursor"] = runs["cursor"].clone();
+    }
+    Ok((rows, pending))
+}
+pub(super) fn refresh(r: &mut Roster, path: &Path) {
+    if !r.tasks_active && !r.inbox_active && !r.pult.crew.open {
+        return;
+    }
+    if !path.join("orch.db").is_file() {
+        r.tasks.rows.clear();
+        r.decisions.replace(vec![]);
+        r.pult.crew.reset();
+        return;
+    }
+    let Ok(engine) = Engine::open(path) else {
+        r.pult.crew.reset();
+        r.decisions.replace(vec![]);
+        r.tasks.rows.clear();
+        return;
+    };
+    let current = r.pult.selected().cloned();
+    if r.pult.crew.open {
+        r.pult.crew.refresh(&engine, &r.pult.stage, current);
+        return;
+    }
+    if let Ok((rows, pending)) = load(&engine) {
+        let id = r
+            .tasks
+            .visible()
+            .get(r.tasks.cursor)
+            .map(|t| t.task.id.clone());
+        r.tasks.rows = rows;
+        r.tasks.cursor = r
+            .tasks
+            .visible()
+            .iter()
+            .position(|t| Some(&t.task.id) == id.as_ref())
+            .unwrap_or_default();
+        r.decisions.replace(pending)
+    } else {
+        r.decisions.replace(vec![]);
+        r.tasks.rows.clear();
+    }
+}
+pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEvent>> {
+    if k.kind == ratatui_crossterm::crossterm::event::KeyEventKind::Release {
+        return Some(Control::Changed);
+    }
+    let r = &mut app.roster;
+    let v = &mut r.tasks;
+    let l = app.lang;
+    let st = &mut r.pult.stage;
+    if v.search {
+        match k.code {
+            K::Esc => {
+                v.search = false;
+                v.query.clear()
+            }
+            K::Enter => v.search = false,
+            K::Backspace => {
+                v.query.pop();
+            }
+            K::Char(c) => v.query.push(c),
+            _ => {}
+        }
+        v.cursor = 0;
+        return Some(Control::Changed);
+    }
+    v.notice.clear();
+    let rows = v.visible();
+    let selected = rows.get(v.cursor);
+    match k.code {
+        K::Up => v.cursor = v.cursor.saturating_sub(1),
+        K::Down => v.cursor = (v.cursor + 1).min(rows.len().saturating_sub(1)),
+        K::Tab => {
+            v.mode = (v.mode + 1) % 3;
+            v.cursor = 0
+        }
+        K::Char('/') => v.search = true,
+        K::F(9) => v.expanded = !v.expanded,
+        K::Left | K::Right => {
+            v.filter = (v.filter + if k.code == K::Right { 1 } else { 3 }) % 4;
+            v.cursor = 0
+        }
+        K::Char(' ') => {
+            v.closed = !v.closed;
+            v.cursor = 0
+        }
+        K::Esc if v.detail => v.detail = false,
+        K::Esc => r.tasks_active = false,
+        K::Enter
+        | K::Char('q' | 'Q' | 'ц' | 'Ц' | 'p' | 'P' | 'в' | 'В' | 'o' | 'O' | 'о' | 'О') => {
+            let Some(row) = selected else {
+                return Some(Control::Changed);
+            };
+            let t = &row.task;
+            let title = format!("#{} {}", t.item, t.title);
+            let text = format!("{title}\n{}", t.brief);
+            match k.code {
+                K::Enter
+                    if t.status == Status::Scheduled
+                        && row.suffix.is_empty()
+                        && row.gate.is_empty() =>
+                {
+                    let branch = row.branch.clone();
+                    let provider = st.settings.providers().first().copied().unwrap_or_default();
+                    app.open_new_agent(provider);
+                    if let Some(d) = &mut app.roster.pult.new_dialog {
+                        d.task = text;
+                        d.branch = branch
+                    }
+                }
+                K::Enter => v.detail = !v.detail,
+                K::Char('q' | 'Q' | 'ц' | 'Ц') => {
+                    st.compose(Some((title, t.brief.clone())));
+                    r.tasks_active = false
+                }
+                K::Char('p' | 'P' | 'в' | 'В') => {
+                    use vibe_agents::transfer::{Fragment, Provenance};
+                    let ok = st
+                        .pocket
+                        .capture(Fragment::output(
+                            &text,
+                            None,
+                            Provenance {
+                                terminal_title: Some(title),
+                                captured_at_ms: r.pult.now_ms,
+                                ..Default::default()
+                            },
+                        ))
+                        .unwrap_or(false);
+                    v.notice = if ok {
+                        l.tr("Saved to Pocket", "В Кармане")
+                    } else {
+                        l.tr("Not saved", "Не сохранено")
+                    }
+                    .into()
+                }
+                _ => {
+                    let cwd = Path::new(".");
+                    if let Some(target) = text.split_whitespace().find_map(|s| {
+                        agents_stage::links::resolve(s, cwd, cwd, st.layout.view.focus)
+                            .filter(|x| matches!(x, agents_stage::links::Target::Browser(_)))
+                    }) {
+                        st.requests
+                            .push_back(agents_stage::Request::Navigate(target));
+                        r.tasks_active = false
+                    } else {
+                        v.notice = l.tr("No link", "Нет ссылки").into()
+                    }
+                }
+            }
+        }
+        _ => return None,
+    }
+    Some(Control::Changed)
+}

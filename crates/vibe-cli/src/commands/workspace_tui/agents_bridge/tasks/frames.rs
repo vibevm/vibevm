@@ -1,0 +1,285 @@
+#![deny(unsafe_code)]
+use super::*;
+use crate::commands::tree::tui::theme::{PaletteName, Tier};
+use Status::*;
+use agents_pult::consent_modal::Review;
+fn fixture(l: UiLang) -> ViewState {
+    let mut rows = vec![];
+    for (item, title, labels, age, status, note) in [
+        (
+            418,
+            l.tr(
+                "db::retry fails once in 20 runs",
+                "db::retry падает раз в 20 прогонов",
+            ),
+            "bug  ci",
+            l.tr("2h", "2 ч"),
+            Scheduled,
+            "",
+        ),
+        (
+            421,
+            l.tr("Token cache not invalidated", "Кэш токенов не сбрасывается"),
+            "auth",
+            l.tr("5h", "5 ч"),
+            Scheduled,
+            "",
+        ),
+        (
+            88,
+            l.tr(
+                "Terraform: network module to 1.9",
+                "Terraform: модуль сети на 1.9",
+            ),
+            "",
+            l.tr("yesterday", "вчера"),
+            Scheduled,
+            "infra · GitLab",
+        ),
+        (
+            412,
+            l.tr("Backoff in auth", "Повторы с задержкой в auth"),
+            "",
+            "0:42",
+            WaitingForYou,
+            l.tr("◆ auth-retry · waiting for you", "◆ auth-retry · ждёт вас"),
+        ),
+        (
+            405,
+            l.tr("Orders schema migration", "Миграция схемы заказов"),
+            "",
+            "5:21",
+            InProgress,
+            l.tr(
+                "migrate-db · editing schema.rs",
+                "migrate-db · правит schema.rs",
+            ),
+        ),
+        (
+            399,
+            l.tr("Connection pool benchmarks", "Бенчмарки пула соединений"),
+            "",
+            "1:02",
+            InProgress,
+            "bench-x · cargo bench",
+        ),
+        (
+            396,
+            l.tr("Retry documentation", "Документация по ретраям"),
+            "",
+            "12m",
+            Done,
+            l.tr("✓ docs-fix · PR #430 ready", "✓ docs-fix · PR #430 готов"),
+        ),
+        (
+            391,
+            l.tr("Old migration", "Старая миграция"),
+            "",
+            "",
+            Cancelled,
+            "",
+        ),
+    ] {
+        rows.push(Row {
+            task: Task {
+                item,
+                id: format!("task_{item}"),
+                title: title.into(),
+                status,
+                note: (!note.is_empty()).then(|| note.into()),
+                ..Default::default()
+            },
+            source: match item {
+                88 => "GitLab infra",
+                405 => l.tr("Local", "Локальные"),
+                _ => "GitHub vibevm",
+            }
+            .into(),
+            labels: labels.into(),
+            age: age.into(),
+            ..Default::default()
+        })
+    }
+    rows[0].task.brief=l.tr("The db::retry test sometimes times out\non CI. Pool wait may be shorter than\nseven attempts with backoff.\nLog: CI #4121, lines 880–940.","Тест db::retry иногда падает на CI\nс таймаутом. Похоже, ожидание пула меньше,\nчем 7 попыток с задержкой.\nЛог: CI #4121, строки 880–940.").into();
+    rows[0].linked = l
+        .tr("CI #4121 ×  #412 related", "CI #4121 ×  #412 похоже")
+        .into();
+    rows[0].branch = "fix/db-retry-418".into();
+    rows[1].task.dependencies.push("task_412".into());
+    rows[1].suffix = "waiting on #412".into();
+    rows[3].gate = l
+        .tr("Choose retry policy", "Выберите стратегию повторов")
+        .into();
+    ViewState {
+        rows,
+        ..Default::default()
+    }
+}
+fn frame(app: &mut WorkspaceApp) -> Buffer {
+    let mut b = Buffer::empty(Rect::new(0, 0, 120, 36));
+    let h = app.chrome_height_for(120);
+    app.draw_chrome(Rect::new(0, 0, 120, h), &mut b);
+    app.roster
+        .draw(Rect::new(0, h, 120, 36 - h), &mut b, &app.theme, app.lang);
+    b
+}
+fn plain(b: &Buffer) -> String {
+    b.content.iter().map(|c| c.symbol()).collect()
+}
+fn export(b: &Buffer, name: &str) -> anyhow::Result<()> {
+    if let Some(dir) = std::env::var_os("W4_FRAMES_DIR") {
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(PathBuf::from(dir).join(format!("{name}.ansi")), ansi(b))?;
+    }
+    Ok(())
+}
+#[test]
+fn frames_and_export() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    for l in [UiLang::Ru, UiLang::En] {
+        for tier in [Tier::T3, Tier::T0] {
+            let mut app = WorkspaceApp::new(Screen::Agents, None, tmp.path().into(), None, true);
+            app.lang = l;
+            app.offline = false;
+            app.theme = Theme::new(PaletteName::MisanthropicDark, tier);
+            app.roster.fixture = true;
+            app.roster.tasks = fixture(l);
+            app.agent_input(KeyEvent::new(K::Char('3'), M::SHIFT), false);
+            assert!(app.roster.tasks_active);
+            let list = frame(&mut app);
+            assert!(plain(&list).contains("db::retry"));
+            export(
+                &list,
+                &format!("19-tasks-{}-{tier:?}-120x36", l.tr("en", "ru")),
+            )?;
+            app.agent_input(KeyEvent::new(K::Tab, M::NONE), false);
+            let graph = frame(&mut app);
+            let text = plain(&graph);
+            for r in &app.roster.tasks.rows {
+                assert!(text.contains(r.status(l)), "{text}");
+            }
+            assert!(text.contains("#412"));
+            app.agent_input(KeyEvent::new(K::Tab, M::NONE), false);
+            assert!(plain(&frame(&mut app)).contains("#418"));
+            if l != UiLang::Ru || tier != Tier::T3 {
+                continue;
+            }
+            export(&list, "01-tasks-list-ru-T3-120x36")?;
+            export(&graph, "02-tasks-graph-5status-ru-T3-120x36")?;
+            app.agent_input(KeyEvent::new(K::Char('2'), M::SHIFT), false);
+            app.roster.decisions.replace(vec![json!({"type":"gate","task":"#412, #421","question":"Выберите стратегию повторов","options":["Повторить через 30 с","Остановить"]}),json!({"type":"approval","prompt":"cargo test -p auth","dispatch":"auth-retry"}),json!({"type":"question","subject":"Какую ветку проверить?"})]);
+            let inbox = frame(&mut app);
+            assert!(plain(&inbox).contains("cargo test"));
+            export(&inbox, "03-inbox-gate-approval-ru-T3-120x36")?;
+            app.agent_input(KeyEvent::new(K::Char('1'), M::SHIFT), false);
+            let _ = frame(&mut app);
+            let hooks = agents_pult::consent_modal::ConsentModal::new(
+                vibe_agents::hooks::installer::plan_install(
+                    Path::new("/home/dev"),
+                    Path::new("/home/dev/.vibe"),
+                    &[Tier1Agent::Qwen],
+                ),
+            );
+            app.roster.pult.consent = Some(hooks);
+            let consent = frame(&mut app);
+            assert!(plain(&consent).contains("plan_hash"));
+            export(&consent, "04-consent-foreign-files-ru-T3-120x36")?;
+            app.roster.pult.consent = None;
+            let review = Review::script(
+                ".vibe/agents/workspace.toml",
+                "cargo check --locked\ncargo test -p auth",
+            );
+            app.roster.pult.review = Some(review);
+            let b = frame(&mut app);
+            app.roster.pult.review = None;
+            assert!(plain(&b).contains("script_hash"));
+            export(&b, "05-trust-script-diff-ru-T3-120x36")?;
+            let p = &mut app.roster.pult;
+            p.crew.snapshot = json!({"known":true,"managed_by":[{"party":"release"}],"managing":[{"party":"auth-retry","task":{"title":"#412 Повторы"}},{"party":"migrate-db","task":{"title":"#405 Схема"}},{"party":"bench-x","task":{"title":"#399 Бенчмарки"}},{"party":"docs-fix","task":{"title":"#396 Документация"}}],"talking_with":[{"party":"review"}]});
+            for c in ['i', 't', 't'] {
+                assert!(p.crew_key(KeyEvent::new(K::Char(c), M::NONE)))
+            }
+            let team = frame(&mut app);
+            assert!(plain(&team).contains("Сетка"));
+            export(&team, "06-inspector-crew-team-grid-ru-T3-120x36")?;
+        }
+    }
+    Ok(())
+}
+#[test]
+fn engine_gate_and_dependency() -> anyhow::Result<()> {
+    let e = Engine::memory()?;
+    let a = Actor {
+        session: "owner",
+        person: true,
+    };
+    e.call(
+        a,
+        "run_create",
+        &json!({"objective":"test","request":"run"}),
+    )?;
+    let t = e.call(a, "task_create", &json!({"brief":"one","request":"one"}))?;
+    e.call(
+        a,
+        "task_create",
+        &json!({"brief":"two","dependencies":[t["id"]],"request":"two"}),
+    )?;
+    e.call(
+        a,
+        "gate_create",
+        &json!({"question":"ready?","task":t["id"],"options":["yes","no"],"request":"gate"}),
+    )?;
+    let (rows, pending) = load(&e)?;
+    assert_eq!(rows[0].task.status, WaitingForYou);
+    assert_eq!(rows[1].suffix, "waiting on #1");
+    assert_eq!(pending.len(), 1);
+    Ok(())
+}
+// Serialize existing buffer styles; this codec never chooses UI colors.
+fn ansi(b: &Buffer) -> String {
+    use ratatui_core::style::{Color as C, Modifier};
+    fn color(prefix: u8, c: C) -> String {
+        let n = match c {
+            C::Reset => return String::new(),
+            C::Rgb(r, g, b) => return format!("\x1b[{prefix};2;{r};{g};{b}m"),
+            C::Indexed(n) => n,
+            C::Black => 0,
+            C::Red => 1,
+            C::Green => 2,
+            C::Yellow => 3,
+            C::Blue => 4,
+            C::Magenta => 5,
+            C::Cyan => 6,
+            C::Gray => 7,
+            C::DarkGray => 8,
+            C::LightRed => 9,
+            C::LightGreen => 10,
+            C::LightYellow => 11,
+            C::LightBlue => 12,
+            C::LightMagenta => 13,
+            C::LightCyan => 14,
+            C::White => 15,
+        };
+        format!("\x1b[{prefix};5;{n}m")
+    }
+    let mut out = String::new();
+    for row in b.content.chunks_exact(b.area.width as usize) {
+        for cell in row {
+            out.push_str("\x1b[0m");
+            out.push_str(&color(38, cell.fg));
+            out.push_str(&color(48, cell.bg));
+            for (m, a) in [
+                (Modifier::BOLD, 1),
+                (Modifier::REVERSED, 7),
+                (Modifier::UNDERLINED, 4),
+            ] {
+                if cell.modifier.contains(m) {
+                    out.push_str(&format!("\x1b[{a}m"));
+                }
+            }
+            out.push_str(cell.symbol());
+        }
+        out.push_str("\x1b[0m\n");
+    }
+    out
+}
