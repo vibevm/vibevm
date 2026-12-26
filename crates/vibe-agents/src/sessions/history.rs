@@ -105,6 +105,9 @@ pub(crate) fn layered_agents(cwd: Option<&Path>) -> toml::Table {
     resolve(host, cwd)
 }
 
+#[path = "history_checkout.rs"]
+mod checkout;
+
 // Only shared, non-authorizing preferences may be read from a checkout. Never
 // recursively merge arbitrary tables into host permissions or executable maps.
 fn resolve(mut host: toml::Table, cwd: Option<&Path>) -> toml::Table {
@@ -156,16 +159,9 @@ fn resolve(mut host: toml::Table, cwd: Option<&Path>) -> toml::Table {
     ] {
         host.entry(key).or_insert(value);
     }
-    let Some(root) = cwd.and_then(|p| {
-        p.ancestors()
-            .find(|p| p.join(".git").exists() || p.join(".vibevm").is_dir())
-    }) else {
+    let Some(dir) = cwd.and_then(checkout::directory) else {
         return host;
     };
-    let dir = root.join(".vibevm");
-    if dir.is_symlink() {
-        return host;
-    }
     for name in ["settings.toml", "settings.local.toml"] {
         let file = dir.join(name);
         if file.is_symlink() || !file.is_file() {
@@ -174,6 +170,7 @@ fn resolve(mut host: toml::Table, cwd: Option<&Path>) -> toml::Table {
         let Some(layer) = agents_at(&file) else {
             continue;
         };
+        checkout::overlay_launch(&mut host, &layer);
         for section in ["attention", "chat"] {
             let Some(values) = layer.get(section).and_then(V::as_table) else {
                 continue;
