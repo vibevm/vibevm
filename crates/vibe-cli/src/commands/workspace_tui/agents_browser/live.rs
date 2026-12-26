@@ -71,6 +71,17 @@ impl Preview {
             }
             return None;
         }
+        if key == "Ctrl+T"
+            && !s
+                .tabs
+                .list()
+                .any(|(i, t)| Some(*i) == s.tabs.current() && t.entered)
+        {
+            let id = s.tabs.home(&vibe_agents::browser::preferences()).ok()??;
+            s.pages.entry(id).or_default();
+            self.selected = false;
+            return None;
+        }
         let id = s.tabs.current()?;
         if self.live.displayed != Some(id) {
             self.selected = false;
@@ -178,6 +189,7 @@ impl Preview {
         if r.height < 4 || r.width == 0 {
             return;
         }
+        let prefs = vibe_agents::browser::preferences();
         let tabs = s
             .tabs
             .list()
@@ -186,7 +198,7 @@ impl Preview {
                     "{}{} {}",
                     if Some(*i) == id { "*" } else { "" },
                     i,
-                    tab.url()
+                    tab.label(&tree, &prefs)
                 )
             })
             .collect::<Vec<_>>()

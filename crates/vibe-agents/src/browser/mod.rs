@@ -78,7 +78,39 @@ pub enum Route {
     Interrupt,
     Boundary(bool),
 }
+pub fn preferences() -> serde_json::Value {
+    crate::catalog::settings::global()
+}
 impl Tab {
+    pub fn label(&self, tree: &str, prefs: &serde_json::Value) -> String {
+        let url = self.url();
+        let host = url
+            .split_once("://")
+            .map(|(_, s)| {
+                s.split(['/', '?', '#'])
+                    .next()
+                    .unwrap_or_default()
+                    .rsplit('@')
+                    .next()
+                    .unwrap_or_default()
+            })
+            .unwrap_or_default();
+        let local = host.split(':').next().is_some_and(|h| {
+            h == "localhost"
+                || h.ends_with(".localhost")
+                || h.parse::<std::net::Ipv4Addr>()
+                    .is_ok_and(|ip| ip.is_loopback())
+        }) || host == "[::1]"
+            || host.starts_with("[::1]:");
+        if local
+            && prefs["browser"]["localhost_worktree_labels"] == true
+            && let Some(name) = std::path::Path::new(tree).file_name()
+        {
+            format!("[{}] {url}", name.to_string_lossy())
+        } else {
+            url.into()
+        }
+    }
     pub fn url(&self) -> &str {
         &self.entries[self.cursor]
     }
@@ -87,7 +119,26 @@ impl Tab {
         !(visible || self.inspector || i.grabbing || i.unsaved || i.interception || i.recording)
     }
     pub fn navigate(&mut self, input: &str, typed: bool) -> Result<(), Error> {
-        let url = normalize(input, typed)?;
+        let prefs = if typed {
+            crate::catalog::settings::global()
+        } else {
+            serde_json::Value::Null
+        };
+        self.navigate_with(input, typed, &prefs)
+    }
+    pub fn navigate_with(
+        &mut self,
+        input: &str,
+        typed: bool,
+        prefs: &serde_json::Value,
+    ) -> Result<(), Error> {
+        let url = normalize_with(
+            input,
+            typed,
+            prefs["browser"]["default_search_engine"]
+                .as_str()
+                .unwrap_or_default(),
+        )?;
         self.entries.truncate(self.cursor + 1);
         self.entries.push(url);
         self.cursor = self.entries.len() - 1;
@@ -161,6 +212,13 @@ pub struct Tabs {
     popups: BTreeMap<u64, VecDeque<u64>>,
 }
 impl Tabs {
+    pub fn home(&mut self, prefs: &serde_json::Value) -> Result<Option<u64>, Error> {
+        let url = prefs["browser"]["home_page"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("about:blank");
+        self.open(url, None, 0)
+    }
     pub fn open(
         &mut self,
         url: &str,

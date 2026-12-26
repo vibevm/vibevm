@@ -28,6 +28,20 @@ pub(super) struct View {
 fn discover(store: &mut Hosts, path: &std::path::Path) -> anyhow::Result<Vec<String>> {
     let raw = vibe_settings::loader::load_layer(path)?;
     let mut extra = Vec::new();
+    let mut layers = vibe_settings::loader::LayeredRaw::new();
+    layers.l1 = raw.clone();
+    let config =
+        vibe_settings::agents::AgentSettings::resolve(&layers).map_err(anyhow::Error::msg)?;
+    if let Some(name) = config
+        .values
+        .get("remote")
+        .and_then(|v| v.get("machine_name"))
+        .and_then(toml::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.chars().any(char::is_control))
+    {
+        extra.push(format!("⌂ {}", name.chars().take(255).collect::<String>()));
+    }
     if let Some(hosts) = raw
         .get("agents_native")
         .and_then(|n| n.get("ssh_hosts"))
@@ -48,6 +62,28 @@ fn discover(store: &mut Hosts, path: &std::path::Path) -> anyhow::Result<Vec<Str
         }
     }
     Ok(extra)
+}
+#[test]
+// effect-witness: SET-REMOTE-MACHINE-NAME
+fn local_caption() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut view = View {
+        store: Some(Hosts::open(tmp.path())?),
+        ..Default::default()
+    };
+    let path = tmp.path().join("settings.toml");
+    use crate::commands::tree::tui::theme::{PaletteName, Tier};
+    let theme = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+    for name in ["desk", "lab"] {
+        std::fs::write(&path, format!("agents.remote.machine_name=' {name} '"))?;
+        view.extra = discover(view.store.as_mut().unwrap(), &path)?;
+        assert!(
+            view.lines(UiLang::En, &theme, 100, 20)
+                .iter()
+                .any(|l| l.to_string() == format!("⌂ {name}"))
+        );
+    }
+    Ok(())
 }
 #[test]
 fn saved_hosts_are_discovered() -> anyhow::Result<()> {

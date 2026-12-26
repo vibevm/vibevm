@@ -123,3 +123,70 @@ impl Baseline {
         self.previous.get(index).ok_or(Error::StaleRef)
     }
 }
+
+/// Export an already masked PNG to a fresh private directory. The caller owns
+/// the returned lifetime and may drop it early on cancellation or revocation.
+pub struct Capture {
+    _dir: tempfile::TempDir,
+    pub path: std::path::PathBuf,
+    pub expires_ms: u64,
+}
+impl Capture {
+    pub fn browser(
+        prefs: &Value,
+        state: &std::path::Path,
+        png: &[u8],
+        now_ms: u64,
+    ) -> std::io::Result<Self> {
+        Self::write(
+            prefs["browser"]["screenshot_dir"].as_str(),
+            state,
+            png,
+            now_ms,
+        )
+    }
+    pub(crate) fn write(
+        root: Option<&str>,
+        state: &std::path::Path,
+        png: &[u8],
+        now_ms: u64,
+    ) -> std::io::Result<Self> {
+        use std::{
+            fs,
+            io::{Error, ErrorKind, Write},
+            path::Path,
+        };
+        let root = root
+            .filter(|v| !v.is_empty())
+            .map(Path::new)
+            .unwrap_or(state);
+        if !root.is_absolute() || !root.symlink_metadata()?.is_dir() {
+            return Err(Error::new(
+                ErrorKind::InvalidInput,
+                "invalid capture directory",
+            ));
+        }
+        let mut builder = tempfile::Builder::new();
+        builder.prefix("vibe-capture-");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            builder.permissions(fs::Permissions::from_mode(0o700));
+        }
+        let dir = builder.tempdir_in(root)?;
+        let path = dir.path().join("view-screenshot.png");
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        options.open(&path)?.write_all(png)?;
+        Ok(Self {
+            _dir: dir,
+            path,
+            expires_ms: now_ms.saturating_add(86_400_000),
+        })
+    }
+}

@@ -21,6 +21,11 @@ pub struct Settings {
     pub hidden_apps: BTreeMap<String, bool>,
 }
 impl Settings {
+    pub fn apply_preferences(&mut self, prefs: &Value) {
+        if let Some(on) = prefs["browser"]["agent_browser_use"].as_bool() {
+            self.agents_enabled = on;
+        }
+    }
     pub fn desktop(&self) -> Result<Policy, crate::desktop_auto::Error> {
         let mut policy = Policy::default();
         policy.interactive_enable(self.computer_enabled);
@@ -47,7 +52,7 @@ pub struct Page {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Browser {
-    agents_enabled: bool,
+    agents_enabled: Option<bool>,
 }
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -67,17 +72,28 @@ struct Config {
     agents: Agents,
 }
 
-fn settings(dir: &Path) -> io::Result<Settings> {
+fn settings(dir: &Path) -> io::Result<(Settings, Option<bool>)> {
+    settings_with(dir, &super::preferences())
+}
+fn settings_with(dir: &Path, prefs: &Value) -> io::Result<(Settings, Option<bool>)> {
     let config: Config = match fs::read_to_string(dir.join("browser.toml")) {
         Ok(text) => toml::from_str(&text).map_err(io::Error::other)?,
         Err(e) if e.kind() == io::ErrorKind::NotFound => Config::default(),
         Err(e) => return Err(e),
     };
-    Ok(Settings {
-        agents_enabled: config.agents.browser.agents_enabled,
+    let mut policy = Settings {
+        agents_enabled: config.agents.browser.agents_enabled.unwrap_or(false),
         computer_enabled: config.agents.computer.agents_enabled,
         hidden_apps: config.agents.computer.hidden_apps,
-    })
+    };
+    policy.apply_preferences(prefs);
+    // Either explicit opt-out vetoes automation. Never turn a host grant
+    // into a durable local grant when only desktop settings changed.
+    let local = config.agents.browser.agents_enabled;
+    if local == Some(false) {
+        policy.agents_enabled = false;
+    }
+    Ok((policy, local))
 }
 fn sessions(dir: &Path) -> io::Result<BTreeMap<String, Session>> {
     match fs::read(dir.join("browser.sessions")) {
@@ -88,7 +104,7 @@ fn sessions(dir: &Path) -> io::Result<BTreeMap<String, Session>> {
 }
 pub fn read(dir: &Path, tree: &str) -> io::Result<Session> {
     let mut session = sessions(dir)?.remove(tree).unwrap_or_default();
-    session.gate.enable(settings(dir)?.agents_enabled);
+    session.gate.enable(settings(dir)?.0.agents_enabled);
     for page in session.pages.values_mut() {
         for row in &mut page.network {
             super::gate::redact(row);
@@ -119,7 +135,7 @@ pub fn transaction<T>(
     let lock = options.open(dir.join("browser.lock"))?;
     lock.lock()?;
     let mut trees = sessions(dir)?;
-    let mut policy = settings(dir)?;
+    let (mut policy, local) = settings(dir)?;
     let original = policy.clone();
     let session = trees.entry(tree.into()).or_default();
     session.gate.enable(policy.agents_enabled);
@@ -153,7 +169,11 @@ pub fn transaction<T>(
         let config = Config {
             agents: Agents {
                 browser: Browser {
-                    agents_enabled: policy.agents_enabled,
+                    agents_enabled: if original.agents_enabled == policy.agents_enabled {
+                        local
+                    } else {
+                        Some(policy.agents_enabled)
+                    },
                 },
                 computer: Computer {
                     agents_enabled: policy.computer_enabled,
@@ -170,4 +190,21 @@ pub fn transaction<T>(
         )?;
     }
     Ok(result)
+}
+
+#[test]
+fn local_veto_and_host_veto_both_win() {
+    let dir = tempfile::tempdir().unwrap();
+    for (local, host) in [(true, false), (false, true), (true, true)] {
+        fs::write(
+            dir.path().join("browser.toml"),
+            format!("agents.browser.agents_enabled={local}"),
+        )
+        .unwrap();
+        let prefs = serde_json::json!({"browser":{"agent_browser_use":host}});
+        assert_eq!(
+            settings_with(dir.path(), &prefs).unwrap().0.agents_enabled,
+            local && host
+        );
+    }
 }

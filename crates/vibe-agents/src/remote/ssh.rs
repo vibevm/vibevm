@@ -42,6 +42,48 @@ fn endpoint(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || b"_.:@-[]%".contains(&c))
 }
 impl Client {
+    /// Explicit human request for saved forwards on one target. Do not start
+    /// tunnels as a side effect of connecting, or for other destinations.
+    pub fn forwards(
+        &self,
+        prefs: &serde_json::Value,
+        id: &str,
+        caller: Caller,
+    ) -> Result<Vec<LaunchSpec>, Refusal> {
+        caller.person()?;
+        let mut locals = std::collections::BTreeSet::new();
+        prefs["ssh"]["port_forwards"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|r| r["target"] == id)
+            .map(|row| {
+                let port = |key: &str| {
+                    row[key]
+                        .as_u64()
+                        .and_then(|v| u16::try_from(v).ok())
+                        .ok_or(Refusal::Invalid)
+                };
+                let local = port("local")?;
+                if !locals.insert(local) {
+                    return Err(Refusal::Occupied);
+                }
+                self.plan_with(
+                    prefs,
+                    id,
+                    caller,
+                    Mode::Forward {
+                        local,
+                        remote: port("remote")?,
+                    },
+                    format!(
+                        "{:x}",
+                        u128::from_be_bytes(super::random()?[..16].try_into().unwrap())
+                    ),
+                )
+            })
+            .collect()
+    }
     /// Targets are resolved by the daemon, not supplied in a terminal request.
     pub fn plan(
         &self,
@@ -50,6 +92,19 @@ impl Client {
         mode: Mode,
         token: String,
     ) -> Result<LaunchSpec, Refusal> {
+        self.plan_with(&crate::catalog::settings::global(), id, caller, mode, token)
+    }
+    /// `prefs` is the trusted host's resolved agents table, never client input.
+    pub fn plan_with(
+        &self,
+        prefs: &serde_json::Value,
+        id: &str,
+        caller: Caller,
+        mode: Mode,
+        token: String,
+    ) -> Result<LaunchSpec, Refusal> {
+        let ssh = &prefs["ssh"];
+        let setting = |key: &str| ssh[key].as_str().filter(|v| !v.is_empty());
         let t = self.targets.get(id).ok_or(Refusal::Invalid)?;
         if !endpoint(&t.destination)
             || t.port == Some(0)
@@ -57,10 +112,27 @@ impl Client {
         {
             return Err(Refusal::Invalid);
         }
+        let jump = t.jump.as_deref().or_else(|| setting("target_jump_host"));
+        if jump.is_some_and(|j| !endpoint(j)) {
+            return Err(Refusal::Invalid);
+        }
+        let destination = match setting("target_connection_identity") {
+            Some(user) if !t.destination.contains('@') => {
+                if !endpoint(user) || user.contains(['@', ':', '%', '[', ']']) {
+                    return Err(Refusal::Invalid);
+                }
+                format!("{user}@{}", t.destination)
+            }
+            _ => t.destination.clone(),
+        };
         let sftp = matches!(mode, Mode::Sftp);
-        let binary = std::env::var("VIBE_SSH_BINARY").unwrap_or_else(|_| "ssh".into());
+        let binary = std::env::var("VIBE_SSH_BINARY")
+            .unwrap_or_else(|_| setting("native_client_binary").unwrap_or("ssh").into());
         let program = if sftp {
             std::env::var("VIBE_SFTP_BINARY").unwrap_or_else(|_| {
+                if let Some(path) = setting("native_sftp_binary") {
+                    return path.into();
+                }
                 PathBuf::from(&binary)
                     .with_file_name(if self.platform == Platform::Windows {
                         "sftp.exe"
@@ -102,7 +174,10 @@ impl Client {
             ] {
                 args.extend(["-o".into(), opt])
             }
-            if self.platform.reuse(self.reuse) == Some(true)
+            if self.platform.reuse(
+                self.reuse
+                    .or_else(|| prefs["hosts"]["ssh_connection_reuse"].as_bool()),
+            ) == Some(true)
                 && !matches!(mode, Mode::Forward { .. })
             {
                 args.extend([
@@ -140,17 +215,21 @@ impl Client {
         if let Some(port) = t.port {
             args.extend([if sftp { "-P" } else { "-p" }.into(), port.to_string()]);
         }
-        if let Some(path) = &t.identity_file {
+        if let Some(path) = t
+            .identity_file
+            .as_deref()
+            .or_else(|| setting("target_identity_file"))
+        {
             if path.eq_ignore_ascii_case("none") {
                 args.extend(["-o".into(), "IdentityFile=none".into()])
             } else {
-                args.extend(["-i".into(), path.clone()])
+                args.extend(["-i".into(), path.to_owned()])
             }
         }
-        if let Some(jump) = &t.jump {
-            args.extend(["-J".into(), jump.clone()]);
+        if let Some(jump) = jump {
+            args.extend(["-J".into(), jump.to_owned()]);
         }
-        args.extend(["--".into(), t.destination.clone()]);
+        args.extend(["--".into(), destination]);
         Ok(LaunchSpec {
             program,
             args,
@@ -222,6 +301,16 @@ pub struct Reconnect {
     transient: bool,
 }
 impl Reconnect {
+    /// Only SSH uses this launch policy; relay backoff shares the timer but
+    /// must not inherit SSH-specific opt-outs.
+    pub fn startup(&mut self, prefs: &serde_json::Value) -> Option<u64> {
+        if prefs["hosts"]["ssh_reconnect_on_launch"] != true {
+            self.stop();
+            return None;
+        }
+        self.dropped();
+        self.wake()
+    }
     pub fn dropped(&mut self) {
         if !self.hold {
             self.transient = true

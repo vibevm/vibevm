@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 //! Host policy state, independent of OS sidecar implementations.
+pub mod emulator;
 mod input;
 pub use input::*;
 mod keys;
@@ -312,5 +313,28 @@ impl Policy {
         }
         text.push_str("\nEnd\n");
         Ok(text)
+    }
+}
+
+impl Policy {
+    /// Call only after snapshot masking and encoding. Never export while
+    /// computer use is disabled, including after a mid-capture revocation.
+    pub fn export(
+        &self,
+        prefs: &serde_json::Value,
+        state: &std::path::Path,
+        png: &[u8],
+        now_ms: u64,
+    ) -> Result<crate::browser::snapshot::Capture, Error> {
+        if !self.enabled {
+            return Err(Error::Disabled);
+        }
+        crate::browser::snapshot::Capture::write(
+            prefs["computer"]["use_screenshot_dir"].as_str(),
+            state,
+            png,
+            now_ms,
+        )
+        .map_err(|_| Error::Invalid)
     }
 }

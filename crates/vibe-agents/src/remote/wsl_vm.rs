@@ -10,6 +10,21 @@ pub struct Discovery {
     absent: bool,
 }
 impl Discovery {
+    /// Startup discovery never wakes a distribution. Confirm its GUID and
+    /// running state again with `admit` before attaching.
+    pub fn startup(
+        &mut self,
+        prefs: &serde_json::Value,
+        windows: bool,
+        installed: Option<bool>,
+        system_dir: std::path::PathBuf,
+    ) -> Result<Option<LaunchSpec>, Refusal> {
+        let wsl = &prefs["wsl"];
+        if wsl["hosts_enabled"] != true || wsl["host_connect_on_launch"] != true {
+            return Ok(None);
+        }
+        self.probe(windows, installed, true, system_dir).map(Some)
+    }
     /// Availability is a registry observation, not an invocation of the inbox installer.
     pub fn probe(
         &mut self,
@@ -54,6 +69,15 @@ impl Discovery {
     }
 }
 pub fn distributions(bytes: &[u8], default: Option<&str>) -> Result<Vec<String>, Refusal> {
+    let prefs = crate::catalog::settings::global();
+    ordered(bytes, default, &prefs)
+}
+pub fn ordered(
+    bytes: &[u8],
+    default: Option<&str>,
+    prefs: &serde_json::Value,
+) -> Result<Vec<String>, Refusal> {
+    let default = default.or_else(|| prefs["wsl"]["windows_terminal_distro"].as_str());
     let text = if bytes.contains(&0) || bytes.starts_with(&[255, 254]) {
         if !bytes.len().is_multiple_of(2) {
             return Err(Refusal::Invalid);

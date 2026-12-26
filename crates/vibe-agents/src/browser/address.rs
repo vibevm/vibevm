@@ -40,12 +40,21 @@ impl AddressBar {
         self.highlight.take().map(|i| self.suggestions.remove(i))
     }
 }
-fn search(input: &str) -> String {
+fn search(input: &str, engine: &str) -> String {
     let q: String = input.bytes().map(|b| format!("%{b:02X}")).collect();
-    format!("https://www.google.com/search?q={q}")
+    let base = match engine.to_ascii_lowercase().as_str() {
+        "duckduckgo" => "https://duckduckgo.com/?q=",
+        "bing" => "https://www.bing.com/search?q=",
+        "brave" => "https://search.brave.com/search?q=",
+        _ => "https://www.google.com/search?q=",
+    };
+    format!("{base}{q}")
 }
 /// Typed addresses alone can fall back to a search. Never search an explicit URL.
 pub fn normalize(input: &str, typed: bool) -> Result<String, Error> {
+    normalize_with(input, typed, "")
+}
+pub fn normalize_with(input: &str, typed: bool, engine: &str) -> Result<String, Error> {
     if input.chars().any(char::is_control) || input.contains('\\') {
         return Err(InvalidAddress);
     }
@@ -60,7 +69,7 @@ pub fn normalize(input: &str, typed: bool) -> Result<String, Error> {
     };
     if rest.contains(char::is_whitespace) {
         return if typed && scheme.is_none() && !input.contains(':') {
-            Ok(search(input))
+            Ok(search(input, engine))
         } else {
             Err(InvalidAddress)
         };
@@ -97,7 +106,7 @@ pub fn normalize(input: &str, typed: bool) -> Result<String, Error> {
             && end == rest.len()
             && (!host.is_ascii() || numeric && !loopback && host.split('.').count() < 4)
         {
-            return Ok(search(input));
+            return Ok(search(input, engine));
         }
         if numeric
             && (host.split('.').count() > 4 || host.split('.').any(|p| p.parse::<u8>().is_err()))
@@ -118,7 +127,7 @@ pub fn normalize(input: &str, typed: bool) -> Result<String, Error> {
             }
         }
         if typed && scheme.is_none() && single && !local && port.is_none() && end == rest.len() {
-            return Ok(search(input));
+            return Ok(search(input, engine));
         }
         (local || loopback || single && port.is_some())
             && (!host.contains('_') || typed && port.is_some())

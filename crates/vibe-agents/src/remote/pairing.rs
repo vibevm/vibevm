@@ -18,7 +18,42 @@ pub enum Capability {
     Message,
     Browser,
 }
+/// Only changes to pairing reach invalidate an outstanding code. Existing
+/// authenticated devices retain their grants until explicitly revoked.
+#[derive(PartialEq, Default)]
+struct Reach {
+    interface: String,
+    address: String,
+    route: String,
+    advertise: bool,
+    policy: serde_json::Value,
+    bind: serde_json::Value,
+}
+impl Reach {
+    fn from_settings(v: &serde_json::Value) -> Self {
+        let mobile = &v["mobile"];
+        let remote = &v["remote"];
+        Self {
+            interface: remote["pairing_interface"]
+                .as_str()
+                .unwrap_or_default()
+                .into(),
+            address: mobile["pairing_host_address"]
+                .as_str()
+                .unwrap_or_default()
+                .into(),
+            route: mobile["pairing_route_policy"]
+                .as_str()
+                .unwrap_or("auto")
+                .into(),
+            advertise: mobile["pairing_advertise_lan_with_relay"] == true,
+            policy: remote["serve_pairing_and_public_policy"].clone(),
+            bind: remote["serve_port_and_bind"].clone(),
+        }
+    }
+}
 struct Offer {
+    reach: Reach,
     verifier: [u8; 32],
     issued: u64,
     capabilities: BTreeSet<Capability>,
@@ -60,8 +95,28 @@ impl Devices {
         caps: BTreeSet<Capability>,
         now: u64,
     ) -> Result<Code, Refusal> {
+        self.issue_with(
+            &crate::catalog::settings::global(),
+            admin,
+            tty,
+            kind,
+            caps,
+            now,
+        )
+    }
+    pub fn issue_with(
+        &mut self,
+        prefs: &serde_json::Value,
+        admin: Caller,
+        tty: bool,
+        kind: Caller,
+        caps: BTreeSet<Capability>,
+        now: u64,
+    ) -> Result<Code, Refusal> {
         admin.person()?;
-        if !tty
+        let reach = Reach::from_settings(prefs);
+        if reach.policy["pairing"] == false
+            || !tty
             || self.host.is_empty()
             || kind == Caller::Agent
             || kind == Caller::Mobile && caps.iter().any(|c| *c != Capability::View)
@@ -70,6 +125,7 @@ impl Devices {
         }
         let raw = [self.pin, random()?].concat();
         self.pending = Some(Offer {
+            reach,
             issued: now,
             verifier: Sha256::digest(&raw).into(),
             capabilities: caps,
@@ -79,7 +135,20 @@ impl Devices {
     }
     /// Called inside the authenticated tunnel, with the verified device public key.
     pub fn exchange(&mut self, code: &str, device: [u8; 32], now: u64) -> Result<Grant, Refusal> {
+        self.exchange_with(&crate::catalog::settings::global(), code, device, now)
+    }
+    pub fn exchange_with(
+        &mut self,
+        prefs: &serde_json::Value,
+        code: &str,
+        device: [u8; 32],
+        now: u64,
+    ) -> Result<Grant, Refusal> {
         let pending = self.pending.as_ref().ok_or(Refusal::Denied)?;
+        if pending.reach != Reach::from_settings(prefs) {
+            self.pending = None;
+            return Err(Refusal::Superseded);
+        }
         if now.checked_sub(pending.issued).is_none_or(|d| d >= 600) {
             self.pending = None;
             return Err(Refusal::Expired);
