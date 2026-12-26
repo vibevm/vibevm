@@ -1,6 +1,7 @@
 #![deny(unsafe_code)]
 //! Secret-free host catalog. Credentials are opaque vault references, never bridge arguments.
 pub mod settings;
+use crate::listener::storage;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -59,9 +60,10 @@ impl Catalog {
     pub fn access(state: &Path, change: Option<(u64, Edit)>) -> Result<Self> {
         let project = Project::open(state)?;
         let root = project.root_dir()?;
+        #[cfg(not(windows))]
         root.verify_user_owned_parent()?;
-        let _lock = root.private_lock("catalog.lock")?;
-        let mut c: Self = match root.read_private_metadata("catalog.json", 1024 * 1024)? {
+        let _lock = storage::lock(&root, "catalog.lock")?;
+        let mut c: Self = match storage::read(&root, "catalog.json", 1024 * 1024)? {
             Some(bytes) => serde_json::from_slice(&bytes)?,
             None => Self::default(),
         };
@@ -107,7 +109,7 @@ impl Catalog {
                 .ok_or_else(|| anyhow::anyhow!("revision overflow"))?;
             let bytes = serde_json::to_vec(&c)?;
             ensure!(bytes.len() <= 1024 * 1024);
-            project.write_atomic_in_with_mode(&root, "catalog.json", &bytes, Some(0o600))?;
+            storage::write(&project, &root, "catalog.json", &bytes)?;
         }
         Ok(c)
     }

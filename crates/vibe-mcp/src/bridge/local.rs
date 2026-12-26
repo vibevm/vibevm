@@ -1,10 +1,10 @@
 #![deny(unsafe_code)]
 use super::*;
+use crate::listener::storage;
 use std::{
     net::{Ipv4Addr, TcpStream},
     path::{Path, PathBuf},
 };
-use vibe_safefs::Project;
 
 /// The address is never taken from an environment variable or an upstream response.
 pub struct Local {
@@ -17,13 +17,8 @@ pub struct Local {
 impl Local {
     pub fn open(root: &Path, path: &str) -> Result<Self> {
         ensure!(path.starts_with('/') && path.bytes().all(|b| b.is_ascii_graphic()));
-        let parent = Project::open(root)?.root_dir()?;
-        parent.verify_user_owned_parent()?;
-        let (dir, _, _) = parent
-            .private_child_rehardening("mcp", false)?
-            .ok_or_else(|| anyhow::anyhow!("listener unavailable"))?;
-        let data = dir
-            .read_private_metadata("listener.json", 4096)?
+        let dir = storage::directory(root, false)?;
+        let data = storage::read(&dir, "listener.json", 4096)?
             .ok_or_else(|| anyhow::anyhow!("listener unavailable"))?;
         #[derive(serde::Deserialize)]
         struct Endpoint {

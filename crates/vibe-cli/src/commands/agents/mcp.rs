@@ -293,10 +293,8 @@ pub(crate) fn run_cli(args: McpArgs) -> Result<()> {
         }
     }
 }
-#[cfg(unix)]
 pub(super) use host::listen;
 
-#[cfg(unix)]
 mod host {
     use super::*;
     use std::{io::Read, path::PathBuf, sync::Arc};

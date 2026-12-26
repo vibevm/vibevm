@@ -91,18 +91,23 @@ pub fn daemon(o: Daemon) -> Result<Value> {
 }
 
 fn serve(dir: &Path, socket: Option<&Path>) -> Result<()> {
-    #[cfg(unix)]
     let _mcp = {
-        use std::os::unix::fs::DirBuilderExt;
         let state = dir.parent().context("missing agents state")?;
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(state)?;
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.recursive(true).create(state)?;
         let root = vibe_safefs::Project::open(state)?.root_dir()?;
+        #[cfg(not(windows))]
         root.verify_user_private()?;
         // Serialize publication, not service lifetime: a competing startup must
         // fail promptly rather than wait on the listener's lifetime lease.
+        #[cfg(windows)]
+        let _publication = root.lock("mcp-start.lock")?;
+        #[cfg(not(windows))]
         let _publication = root.private_lock("mcp-start.lock")?;
         ensure!(
             vibe_mcp::bridge::local::Local::live_port(state).is_none(),

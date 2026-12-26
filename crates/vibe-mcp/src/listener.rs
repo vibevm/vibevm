@@ -1,5 +1,6 @@
-//! Bounded HTTP JSON-RPC endpoint. Keep a Listener alive for the lifetime of the host.
 #![deny(unsafe_code)]
+//! Bounded HTTP JSON-RPC endpoint. Keep a Listener alive for the lifetime of the host.
+pub(crate) mod storage;
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -63,6 +64,19 @@ fn bind_loopback(target: Ipv4Addr) -> std::io::Result<TcpListener> {
     }
     TcpListener::bind((target, 0))
 }
+pub(crate) fn entropy() -> Result<[u8; 32]> {
+    let mut random = [0; 32];
+    #[cfg(unix)]
+    std::fs::File::open("/dev/urandom")?.read_exact(&mut random)?;
+    #[cfg(not(unix))]
+    for chunk in random.chunks_exact_mut(8) {
+        // This getrandom adapter reports OS failures as the all-ones sentinel.
+        let word = vibe_registry::spot::pacing::system_entropy();
+        ensure!(word != u64::MAX, "OS entropy unavailable");
+        chunk.copy_from_slice(&word.to_ne_bytes());
+    }
+    Ok(random)
+}
 impl Listener {
     pub fn revoke(&self) {
         self.abort.0.store(true, Ordering::Release);
@@ -70,11 +84,8 @@ impl Listener {
             let _ = s.shutdown(Shutdown::Both);
         }
     }
-    #[cfg(unix)]
     pub fn bind(state: &Path, handler: Arc<Handler>) -> Result<Self> {
-        let mut random = [0; 32];
-        std::fs::File::open("/dev/urandom")?.read_exact(&mut random)?;
-        Self::bind_with_entropy(state, handler, random)
+        Self::bind_with_entropy(state, handler, entropy()?)
     }
     /// The platform adapter must supply 32 fresh OS-random bytes for each binding.
     pub fn bind_with_entropy(
@@ -86,18 +97,14 @@ impl Listener {
         socket.set_nonblocking(true)?;
         let port = socket.local_addr()?.port();
         let token = format!("{:x}", Sha256::digest(random));
-        let root = Project::open(state)?.root_dir()?;
-        root.verify_user_owned_parent()?;
-        let (dir, _, _) = root
-            .private_child_rehardening("mcp", true)?
-            .ok_or_else(|| anyhow::anyhow!("private directory unavailable"))?;
-        let lease = dir.private_lock("listener.lock")?;
+        let dir = storage::directory(state, true)?;
+        let lease = storage::lock(&dir, "listener.lock")?;
         let project = Project::open(dir.path())?;
-        project.write_atomic_in_with_mode(
+        storage::write(
+            &project,
             &dir,
             "listener.json",
             &serde_json::to_vec(&json!({"port":port,"token":token}))?,
-            Some(0o600),
         )?;
         let abort = Abort::default();
         let clients = Clients::default();
@@ -260,7 +267,7 @@ pub fn normalize(v: &mut Value) {
         _ => {}
     }
 }
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
@@ -282,7 +289,9 @@ mod tests {
     #[test]
     fn token_required() {
         let dir = tempfile::tempdir().unwrap();
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt as _;
+        #[cfg(unix)]
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
         let server = Listener::bind(
             dir.path(),
@@ -296,7 +305,29 @@ mod tests {
         let info: Value =
             serde_json::from_slice(&fs::read(dir.path().join("mcp/listener.json")).unwrap())
                 .unwrap();
+        let client = crate::bridge::local::Local::open(dir.path(), "/");
+        assert!(client.is_ok());
+        #[cfg(unix)]
+        for (name, mode) in [("mcp", 0o700), ("mcp/listener.json", 0o600)] {
+            assert_eq!(
+                dir.path()
+                    .join(name)
+                    .metadata()
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                mode
+            );
+        }
+        let wrong = if info["token"] == "0".repeat(64) {
+            "1"
+        } else {
+            "0"
+        }
+        .repeat(64);
         for (token, payload, status) in [
+            (wrong.as_str(), "{}", 401),
             ("", "{}", 401),
             ("bad", "{}", 401),
             (info["token"].as_str().unwrap(), "x", 400),

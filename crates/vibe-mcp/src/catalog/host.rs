@@ -44,15 +44,11 @@ fn active(entry: &Entry, agent: &str, workspace: Option<&str>) -> bool {
 /// Mount on the single private loopback endpoint. A route is bound to the workspace
 /// and agent authorized by the initial connect, not to caller-supplied path segments.
 
-#[cfg(unix)]
 fn nonce() -> Result<String> {
-    use std::io::Read;
-    let mut bytes = [0; 32];
-    std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    let bytes = crate::listener::entropy()?;
     Ok(format!("{:x}", Sha256::digest(bytes)))
 }
 
-#[cfg(unix)]
 mod routes {
     use super::*;
     use std::time::{Duration, Instant};
@@ -267,7 +263,6 @@ mod routes {
         )
     }
 }
-#[cfg(unix)]
 pub fn listen(state: &Path, runtime: Arc<dyn Runtime>) -> Result<Listener> {
     routes::listen(state, runtime)
 }
