@@ -106,25 +106,40 @@ fn save_value(
         match row.relative() {
             "advanced.http_proxy_url" | "advanced.node_dist_mirror_url" => {
                 let url = s.trim();
-                let valid = url
-                    .strip_prefix("https://")
-                    .or_else(|| url.strip_prefix("http://"))
-                    .is_some_and(|tail| {
-                        let host = tail.split(['/', '?', '#']).next().unwrap_or_default();
-                        !host.is_empty()
-                            && !host.contains('@')
-                            && !url.contains(['\\', '#'])
-                            && !url.chars().any(|c| c.is_control() || c.is_whitespace())
-                    });
-                *s = if valid { url.to_owned() } else { String::new() };
+                let mirror = row.relative() == "advanced.node_dist_mirror_url";
+                if !url.is_empty() && !valid_url(url, mirror) {
+                    return Err(SettingsIssue::new(
+                        layer,
+                        key,
+                        Problem::InvalidValue,
+                        "valid URL up to 2048 characters",
+                    )
+                    .into());
+                }
+                *s = url.trim_end_matches('/').to_owned();
             }
             "advanced.http_proxy_bypass_rules" => {
+                if s.chars().count() > 4096 {
+                    return Err(SettingsIssue::new(
+                        layer,
+                        key,
+                        Problem::InvalidValue,
+                        "at most 4096 characters",
+                    )
+                    .into());
+                }
                 *s = s
-                    .split([',', ';'])
-                    .map(str::trim)
-                    .filter(|v| !v.is_empty())
+                    .lines()
+                    .map(|line| {
+                        line.split([',', ';'])
+                            .map(str::trim)
+                            .filter(|v| !v.is_empty())
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    })
+                    .filter(|line| !line.is_empty())
                     .collect::<Vec<_>>()
-                    .join(",")
+                    .join("\n");
             }
             _ => {}
         }
@@ -200,4 +215,36 @@ fn save_value(
     AgentSettings::resolve_checked(&candidate)?;
     patch::install(path, &base, text)?;
     Ok(value)
+}
+
+fn valid_url(url: &str, mirror: bool) -> bool {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return false;
+    };
+    let scheme = scheme.to_ascii_lowercase();
+    if url.chars().count() > 2048
+        || url.contains(['\\', '#'])
+        || url.chars().any(|c| c.is_control() || c.is_whitespace())
+        || !matches!(
+            scheme.as_str(),
+            "http" | "https" | "socks" | "socks4" | "socks5"
+        )
+        || (mirror && (scheme != "https" || rest.contains('?')))
+    {
+        return false;
+    }
+    let authority = rest.split(['/', '?']).next().unwrap_or_default();
+    if authority.contains('@') {
+        return false;
+    }
+    if authority.starts_with('[') {
+        return authority.parse::<std::net::SocketAddrV6>().is_ok()
+            || authority
+                .strip_suffix(']')
+                .is_some_and(|s| s[1..].parse::<std::net::Ipv6Addr>().is_ok());
+    }
+    let (host, port) = authority
+        .split_once(':')
+        .map_or((authority, None), |(h, p)| (h, Some(p)));
+    !host.is_empty() && !host.contains(['[', ']']) && port.is_none_or(|p| p.parse::<u16>().is_ok())
 }

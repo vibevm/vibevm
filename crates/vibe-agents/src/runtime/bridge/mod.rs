@@ -538,6 +538,10 @@ fn launch_planned_agent(
         use crate::catalog::settings;
         let prefs = settings::for_workspace(cwd);
         settings::update_policy(agent, &prefs, &exe, &mut args, &mut env);
+    }
+    if provider == "shell"
+        || crate::Tier1Agent::from_app(provider).is_some_and(|agent| agent.slug() == provider)
+    {
         proxy::apply(cwd, &mut env);
     }
     let keys = rpc_pty::launch_env::INHERITED;

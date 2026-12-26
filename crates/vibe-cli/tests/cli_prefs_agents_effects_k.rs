@@ -108,7 +108,13 @@ fn proxy_environment() {
             env
         };
         // SET-ADVANCED-HTTP-PROXY-URL
-        for url in ["http://proxy.test:8080", "https://other.test:9443"] {
+        for url in [
+            "http://proxy.test:8080",
+            "https://other.test:9443",
+            "socks://proxy.test",
+            "socks4://proxy.test",
+            "socks5://proxy.test:1080",
+        ] {
             save("advanced.http_proxy_url", url);
             let env = launch();
             for key in ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"] {
@@ -117,6 +123,7 @@ fn proxy_environment() {
         }
         // SET-ADVANCED-HTTP-PROXY-BYPASS-RULES
         for (input, expected) in [
+            ("localhost\ninternal.test", "localhost,internal.test"),
             ("localhost; internal.test", "localhost,internal.test"),
             ("127.0.0.1,*.test", "127.0.0.1,*.test"),
         ] {

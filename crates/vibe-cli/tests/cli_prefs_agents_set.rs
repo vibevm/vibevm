@@ -211,3 +211,38 @@ fn session_markers_restrict_human_only_edits() {
             .success()
     );
 }
+
+#[test]
+fn proxy_and_mirror_validation_is_atomic() {
+    let w = World::new();
+    let proxy = "agents.advanced.http_proxy_url";
+    let mirror = "agents.advanced.node_dist_mirror_url";
+    w.round_trip(
+        proxy,
+        "socks5://host:1080/",
+        json!("socks5://host:1080"),
+        "L1",
+    );
+    w.round_trip(
+        mirror,
+        "https://cdn.test/node///",
+        json!("https://cdn.test/node"),
+        "L1",
+    );
+    let before = fs::read(w.l1()).unwrap();
+    for (key, url) in [
+        (mirror, "http://host"),
+        (mirror, "https://host?q"),
+        (proxy, "socks://:80"),
+        (proxy, &format!("https://{}", "x".repeat(2041))),
+    ] {
+        assert!(
+            !w.prefs(&["set", key, url])
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+        assert_eq!(fs::read(w.l1()).unwrap(), before);
+    }
+}
