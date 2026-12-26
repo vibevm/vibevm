@@ -21,6 +21,8 @@ pub mod rules;
 mod service;
 pub use service::AgentsService;
 
+pub mod accounts;
+pub mod backends;
 pub mod catalog;
 pub mod daemon;
 pub mod sets;
