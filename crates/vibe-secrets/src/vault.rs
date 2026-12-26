@@ -27,8 +27,11 @@ pub enum Backend {
     HostKey,
 }
 impl Backend {
+    pub fn protection_gap(self) -> bool {
+        self == Self::HostKey
+    }
     pub fn warning(self, ru: bool) -> Option<&'static str> {
-        (self==Self::HostKey).then_some(if ru {"Секреты хранятся в файле, защищённом только правами доступа: системного хранилища ключей на этом хосте нет."}else{"Secrets are kept in a file protected only by file permissions: this host has no system keyring."})
+        self.protection_gap().then_some(if ru {"Секреты хранятся в файле, защищённом только правами доступа: системного хранилища ключей на этом хосте нет."}else{"Secrets are kept in a file protected only by file permissions: this host has no system keyring."})
     }
     pub fn strength(self) -> &'static str {
         if self == Self::HostKey {
@@ -159,7 +162,7 @@ impl<'a> Vault<'a> {
         let data = serde_json::to_vec(&Envelope {
             version: 1,
             backend,
-            protection_gap: backend == Backend::HostKey,
+            protection_gap: backend.protection_gap(),
             payload,
         })
         .map_err(|_| Failure::Corrupt)?;
@@ -266,5 +269,29 @@ mod tests {
         assert_eq!(m.0.load(Ordering::Relaxed), 1);
         b.put("id", b"second").unwrap();
         assert_eq!(a.get("id").unwrap().unwrap(), b"second");
+    }
+
+    #[test]
+    fn restart_reuses_private_key_and_envelope() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let m = Mock(AtomicUsize::new(0));
+        Vault::new(dir.path(), None, &m)
+            .put("id", b"first")
+            .unwrap();
+        let root = dir.path().join("credentials");
+        let key = fs::read(root.join("host.key")).unwrap();
+        let file = root.join(format!("{:x}.json", Sha256::digest("id")));
+        assert_eq!(
+            fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let e: Envelope = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+        assert!(e.protection_gap && e.backend.protection_gap());
+        assert_eq!(e.payload, "MQ==");
+        let reopened = Vault::new(dir.path(), None, &m);
+        assert_eq!(reopened.get("id").unwrap().unwrap(), b"first");
+        assert_eq!(fs::read(root.join("host.key")).unwrap(), key);
+        assert!(Backend::SecretService.warning(true).is_none());
     }
 }

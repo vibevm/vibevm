@@ -142,7 +142,7 @@ fn all_pages_in_both_languages() {
                     .iter()
                     .filter(|r| r.id.starts_with("vibe.prefs.agents."))
                     .count(),
-                9
+                PAGES.len()
             );
             for (w, h) in [(120, 36), (64, 24)] {
                 let s = text(&mut app, w, h);

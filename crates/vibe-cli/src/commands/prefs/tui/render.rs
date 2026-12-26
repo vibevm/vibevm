@@ -105,6 +105,11 @@ pub(super) fn agent_footer(r: Rect, b: &mut Buffer, app: &PrefsApp, title: &str)
                 "↑↓ — page · Tab — settings",
                 "↑↓ — страница · Tab — настройки",
             )
+        } else if matches!(app.agent_page(), Some(9 | 10)) {
+            l.tr(
+                "↑↓ — scroll · Enter — refresh · Tab — pages",
+                "↑↓ — прокрутка · Enter — обновить · Tab — к страницам",
+            )
         } else if app.agent_page() == Some(8) && !app.agents.local_shells {
             if compact {
                 l.tr(

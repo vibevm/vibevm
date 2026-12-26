@@ -174,6 +174,7 @@ fn run_list(ctx: &output::Context, args: SkillListArgs) -> Result<()> {
 
 fn run_install(ctx: &output::Context, args: SkillInstallArgs, offline: bool) -> Result<()> {
     let project_root = super::resolve_project_root(&args.path)?;
+    let discard = args.replace_and_discard_local;
     let scope = resolve_scope(&args.scope)?;
     let filter =
         DeclaredSkillFilter::new(&args.skills, args.agent.as_deref()).with_offline(offline);
@@ -181,7 +182,7 @@ fn run_install(ctx: &output::Context, args: SkillInstallArgs, offline: bool) -> 
 
     let unresolved = plan.unresolved_references()?;
     ctx.rule("skill install plan");
-    let previews = plan.install(true)?;
+    let previews = plan.install_with_policy(discard, true)?;
     for r in &previews {
         render(ctx, r);
     }
@@ -195,12 +196,12 @@ fn run_install(ctx: &output::Context, args: SkillInstallArgs, offline: bool) -> 
 
     let consent = super::mcp::consent::Plan::new(
         "skill:install",
-        serde_json::json!({"snapshot":plan.consent_snapshot(false)?,"results":previews}),
+        serde_json::json!({"discard_local":discard,"snapshot":plan.consent_snapshot(false)?,"results":previews}),
     )?;
     consent.authorize(
         ctx,
         args.dry_run,
-        args.apply.as_deref(),
+        args.apply.as_deref().or(discard.then_some("")),
         previews.iter().any(|r| r.status.starts_with("would-")),
     )?;
     if args.dry_run {
@@ -215,12 +216,12 @@ fn run_install(ctx: &output::Context, args: SkillInstallArgs, offline: bool) -> 
     }
 
     let plan = prepare_declared_skill_projection(&project_root, &filter, scope)?;
-    let previews = plan.install(true)?;
+    let previews = plan.install_with_policy(discard, true)?;
     consent.revalidate(
         "skill:install",
-        serde_json::json!({"snapshot":plan.consent_snapshot(false)?,"results":previews}),
+        serde_json::json!({"discard_local":discard,"snapshot":plan.consent_snapshot(false)?,"results":previews}),
     )?;
-    let results = plan.install(false)?;
+    let results = plan.install_with_policy(discard, false)?;
     for r in &results {
         render(ctx, r);
     }

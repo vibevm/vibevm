@@ -441,15 +441,15 @@ mod tests {
     }
 
     #[test]
-    fn builtin_registry_has_seven_groups_and_twenty_nine_leaf_pages() {
+    fn builtin_registry_has_seven_groups_and_thirty_one_leaf_pages() {
         let r = builtin_registry();
-        assert_eq!(r.pages().len(), 36);
+        assert_eq!(r.pages().len(), 38);
         let leaves = r
             .pages()
             .iter()
             .filter(|d| d.parent_id.is_some() || d.id == git::ID)
             .count();
-        assert_eq!(leaves, 29);
+        assert_eq!(leaves, 31);
     }
 
     #[test]

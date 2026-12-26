@@ -112,8 +112,11 @@ impl Pool {
                     Ok(v) => v,
                     Err(_) => {
                         self.stop();
-                        if init && attempt == 0 {
-                            continue;
+                        if init {
+                            if attempt == 0 {
+                                continue;
+                            }
+                            break;
                         }
                         return error(503, "child stopped");
                     }
@@ -190,3 +193,5 @@ mod tests {
         assert_eq!(p.request(init(), || panic!()).status, 503);
     }
 }
+
+mod process;

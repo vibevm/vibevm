@@ -60,6 +60,7 @@ mod agents_host_key;
 mod agents_pages_state;
 mod agents_render;
 mod agents_render_more;
+mod agents_security;
 mod settings_agents_pages;
 mod spot_pages;
 mod spot_render;

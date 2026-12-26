@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Command-facing projection operations over the shared receipt owners.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-018#vibe-skill");
 use super::*;
@@ -29,6 +30,13 @@ impl DeclaredSkillProjection {
 
     #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-018#CMD-SKILL-INSTALL")]
     pub fn install(&self, dry_run: bool) -> Result<Vec<PackageSkillReport>> {
+        self.install_with_policy(false, dry_run)
+    }
+    pub fn install_with_policy(
+        &self,
+        discard: bool,
+        dry_run: bool,
+    ) -> Result<Vec<PackageSkillReport>> {
         let mut reports = Vec::new();
         let mut processed = std::collections::BTreeSet::new();
         for task in &self.tasks {
@@ -76,14 +84,18 @@ impl DeclaredSkillProjection {
                 continue;
             }
             let desired = crate::pkgskill::snapshot_source(&task.source, &task.include)?;
-            reports.push(crate::pkgskill::install_managed_skill_snapshot(
-                task.agent,
-                task.scope,
-                Some(&self.project_root),
+            reports.push(crate::pkgskill::activation::install_policy(
+                crate::pkgskill::SkillProjectionTarget {
+                    agent: task.agent,
+                    scope: task.scope,
+                    project: Some(&self.project_root),
+                    dirs: &crate::agents::AgentUserDirectories::ambient(),
+                },
                 Some(&task.provider),
                 &task.name,
                 &desired,
                 dry_run,
+                discard,
             )?);
         }
         Ok(reports)

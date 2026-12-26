@@ -3,7 +3,7 @@ use super::{registry::PageDecl, settings::GROUP_AGENTS};
 use crate::commands::tg_i18n::UiLang;
 use crate::commands::workspace_tui::agents_stage::settings::Settings;
 
-pub(super) const PAGES: [(&str, &str, &str); 9] = [
+pub(super) const PAGES: [(&str, &str, &str); 11] = [
     ("general", "General", "Общие"),
     ("attention", "Attention & bell", "Внимание и колокол"),
     ("terminal", "Terminal", "Терминал"),
@@ -13,6 +13,8 @@ pub(super) const PAGES: [(&str, &str, &str); 9] = [
     ("power", "Power", "Питание"),
     ("automations", "Automations", "Автоматизации"),
     ("hosts", "Hosts", "Хосты"),
+    ("secrets", "Secrets", "Секреты"),
+    ("mcp-skills", "MCP & Skills", "MCP и скиллы"),
 ];
 pub(super) fn index(id: &str) -> Option<usize> {
     let suffix = id.strip_prefix("vibe.prefs.agents.")?;
@@ -73,6 +75,14 @@ pub(super) fn description(i: usize, l: UiLang) -> &'static str {
         7 => l.tr(
             "Automatic actions in terminal windows.",
             "Автоматические действия в окнах терминала.",
+        ),
+        9 => l.tr(
+            "Secret storage and protection",
+            "Хранение и защита секретов",
+        ),
+        10 => l.tr(
+            "Listener and owned entries",
+            "Сервер и записи в сторонних файлах",
         ),
         _ => l.tr(
             "Shell commands on the local host.",

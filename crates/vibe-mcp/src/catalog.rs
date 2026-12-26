@@ -197,3 +197,102 @@ mod tests {
         assert_eq!(ledger.plan(&v, BTreeMap::new()).unwrap().1, v);
     }
 }
+
+impl Ledger {
+    pub fn load(state: &Path) -> Result<Self> {
+        let root = Project::open(state)?.root_dir()?;
+        root.verify_user_owned_parent()?;
+        match root.read_private_metadata("ownership.json", 1024 * 1024)? {
+            Some(bytes) => Ok(serde_json::from_slice(&bytes)?),
+            None => Ok(Self::default()),
+        }
+    }
+    pub fn entries(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.0.iter().map(|(k, v)| (k.as_str(), v.as_str()))
+    }
+    pub fn reconcile(
+        state: &Path,
+        current: &mut Value,
+        desired: BTreeMap<String, Value>,
+        consent: &str,
+    ) -> Result<()> {
+        let p = Project::open(state)?;
+        let root = p.root_dir()?;
+        root.verify_user_owned_parent()?;
+        let _lock = root.private_lock("ownership.lock")?;
+        let (hash, next, owned) = Self::load(state)?.plan(current, desired)?;
+        ensure!(hash == consent, "exact plan required");
+        let data = serde_json::to_vec(&owned)?;
+        ensure!(data.len() <= 1024 * 1024);
+        p.write_atomic_in_with_mode(&root, "ownership.json", &data, Some(0o600))?;
+        *current = next;
+        Ok(())
+    }
+}
+/// Keep a clone for every pane that uses the same launch file.
+#[derive(Clone)]
+pub struct Launch(std::sync::Arc<LaunchPath>);
+struct LaunchPath(std::path::PathBuf);
+impl Drop for LaunchPath {
+    fn drop(&mut self) {
+        if std::fs::remove_file(&self.0).is_ok() {
+            let _ = std::fs::remove_dir(self.0.parent().unwrap());
+        }
+    }
+}
+impl Launch {
+    pub fn path(&self) -> &Path {
+        &self.0.0
+    }
+}
+impl Catalog {
+    pub fn retain_launch(
+        &self,
+        state: &Path,
+        run: &str,
+        workspace: &str,
+        agent: &str,
+    ) -> Result<Launch> {
+        Ok(Launch(std::sync::Arc::new(LaunchPath(
+            self.launch_file(state, run, workspace, agent)?,
+        ))))
+    }
+}
+#[cfg(all(test, unix))]
+#[test]
+fn private_ledger_and_live_launch() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let state = tmp.path();
+    std::fs::set_permissions(state, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut current = json!({});
+    let desired = BTreeMap::from([("hooks:one".into(), json!(1))]);
+    let hash = Ledger::default().plan(&current, desired.clone()).unwrap().0;
+    Ledger::reconcile(state, &mut current, desired, &hash).unwrap();
+    assert_eq!(
+        std::fs::metadata(state.join("ownership.json"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+    let undo = Ledger::load(state)
+        .unwrap()
+        .plan(&current, BTreeMap::new())
+        .unwrap()
+        .0;
+    current["hooks:one"] = json!(2);
+    assert!(Ledger::reconcile(state, &mut current, BTreeMap::new(), &undo).is_err());
+    let lead = Catalog::default()
+        .retain_launch(state, "run", "work", "agy")
+        .unwrap();
+    let pane = lead.clone();
+    let path = pane.path().to_owned();
+    drop(lead);
+    assert!(path.exists());
+    drop(pane);
+    assert!(!path.exists());
+}
+
+pub mod host;

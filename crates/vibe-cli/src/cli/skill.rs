@@ -77,6 +77,9 @@ pub struct SkillInstallArgs {
     /// Approve exactly the SHA-256 plan printed by --dry-run.
     #[arg(long, value_name = "PLAN_HASH", conflicts_with = "dry_run")]
     pub apply: Option<String>,
+    /// Replace locally modified owned files. Requires the matching --apply hash.
+    #[arg(long)]
+    pub replace_and_discard_local: bool,
 
     /// Accepted for compatibility; never approves foreign-file writes.
     #[arg(long, alias = "assume-yes")]

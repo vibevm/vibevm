@@ -467,7 +467,9 @@ pub(super) fn draw(r: Rect, b: &mut Buffer, app: &mut PrefsApp, page: usize, hit
         tree(b, frame, app)
     } else {
         let inner = panel(b, right, &app.theme, title, app.form_focused);
-        if !super::agents_render_more::draw(app, page, b, inner) {
+        if page >= 9 {
+            super::agents_security::draw(app, page, b, inner)
+        } else if !super::agents_render_more::draw(app, page, b, inner) {
             body(app, page, b, inner)
         }
     }

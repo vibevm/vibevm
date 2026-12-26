@@ -235,6 +235,16 @@ pub fn install_managed_skill_snapshot_with_dirs(
     desired: &BTreeMap<String, Vec<u8>>,
     dry_run: bool,
 ) -> Result<PackageSkillReport, PackageSkillError> {
+    install_policy(target, provider, name, desired, dry_run, false)
+}
+pub(super) fn install_policy(
+    target: SkillProjectionTarget<'_>,
+    provider: Option<&str>,
+    name: &str,
+    desired: &BTreeMap<String, Vec<u8>>,
+    dry_run: bool,
+    discard: bool,
+) -> Result<PackageSkillReport, PackageSkillError> {
     let SkillProjectionTarget {
         agent,
         scope,
@@ -298,9 +308,23 @@ pub fn install_managed_skill_snapshot_with_dirs(
         });
     }
     let absent = BTreeMap::new();
+    // Consent covers only receipt-owned paths; never adopt an unowned collision.
+    let mut checked;
+    let observed = if discard
+        && enabled
+        && let (Some(files), Some(receipt)) = (&current, &prior)
+    {
+        checked = files.clone();
+        for file in &receipt.file {
+            checked.remove(&file.path);
+        }
+        Some(&checked)
+    } else {
+        current.as_ref()
+    };
     validate_standalone_ownership(
         &target,
-        current.as_ref(),
+        observed,
         prior.as_ref(),
         if enabled { desired } else { &absent },
     )?;

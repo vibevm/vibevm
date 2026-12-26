@@ -100,6 +100,55 @@ fn rename(from: &Path, to: &Path) -> Result<()> {
         }
     })
 }
+// The kernel releases the exclusive state lock when its owner dies. Only a
+// matching private intent permits the next lock holder to reclaim a candidate.
+#[derive(Serialize, Deserialize)]
+struct Installing {
+    destination: PathBuf,
+    plan: String,
+    digest: String,
+}
+fn recover_install(state: &Path, dst: &Path, slot: &str) -> Result<()> {
+    let root = Project::open(state)?.root_dir()?;
+    let Some(bytes) = root.read_private_metadata(slot, 65536)? else {
+        return Ok(());
+    };
+    let intent: Installing = serde_json::from_slice(&bytes)?;
+    ensure!(
+        intent.destination == dst
+            && intent.plan.len() == 64
+            && intent.plan.bytes().all(|b| b.is_ascii_hexdigit()),
+        "installation owner changed"
+    );
+    let stage = dst.with_file_name(format!(".stage-{}", intent.plan));
+    let old = dst.with_file_name(format!(".backup-{}", intent.plan));
+    let exists = |path: &Path| -> Result<bool> {
+        match path.symlink_metadata() {
+            Ok(m) => {
+                ensure!(m.is_dir(), "unsafe installation path");
+                Ok(true)
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e.into()),
+        }
+    };
+    if exists(&old)? {
+        if !exists(dst)? {
+            rename(&old, dst)?
+        } else {
+            ensure!(
+                !exists(&stage)? && hash(&snapshot(dst)?)? == intent.digest,
+                "interrupted installation changed"
+            );
+            fs::remove_dir_all(&old)?;
+        }
+    }
+    if exists(&stage)? {
+        fs::remove_dir_all(stage)?;
+    }
+    fs::remove_file(state.join(slot))?;
+    Ok(())
+}
 pub fn install(
     state: &Path,
     root: &Path,
@@ -111,6 +160,10 @@ pub fn install(
 ) -> Result<String> {
     let _guard = lock(state)?;
     let root = root.canonicalize()?;
+    ensure!(name_ok(name));
+    let dst = root.join(name);
+    let slot = format!("install-{}.json", hash(&dst)?);
+    recover_install(state, &dst, &slot)?;
     let p = plan(&root, name, files, receipt)?;
     ensure!(p.plan_hash == consent, "exact plan required");
     match p.state {
@@ -121,10 +174,30 @@ pub fn install(
         State::Unchanged => return Ok(p.digest),
         _ => {}
     }
-    let dst = root.join(name);
     let stage = root.join(format!(".stage-{}", p.plan_hash));
     let old = root.join(format!(".backup-{}", p.plan_hash));
-    fs::create_dir(&stage)?;
+    for candidate in [&stage, &old] {
+        ensure!(
+            matches!(candidate.symlink_metadata(),Err(e) if e.kind()==io::ErrorKind::NotFound),
+            "foreign installation path"
+        );
+    }
+    let project = Project::open(state)?;
+    let intent = Installing {
+        destination: dst.clone(),
+        plan: p.plan_hash.clone(),
+        digest: p.digest.clone(),
+    };
+    project.publish_new_in_with_mode(
+        &project.root_dir()?,
+        &slot,
+        &serde_json::to_vec(&intent)?,
+        Some(0o600),
+    )?;
+    if let Err(e) = fs::create_dir(&stage) {
+        fs::remove_file(state.join(&slot))?;
+        return Err(e.into());
+    }
     let write = (|| -> Result<()> {
         for (rel, bytes) in files {
             let path = stage.join(rel);
@@ -151,6 +224,7 @@ pub fn install(
     if p.state != State::Missing {
         fs::remove_dir_all(old)?;
     }
+    fs::remove_file(state.join(slot))?;
     Ok(p.digest)
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -264,6 +338,11 @@ fn finish(j: &Journal, key: &str) -> Result<()> {
 }
 fn recover(state: &Path, paths: &[PathBuf], key: &str) -> Result<()> {
     let f = state.join(format!("{key}.json"));
+    match f.symlink_metadata() {
+        Ok(m) => ensure!(m.is_file() && m.len() <= 16 * 1024 * 1024, "unsafe journal"),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    }
     let bytes = match fs::read(&f) {
         Ok(b) => b,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -275,6 +354,56 @@ fn recover(state: &Path, paths: &[PathBuf], key: &str) -> Result<()> {
     ensure!(j.paths == paths, "different journal owner");
     finish(&j, key)?;
     fs::remove_file(f)?;
+    Ok(())
+}
+/// Recover a whole interrupted batch before discovery, including absent staged targets.
+/// Never follow an untrusted journal outside the supplied discovery roots.
+pub fn recover_batches(state: &Path, roots: &[PathBuf]) -> Result<()> {
+    let _guard = lock(state)?;
+    let roots = roots
+        .iter()
+        .map(fs::canonicalize)
+        .collect::<io::Result<Vec<_>>>()?;
+    for item in fs::read_dir(state)? {
+        let item = item?;
+        let file = item.path();
+        let Some(key) = file
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.strip_suffix(".json"))
+            .filter(|k| k.len() == 64 && k.bytes().all(|b| b.is_ascii_hexdigit()))
+        else {
+            continue;
+        };
+        ensure!(
+            item.file_type()?.is_file() && item.metadata()?.len() <= 16 * 1024 * 1024,
+            "unsafe journal"
+        );
+        let bytes = fs::read(&file)?;
+        let Ok(j) = serde_json::from_slice::<Journal>(&bytes) else {
+            rename(
+                &file,
+                &file.with_extension(format!("bad-{}", hash(&bytes)?)),
+            )?;
+            continue;
+        };
+        ensure!(!j.paths.is_empty());
+        for path in &j.paths {
+            let parent = path.parent().ok_or_else(|| anyhow::anyhow!("bad path"))?;
+            ensure!(
+                path.file_name().is_some()
+                    && parent.canonicalize()? == parent
+                    && roots.iter().any(|r| parent.starts_with(r)),
+                "unauthorized placement"
+            );
+        }
+        let d = Delete {
+            placements: j.paths,
+            plan_hash: String::new(),
+        };
+        ensure!(d.key()? == key, "journal owner mismatch");
+        recover(state, &d.placements, key)?;
+    }
     Ok(())
 }
 impl Delete {
@@ -356,6 +485,27 @@ mod tests {
         )
         .unwrap();
         let dir = root.path().join("example");
+        let slot = format!("install-{}.json", hash(&dir).unwrap());
+        let intent = Installing {
+            destination: dir.clone(),
+            plan: p.plan_hash.clone(),
+            digest: p.digest.clone(),
+        };
+        let project = Project::open(state.path()).unwrap();
+        project
+            .publish_new_in_with_mode(
+                &project.root_dir().unwrap(),
+                &slot,
+                &serde_json::to_vec(&intent).unwrap(),
+                Some(0o600),
+            )
+            .unwrap();
+        rename(
+            &dir,
+            &dir.with_file_name(format!(".backup-{}", p.plan_hash)),
+        )
+        .unwrap();
+        recover_install(state.path(), &dir, &slot).unwrap();
         let file = dir.join("SKILL.md");
         let alias = root.path().join("alias");
         std::os::unix::fs::symlink(&file, &alias).unwrap();
@@ -369,6 +519,22 @@ mod tests {
         let roots = [root.path().to_owned()];
         let d = deletion(&roots, &t).unwrap().unwrap();
         assert!(d.apply(state.path(), &roots, &t, "yes").is_err());
+        let key = d.key().unwrap();
+        let journal = state.path().join(format!("{key}.json"));
+        fs::write(
+            &journal,
+            serde_json::to_vec(&Journal {
+                paths: d.placements.clone(),
+                committed: false,
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        for (i, p) in d.placements.iter().enumerate() {
+            rename(p, &staged(p, &key, i)).unwrap()
+        }
+        recover_batches(state.path(), &roots).unwrap();
+        assert!(dir.is_dir() && alias.is_symlink() && !journal.exists());
         d.apply(state.path(), &roots, &t, &d.plan_hash).unwrap();
         assert!(!dir.exists() && !alias.is_symlink());
     }

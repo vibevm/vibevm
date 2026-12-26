@@ -29,11 +29,12 @@ pub(super) struct Host {
 }
 #[derive(Default)]
 pub(crate) struct AgentsPagesState {
+    pub(super) security: Option<super::agents_security::Snapshot>,
     pub(super) draft: Settings,
     pub(super) default_shell: String,
     saved: Settings,
-    pub(super) selected: [usize; 9],
-    pub(super) offset: [usize; 9],
+    pub(super) selected: [usize; 11],
+    pub(super) offset: [usize; 11],
     pub(super) edit: Option<String>,
     pub(super) hosts: Vec<Host>,
     pub(super) host_index: usize,
@@ -328,6 +329,17 @@ impl PrefsApp {
                 return Some(self.request_leave(false));
             }
             _ if !self.form_focused => return None,
+            code if page >= 9 && code != K::Esc => {
+                let offset = &mut a.offset[page];
+                match code {
+                    K::Up => *offset = offset.saturating_sub(1),
+                    K::Down => *offset = offset.saturating_add(1),
+                    K::Home => *offset = 0,
+                    K::End => *offset = usize::MAX,
+                    K::Enter => a.security = None,
+                    _ => return None,
+                }
+            }
             K::Esc if page == 8 && a.local_shells => a.local_shells = false,
             K::Esc => return Some(self.request_leave(false)),
             code if page == 8 && !a.local_shells => {

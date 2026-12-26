@@ -380,3 +380,46 @@ fn blank_skill_selector_is_an_error_even_with_valid_selector() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("nonempty skill name"));
     assert!(!project.path().join(".claude").exists());
 }
+
+#[test]
+fn discard_requires_its_own_exact_hash() {
+    let user = UserScratch::new();
+    let project = project();
+    let ordinary = run_json(
+        &user,
+        &["install", "--agent", "claude", "--dry-run"],
+        project.path(),
+    );
+    for approval in [
+        vec![],
+        vec!["--apply", ordinary["plan_hash"].as_str().unwrap()],
+    ] {
+        let out = user
+            .vibe()
+            .args([
+                "skill",
+                "install",
+                "--agent",
+                "claude",
+                "--replace-and-discard-local",
+                "--json",
+                "--path",
+            ])
+            .arg(project.path())
+            .args(approval)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(8));
+    }
+    assert!(!project.path().join(".claude").exists());
+    run_json(
+        &user,
+        &[
+            "install",
+            "--agent",
+            "claude",
+            "--replace-and-discard-local",
+        ],
+        project.path(),
+    );
+}

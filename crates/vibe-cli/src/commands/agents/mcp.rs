@@ -90,3 +90,174 @@ impl McpTool for Tool {
             .map_err(|e| ToolError::Internal(e.to_string()))
     }
 }
+
+use anyhow::{Result, ensure};
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
+use vibe_mcp::bridge::{self, Env, Reply, Upstream, local::Local};
+#[derive(clap::Args)]
+pub(crate) struct McpArgs {
+    #[command(subcommand)]
+    action: Action,
+}
+#[derive(clap::Subcommand)]
+enum Action {
+    Connect(Selector),
+    Exec(Selector),
+    Env(Selector),
+}
+#[derive(clap::Args)]
+struct Selector {
+    #[arg(long)]
+    id: String,
+    #[arg(long)]
+    agent: String,
+    #[arg(long, conflicts_with = "outside_workspace")]
+    workspace: Option<String>,
+    #[arg(long)]
+    outside_workspace: bool,
+}
+impl Selector {
+    fn resolve(&self, state: &Path, command: bool) -> Result<Value> {
+        let runtime = std::env::current_exe()?;
+        if std::env::var_os("VIBE_RUNTIME_SOURCE").is_some_and(|p| Path::new(&p) != runtime) {
+            return Ok(Value::Null);
+        }
+        let mut host = Local::open(state, "/mcp/connect")?;
+        let frame = json!({"jsonrpc":"2.0","id":1,"method":"mcp/connect","params":{
+            "id":self.id,"agent":self.agent,"workspace":self.workspace,"outside":self.outside_workspace,"cwd":std::env::current_dir()?,"command":command,
+            "session":std::env::var("VIBE_AGENT_SESSION_ID").ok(),"bot":std::env::var("VIBE_BOT_TOKEN").ok()}});
+        let Reply::Frame(mut v) = host.exchange(&frame, Instant::now() + Duration::from_secs(3))?
+        else {
+            anyhow::bail!("host unavailable")
+        };
+        ensure!(v["id"] == 1, "invalid host reply");
+        Ok(v["result"].take())
+    }
+    fn command(&self, state: &Path) -> Result<(String, Vec<String>, Env)> {
+        let mut v = self.resolve(state, true)?;
+        ensure!(!v.is_null(), "server-off");
+        let exe = v["program"]
+            .as_str()
+            .ok_or_else(|| anyhow::anyhow!("invalid argument: not a command server"))?
+            .to_owned();
+        let args = serde_json::from_value(v["args"].take())
+            .map_err(|_| anyhow::anyhow!("invalid command arguments"))?;
+        let env = serde_json::from_value(v["env"].take())
+            .map_err(|_| anyhow::anyhow!("invalid command environment"))?;
+        Ok((exe, args, env))
+    }
+    fn connect(
+        &self,
+        state: &Path,
+        input: impl std::io::BufRead,
+        output: impl std::io::Write,
+    ) -> Result<()> {
+        let v = self.resolve(state, false)?;
+        let agy = self.agent == "agy";
+        if v.is_null() {
+            return bridge::connect(input, output, None, agy);
+        }
+        let path = v["path"]
+            .as_str()
+            .filter(|p| p.starts_with("/servers/"))
+            .ok_or_else(|| anyhow::anyhow!("invalid host route"))?;
+        let mut client = Local::open(state, path)?;
+        bridge::connect(input, output, Some(&mut client), agy)
+    }
+}
+pub(crate) fn run_cli(args: McpArgs) -> Result<()> {
+    match args.action {
+        Action::Connect(s) => s.connect(
+            &super::state_dir()?,
+            std::io::stdin().lock(),
+            std::io::stdout().lock(),
+        ),
+        Action::Env(s) => {
+            bridge::write_env(std::io::stdout(), || Ok(s.command(&super::state_dir()?)?.2))
+        }
+        Action::Exec(s) => {
+            let (program, args, env) = s.command(&super::state_dir()?)?;
+            let structured =
+                std::env::var_os("VIBE_STRUCTURED_SESSION").is_some_and(|v| !v.is_empty());
+            let inherited = std::env::vars_os()
+                .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+                .collect();
+            let mut cmd = std::process::Command::new(program);
+            cmd.args(args).env_clear().envs(bridge::sanitized(
+                inherited,
+                env,
+                structured,
+                cfg!(windows),
+            ));
+            #[cfg(unix)]
+            {
+                use std::os::unix::process::CommandExt;
+                Err(cmd.exec().into())
+            }
+            #[cfg(not(unix))]
+            {
+                std::process::exit(cmd.status()?.code().unwrap_or(1))
+            }
+        }
+    }
+}
+#[cfg(all(test, unix))]
+#[test]
+fn bridge_cli() {
+    use clap::Parser;
+    use std::{os::unix::fs::PermissionsExt, sync::Arc};
+    use vibe_mcp::listener::{Listener, Response};
+    #[derive(Parser)]
+    struct Cli {
+        #[command(flatten)]
+        args: McpArgs,
+    }
+    let parse = |verb| {
+        Cli::try_parse_from(["vibe", verb, "--id", "demo", "--agent", "agy"])
+            .unwrap()
+            .args
+            .action
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let state = tmp.path();
+    std::fs::set_permissions(state, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let _server = Listener::bind(
+        state,
+        Arc::new(|r| {
+            let result = if r.path == "/mcp/connect" {
+                if r.body["params"]["command"] == true {
+                    json!({"program":"demo","args":[],"env":{"KEY":"fixture"}})
+                } else {
+                    json!({"path":"/servers/demo"})
+                }
+            } else {
+                json!({"tools":[]})
+            };
+            Response {
+                status: 200,
+                session: None,
+                body: json!({"id":r.body["id"],"result":result}),
+            }
+        }),
+    )
+    .unwrap();
+    let Action::Connect(s) = parse("connect") else {
+        panic!()
+    };
+    let mut out = Vec::new();
+    let input = serde_json::to_vec(&json!({"id":2,"method":"tools/list"})).unwrap();
+    s.connect(state, input.as_slice(), &mut out).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&out).unwrap()["result"]["tools"],
+        json!([])
+    );
+    for action in [parse("exec"), parse("env")] {
+        let (Action::Exec(s) | Action::Env(s)) = action else {
+            panic!()
+        };
+        assert_eq!(s.command(state).unwrap().2["KEY"], "fixture");
+    }
+}
