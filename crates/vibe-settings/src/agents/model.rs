@@ -73,7 +73,12 @@ impl Preferences {
         if let Some(n) = view["orchestration"]["worker_nesting_limit"].as_integer() {
             view["orchestration"]["worker_nesting_limit"] = n.min(u8::MAX as i64).into();
         }
-        if view["attention"]["muted_workspaces"].is_bool() {
+        let muted = view["attention"]["muted_workspaces"].as_bool();
+        view["attention"]
+            .as_table_mut()
+            .unwrap()
+            .insert("muted_workspace".into(), muted.unwrap_or(false).into());
+        if muted.is_some() {
             view["attention"]["muted_workspaces"] = Value::Array(vec![]);
         }
         view["hosts"]
@@ -155,7 +160,7 @@ pub struct Retention {
     pub enabled: bool,
     pub after_days: u16,
 }
-group!(Attention{enabled:bool,notify:Vec<String>,bell:bool,window_title:bool,os_notification:bool,quiet_hours:String,digest_minutes:u8,escalate_after_minutes:u16,waiting_minutes:u16,snooze_minutes:u16,default_priority:String,call_outside_set:String,muted_hosts:Vec<String>,muted_workspaces:Vec<String>,rules:Vec<toml::Table>});
+group!(Attention{enabled:bool,notify:Vec<String>,bell:bool,window_title:bool,os_notification:bool,quiet_hours:String,digest_minutes:u8,escalate_after_minutes:u16,waiting_minutes:u16,snooze_minutes:u16,default_priority:String,call_outside_set:String,muted_hosts:Vec<String>,muted_workspace:bool,muted_workspaces:Vec<String>,rules:Vec<toml::Table>});
 impl Attention {
     pub fn notifies(&self, event: &str) -> bool {
         let name = match event {
@@ -178,4 +183,23 @@ fn ignored_policy<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Err
         Value::String(s) if s == "any-local-files" => Ok(true),
         _ => Err(serde::de::Error::custom("invalid ignored file policy")),
     }
+}
+
+#[test]
+fn workspace_mute_preserves_flag_and_legacy_ids() {
+    let mut values = layers::defaults(Platform::current());
+    for flag in [true, false] {
+        values["attention"]["muted_workspaces"] = flag.into();
+        assert_eq!(
+            Preferences::from_values(&values)
+                .unwrap()
+                .attention
+                .muted_workspace,
+            flag
+        );
+    }
+    values["attention"]["muted_workspaces"] = Value::Array(vec!["dev".into()]);
+    let a = Preferences::from_values(&values).unwrap().attention;
+    assert!(!a.muted_workspace);
+    assert_eq!(a.muted_workspaces, ["dev"]);
 }

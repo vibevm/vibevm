@@ -6,6 +6,7 @@ pub(super) struct Policy {
     enabled: bool,
     notify: Vec<String>,
     hosts: Vec<String>,
+    muted_workspace: bool,
     workspaces: Vec<String>,
     outside: String,
     pub bell: bool,
@@ -42,6 +43,7 @@ impl Policy {
                     .unwrap_or_else(|| ["asking", "review", "failed"].map(String::from).into())
             },
             hosts: list("muted_hosts").unwrap_or_default(),
+            muted_workspace: get("muted_workspaces").and_then(Value::as_bool) == Some(true),
             workspaces: list("muted_workspaces").unwrap_or_default(),
             outside: get("call_outside_set")
                 .and_then(Value::as_str)
@@ -52,7 +54,7 @@ impl Policy {
         }
     }
     pub fn notifies(&self, event: &str) -> bool {
-        self.enabled && self.notify.iter().any(|e| e == event)
+        self.enabled && !self.muted_workspace && self.notify.iter().any(|e| e == event)
     }
     pub fn allows(&self, row: &AgentStatusRecord, outside: bool) -> bool {
         let workspace = &row.owner.workspace;

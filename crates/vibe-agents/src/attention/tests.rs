@@ -362,3 +362,19 @@ fn registered_event_switches_filter_real_deliveries() {
         Some("Terminal")
     );
 }
+
+#[test]
+fn workspace_mute_controls_delivery() {
+    for (value, allowed) in [
+        ("true", false),
+        ("false", true),
+        (r#"["w"]"#, false),
+        (r#"["other"]"#, true),
+    ] {
+        let settings = toml::from_str(&format!("attention.muted_workspaces={value}")).unwrap();
+        assert_eq!(
+            super::policy::Policy::read(&settings).allows(&row("a", Asking), false),
+            allowed
+        );
+    }
+}
