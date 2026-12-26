@@ -9,6 +9,8 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
+mod policy;
+pub(crate) use policy::allows_changes;
 const INVALID: Error = Error::Invalid("unsafe_trust_target");
 pub fn wsl(path: &str, homes: &BTreeMap<String, String>, distro: &str) -> Option<String> {
     homes.get(distro)?;
@@ -305,15 +307,17 @@ impl Request<'_> {
 /// Only host policy may opt a fresh launch into pre-trust. Never write a
 /// persistent provider configuration on this path, even after timeout.
 pub(crate) fn worker(agent: &str, workspace: &Path) -> Prepared {
-    if std::env::var("VIBE_AGENT_WORKSPACE_TRUST").as_deref() != Ok("pre-trust")
-        || !matches!(agent, "pi" | "qwen")
-    {
+    if !matches!(agent, "pi" | "qwen") {
         return Prepared::default();
     }
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     let agent = agent.to_owned();
     let workspace = workspace.to_owned();
     let _ = std::thread::Builder::new().spawn(move || {
+        if policy::policy(&workspace) != policy::Policy::PreTrust {
+            let _ = tx.send(Ok(Prepared::default()));
+            return;
+        }
         let rules = std::env::home_dir().map(|p| p.join(".qwen/trustedFolders.json"));
         let request = Request {
             agent: &agent,

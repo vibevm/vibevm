@@ -68,6 +68,11 @@ impl Bridge {
                 }
             }
         }
+        if matches!(r.method.as_str(), "trust.plan" | "trust.apply")
+            && !crate::trust::allows_changes()
+        {
+            return Err("workspace_untrusted");
+        }
         if r.method.starts_with("orch.worker_")
             || matches!(
                 r.method.as_str(),
@@ -271,6 +276,7 @@ fn bridge_work_roundtrip() {
         let status = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "runtime::bridge::work::bridge_work_roundtrip"])
             .env("VIBE_TEST_ISOLATED_HOST", "1")
+            .env_remove("VIBE_AGENT_WORKSPACE_TRUST")
             .env("VIBE_SETTINGS", host.path())
             .current_dir(host.path())
             .status()
@@ -327,6 +333,22 @@ fn bridge_work_roundtrip() {
             days.map_or(i64::MIN, |d: i64| -d * 86_400_000)
         );
     }
+    for (global, repo, approve) in [
+        ("ask", "pre-trust", true),
+        ("ask", "agent-asks", false),
+        ("do-not-touch", "pre-trust", false),
+    ] {
+        std::fs::write(
+            &settings,
+            format!("[agents]\nworkspace_trust='{global}'\nrepo.agent_workspace_trust='{repo}'"),
+        )
+        .unwrap();
+        let prepared = crate::trust::worker("pi", dir.path());
+        assert_eq!(prepared.args == ["--approve"], approve);
+    }
+    let blocked = b.dispatch(serde_json::from_value(json!({"id":"blocked","authToken":"owner","method":"trust.plan","params":{"workspace":dir.path()}})).unwrap());
+    assert_eq!(blocked["error"]["code"], "workspace_untrusted");
+    std::fs::write(&settings, "").unwrap();
     let mut call = |method: &str, mut params: Value| {
         params["request"] = json!(method);
         let result = b.dispatch(
