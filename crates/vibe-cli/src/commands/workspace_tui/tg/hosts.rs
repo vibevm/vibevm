@@ -17,6 +17,7 @@ type Probe = Receiver<(Attempt, Result<Key, &'static str>)>;
 pub(super) struct View {
     store: Option<Hosts>,
     caption: Option<String>,
+    rename: Option<String>,
     editing: Option<String>,
     selected: usize,
     edit: Option<String>,
@@ -32,35 +33,65 @@ fn discover(
 ) -> anyhow::Result<Option<String>> {
     super::super::agents_stage::settings::Settings::migrate(path, state)?;
     store.reload().map_err(anyhow::Error::msg)?;
-    let mut layers = crate::commands::prefs::load(&std::env::current_dir()?)?.raw;
-    layers.l1 = vibe_settings::loader::load_layer(path)?;
-    // The host-only key used to live in remote. Migrate in memory for older registers.
-    let canonical = layers
-        .l1
-        .get("agents")
-        .and_then(|a| a.get("hosts"))
-        .and_then(|h| h.get("machine_name"))
-        .and_then(toml::Value::as_str);
-    let config =
-        vibe_settings::agents::AgentSettings::resolve(&layers).map_err(anyhow::Error::msg)?;
-    let name = |section: &str| config.values.get(section)?.get("machine_name")?.as_str();
-    let host = std::fs::read_to_string("/proc/sys/kernel/hostname")
-        .ok()
-        .or_else(|| std::env::var("COMPUTERNAME").ok())
-        .or_else(|| std::env::var("HOSTNAME").ok())
-        .or_else(|| std::fs::read_to_string("/etc/hostname").ok());
-    Ok([
-        name("hosts"),
-        canonical,
-        name("remote"),
-        host.as_deref(),
-        Some("localhost"),
+    vibe_agents::remote::hosts::Installation::open(state)
+        .map_err(|_| anyhow::anyhow!("failed to initialize local host identity"))?;
+    let layer = vibe_settings::loader::load_layer(path)?;
+    let name = |section: &str| {
+        layer
+            .get("agents")?
+            .get(section)?
+            .get("machine_name")?
+            .as_str()
+    };
+    // SET-REMOTE-MACHINE-NAME is registered as agents.remote.machine_name.
+    // An explicit reset must also override an older hosts spelling.
+    Ok(Some(machine_name(name("remote").or_else(|| name("hosts")))))
+}
+fn sanitize(value: &str) -> String {
+    value
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(255)
+        .collect::<String>()
+        .trim_end()
+        .to_owned()
+}
+fn machine_name(value: Option<&str>) -> String {
+    let custom = sanitize(value.unwrap_or_default());
+    if !custom.is_empty() {
+        return custom;
+    }
+    [
+        std::fs::read_to_string("/proc/sys/kernel/hostname").ok(),
+        std::env::var("COMPUTERNAME").ok(),
+        std::env::var("HOSTNAME").ok(),
+        std::fs::read_to_string("/etc/hostname").ok(),
     ]
     .into_iter()
     .flatten()
-    .map(str::trim)
-    .find(|s| !s.is_empty() && !s.contains(char::is_control))
-    .map(|s| s.chars().take(255).collect()))
+    .map(|s| sanitize(&s))
+    .find(|s| !s.is_empty())
+    .unwrap_or_else(|| "localhost".into())
+}
+fn save_name(input: &str) -> anyhow::Result<String> {
+    use vibe_settings::{
+        agents::{Writer, save_setting},
+        loader::Layer,
+    };
+    let root = vibe_core::settings::settings_dir()
+        .ok_or_else(|| anyhow::anyhow!("missing settings directory"))?;
+    let name = sanitize(input);
+    save_setting(
+        &root.join("settings.toml"),
+        Layer::L1,
+        Writer::InteractiveTui,
+        "agents.remote.machine_name",
+        toml::Value::String(name.clone()),
+    )?;
+    Ok(machine_name(Some(&name)))
 }
 #[test]
 // effect-witness: SET-REMOTE-MACHINE-NAME
@@ -79,7 +110,7 @@ fn local_caption() -> anyhow::Result<()> {
         assert!(
             view.lines(UiLang::En, &theme, 100, 20)
                 .iter()
-                .any(|l| l.to_string() == format!("This computer: {name} · Rename"))
+                .any(|l| l.to_string() == format!("This computer: {name} · R Rename"))
         );
     }
     Ok(())
@@ -133,7 +164,10 @@ impl View {
         self.discover();
     }
     pub fn captures(&self) -> bool {
-        self.edit.is_some() || self.prompt.is_some() || self.probe.is_some()
+        self.rename.is_some()
+            || self.edit.is_some()
+            || self.prompt.is_some()
+            || self.probe.is_some()
     }
     pub fn poll(&mut self) -> bool {
         let Some(rx) = &self.probe else { return false };
@@ -193,6 +227,28 @@ impl View {
             }
             return true;
         }
+        if let Some(input) = &mut self.rename {
+            match key {
+                KeyCode::Esc => {
+                    self.rename = None;
+                    self.error = false;
+                }
+                KeyCode::Backspace => {
+                    input.pop();
+                }
+                KeyCode::Char(c) if !c.is_control() && input.chars().count() < 255 => input.push(c),
+                KeyCode::Enter => match save_name(input) {
+                    Ok(name) => {
+                        self.caption = Some(name);
+                        self.rename = None;
+                        self.error = false;
+                    }
+                    Err(_) => self.error = true,
+                },
+                _ => {}
+            }
+            return true;
+        }
         if let Some(input) = &mut self.edit {
             match key {
                 KeyCode::Esc => {
@@ -228,6 +284,10 @@ impl View {
         self.selected = self.selected.min(count.saturating_sub(1));
         let host = store.names().nth(self.selected).map(str::to_owned);
         match key {
+            KeyCode::Char('r' | 'R' | 'и' | 'И') => {
+                self.rename = Some(String::new());
+                self.error = false;
+            }
             KeyCode::Char('+') => {
                 self.editing = None;
                 self.edit = Some(String::new());
@@ -321,11 +381,22 @@ impl View {
                 theme.text(),
             ));
         }
-        if let Some(address) = &self.caption {
+        if let Some(input) = &self.rename {
+            lines.insert(
+                0,
+                Line::styled(
+                    format!(
+                        "{}: {input}_",
+                        l.tr("Rename this computer", "Переименовать компьютер")
+                    ),
+                    theme.text(),
+                ),
+            );
+        } else if let Some(address) = &self.caption {
             lines.push(Line::from(format!(
                 "{}: {address} · {}",
                 l.tr("This computer", "Этот компьютер"),
-                l.tr("Rename", "Переименовать")
+                l.tr("R Rename", "И Переименовать")
             )));
         }
         if let Some((host, fp)) = &self.prompt {
@@ -404,137 +475,6 @@ fn copy(fp: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::{Row, TgState, TransportKind};
-    use super::*;
-    use ratatui_crossterm::crossterm::event::{KeyEvent, KeyModifiers};
-    #[test]
-    fn edit_nonstandard_endpoint_and_trust_only_that_port() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut view = View {
-            store: Some(Hosts::open(dir.path()).unwrap()),
-            ..Default::default()
-        };
-        for c in "+ssh://user@other.test:2222".chars() {
-            view.handle(KeyCode::Char(c));
-        }
-        view.handle(KeyCode::Enter);
-        view.handle(KeyCode::Char('e'));
-        view.handle(KeyCode::Backspace);
-        view.handle(KeyCode::Char('3'));
-        view.handle(KeyCode::Enter);
-        let store = view.store.as_mut().unwrap();
-        let name = "user@other.test:2223";
-        assert_eq!(store.names().next(), Some(name));
-        let attempt = store.begin(name).unwrap();
-        let key = Key::parse(
-            "ssh-ed25519",
-            "AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
-        )
-        .unwrap();
-        let fp = store.finish(attempt, Ok(key)).unwrap().unwrap();
-        store.trust(name, &fp).unwrap();
-        let path = dir.path().join("known_hosts");
-        assert!(
-            std::fs::read_to_string(&path)
-                .unwrap()
-                .starts_with("[other.test]:2223 ssh-ed25519 ")
-        );
-        store.forget(name).unwrap();
-        assert_eq!(std::fs::read_to_string(path).unwrap(), "");
-    }
-    #[test]
-    fn add_default_probe_cancel_trust_and_forget() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut state = TgState::default();
-        state.hosts.store = Some(Hosts::open(dir.path()).unwrap());
-        let hit = |s: &mut TgState, k| {
-            s.handle(KeyEvent::new(k, KeyModifiers::NONE), UiLang::En);
-        };
-        hit(&mut state, KeyCode::End);
-        assert_eq!(
-            state.selected_node(),
-            Some(Row::Provider(TransportKind::Hosts))
-        );
-        for c in "+example.invalid".chars() {
-            hit(&mut state, KeyCode::Char(c))
-        }
-        hit(&mut state, KeyCode::Enter);
-        hit(&mut state, KeyCode::Char('Д'));
-        use crate::commands::tree::tui::theme::{PaletteName, Tier};
-        let t = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
-        let lines = |v: &View, l| {
-            v.lines(l, &t, 100, 20)
-                .into_iter()
-                .map(|line| line.to_string())
-                .collect::<Vec<_>>()
-                .join("\n")
-        };
-        let ru = lines(&state.hosts, UiLang::Ru);
-        assert!(ru.contains("отключён"));
-        assert!(lines(&state.hosts, UiLang::En).contains("disconnected"));
-        assert!(
-            ru.contains("Д Запускать") && ru.contains("З Забыть"),
-            "{ru}"
-        );
-        assert_eq!(
-            Hosts::open(dir.path()).unwrap().default_host(),
-            "example.invalid"
-        );
-        let path = dir.path().join("known_hosts");
-        for action in [
-            KeyCode::Enter,
-            KeyCode::Esc,
-            KeyCode::Char('3'),
-            KeyCode::Char('1'),
-        ] {
-            let store = state.hosts.store.as_mut().unwrap();
-            let a = store.begin("example.invalid").unwrap();
-            assert!(lines(&state.hosts, UiLang::En).contains("connecting"));
-            assert!(lines(&state.hosts, UiLang::Ru).contains("подключается"));
-            let key = Key::parse(
-                "ssh-ed25519",
-                "AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
-            )
-            .unwrap();
-            let (tx, rx) = mpsc::channel();
-            state.hosts.probe = Some(rx);
-            tx.send((a, Ok(key))).unwrap();
-            assert!(state.poll());
-            assert!(state.hosts.prompt.is_some());
-            assert!(state.captures_keys());
-            assert!(!path.exists());
-            assert!(
-                lines(&state.hosts, UiLang::Ru)
-                    .contains("Enter — отмена · Tab — к кнопке · Esc — отмена")
-            );
-            assert!(
-                lines(&state.hosts, UiLang::En)
-                    .contains("Enter — cancel · Tab — switch · Esc — cancel")
-            );
-            if matches!(action, KeyCode::Char('1') | KeyCode::Esc) {
-                hit(&mut state, KeyCode::Tab);
-                assert!(lines(&state.hosts, UiLang::Ru).contains("Enter — Доверять"));
-            }
-            hit(
-                &mut state,
-                if action == KeyCode::Char('1') {
-                    KeyCode::Enter
-                } else {
-                    action
-                },
-            );
-            assert!(!state.captures_keys());
-        }
-        assert!(
-            std::fs::read_to_string(&path)
-                .unwrap()
-                .starts_with("example.invalid ssh-ed25519 ")
-        );
-        hit(&mut state, KeyCode::Char('з'));
-        assert_eq!(std::fs::read_to_string(path).unwrap(), "");
-    }
-}
-
-#[cfg(test)]
 mod prefs_effects_tests;
+#[cfg(test)]
+mod tests;
