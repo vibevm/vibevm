@@ -354,7 +354,9 @@ impl Paint<'_> {
         if let Some(turn) = &p.turn_id {
             fields.push((
                 l.tr("Turn", "Ход"),
-                format!("{turn} {}", p.terminal_title.as_deref().unwrap_or_default()),
+                p.terminal_title
+                    .as_ref()
+                    .map_or_else(|| turn.clone(), |title| format!("{turn} · «{title}»")),
             ));
         }
         if let Some(path) = &p.path {
@@ -373,7 +375,11 @@ impl Paint<'_> {
         {
             fields.push((
                 l.tr("Branch", "Ветка"),
-                format!("⎇ {} · {}", s.branch, s.root.display()),
+                format!(
+                    "⎇ {} · {}",
+                    s.branch,
+                    s.root.file_name().unwrap_or_default().to_string_lossy()
+                ),
             ));
         }
         if p.captured_at_ms > 0 {
@@ -381,7 +387,14 @@ impl Paint<'_> {
                 l.tr("Taken", "Взято"),
                 format!(
                     "{} · {}",
-                    clock(p.captured_at_ms),
+                    if std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .is_ok_and(|d| d.as_secs() / 86400 == p.captured_at_ms / 86400000)
+                    {
+                        format!("{} {}", l.tr("today", "сегодня"), clock(p.captured_at_ms))
+                    } else {
+                        clock(p.captured_at_ms)
+                    },
                     l.tr("with D", "клавишей В")
                 ),
             ));

@@ -106,11 +106,16 @@ fn fixture(l: UiLang) -> Stage {
                     agent_id: (!agent.is_empty()).then(|| agent.into()),
                     host: Some("local".into()),
                     turn_id: (i == 0).then(|| "14".into()),
-                    terminal_title: (i == 0)
-                        .then(|| l.tr("Retry strategy", "Стратегия повторов").into()),
+                    terminal_title: (i == 0).then(|| "Update src/auth/retry.rs".into()),
                     path: path.map(Into::into),
                     line_range: lines,
-                    captured_at_ms: time * 60_000,
+                    captured_at_ms: std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap()
+                        .as_secs()
+                        / 86400
+                        * 86400000
+                        + time * 60_000,
                     ..Default::default()
                 },
                 secret: false,
@@ -147,7 +152,7 @@ fn fixture(l: UiLang) -> Stage {
                 fragment: Fragment {
                     text: text.into(),
                     provenance: Provenance {
-                        agent_id: Some(["auth-retry", "ui-polish", "bench-x"][i - 3].into()),
+                        agent_id: Some(["migrate-db", "docs-fix", "migrate-db"][i - 3].into()),
                         source_kind: [SourceKind::Reply, SourceKind::Link, SourceKind::Code][i - 3],
                         ..Default::default()
                     },
