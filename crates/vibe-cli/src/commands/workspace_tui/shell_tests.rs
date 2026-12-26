@@ -105,7 +105,12 @@ fn settings_switches_and_propagates_language_and_theme() -> Result<()> {
         tmp.path().join("settings.local.toml"),
     );
     settings.open_page_focused("vibe.prefs.appearance.language", "vibe.ui.language");
-    let _ = shell::handle(&key(KeyCode::Right), &mut app)?;
+    let codes = crate::commands::lang::language_codes();
+    let ru = codes.iter().position(|&code| code == "ru").unwrap();
+    let system = codes.iter().position(|&code| code == "system").unwrap();
+    for _ in 0..(ru + codes.len() - system) % codes.len() {
+        let _ = shell::handle(&key(KeyCode::Right), &mut app)?;
+    }
     assert_eq!(app.lang, UiLang::Ru);
     let screen = snapshot_headless(&mut app, 160, 30, &[])?;
     assert!(screen.contains("Палитра") && screen.contains("Страницы") && screen.contains("Язык"));

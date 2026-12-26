@@ -241,11 +241,12 @@ pub fn default_body(decl: &PageDecl, ctx: &BodyCtx<'_>) -> PageBody {
 // Never prefill an executable command from a project-controlled layer.
 fn field_value(prefs: &vibe_settings::resolver::ResolvedPrefs, key: &str) -> Option<toml::Value> {
     if key == "vibe.ui.language" {
-        let user = prefs.inspect(key).and_then(|v| v.l1);
-        match user.as_ref().and_then(toml::Value::as_str) {
-            Some("ru" | "en") => user,
-            _ => Some("system".into()),
-        }
+        let rule = vibe_settings::schema::register::descriptor(key)?.rule;
+        prefs
+            .inspect(key)
+            .and_then(|v| v.l1)
+            .filter(|v| rule.valid(v))
+            .or_else(|| Some("system".into()))
     } else if key == DIFF_EXTERNAL_TOOL {
         prefs.inspect(key)?.l1
     } else {

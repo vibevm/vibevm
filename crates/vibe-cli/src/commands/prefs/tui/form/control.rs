@@ -55,7 +55,7 @@ fn known_options(key: &str) -> Option<&'static [&'static str]> {
         TREEMAP_METRIC => Some(TreemapMetric::OPTIONS),
         DEFAULT_VIEW => Some(WorktreeViewMode::OPTIONS),
         "vibe.editor.width" => Some(&["centered-column", "fit-to-screen"]),
-        "vibe.ui.language" => Some(&["ru", "en", "system"]),
+        "vibe.ui.language" => Some(crate::commands::lang::language_codes()),
         "vibe.tree.syntax-theme" => {
             use crate::commands::tree::tui::theme::SyntaxTheme;
             static OPTIONS: std::sync::LazyLock<Vec<&str>> =
@@ -430,6 +430,15 @@ mod tests {
 
     #[test]
     fn known_options_covers_the_builtin_string_enums() {
+        let key = "vibe.ui.language";
+        let vibe_settings::schema::register::Rule::Choice(codes) =
+            vibe_settings::schema::register::descriptor(key)
+                .unwrap()
+                .rule
+        else {
+            panic!()
+        };
+        assert_eq!(known_options(key), Some(codes));
         assert_eq!(known_options("vibe.tree.palette").map(|o| o.len()), Some(8));
         assert_eq!(known_options("vibe.tree.mode").map(|o| o.len()), Some(3));
         assert_eq!(known_options("vibe.tree.sort").map(|o| o.len()), Some(2));

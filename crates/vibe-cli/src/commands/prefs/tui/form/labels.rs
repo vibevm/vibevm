@@ -97,8 +97,22 @@ pub(super) fn message_key(path: &str) -> &str {
 
 pub(super) fn option_label<'a>(key: &str, option: &'a str, lang: UiLang) -> &'a str {
     use crate::commands::tree::tui::settings::ui_prefs::*;
-    if key == "vibe.ui.language" && option == "system" {
-        lang.tr("System default", "как в системе")
+    if key == "vibe.ui.language" {
+        match option {
+            "system" => lang.tr("System default", "как в системе"),
+            "en" => lang.tr("English", "английский"),
+            "zh" => lang.tr("Simplified Chinese", "китайский (упрощённый)"),
+            "zh-Hant" => lang.tr("Traditional Chinese", "китайский (традиционный)"),
+            "ko" => lang.tr("Korean", "корейский"),
+            "ja" => lang.tr("Japanese", "японский"),
+            "es" => lang.tr("Spanish", "испанский"),
+            "fr" => lang.tr("French", "французский"),
+            "pt" => lang.tr("Portuguese", "португальский"),
+            "ru" => lang.tr("Russian", "русский"),
+            "tr" => lang.tr("Turkish", "турецкий"),
+            "de" => lang.tr("German", "немецкий"),
+            _ => option,
+        }
     } else if key == "vibe.editor.page.heading-rhythm" {
         match option {
             "even" => lang.tr("Even", "Ровный"),
@@ -169,8 +183,6 @@ pub(super) fn option_label<'a>(key: &str, option: &'a str, lang: UiLang) -> &'a 
             (DEFAULT_VIEW, "list") => "список",
             (DEFAULT_VIEW, "bricks") => "плитки",
             (DEFAULT_VIEW, "treemap") => "карта дерева",
-            ("vibe.ui.language", "ru") => "русский",
-            ("vibe.ui.language", "en") => "английский",
             ("vibe.tree.mode", "all") => "всё",
             ("vibe.tree.mode", "sub-tables") => "подтаблицы",
             ("vibe.tree.mode", "tabs") => "вкладки",

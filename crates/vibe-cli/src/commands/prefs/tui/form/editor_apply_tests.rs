@@ -341,19 +341,40 @@ fn l1_diff_drops_a_key_set_back_to_its_default() {
 }
 
 #[test]
-fn system_language_is_saved_explicitly() {
+fn language_form_round_trips_explicit_l1_choices() {
     let dir = tempdir().unwrap();
-    let field = field(
-        "vibe.ui.language",
-        KeyType::String,
-        Scope::User,
-        Some(&"en".into()),
+    let settings = crate::commands::tree::tui::settings::TreeSettings::new();
+    let schema = settings.schema();
+    let key = "vibe.ui.language";
+    let read = |l1| {
+        let raw = LayeredRaw {
+            l1,
+            ..Default::default()
+        };
+        let prefs = resolve(raw, &schema, Default::default(), Default::default());
+        super::super::field_value(&prefs, key).unwrap()
+    };
+    assert_eq!(read(Default::default()).as_str(), Some("system"));
+    assert_eq!(
+        read("vibe.ui.language = 'invalid'".parse().unwrap()).as_str(),
+        Some("system")
     );
-    let mut form = Form::for_test("Language", vec![field], Layer::L3, paths(&dir));
-    form.fields[0].control.step_next();
-    form.apply(&schema()).unwrap();
-    let table = load_layer(&dir.path().join("l1.toml")).unwrap();
-    assert_eq!(table["vibe"]["ui"]["language"].as_str(), Some("system"));
+    let mut current = toml::Value::from("system");
+    for code in crate::commands::lang::language_codes()
+        .iter()
+        .copied()
+        .skip(1)
+        .chain(["system"])
+    {
+        let field = field(key, KeyType::String, Scope::User, Some(&current));
+        let mut form = Form::for_test("Language", vec![field], Layer::L3, paths(&dir));
+        form.fields[0].control.step_next();
+        form.apply(&schema).unwrap();
+        let table = load_layer(&dir.path().join("l1.toml")).unwrap();
+        assert_eq!(table["vibe"]["ui"]["language"].as_str(), Some(code));
+        current = read(table);
+        assert_eq!(current.as_str(), Some(code));
+    }
 }
 
 #[test]

@@ -172,7 +172,12 @@ fn system_language_replaces_only_the_user_override() -> anyhow::Result<()> {
     s.bind_paths(user.clone(), shared, local);
     s.select_first();
     key(&mut s, K::Tab);
-    key(&mut s, K::Left);
+    let codes = crate::commands::lang::language_codes();
+    let ru = codes.iter().position(|&code| code == "ru").unwrap();
+    let system = codes.iter().position(|&code| code == "system").unwrap();
+    for _ in 0..(ru + codes.len() - system) % codes.len() {
+        key(&mut s, K::Left);
+    }
     assert!(s.has_unsaved_changes());
     key(&mut s, K::F(2));
     let saved = load_layer(&user)?;
