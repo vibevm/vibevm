@@ -152,12 +152,7 @@ impl WorkApi {
             "teams.provision" => {
                 let cwd = Path::new(text("cwd")?);
                 use crate::teams::Mode;
-                let settings = crate::sessions::history::global_agents();
-                let mode = match settings
-                    .as_ref()
-                    .and_then(|s| s.get("agent_teams_mode"))
-                    .and_then(|s| s.as_str())
-                {
+                let mode = match team_mode(cwd).as_deref() {
                     Some("native-panes") if !cfg!(windows) => Mode::NativePanes,
                     Some("in-process" | "native-panes") => Mode::InProcess,
                     _ => return Err("teams_disabled"),
@@ -178,7 +173,7 @@ impl WorkApi {
                 if p.get("shell").is_some() {
                     base.insert("SHELL".into(), text("shell")?.into());
                 }
-                let env = crate::teams::environment(
+                let mut env = crate::teams::environment(
                     mode,
                     base,
                     shim,
@@ -188,6 +183,8 @@ impl WorkApi {
                 if !env.contains_key("VIBE_TEAM_ID") {
                     return Ok(json!({"env":env,"mode":"in-process"}));
                 }
+                env.entry("VIBE_TEAM_SHIM".to_owned())
+                    .or_insert_with(|| "vibe".into());
                 let id = env.get("VIBE_TEAM_ID").ok_or("unsupported_platform")?;
                 let team = Team::new(
                     env.clone(),
@@ -199,6 +196,8 @@ impl WorkApi {
                 if teams.len() >= 64 {
                     return Err("team_limit");
                 }
+                #[cfg(unix)]
+                install_shim(shim)?;
                 teams.insert(id.clone(), team);
                 Ok(json!({"team":id,"env":env,"placement":{"quiet":true,"leader":"%1"}}))
             }
@@ -313,4 +312,65 @@ fn abandoned_poll_expires_but_completed_timeout_is_resumable() {
         work.engine.call(a, "ask", &resume).unwrap()["status"],
         "cancelled"
     );
+}
+
+// Only the personal local project layer may override global launch settings.
+fn team_mode(cwd: &Path) -> Option<String> {
+    let mode = |agents: &toml::Table| agents.get("agent_teams_mode")?.as_str().map(String::from);
+    for root in cwd.ancestors() {
+        let local = root.join(".vibe/settings.local.toml");
+        if let Ok(raw) = std::fs::read_to_string(local) {
+            let table = raw.parse::<toml::Table>().ok()?;
+            if let Some(value) = table
+                .get("agents")
+                .and_then(|a| a.as_table())
+                .and_then(mode)
+            {
+                return Some(value);
+            }
+            break;
+        }
+        if root.join(".git").exists() {
+            break;
+        }
+    }
+    crate::sessions::history::global_agents()
+        .as_ref()
+        .and_then(mode)
+}
+
+#[cfg(unix)]
+fn install_shim(dir: &Path) -> Result<(), Code> {
+    use std::{
+        fs,
+        io::Write,
+        os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    };
+    const SCRIPT: &[u8] =
+        b"#!/bin/sh\nexec \"${VIBE_TEAM_SHIM:?}\" agents teams command -- \"$@\"\n";
+    let path = dir.join("tmux");
+    match fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(&path)
+    {
+        Ok(mut file) => file
+            .write_all(SCRIPT)
+            .and_then(|()| file.set_permissions(fs::Permissions::from_mode(0o755)))
+            .map_err(|_| "shim_install_failed"),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            let meta = fs::symlink_metadata(&path).map_err(|_| "shim_conflict")?;
+            if meta.is_file()
+                && meta.len() == SCRIPT.len() as u64
+                && meta.permissions().mode() & 0o7777 == 0o755
+                && fs::read(&path).is_ok_and(|v| v == SCRIPT)
+            {
+                Ok(())
+            } else {
+                Err("shim_conflict")
+            }
+        }
+        Err(_) => Err("shim_install_failed"),
+    }
 }

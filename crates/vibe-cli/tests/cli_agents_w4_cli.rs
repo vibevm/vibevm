@@ -365,19 +365,23 @@ fn native_teams_cli_roundtrip() {
     let result: Value =
         serde_json::from_slice(&output.stdout).unwrap_or_else(|_| panic!("{output:?}"));
     let team = &result["result"];
-    let mut cmd = rig.command();
-    for key in ["VIBE_TEAM_ID", "VIBE_TEAM_TOKEN", "TMUX_PANE"] {
-        cmd.env(key, team["env"][key].as_str().unwrap());
+    use std::os::unix::fs::PermissionsExt;
+    let shim = dir.join("tmux");
+    assert_eq!(
+        fs::metadata(&shim).unwrap().permissions().mode() & 0o777,
+        0o755
+    );
+    let mut cmd = Command::new(shim);
+    cmd.env_clear()
+        .current_dir(dir)
+        .env("VIBE_SETTINGS", dir.join(".vibe"))
+        .env("VIBE_AGENTS_STATE_DIR", dir.join("state"))
+        .env("VIBE_NO_DEFAULT_REGISTRY", "1");
+    for (key, value) in team["env"].as_object().unwrap() {
+        cmd.env(key, value.as_str().unwrap());
     }
     let shown = cmd
-        .args([
-            "teams",
-            "command",
-            "--",
-            "show-options",
-            "-v",
-            "default-shell",
-        ])
+        .args(["show-options", "-v", "default-shell"])
         .output()
         .unwrap();
     let closed = rig.call(&["teams", "close", "--team", team["team"].as_str().unwrap()]);

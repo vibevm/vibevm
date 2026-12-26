@@ -263,7 +263,12 @@ fn bridge_work_roundtrip() {
         std::fs::write(&settings, "agents.agent_teams_mode='in-process'").unwrap();
         let local=b.dispatch(serde_json::from_value(json!({"id":"local","authToken":"owner","method":"teams.provision","params":{"request":"local","cwd":dir.path()}})).unwrap());
         assert_eq!(local["result"]["mode"], "in-process", "{local}");
-        std::fs::write(&settings, "agents.agent_teams_mode='native-panes'").unwrap();
+        std::fs::create_dir_all(dir.path().join(".vibe")).unwrap();
+        std::fs::write(
+            dir.path().join(".vibe/settings.local.toml"),
+            "agents.agent_teams_mode=\"native-panes\"",
+        )
+        .unwrap();
     }
     let mut call = |method: &str, mut params: Value| {
         params["request"] = json!(method);
