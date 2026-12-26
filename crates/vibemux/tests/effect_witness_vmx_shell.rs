@@ -221,40 +221,87 @@ mod live {
             )
             .unwrap()
         };
-        assert_eq!(read().start_cmd("dev"), None);
-        let mut d = Display::start(root);
-        d.prefix(b"T");
-        d.tick(b"a");
-        for _ in 0..8 {
-            d.tick(b"\x1b[B");
+        for (toggle, trusted) in [(false, false), (true, true), (true, false)] {
+            let mut d = Display::start(root);
+            d.open_grids();
+            if toggle {
+                d.tick(b"T");
+                d.tick(b"");
+            }
+            let prompt = if trusted {
+                "Revoke trust"
+            } else {
+                "Trust grid commands"
+            };
+            assert!(d.text().contains(prompt), "{}", d.text());
+            let prefs = read();
+            assert_eq!(prefs.start_cmd("dev"), trusted.then_some("local"));
+            assert_eq!(
+                prefs.effective().grids["dev"].layout["slots"]
+                    .as_array()
+                    .unwrap()[0]
+                    .get("start_cmd")
+                    .is_some(),
+                trusted
+            );
+            d.apply_grid(&root.join("local"), trusted);
+            assert!(!root.join("shared").exists());
+            if trusted {
+                std::fs::remove_file(root.join("local")).unwrap();
+            }
         }
-        d.tick(b"\r");
-        d.tick(b"");
-        assert!(d.text().contains("Trust grid commands"), "{}", d.text());
-        d.tick(b"T");
-        d.tick(b"");
-        assert!(d.text().contains("Revoke trust"), "{}", d.text());
-        assert_eq!(read().start_cmd("dev"), Some("local"));
-        d.tick(b"\r");
-        let start = Instant::now();
-        while !root.join("local").exists() {
-            d.tick(b"");
-            assert!(start.elapsed() < Duration::from_secs(3), "{}", d.text());
-            std::thread::sleep(Duration::from_millis(10));
+    }
+    #[test]
+    fn personal_grid_starts_without_repository() {
+        for slot in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path();
+            let cmd = r#"start_cmd="touch personal ; cat","#;
+            let (top, nested) = if slot { ("", cmd) } else { (cmd, "") };
+            super::prefs_test::set(
+                root,
+                &root.join("user"),
+                "vibemux.grids",
+                &format!(
+                    "{{dev={{{top}cols=1,rows=1,slots=[{{{nested}col=0,row=0,col_span=1,row_span=1}}]}}}}"
+                ),
+                "L1",
+            );
+            let mut d = Display::start(root);
+            d.open_grids();
+            d.apply_grid(&root.join("personal"), true);
         }
-        assert!(!root.join("shared").exists());
-        drop(d);
-        let mut d = Display::start(root);
-        d.prefix(b"T");
-        d.tick(b"a");
-        for _ in 0..8 {
-            d.tick(b"\x1b[B");
+    }
+    impl Display {
+        fn open_grids(&mut self) {
+            self.prefix(b"T");
+            self.tick(b"a");
+            for _ in 0..8 {
+                self.tick(b"\x1b[B");
+            }
+            self.tick(b"\r");
+            self.tick(b"");
+            assert!(self.text().contains("dev"), "{}", self.text());
         }
-        d.tick(b"\r");
-        d.tick(b"");
-        d.tick(b"T");
-        d.tick(b"");
-        assert_eq!(read().start_cmd("dev"), None);
+        fn apply_grid(&mut self, marker: &std::path::Path, expected: bool) {
+            self.tick(b"\r");
+            let start = Instant::now();
+            loop {
+                self.tick(b"");
+                if expected && marker.exists() {
+                    break;
+                }
+                if !expected {
+                    assert!(!marker.exists());
+                    if start.elapsed() >= Duration::from_millis(300) {
+                        break;
+                    }
+                }
+                assert!(start.elapsed() < Duration::from_secs(3), "{}", self.text());
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert!(!self.text().contains("Trust grid commands"));
+        }
     }
     struct Display {
         process: Child,

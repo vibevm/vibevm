@@ -82,9 +82,8 @@ pub(super) fn grid_commands(
     targets: &[PaneId],
     out: &mut Pending,
 ) {
-    if prefs.repository_trust().is_some_and(|(_, trusted)| trusted)
-        && let Some(script) = out.script.as_mut()
-    {
+    // Resolution strips repository commands before gallery construction, not L1.
+    if let Some(script) = out.script.as_mut() {
         let mut slots: Vec<_> = spec.slots.iter().collect();
         slots.sort_by_key(|s| s.fill_order);
         for (i, (slot, pane)) in slots.into_iter().zip(targets).enumerate() {

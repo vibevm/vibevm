@@ -27,6 +27,20 @@ fn resolve(mut raw: LayeredRaw, repo: &str) -> Result<Preferences, String> {
                 for (_, grid) in grids.iter_mut() {
                     if let Some(t) = grid.as_table_mut() {
                         t.remove("start_cmd");
+                        if let Some(slots) = t.get_mut("slots").and_then(|v| v.as_array_mut()) {
+                            for slot in slots.iter_mut().filter_map(|s| s.as_table_mut()) {
+                                slot.remove("start_cmd");
+                            }
+                        }
+                        // The grid editor also stores slots in the encoded layout.
+                        if let Some(wire) = t.get("vmx1").and_then(|v| v.as_str())
+                            && let Some(mut spec) = vibe_mux::wm::grid::GridSpec::from_vmx1(wire)
+                        {
+                            for slot in &mut spec.slots {
+                                slot.start_cmd = None;
+                            }
+                            t.insert("vmx1".into(), spec.to_vmx1().ok_or("invalid grid")?.into());
+                        }
                     }
                 }
             }
