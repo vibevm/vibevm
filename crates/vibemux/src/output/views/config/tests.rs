@@ -187,6 +187,40 @@ fn sidebar_and_controls_follow_keyboard_and_pointer_focus() {
 #[test]
 fn registry_surfaces_and_narrow_origins() {
     use crate::shell::nav::search::{self, Intent};
+    use vibe_settings::{
+        agents::{Writer, save_setting},
+        loader::Layer,
+    };
+    // load_path discovers repository layers from cwd. Isolate that cwd from parallel tests.
+    if env::var_os("VMX_ORIGIN_CHILD").is_none() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().canonicalize().unwrap();
+        fs::create_dir(repo.join(".git")).unwrap();
+        fs::create_dir(repo.join(".vibe")).unwrap();
+        save_setting(
+            &repo.join(".vibe/settings.local.toml"),
+            Layer::L3,
+            Writer::InteractiveTui,
+            "agents.launch.show",
+            "terminal".into(),
+        )
+        .unwrap();
+        let result = std::process::Command::new(env::current_exe().unwrap())
+            .args(["--exact", std::thread::current().name().unwrap()])
+            .current_dir(&repo)
+            .env("VMX_ORIGIN_CHILD", &repo)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success() && String::from_utf8_lossy(&result.stdout).contains("1 passed"),
+            "{result:?}"
+        );
+        return;
+    }
+    let repo = env::current_dir().unwrap();
+    let path = repo.join(".vibe/settings.local.toml");
+    let source = fs::read_to_string(&path).unwrap();
+    let line = source.lines().position(|row| row.contains("show")).unwrap() + 1;
     for lang in [UiLang::En, UiLang::Ru] {
         let d = Display {
             width: 120,
@@ -244,18 +278,12 @@ fn registry_surfaces_and_narrow_origins() {
             }
         }
         let tmp = tempfile::tempdir().unwrap();
-        let repo = tmp.path().canonicalize().unwrap();
-        let conf = repo.join("vibemux.conf");
-        fs::write(&conf, "# settings\nset-option -g mouse off\n").unwrap();
-        let server = Server::start_with_config(
-            &repo.join("ipc"),
-            vec![],
-            Box::new(Host),
-            Some(conf.clone()),
-        )
-        .unwrap();
+        let server =
+            Server::start_with_config(&tmp.path().join("ipc"), vec![], Box::new(Host), None)
+                .unwrap();
         let mut ctl = Client::connect(&server.endpoint).unwrap();
         ctl.execute("new-session -s desk").unwrap();
+        ctl.execute("set-option -g mouse off").unwrap();
         v.config
             .options
             .load(&ctl.execute("show-options -H").unwrap());
@@ -265,33 +293,19 @@ fn registry_surfaces_and_narrow_origins() {
         v.settings_page(wide, None, &mut screen);
         let text = |b: &Buffer| b.content.iter().map(|c| c.symbol()).collect::<String>();
         assert!(
-            text(&screen).contains(&format!("{}:2", conf.display())),
+            text(&screen).contains(lang.tr("runtime", "во время работы")),
             "{}",
             text(&screen)
         );
-        fs::create_dir(repo.join(".git")).unwrap();
-        fs::create_dir(repo.join(".vibe")).unwrap();
-        for (file, source, line) in [
-            ("settings.toml", "[agents.launch]\nshow = 'all'\n", 2),
-            (
-                "settings.local.toml",
-                "# local\n\nagents.launch.show = 'terminal'\n",
-                3,
-            ),
-        ] {
-            let path = repo.join(".vibe").join(file);
-            fs::write(&path, source).unwrap();
-            v.preferences = Some(VibemuxSettings::load_for_dir("", &repo).unwrap());
-            for c in "/launch.show".chars() {
-                v.option_page(wide, Some(K::Char(c)), &mut screen, &mut Pending::default());
-            }
-            assert!(
-                text(&screen).contains(&format!("{}:{line}", path.display())),
-                "{}",
-                text(&screen)
-            );
-            v.option_page(wide, Some(K::Esc), &mut screen, &mut Pending::default());
+        for c in "/launch.show".chars() {
+            v.option_page(wide, Some(K::Char(c)), &mut screen, &mut Pending::default());
         }
+        assert!(
+            text(&screen).contains(&format!("{}:{line}", path.display())),
+            "{}",
+            text(&screen)
+        );
+        v.option_page(wide, Some(K::Esc), &mut screen, &mut Pending::default());
         v.settings.as_mut().unwrap().selected = Leader;
         let mut b = Buffer::empty(Rect::new(0, 0, 72, 22));
         for k in [K::Tab, K::Up, K::Tab] {

@@ -496,18 +496,16 @@ fn export(name: &str, l: UiLang, t: UiTier, b: &Buffer, bytes: &[u8]) {
 fn settings_cli_shows_saved_motion_on_fresh_and_existing_sessions() {
     use std::{
         fs,
+        io::Write,
         process::{Command, Stdio},
     };
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     let home = root.join("user");
     fs::create_dir(&home).unwrap();
-    let mut prefs = vibemux::services::settings::VibemuxSettings::load_user("").unwrap();
     for enabled in [true, false] {
-        prefs.edit(|p| p.reduced_motion = enabled).unwrap();
-        prefs.save(&home.join("settings.toml")).unwrap();
-        let run = |locale: &str, command: &str| {
-            Command::new(env!("CARGO_BIN_EXE_vibemux"))
+        let run = |socket: &str, locale: &str, command: &str, keys: &[u8]| {
+            let mut child = Command::new(env!("CARGO_BIN_EXE_vibemux"))
                 .current_dir(root)
                 .env_clear()
                 .env("HOME", root)
@@ -516,15 +514,24 @@ fn settings_cli_shows_saved_motion_on_fresh_and_existing_sessions() {
                 .env("PATH", "/usr/bin:/bin")
                 .env("LC_ALL", locale)
                 .arg("-S")
-                .arg(root.join(format!("run/{enabled}.sock")))
+                .arg(root.join(format!("run/{socket}-{enabled}.sock")))
                 .arg(command)
-                .stdin(Stdio::null())
-                .output()
-                .unwrap()
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            child.stdin.take().unwrap().write_all(keys).unwrap();
+            child.wait_with_output().unwrap()
         };
-        let fresh = run("en_US.UTF-8", "settings");
-        let existing = run("ru_RU.UTF-8", "settings");
-        let stopped = run("C", "kill-server");
+        // Appearance: Theme -> Ribbon -> Dock -> Reduce motion, then save.
+        let edit = run("edit", "en_US.UTF-8", "settings", b"\x1b[B\x1b[B\x1b[B\r");
+        let stop = run("edit", "C", "kill-server", &[]);
+        assert!(edit.status.success(), "{edit:?}");
+        assert!(stop.status.success(), "{stop:?}");
+        let fresh = run("read", "en_US.UTF-8", "settings", &[]);
+        let existing = run("read", "ru_RU.UTF-8", "settings", &[]);
+        let stopped = run("read", "C", "kill-server", &[]);
         for (out, title, label, value) in [
             (
                 fresh,
