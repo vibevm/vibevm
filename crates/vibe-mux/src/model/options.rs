@@ -1,6 +1,6 @@
 #![deny(unsafe_code)]
 use super::config;
-pub use super::config::{config_path, list_all};
+pub use super::config::{catalog, config_path, list_all, scope};
 use crate::wm::Size;
 use std::{collections::BTreeMap, time::Duration};
 

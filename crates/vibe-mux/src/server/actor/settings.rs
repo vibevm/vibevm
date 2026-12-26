@@ -116,17 +116,13 @@ impl Actor {
                 }
             },
         );
-        let defaults = [("prefix", "C-b")];
         if c.spec.name == "show-options" {
             let mut values = BTreeMap::new();
-            for (n, v) in config::list_all() {
+            for (n, v) in config::catalog() {
                 values.insert(config::canonical(n).to_owned(), v.to_owned());
             }
             for i in 1..5 {
                 values.insert(format!("status-format[{i}]"), String::new());
-            }
-            for (n, v) in defaults {
-                values.insert(n.to_string(), v.to_string());
             }
             if let Some(Target(s, w, _)) = target {
                 let opts = &self.state.sessions[&s].options;
@@ -185,10 +181,8 @@ impl Actor {
                             "-p"
                         } else if c.has('s') || config::server(&n) {
                             "-s"
-                        } else if config::window(&n) {
-                            "-w"
                         } else {
-                            "-g"
+                            config::scope(&n)
                         };
                         let source = self
                             .sources

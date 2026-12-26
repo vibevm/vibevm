@@ -229,20 +229,26 @@ mod live {
                     expected
                 );
             };
-            if stage == 0 {
-                client.execute(&script("buffer-limit", Some("77"))).unwrap();
-                assert!(
-                    ctl.execute("show-options -Hs")
+            for (key, value, default, flag) in [
+                ("buffer-limit", "77", "50", "-s"),
+                ("pane-base-index", "4", "0", "-gw"),
+            ] {
+                if stage == 0 {
+                    client.execute(&script(key, Some(value))).unwrap();
+                }
+                let read = |client: &mut Client| {
+                    client
+                        .execute(&format!("show-options {flag}v {key}"))
                         .unwrap()
-                        .contains("-s\tdefault\tbuffer-limit 77\n")
+                };
+                assert_eq!(
+                    read(&mut client).trim(),
+                    if stage == 2 { default } else { value }
                 );
-                assert!(client.execute("show-options -g buffer-limit").is_err());
-                client.execute(&script("buffer-limit", None)).unwrap();
-                assert!(
-                    !ctl.execute("show-options -Hs")
-                        .unwrap()
-                        .contains("buffer-limit ")
-                );
+                if stage == 1 {
+                    client.execute(&script(key, None)).unwrap();
+                    assert_eq!(read(&mut client).trim(), default);
+                }
             }
             for (key, value, default, scope) in cases {
                 if stage == 0 {

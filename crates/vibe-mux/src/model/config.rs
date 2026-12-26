@@ -62,37 +62,13 @@ pub(crate) fn default_value(k: &str) -> Option<&'static str> {
     ) {
         return Some("");
     }
-    list_all().find(|x| x.0 == k).map(|x| x.1)
+    catalog().find(|x| x.0 == k).map(|x| x.1)
 }
 pub(crate) fn server(k: &str) -> bool {
-    matches!(
-        k,
-        "exit-empty"
-            | "exit-unattached"
-            | "focus-events"
-            | "extended-keys"
-            | "extended-keys-format"
-            | "escape-time"
-            | "set-clipboard"
-    )
+    scope(k) == "-s"
 }
 pub(crate) fn window(k: &str) -> bool {
-    matches!(
-        k,
-        "allow-passthrough"
-            | "window-size"
-            | "remain-on-exit"
-            | "mode-keys"
-            | "synchronize-panes"
-            | "monitor-silence"
-            | "monitor-activity"
-            | "aggressive-resize"
-            | "automatic-rename"
-            | "switch-mode-match-style"
-            | "main-pane-width"
-            | "main-pane-height"
-            | "pane-border-status"
-    )
+    matches!(scope(k), "-w" | "-p")
 }
 pub(crate) fn valid(k: &str, v: &str) -> bool {
     if v.chars().any(char::is_control) || v.len() > 8192 {
@@ -119,6 +95,23 @@ pub(crate) fn valid(k: &str, v: &str) -> bool {
             v.parse::<u32>().is_ok()
         }
         "switch-mode-match-style" => !v.is_empty(),
+        "buffer-limit"
+        | "input-buffer-size"
+        | "message-limit"
+        | "prompt-history-limit"
+        | "assume-paste-time"
+        | "display-panes-time"
+        | "display-time"
+        | "lock-after-time"
+        | "status-interval"
+        | "status-left-length"
+        | "status-right-length"
+        | "other-pane-height"
+        | "other-pane-width"
+        | "pane-base-index" => v.parse::<u32>().is_ok(),
+        "renumber-windows" | "set-titles" | "monitor-bell" | "wrap-search" | "allow-rename"
+        | "alternate-screen" => matches!(v, "on" | "off"),
+        _ if supplemental(k).is_some() => true,
         k if k.starts_with("status-") => default_value(k).is_some(),
         _ => default_value(k).is_some() && matches!(v, "on" | "off"),
     }
@@ -223,7 +216,13 @@ pub(crate) fn persist(path: &Path, scope: &str, key: &str, value: Option<&str>) 
             Some(b'%') => format!("-p -t {scope}"),
             Some(b'@') => format!("-w -t {scope}"),
             Some(_) => format!("-t {scope}"),
-            None => "-g".into(),
+            None => match self::scope(key) {
+                "-s" => "-s",
+                "-w" => "-gw",
+                "-p" => "-gp",
+                _ => "-g",
+            }
+            .into(),
         };
         let quoted = v.replace('\'', "'\\''");
         body.push_str(&format!("set-option {flags} {key} '{quoted}'\n"));
@@ -246,4 +245,118 @@ pub(crate) fn persist(path: &Path, scope: &str, key: &str, value: Option<&str>) 
         let _ = fs::remove_file(tmp);
     }
     result
+}
+
+type Entry = (&'static str, &'static str);
+const SERVER: &[Entry] = &[
+    ("backspace", "C-?"),
+    ("buffer-limit", "50"),
+    ("command-alias", ""),
+    ("copy-command", ""),
+    ("default-terminal", "screen"),
+    ("editor", "vi"),
+    ("history-file", ""),
+    ("input-buffer-size", "1048576"),
+    ("message-limit", "1000"),
+    ("prompt-history-limit", "100"),
+    ("terminal-features", ""),
+    ("terminal-overrides", ""),
+    ("user-keys", ""),
+];
+const SESSION: &[Entry] = &[
+    ("prefix", "C-b"),
+    ("prefix2", "None"),
+    ("activity-action", "other"),
+    ("assume-paste-time", "1"),
+    ("bell-action", "any"),
+    ("default-command", ""),
+    ("default-shell", "/bin/sh"),
+    ("destroy-unattached", "off"),
+    ("detach-on-destroy", "on"),
+    ("display-panes-active-colour", "red"),
+    ("display-panes-colour", "blue"),
+    ("display-panes-time", "1000"),
+    ("display-time", "750"),
+    ("key-table", "root"),
+    ("lock-after-time", "0"),
+    ("lock-command", "lock -np"),
+    ("message-style", "bg=yellow,fg=black"),
+    ("message-command-style", "bg=black,fg=yellow"),
+    ("renumber-windows", "off"),
+    ("set-titles", "off"),
+    ("silence-action", "other"),
+    ("status-interval", "15"),
+    ("status-justify", "left"),
+    ("status-keys", "emacs"),
+    ("status-left-length", "10"),
+    ("status-left-style", "default"),
+    ("status-right-length", "40"),
+    ("status-right-style", "default"),
+    ("status-style", "bg=green,fg=black"),
+    ("visual-activity", "off"),
+    ("visual-bell", "off"),
+    ("visual-silence", "off"),
+];
+const WINDOW: &[Entry] = &[
+    ("clock-mode-colour", "blue"),
+    ("clock-mode-style", "24"),
+    ("mode-style", "bg=yellow,fg=black"),
+    ("monitor-bell", "on"),
+    ("other-pane-height", "0"),
+    ("other-pane-width", "0"),
+    ("pane-active-border-style", "fg=green"),
+    ("pane-base-index", "0"),
+    ("pane-border-lines", "single"),
+    ("pane-border-style", "default"),
+    ("wrap-search", "on"),
+];
+const PANE: &[Entry] = &[
+    ("allow-rename", "off"),
+    ("alternate-screen", "on"),
+    ("cursor-colour", "default"),
+    ("window-active-style", "default"),
+    ("window-style", "default"),
+];
+const EXTRA: &[(&str, &[Entry])] = &[
+    ("-s", SERVER),
+    ("-g", SESSION),
+    ("-w", WINDOW),
+    ("-p", PANE),
+];
+
+/// Complete persistence catalog, including options without dedicated model effects.
+pub fn catalog() -> impl Iterator<Item = Entry> {
+    list_all().chain(EXTRA.iter().flat_map(|(_, rows)| rows.iter().copied()))
+}
+fn supplemental(key: &str) -> Option<&'static str> {
+    EXTRA
+        .iter()
+        .find(|(_, rows)| rows.iter().any(|(name, _)| *name == key))
+        .map(|(flag, _)| *flag)
+}
+pub fn scope(key: &str) -> &'static str {
+    if let Some(flag) = supplemental(key) {
+        return flag;
+    }
+    match key {
+        "remain-on-exit" | "allow-passthrough" | "synchronize-panes" => "-p",
+        "window-size"
+        | "mode-keys"
+        | "monitor-activity"
+        | "monitor-silence"
+        | "aggressive-resize"
+        | "automatic-rename"
+        | "main-pane-width"
+        | "main-pane-height"
+        | "switch-mode-match-style"
+        | "pane-border-status" => "-w",
+        "exit-empty"
+        | "exit-unattached"
+        | "focus-events"
+        | "extended-keys"
+        | "extended-keys-format"
+        | "escape-time"
+        | "set-clipboard" => "-s",
+        _ => "-g",
+    }
 }
