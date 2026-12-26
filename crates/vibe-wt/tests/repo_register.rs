@@ -17,14 +17,15 @@ fn save(env: &WtEnv, doc: &str) -> Settings {
 }
 // SET-GENERAL-EXTERNAL-WORKTREES
 #[test]
-fn external_visibility() {
+fn repo_settings_external_visibility() {
     let (dir, env) = fixture();
-    for rule in ["show", "hide"] {
+    assert!(!Settings::load(&env).unwrap().visible(dir.path(), false));
+    for rule in ["show", "hide", "prompt"] {
         let s = save(
             &env,
             &format!("[agents.general.external_worktrees]\nexternal='{rule}'"),
         );
-        assert_eq!(s.visible(dir.path(), false), rule == "show");
+        assert_eq!(s.visible(dir.path(), false), rule != "hide");
         assert!(s.visible(dir.path(), true));
     }
 }
@@ -150,10 +151,11 @@ fn repo_share_plan() {
 }
 // SET-REPO-PROJECT-MEMBERS
 #[test]
-fn project_members_order_and_migration() {
+fn repo_settings_project_members_order_and_migration() {
     let (dir, env) = fixture();
     let source = dir.path().join("source");
-    let file = dir.path().join("catalog.json");
+    fs::create_dir(dir.path().join("agents")).unwrap();
+    let file = dir.path().join("agents/projects.json");
     fs::write(&file,serde_json::json!({"projects":{},"project_members":[{"source":source,"relative":"legacy"}]}).to_string()).unwrap();
     assert_eq!(
         project_members(&env, dir.path()).unwrap()[0].relative,
@@ -177,4 +179,43 @@ fn project_members_order_and_migration() {
         assert_eq!(m[0].relative, Path::new(first));
         assert_eq!(m[1].relative, Path::new("other"));
     }
+}
+
+#[test]
+#[cfg(unix)]
+fn repo_settings_switch_project_folder() {
+    let (dir, env) = fixture();
+    let repo = dir.path().join("repo");
+    let source = dir.path().join("docs");
+    fs::create_dir(&source).unwrap();
+    assert!(
+        std::process::Command::new("git")
+            .args(["init", "-q"])
+            .arg(&repo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    save(
+        &env,
+        &format!(
+            "[agents.repo]\nproject_members=[{{source='{}',relative='docs',kind='folder'}}]",
+            source.display()
+        ),
+    );
+    let dest = dir.path().join("task");
+    let report = vibe_wt::ops_switch::run_switch(
+        &repo,
+        &env,
+        &vibe_wt::SwitchOptions {
+            create: true,
+            target: "project:feature".into(),
+            path: Some(dest.clone()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(report.target_path, dest);
+    assert!(dest.join(".task-folder.json").exists());
+    assert_eq!(fs::read_link(dest.join("docs")).unwrap(), source);
 }

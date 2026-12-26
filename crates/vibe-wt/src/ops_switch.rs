@@ -24,12 +24,6 @@ pub(crate) mod init;
 pub(crate) mod review;
 #[cfg(test)]
 mod uwt_tests;
-pub use review::SwitchRuntime;
-use serde::{Deserialize, Serialize};
-use std::fs;
-use std::path::{Path, PathBuf};
-use vibe_reflink::LinkMode;
-
 use crate::config::{CliConfigOverrides, ResolvedConfig};
 use crate::env::WtEnv;
 use crate::error::{WtError, WtResult};
@@ -38,17 +32,20 @@ use crate::git::{
 };
 use crate::hooks::{HookContext, HookPhase, HookPlan};
 use crate::shell::{withdraw_missing_cd_target, write_cd_directive};
-
+pub use review::SwitchRuntime;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+use vibe_reflink::LinkMode;
 mod stats;
-pub use init::{InitHydratedEntry, InitOptions, InitReport, run_init, run_init_with_display};
-pub use stats::{CowFallback, HydrationStats};
-
 pub(crate) use history::branch_exists;
 use history::{
     atomic_clobber_backup, compute_cd_path, compute_destination_path, read_previous_worktree,
     record_switch_history, spawn_execute_command, strip_trailing_slash,
 };
+pub use init::{InitHydratedEntry, InitOptions, InitReport, run_init, run_init_with_display};
 use init::{init_worktree_without_post_init, load_approvals, register_repo_in_env};
+pub use stats::{CowFallback, HydrationStats};
 
 /// Options controlling [`run_switch`].
 ///
@@ -245,6 +242,11 @@ pub fn run_switch_observed(
     let mut effective_env = env.clone();
     effective_env.offline |= runtime.offline;
     let env = &effective_env;
+    if opts.create
+        && let Some(branch) = opts.target.strip_prefix("project:")
+    {
+        return target::project(cwd, env, opts, branch);
+    }
     let mut creation;
     let opts = if opts.child || opts.require_new_branch || opts.create {
         creation = opts.clone();
@@ -491,6 +493,7 @@ pub fn run_switch_observed(
             slot,
             port_offset: slot.map(|s| s.saturating_mul(u32::from(cfg.port_stride))),
         };
+        let settings = crate::repo_settings::Settings::for_checkout(env, &repo.repo_root)?;
         crate::hooks::with_switch_reason(
             Some(if resolved.branch_created {
                 "worktree-create"
@@ -505,6 +508,7 @@ pub fn run_switch_observed(
                     plan.as_ref().filter(|_| resolved.created),
                     cfg,
                     runtime.display,
+                    target::wait(&settings, opts),
                 )
             },
         )?;
@@ -523,7 +527,7 @@ pub fn run_switch_observed(
 
         let executed_exit_code = if !opts.execute.is_empty() {
             let code = spawn_execute_command(
-                &opts.execute,
+                &target::execute_argv(&settings, &opts.execute)?,
                 &resolved.target_path,
                 slot,
                 slot.map(|s| s.saturating_mul(u32::from(cfg.port_stride))),

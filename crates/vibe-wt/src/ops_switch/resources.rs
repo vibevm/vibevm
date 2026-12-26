@@ -339,24 +339,38 @@ pub(super) fn finish(
     plan: Option<&Plan>,
     cfg: &ResolvedConfig,
     display: DisplayPolicy,
+    wait: bool,
 ) -> WtResult<()> {
-    if let Some(plan) = plan {
-        if cfg.resources.is_empty() {
-            hooks.run_phases(&[HookPhase::PostInit, HookPhase::PostSwitch], ctx)?;
-            return Ok(());
+    let finish = || {
+        if let Some(plan) = plan {
+            if cfg.resources.is_empty() {
+                hooks.run_phases(&[HookPhase::PostInit, HookPhase::PostSwitch], ctx)?;
+                return Ok(());
+            }
+            preview_resources(
+                &cfg.resources,
+                ctx,
+                Some(&repo.git_common_dir.to_string_lossy()),
+                false,
+            )?;
+            let machine = matches!(display, DisplayPolicy::Json | DisplayPolicy::Quiet);
+            crate::hooks::with_scheduling(None, machine, || {
+                hooks.run_phase(HookPhase::PostInit, ctx)
+            })?;
+            plan.approved.run_up(ctx, machine)?;
         }
-        preview_resources(
-            &cfg.resources,
-            ctx,
-            Some(&repo.git_common_dir.to_string_lossy()),
-            false,
-        )?;
-        let machine = matches!(display, DisplayPolicy::Json | DisplayPolicy::Quiet);
-        crate::hooks::with_scheduling(None, machine, || hooks.run_phase(HookPhase::PostInit, ctx))?;
-        plan.approved.run_up(ctx, machine)?;
+        hooks.run_phase(HookPhase::PostSwitch, ctx)?;
+        Ok(())
+    };
+    if wait {
+        crate::hooks::with_scheduling(
+            None,
+            matches!(display, DisplayPolicy::Json | DisplayPolicy::Quiet),
+            finish,
+        )
+    } else {
+        finish()
     }
-    hooks.run_phase(HookPhase::PostSwitch, ctx)?;
-    Ok(())
 }
 
 pub(crate) fn maybe_auto_prune_after_cli_command(

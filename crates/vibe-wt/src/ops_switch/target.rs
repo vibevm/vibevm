@@ -83,6 +83,8 @@ pub(super) fn resolve_or_create_target(
     )?;
 
     let prefs = crate::forge::preferences::GitPreferences::host(env)?;
+    let settings = crate::repo_settings::Settings::for_checkout(env, &repo.repo_root)?;
+    let shares = settings.shared_paths(&repo.repo_root, &dest, false)?;
     let clobbered_backup = if fs::symlink_metadata(&dest).is_ok() {
         if !opts.clobber {
             return Err(WtError::PathOverlap {
@@ -122,6 +124,7 @@ pub(super) fn resolve_or_create_target(
         plan.argv = worktree_add_args(&dest, &resolved_name, None, false)?;
     }
     dispatch_add(repo, &plan)?;
+    crate::recipe::task::install_shares(&repo.repo_root, &dest, shares)?;
 
     Ok(SwitchResolution {
         target_path: canonicalize_with_parents(&dest),
@@ -210,4 +213,83 @@ fn dispatch_add(repo: &RepoContext, plan: &crate::forge::preferences::CreatePlan
                 });
         },
     )
+}
+
+use crate::repo_settings::Settings;
+pub(super) fn wait(settings: &Settings, opts: &SwitchOptions) -> bool {
+    !opts.execute.is_empty() && !settings.launch(true, false, false, false).ready
+}
+pub(super) fn execute_argv(settings: &Settings, args: &[String]) -> WtResult<Vec<String>> {
+    if !cfg!(windows) || args.is_empty() {
+        return Ok(args.to_vec());
+    }
+    let mut command = settings.windows_command(
+        None,
+        matches!(args[0].as_str(), "git" | "git.exe"),
+        &args[0],
+    )?;
+    command.extend_from_slice(&args[1..]);
+    Ok(command)
+}
+pub(super) fn project(
+    cwd: &Path,
+    env: &WtEnv,
+    opts: &SwitchOptions,
+    branch: &str,
+) -> WtResult<SwitchReport> {
+    validate_branch_name(branch)?;
+    if opts.child
+        || opts.clobber
+        || opts.base.is_some()
+        || opts.until.is_some()
+        || !opts.execute.is_empty()
+        || opts.require_new_branch
+        || opts.link_mode.is_some()
+    {
+        return Err(crate::recipe::invalid("unsupported project switch options"));
+    }
+    let repo = RepoContext::discover(cwd)?;
+    let cfg = ResolvedConfig::load(
+        &repo,
+        repo.worktree_root.as_deref(),
+        env,
+        &Default::default(),
+    )?;
+    let dest = compute_destination_path(&repo, cwd, &cfg, branch, opts)?;
+    history::validate_candidate_worktree_path_for_branch(
+        &repo,
+        &repo.list_worktrees()?,
+        &dest,
+        None,
+    )?;
+    let state = env
+        .vibe_settings
+        .as_deref()
+        .ok_or_else(|| crate::recipe::invalid("missing settings root"))?;
+    let task = crate::recipe::task::materialize_project(&dest, branch, env, state)?;
+    let cd_path = (!opts.no_cd).then(|| dest.clone());
+    if let (Some(file), Some(path)) = (&env.directive_cd_file, &cd_path) {
+        write_cd_directive(file, path)?;
+    }
+    Ok(SwitchReport {
+        target_path: dest,
+        cd_path,
+        branch: None,
+        created: true,
+        branch_created: !task.members.is_empty(),
+        clobbered_backup: None,
+        slot: None,
+        hydration: Default::default(),
+        hydrated_count: 0,
+        skipped_dir_symlinks: vec![],
+        synced_source_mtimes: 0,
+        executed_exit_code: None,
+        family_id: None,
+        parent_family_id: None,
+        parent_branch: None,
+        parent_oid: None,
+        transfer_mode: None,
+        pending_op_id: None,
+        protected_paths: Default::default(),
+    })
 }

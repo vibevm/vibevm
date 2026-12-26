@@ -398,3 +398,27 @@ fn apply_defaults(
     }
     Ok(())
 }
+
+pub(crate) fn install_shares(
+    primary: &Path,
+    dest: &Path,
+    shares: Vec<crate::repo_settings::Share>,
+) -> WtResult<()> {
+    let mut defaults = preferences::WorktreeDefaults::default();
+    for share in shares {
+        let relative = share
+            .source
+            .strip_prefix(primary)
+            .map_err(|_| invalid("invalid share"))?;
+        if !crate::secret_filter::is_safe_relative_path(relative) {
+            return Err(invalid("unsafe shared path"));
+        }
+        let paths = if share.source.is_dir() {
+            &mut defaults.shared_directories
+        } else {
+            &mut defaults.untracked_includes
+        };
+        paths.push(path_str(relative)?.to_owned());
+    }
+    apply_defaults(primary, dest, defaults)
+}

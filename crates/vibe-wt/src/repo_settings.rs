@@ -85,10 +85,12 @@ impl Settings {
             })
             .max_by_key(|(p, _)| p.components().count())
             .map(|(_, r)| r);
-        rule.or_else(|| v.get(source))
+        let visibility = rule
+            .or_else(|| v.get(source))
             .or_else(|| v.get("external"))
             .and_then(|v| v.as_str())
-            == Some("show")
+            .or_else(|| v.as_str());
+        matches!(visibility, Some("show" | "prompt"))
     }
     pub fn fork_sync(&self, has_upstream_fork: bool, clean_fast_forward: bool) -> SyncAction {
         if !has_upstream_fork {
@@ -275,7 +277,7 @@ pub fn project_members(env: &WtEnv, state: &Path) -> WtResult<Vec<Member>> {
     if settings.repo("project_members").is_some() {
         return settings.members();
     }
-    let file = state.join("catalog.json");
+    let file = state.join("agents/projects.json");
     if !file.exists() {
         return Ok(vec![]);
     }

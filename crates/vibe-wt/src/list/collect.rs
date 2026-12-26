@@ -102,13 +102,10 @@ fn inventory_repo(
     let settings = crate::repo_settings::Settings::load(env)?;
     for wt in repo.list_worktrees()? {
         let tree = &wt.path;
-        // Unconfigured, standalone vwt inventories retain their exhaustive listing.
-        if settings.get("general", "external_worktrees").is_some()
-            && !settings.visible(
-                tree,
-                is_main_worktree(&repo, tree) || cwd.starts_with(tree) || slots.contains_key(tree),
-            )
-        {
+        if !settings.visible(
+            tree,
+            is_main_worktree(&repo, tree) || cwd.starts_with(tree) || slots.contains_key(tree),
+        ) {
             continue;
         }
         let (sleep, s) =
@@ -457,4 +454,53 @@ pub(super) fn collect(
         finished.push(r);
     }
     Ok((finished, cancelled))
+}
+
+#[test]
+fn inventory_hides_external_until_opted_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("primary");
+    std::fs::create_dir(&repo).unwrap();
+    let git = |args: &[&str]| {
+        assert!(
+            std::process::Command::new("git")
+                .current_dir(&repo)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        )
+    };
+    git(&["init", "-q", "-b", "main"]);
+    git(&[
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.org",
+        "commit",
+        "-qm",
+        "base",
+        "--allow-empty",
+    ]);
+    git(&["worktree", "add", "-q", "-b", "external", "../external"]);
+    let mut env = WtEnv::empty();
+    env.vibe_settings = Some(dir.path().into());
+    env.offline = true;
+    let args = ListArgs {
+        all: false,
+        ci: false,
+        disk: false,
+        only_merged: false,
+        only_dirty: false,
+        limit: None,
+        stale: None,
+        sort: None,
+    };
+    assert_eq!(inventory(&repo, &env, &args).unwrap().len(), 1);
+    std::fs::write(
+        dir.path().join("settings.toml"),
+        "[agents.general.external_worktrees]\nexternal='show'",
+    )
+    .unwrap();
+    assert_eq!(inventory(&repo, &env, &args).unwrap().len(), 2);
 }
