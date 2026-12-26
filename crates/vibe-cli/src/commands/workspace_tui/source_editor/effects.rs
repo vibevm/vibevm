@@ -407,7 +407,10 @@ fn formatter_requires_exact_text() {
                         .notice
                         .as_deref()
                         .unwrap()
-                        .starts_with(app.lang.tr("Untrusted formatter", "Недоверенная команда"))
+                        .starts_with(app.lang.tr(
+                            "Not formatted: command not trusted · View",
+                            "Не отформатировано: команда не доверена · Посмотреть"
+                        ))
                 );
                 assert_eq!(fs::read(path).unwrap(), b"abc");
                 for code in command.chars().map(K::Char).chain([K::Enter]) {

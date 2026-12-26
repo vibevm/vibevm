@@ -25,7 +25,14 @@ fn apply_at(user: &Path, root: &Path, args: &mut Vec<String>) {
     if settings.load_terminal(&raw, &resolved).is_err() {
         return;
     }
-    let light = resolved.values.get("theme").and_then(|v| v.as_str()) == Some("light");
+    let light = match resolved.values.get("theme").and_then(|v| v.as_str()) {
+        Some("light") => true,
+        Some("system") => std::env::var("COLORFGBG")
+            .ok()
+            .and_then(|v| v.rsplit(';').next()?.parse::<u8>().ok())
+            .is_some_and(|bg| matches!(bg, 7 | 9..=15)),
+        _ => false,
+    };
     if let Some(overlay) = settings.claude_theme_overlay(light) {
         args.extend(["--settings".into(), overlay.to_string()]);
     }
@@ -49,6 +56,7 @@ fn claude_launch_theme_sync_is_opt_in() {
             .args(["--exact", name, "--nocapture"])
             .current_dir(home)
             .env(CHILD, name)
+            .env("COLORFGBG", "0;15")
             .env("HOME", home)
             .env("USERPROFILE", home)
             .env("VIBE_SETTINGS", home.join("settings"))
@@ -83,7 +91,12 @@ fn claude_launch_theme_sync_is_opt_in() {
         .unwrap();
     };
     // SET-TERMINAL-CLAUDE-CODE-THEME-SYNC
-    for (enabled, theme) in [(true, "light"), (true, "dark"), (false, "dark")] {
+    for (enabled, theme) in [
+        (true, "system"),
+        (true, "light"),
+        (true, "dark"),
+        (false, "dark"),
+    ] {
         save("theme", theme);
         save("terminal.claude_code_theme_sync", &enabled.to_string());
         let mut args = vec!["--verbose".into()];
@@ -91,6 +104,7 @@ fn claude_launch_theme_sync_is_opt_in() {
         assert_eq!(args[0], "--verbose");
         if enabled {
             assert_eq!(args[1], "--settings");
+            let theme = if theme == "system" { "light" } else { theme };
             assert_eq!(args[2], serde_json::json!({"theme":theme}).to_string());
         } else {
             assert_eq!(args.len(), 1);

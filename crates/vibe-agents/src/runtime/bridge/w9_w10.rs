@@ -111,9 +111,7 @@ impl State {
                 if p["tty"] != true {
                     return Err("console_required");
                 }
-                let mut pin = [0; 32];
-                getrandom::fill(&mut pin).map_err(|_| "entropy")?;
-                let mut d = Devices::new("local".into(), pin);
+                let mut d = Devices::local(&self.dir).map_err(|_| "storage")?;
                 let code = d
                     .issue(
                         Person,
@@ -563,4 +561,22 @@ fn memory_requires_owner_bound_live_launch() {
             .unwrap()
             .contains("hello")
     );
+}
+
+#[test]
+fn pairing_reuses_installation() {
+    let dir = tempfile::tempdir().unwrap();
+    let issue = || {
+        State::open(dir.path())
+            .unwrap()
+            .remote("remote.pair.create", &json!({"tty":true}))
+            .unwrap()["code"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let a = issue();
+    let b = issue();
+    assert_ne!(a, b);
+    assert_eq!(&a[..42], &b[..42]);
 }

@@ -1,6 +1,7 @@
 #![deny(unsafe_code)]
 use super::*;
-use std::process::{Command, Stdio};
+mod launch;
+use launch::run;
 
 #[derive(Default)]
 pub(in super::super) struct Formatter {
@@ -41,8 +42,8 @@ impl Formatter {
         Some(format!(
             "{} {command:?} (Enter / Esc): {input:?}",
             lang.tr(
-                "Type exact formatter command",
-                "Введите команду форматирования точно"
+                "Trust this command · Type exact formatter command",
+                "Доверять этой команде · Введите команду форматирования точно"
             )
         ))
     }
@@ -81,9 +82,33 @@ impl Formatter {
                         .ok_or_else(|| anyhow::anyhow!("Missing filename"))?,
                 )
             }
-            Err(e) => return Err(e.into()),
+            Err(_) if path.is_symlink() => anyhow::bail!(
+                "{}: {}",
+                lang.tr(
+                    "Cannot format a symlink to a missing file",
+                    "Нельзя отформатировать ссылку на несуществующий файл"
+                ),
+                diagnostic(path)
+            ),
+            Err(_) => anyhow::bail!(
+                "{}: {}",
+                lang.tr("Cannot resolve file", "Не удалось определить путь к файлу"),
+                diagnostic(path)
+            ),
         };
-        let relative = file.strip_prefix(&root)?;
+        let relative = file.strip_prefix(&root).map_err(|_| {
+            anyhow::anyhow!(
+                "{}: {}",
+                lang.tr(
+                    "Cannot format a file linked outside the worktree",
+                    "Нельзя отформатировать файл, связанный за пределами рабочего дерева"
+                ),
+                diagnostic(path)
+            )
+        })?;
+        let relative = relative.to_string_lossy();
+        #[cfg(windows)]
+        let relative = relative.replace("\\", "/");
         if let Some(globs) = recipe.get("globs") {
             let list = globs
                 .as_array()
@@ -93,9 +118,9 @@ impl Formatter {
             for pattern in list {
                 let pattern = pattern
                     .as_str()
-                    .filter(|v| v.chars().count() <= 512)
+                    .filter(|v| !v.is_empty() && v.chars().count() <= 512)
                     .ok_or_else(|| anyhow::anyhow!("Invalid formatter glob"))?;
-                matched |= glob(pattern, &relative.to_string_lossy().replace("\\", "/"));
+                matched |= glob(pattern, &relative);
             }
             if !matched {
                 return Ok(None);
@@ -127,12 +152,21 @@ impl Formatter {
         }
         if self.trusted.as_deref() != Some(cmd) {
             self.confirmation = Some((cmd.into(), String::new(), lang));
-            self.notice = Some(format!(
-                "{} {cmd:?} (Enter / Esc)",
+            let notice = lang.tr(
+                "Not formatted: command not trusted · View",
+                "Не отформатировано: команда не доверена · Посмотреть",
+            );
+            let changed = if self.trusted.is_some() {
                 lang.tr(
-                    "Untrusted formatter skipped. Type exact command:",
-                    "Недоверенная команда пропущена. Введите команду точно:"
+                    " · Command changed since last trust",
+                    " · Команда изменилась после последнего доверия",
                 )
+            } else {
+                ""
+            };
+            self.notice = Some(format!(
+                "{notice}{changed} · {} {cmd:?} (Enter / Esc)",
+                lang.tr("Trust this command", "Доверять этой команде")
             ));
             // A matched but unapproved recipe also suppresses built-in JSON formatting.
             return Ok(Some(text.to_owned()));
@@ -156,15 +190,15 @@ impl Formatter {
         ensure!(
             !executable.ends_with(".cmd") && !executable.ends_with(".bat"),
             lang.tr(
-                "Batch formatters are not allowed",
-                "Пакетные команды запрещены"
+                "`.cmd` and `.bat` files are not launched — specify `.exe`",
+                "Файлы `.cmd` и `.bat` не запускаем — укажите `.exe`"
             )
         );
         for arg in &mut args[1..] {
             // Split the template, never rescan substituted filenames as templates.
             *arg = arg
                 .split("${file}")
-                .map(|part| part.replace("${relativeFile}", &relative.to_string_lossy()))
+                .map(|part| part.replace("${relativeFile}", &relative))
                 .collect::<Vec<_>>()
                 .join(&file.to_string_lossy());
             ensure!(
@@ -173,16 +207,12 @@ impl Formatter {
                     "-w" | "--write"
                 ),
                 lang.tr(
-                    "In-place formatting (--write) is not allowed",
-                    "Форматирование с записью в файл (--write) запрещено"
+                    "Formatter command must read `stdin` and write `stdout`",
+                    "Нужна команда форматирования, читающая `stdin` и пишущая `stdout`"
                 )
             );
         }
-        let formatted = run(&args, &root, text, std::time::Duration::from_secs(10))?;
-        ensure!(
-            text.trim().is_empty() || !formatted.trim().is_empty(),
-            "Formatter discarded input"
-        );
+        let formatted = run(&args, &root, text, std::time::Duration::from_secs(10), lang)?;
         Ok(Some(formatted.replace("\r\n", "\n")))
     }
 }
@@ -251,7 +281,8 @@ fn arguments(cmd: &str) -> Option<Vec<String>> {
             quote = Some(c);
             continue;
         }
-        if c == '\\'
+        if !cfg!(windows)
+            && c == '\\'
             && quote != Some('\'')
             && chars.peek().is_some_and(|c| matches!(c, '"' | '\\' | ' '))
         {
@@ -266,70 +297,12 @@ fn arguments(cmd: &str) -> Option<Vec<String>> {
     quote.is_none().then_some(args)
 }
 
-fn run(
-    args: &[String],
-    root: &std::path::Path,
-    text: &str,
-    timeout: std::time::Duration,
-) -> Result<String> {
-    use std::{
-        io::Read,
-        thread,
-        time::{Duration, Instant},
-    };
-    const CAP: usize = 512 * 1024;
-    let mut child = Command::new(&args[0])
-        .args(&args[1..])
-        .current_dir(root)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()?;
-    let start = Instant::now();
-    let mut input = child.stdin.take().unwrap();
-    let output = child.stdout.take().unwrap();
-    let bytes = text.as_bytes().to_vec();
-    let writer = thread::spawn(move || input.write_all(&bytes));
-    let reader = thread::spawn(move || {
-        let mut bytes = Vec::new();
-        output
-            .take((CAP + 1) as u64)
-            .read_to_end(&mut bytes)
-            .map(|_| bytes)
-    });
-    // A descendant can inherit the pipes: never join a blocked thread on timeout.
-    let result = (|| -> Result<_> {
-        let mut reader = Some(reader);
-        let mut out = None;
-        loop {
-            ensure!(start.elapsed() < timeout, "Formatter timed out");
-            if reader.as_ref().is_some_and(|r| r.is_finished()) {
-                let bytes = reader
-                    .take()
-                    .unwrap()
-                    .join()
-                    .map_err(|_| anyhow::anyhow!("Formatter output failed"))??;
-                ensure!(bytes.len() <= CAP, "Formatter output exceeds 512 KiB");
-                out = Some(bytes);
-            }
-            if let Some(status) = child.try_wait()?
-                && writer.is_finished()
-                && let Some(bytes) = out.take()
-            {
-                ensure!(status.success(), "Formatter failed: {status}");
-                writer
-                    .join()
-                    .map_err(|_| anyhow::anyhow!("Formatter input failed"))??;
-                return Ok(String::from_utf8(bytes)?);
-            }
-            thread::sleep(Duration::from_millis(5));
-        }
-    })();
-    if result.is_err() {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-    result
+fn diagnostic(path: &std::path::Path) -> String {
+    path.to_string_lossy()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(200)
+        .collect()
 }
 #[cfg(unix)]
 #[test]
@@ -341,17 +314,24 @@ fn bounded_formatter() {
             &["sleep".into(), "2".into()],
             root,
             "",
-            Duration::from_millis(50)
+            Duration::from_millis(50),
+            UiLang::En
         )
         .unwrap_err()
         .to_string()
-        .contains("timed out")
+        .contains("exceeded 10 seconds")
     );
     assert!(
-        run(&["yes".into()], root, "", Duration::from_secs(2))
-            .unwrap_err()
-            .to_string()
-            .contains("512 KiB")
+        run(
+            &["yes".into()],
+            root,
+            "",
+            Duration::from_secs(2),
+            UiLang::En
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("512 KiB")
     );
 }
 
@@ -386,7 +366,11 @@ fn workspace_arguments_and_refusals() -> Result<()> {
                 .format(&path, "", UiLang::Ru)
                 .unwrap_err()
                 .to_string()
-                .contains("запрещен")
+                .contains(if cmd.contains("fmt.") {
+                    "не запускаем"
+                } else {
+                    "читающая"
+                })
         );
     }
     std::os::unix::fs::symlink(tmp.path(), root.join("outside"))?;
@@ -394,5 +378,28 @@ fn workspace_arguments_and_refusals() -> Result<()> {
         f.format(&root.join("outside/new.rs"), "", UiLang::En)
             .is_err()
     );
+    let missing = root.join("missing.rs");
+    std::os::unix::fs::symlink(root.join("gone"), &missing)?;
+    for (lang, dangling, escape) in [
+        (UiLang::En, "missing file", "outside the worktree"),
+        (
+            UiLang::Ru,
+            "несуществующий файл",
+            "за пределами рабочего дерева",
+        ),
+    ] {
+        assert!(
+            f.format(&missing, "", lang)
+                .unwrap_err()
+                .to_string()
+                .contains(dangling)
+        );
+        assert!(
+            f.format(&root.join("outside/new.rs"), "", lang)
+                .unwrap_err()
+                .to_string()
+                .contains(escape)
+        );
+    }
     Ok(())
 }

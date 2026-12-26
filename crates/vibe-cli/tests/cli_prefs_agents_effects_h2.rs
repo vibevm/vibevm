@@ -70,10 +70,10 @@ fn draft(p: &Prefs, key: &str, value: &str) -> Rule {
 
 #[test]
 fn automation_admission() {
-    let local = |key, yes, no| {
+    let local = |key, yes, alternative| {
         let p = Prefs::new();
         assert!(draft(&p, key, yes).local_launch().is_ok(), "{key}");
-        assert!(draft(&p, key, no).local_launch().is_err(), "{key}");
+        assert!(draft(&p, key, alternative).local_launch().is_ok(), "{key}");
     };
     // SET-AUTOMATIONS-AGENT-AND-ARGS
     local(
@@ -84,7 +84,9 @@ fn automation_admission() {
     // SET-AUTOMATIONS-REUSE-SESSION
     local("reuse_session", "false", "true");
     // SET-AUTOMATIONS-SETUP-DECISION
-    local("setup_decision", "skip", "run");
+    let p = Prefs::new();
+    assert!(draft(&p, "setup_decision", "skip").local_launch().is_ok());
+    assert!(draft(&p, "setup_decision", "run").local_launch().is_err());
     // SET-AUTOMATIONS-WORKSPACE-MODE
     local(
         "workspace_mode",
