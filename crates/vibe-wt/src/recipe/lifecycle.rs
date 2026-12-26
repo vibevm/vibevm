@@ -14,7 +14,7 @@ pub enum Phase {
 /// Run approved commands synchronously through the same renderer and launch seam as worktree hooks.
 pub fn execute(root: &Path, env: &WtEnv, generation: &str, through: Phase) -> Result<(), Failure> {
     use crate::{
-        config::{ApprovalsStore, HooksConfig},
+        config::HooksConfig,
         hooks::{HookContext, HookPhase, HookPlan},
     };
     let repo = RepoContext::discover(root)?;
@@ -32,10 +32,8 @@ pub fn execute(root: &Path, env: &WtEnv, generation: &str, through: Phase) -> Re
         port_offset: None,
     };
     run_phases(root, env, generation, through, |index, _, script| {
-        let store = ApprovalsStore::load(
-            &env.approvals_path()
-                .ok_or_else(|| invalid("no approvals path"))?,
-        )?;
+        let kind = ["setup", "initialize", "refresh", "archive"][index];
+        let store = preferences::approval_store(env, key, kind, &[script.to_owned()])?;
         let mut hooks = HooksConfig::default();
         let phase = match index {
             0 => {

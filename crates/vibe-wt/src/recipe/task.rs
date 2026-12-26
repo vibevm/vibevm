@@ -46,7 +46,7 @@ fn parallel<T: Sync, R: Send>(
 fn path_str(p: &Path) -> WtResult<&str> {
     p.to_str().ok_or_else(|| invalid("expected UTF-8 path"))
 }
-fn preflight(m: &Member) -> WtResult<Option<String>> {
+fn preflight(m: &Member) -> WtResult<Option<(String, preferences::WorktreeDefaults)>> {
     storage::guard(&m.source)?;
     if !m.source.is_dir()
         || !m.source.is_absolute()
@@ -96,7 +96,7 @@ fn preflight(m: &Member) -> WtResult<Option<String>> {
         &crate::WtEnv::from_process(),
         &Default::default(),
     )?;
-    Ok(Some(oid))
+    Ok(Some((oid, prefs.defaults()?)))
 }
 fn stamp(p: &Path) -> WtResult<String> {
     let m = fs::symlink_metadata(p).map_err(|e| WtError::io(p, e))?;
@@ -191,7 +191,7 @@ pub fn materialize(root: &Path, branch: &str, members: &[Member]) -> WtResult<Ta
                 }
                 storage::guard(&parent)?
             }
-            if let Some(oid) = plan? {
+            if let Some((oid, defaults)) = plan? {
                 git(
                     &m.source,
                     None,
@@ -214,6 +214,7 @@ pub fn materialize(root: &Path, branch: &str, members: &[Member]) -> WtResult<Ta
                 });
                 task.members.last_mut().unwrap().marker = stamp(&p.join(".git"))?;
                 RecipePair::load(&p)?;
+                apply_defaults(&m.source, &p, defaults)?;
             } else if link(&m.source, &p).is_ok() {
                 links.push(p)
             } else {
@@ -348,3 +349,52 @@ pub fn parse_status(root: &Path, bytes: &[u8]) -> WtResult<Status> {
 
 mod teardown;
 pub use teardown::link_loose;
+
+fn apply_defaults(
+    root: &Path,
+    dest: &Path,
+    defaults: preferences::WorktreeDefaults,
+) -> WtResult<()> {
+    for (paths, shared) in [
+        (defaults.shared_directories, true),
+        (defaults.untracked_includes, false),
+    ] {
+        for relative in paths {
+            let source = root.join(&relative);
+            let target = dest.join(&relative);
+            storage::guard(&source)?;
+            storage::guard(&target)?;
+            if !source.try_exists().map_err(|e| WtError::io(&source, e))? {
+                continue;
+            }
+            if !git(
+                root,
+                None,
+                &["--literal-pathspecs", "ls-files", "--", &relative],
+            )?
+            .is_empty()
+            {
+                return Err(invalid("expected untracked worktree path"));
+            }
+            let parent = target.parent().ok_or_else(|| invalid("missing parent"))?;
+            fs::create_dir_all(parent).map_err(|e| WtError::io(parent, e))?;
+            if shared && source.is_dir() {
+                link(&source, &target).map_err(|e| WtError::io(&target, e))?;
+            } else if !shared && source.is_file() {
+                let mut input = fs::File::open(&source).map_err(|e| WtError::io(&source, e))?;
+                let mut options = fs::OpenOptions::new();
+                options.create_new(true).write(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    options.mode(0o600);
+                }
+                let mut output = options.open(&target).map_err(|e| WtError::io(&target, e))?;
+                std::io::copy(&mut input, &mut output).map_err(|e| WtError::io(&target, e))?;
+            } else {
+                return Err(invalid("wrong worktree path type"));
+            }
+        }
+    }
+    Ok(())
+}

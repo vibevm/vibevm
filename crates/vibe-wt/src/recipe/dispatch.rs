@@ -1,7 +1,7 @@
 #![deny(unsafe_code)]
 //! Application adapter: select one phase or an explicitly launched companion.
 use super::*;
-use crate::{WtEnv, config::ApprovalsStore, git::RepoContext};
+use crate::{WtEnv, git::RepoContext};
 use std::path::PathBuf;
 #[derive(Debug)]
 pub enum Failure {
@@ -29,6 +29,18 @@ pub struct ScriptPlan {
     selection: Selection,
 }
 impl ScriptPlan {
+    /// Terminal-only tabs need no script; startup commands use normal host approval.
+    pub fn prepare_tab(root: &Path, env: &WtEnv, index: usize) -> Result<Option<Self>, Failure> {
+        let menu = preferences::launch_menu(root, env)?;
+        let (tab, _) = menu
+            .tabs
+            .get(index)
+            .ok_or_else(|| invalid("unknown default tab"))?;
+        tab.companion_id
+            .as_ref()
+            .map(|id| Self::prepare(root, env, Selection::Companion(id.clone())))
+            .transpose()
+    }
     pub fn prepare(root: &Path, env: &WtEnv, selection: Selection) -> Result<Self, Failure> {
         let repo = RepoContext::discover(root)?;
         if repo.worktree_root.as_deref() != Some(root) {
@@ -59,11 +71,15 @@ impl ScriptPlan {
             ),
         };
         prefs.check(matches!(selection, Selection::Setup), scripts)?;
-        let store = env
-            .approvals_path()
-            .map(|p| ApprovalsStore::load(&p))
-            .transpose()?
-            .unwrap_or_default();
+        let kind = match &selection {
+            Selection::Setup => "setup",
+            Selection::Init => "initialize",
+            Selection::Refresh => "refresh",
+            Selection::Archive => "archive",
+            Selection::Companion(id) if id == "issue" => "issue_command",
+            Selection::Companion(_) => "commands",
+        };
+        let store = preferences::approval_store(env, &key, kind, scripts)?;
         let commands = ApprovedScripts::check(&store, &key, scripts.iter().map(String::as_str))
             .map_err(Failure::Trust)?;
         Ok(Self {

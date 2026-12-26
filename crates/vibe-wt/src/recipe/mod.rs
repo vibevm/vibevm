@@ -9,7 +9,7 @@ pub mod dispatch;
 mod export;
 pub mod import;
 pub mod lifecycle;
-mod preferences;
+pub mod preferences;
 pub(crate) mod storage;
 pub mod task;
 pub const WORKSPACE: &str = ".vibe/agents/workspace.toml";

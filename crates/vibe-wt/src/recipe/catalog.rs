@@ -200,6 +200,10 @@ pub struct Project {
     pub kind: Kind,
     pub parent: Option<String>,
     pub remote: Option<String>,
+    #[serde(default)]
+    pub shortcode: Option<String>,
+    #[serde(default)]
+    pub icon: Option<String>,
     pub hidden: bool,
     pub color: String,
 }
@@ -217,11 +221,16 @@ impl Project {
             kind,
             parent: None,
             remote: None,
+            shortcode: None,
+            icon: None,
             hidden: false,
             color: "#8b5cf6".into(),
         }
     }
     pub fn monogram(&self) -> String {
+        if let Some(icon) = &self.icon {
+            return icon.clone();
+        }
         let s: String = self
             .name
             .chars()
@@ -307,6 +316,7 @@ impl Catalog {
             Some(s) => serde_json::from_str(&s).map_err(|_| invalid("invalid catalog"))?,
             None => Self::default(),
         };
+        c.rows.iter_mut().for_each(Self::refresh);
         if let Some(path) = env.repos_registry_path() {
             for repo in crate::slots::RepoRegistry::load(&path)?.repos {
                 let mut p = Project::new(&repo.repo_root, Kind::Git, "local");
@@ -331,25 +341,26 @@ impl Catalog {
             LIMIT * 16,
         )
     }
-    pub fn insert(&mut self, mut p: Project) -> bool {
-        if self.rows.iter().any(|r| {
-            r.host == p.host && (r.id == p.id || (p.kind != Kind::Folder && r.root == p.root))
-        }) {
-            return false;
-        }
-        let palette = ["#8b5cf6", "#0891b2", "#ea580c", "#059669"];
-        p.color = palette[self.rows.len() % palette.len()].into();
-        let project = &mut p;
+    fn refresh(project: &mut Project) {
         if matches!(project.kind, Kind::Git)
             && project.host == "local"
             && let Ok(prefs) = preferences::Preferences::load(&project.root)
         {
+            let safe = |s: &&String| !s.trim().is_empty() && !s.chars().any(char::is_control);
+            project.shortcode = prefs
+                .display_name_and_shortcode
+                .get("shortcode")
+                .or_else(|| prefs.display_name_and_shortcode.get("short_code"))
+                .filter(safe)
+                .map(|s| s.trim().to_uppercase());
+            project.icon = prefs.icon_and_color.get("icon").filter(safe).cloned();
             if let Some(hidden) = prefs.hide_from_sidebar {
                 project.hidden = hidden;
             }
             if let Some(name) = prefs
                 .display_name_and_shortcode
                 .get("name")
+                .or_else(|| prefs.display_name_and_shortcode.get("display_name"))
                 .filter(|s| !s.trim().is_empty() && !s.chars().any(char::is_control))
             {
                 project.name = name.clone();
@@ -358,6 +369,16 @@ impl Catalog {
                 project.color = color(hex);
             }
         }
+    }
+    pub fn insert(&mut self, mut p: Project) -> bool {
+        if self.rows.iter().any(|r| {
+            r.host == p.host && (r.id == p.id || (p.kind != Kind::Folder && r.root == p.root))
+        }) {
+            return false;
+        }
+        let palette = ["#8b5cf6", "#0891b2", "#ea580c", "#059669"];
+        p.color = palette[self.rows.len() % palette.len()].into();
+        Self::refresh(&mut p);
         self.rows.push(p);
         true
     }
