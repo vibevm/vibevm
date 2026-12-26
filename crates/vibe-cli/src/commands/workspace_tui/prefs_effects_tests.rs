@@ -182,22 +182,39 @@ fn ignored() {
     })
 }
 // witness: SET-APPEARANCE-FOLLOW-SYMLINKED-DIRS
-#[cfg(unix)]
 #[test]
-fn symlink() {
+fn s9b_witnesses_symlink() {
     World::run(|w| {
         fs::create_dir(w.0.join("target")).unwrap();
+        #[cfg(target_family = "unix")]
         std::os::unix::fs::symlink("target", w.0.join("link")).unwrap();
+        #[cfg(windows)]
+        if let Err(e) = std::os::windows::fs::symlink_dir(w.0.join("target"), w.0.join("link")) {
+            // Without developer mode Windows can deny link creation. Still exercise the explorer policy.
+            assert_eq!(e.raw_os_error(), Some(1314));
+        }
         for follow in [true, false] {
             w.set("appearance.follow_symlinked_dirs", follow);
-            assert_eq!(
-                listing(&w)
-                    .iter()
-                    .find(|(p, _)| p.ends_with("link"))
-                    .unwrap()
-                    .1,
-                follow
-            );
+            assert_eq!(shell::ViewPrefs::read(&w.resolved()).explorer().1, follow);
+            let rows = listing(&w);
+            assert!(rows.iter().any(|(p, dir)| p.ends_with("target") && *dir));
+            if w.0.join("link").is_symlink() {
+                assert_eq!(
+                    rows.iter().find(|(p, _)| p.ends_with("link")).unwrap().1,
+                    follow
+                );
+            }
         }
     })
+}
+// witness: SET-APPEARANCE-THEME
+#[test]
+fn s9b_witnesses_theme() {
+    World::run(|w| {
+        let styles = ["dark", "light"].map(|mode| {
+            w.set("theme", mode);
+            TreeSettings::new().theme(&w.resolved()).base()
+        });
+        assert_ne!(styles[0], styles[1]);
+    });
 }

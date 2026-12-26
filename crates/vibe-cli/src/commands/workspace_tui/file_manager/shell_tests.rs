@@ -29,21 +29,15 @@ fn shell_workspace_dotfiles() {
 }
 
 #[test]
-// effect-witness: SET-GENERAL-PREVIEW-TABS
-fn single_click_preview() {
-    let mut w = FileManagerWidget::new(FileManagerMode::SinglePane, "workspace".into(), None);
-    for enabled in [false, true] {
-        let prefs = vibe_settings::resolver::resolve(
-            vibe_settings::loader::LayeredRaw {
-                l1: toml::from_str(&format!("agents.general.preview_tabs={enabled}")).unwrap(),
-                ..Default::default()
-            },
-            &crate::commands::tree::tui::settings::build_schema(),
-            Default::default(),
-            Default::default(),
-        );
-        w.configure_preview(&prefs);
-        w.preview_click(false);
-        assert_eq!(w.preview, enabled.then_some('q'));
-    }
+// witness: SET-GENERAL-PREVIEW-TABS
+fn s9b_witnesses_single_click_preview() {
+    crate::commands::workspace_tui::prefs_effects_tests::World::run(|w| {
+        for enabled in [true, false] {
+            w.set("general.preview_tabs", enabled);
+            let mut widget = FileManagerWidget::new(FileManagerMode::SinglePane, w.0.clone(), None);
+            widget.configure_preview(&w.resolved());
+            widget.preview_click(false);
+            assert_eq!(widget.preview, enabled.then_some('q'));
+        }
+    });
 }

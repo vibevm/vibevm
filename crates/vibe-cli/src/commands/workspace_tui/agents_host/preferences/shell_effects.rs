@@ -25,8 +25,8 @@ fn stage(w: &World) -> (Stage, SetMember) {
     (st, id)
 }
 #[test]
-// effect-witness: SET-GENERAL-CONFIRM-CLOSE-RUNNING
-fn close_running() {
+// witness: SET-GENERAL-CONFIRM-CLOSE-RUNNING
+fn s9b_witnesses_close_running() {
     World::run(|w| {
         let close = |value| {
             w.set("closeGuard", value);
@@ -108,6 +108,21 @@ fn conpty_library() {
                     .conpty_library
                     .is_none()
             );
+        }
+    });
+}
+
+// witness: SET-EXPERIMENTAL-IDLE-AGENT-SLEEP
+#[test]
+fn s9b_witnesses_sleep() {
+    World::run(|w| {
+        w.set("workspaces.sleep_minutes", 2);
+        for enabled in [true, false] {
+            w.set("workspaces.sleep", enabled);
+            let (st, _) = stage(&w);
+            let due = super::super::effects::due;
+            assert!(!due(&st.settings, 119_999));
+            assert_eq!(due(&st.settings, 120_000), enabled);
         }
     });
 }
