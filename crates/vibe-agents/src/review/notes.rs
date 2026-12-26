@@ -1,5 +1,5 @@
 #![deny(unsafe_code)]
-use super::comments::{Comment, List};
+use super::comments::{Comment, List, Source};
 use crate::{
     delivery::*,
     transfer::format_extra::{Review, review},
@@ -115,7 +115,10 @@ impl Snapshot {
                     path,
                     start: c.start_line.unwrap_or(c.line_number),
                     end: c.line_number,
-                    markdown: c.selected_text.as_deref(),
+                    markdown: c
+                        .selected_text
+                        .as_deref()
+                        .filter(|_| c.source != Some(Source::Diff)),
                     comment: &c.body,
                 })
                 .collect::<Vec<_>>(),
@@ -255,5 +258,15 @@ impl Holds {
         };
         self.cancel(id);
         result
+    }
+}
+
+#[test]
+fn only_markdown_notes_quote_markdown_source() {
+    for source in ["diff", "markdown"] {
+        let comment = serde_json::from_value(serde_json::json!({"id":"a","worktreeId":"w","filePath":"a.md","lineNumber":1,"body":"note","createdAt":1.0,"selectedText":"excerpt","source":source,"side":"modified"})).unwrap();
+        let prompt = Snapshot(vec![comment]).prompt(None).unwrap();
+        assert_eq!(prompt.contains("Markdown source:"), source == "markdown");
+        assert_eq!(prompt.contains("excerpt"), source == "markdown");
     }
 }
