@@ -423,3 +423,25 @@ fn discard_requires_its_own_exact_hash() {
         project.path(),
     );
 }
+
+#[test]
+fn discard_without_tty_refuses_even_with_no_pending_changes() {
+    let user = UserScratch::new();
+    let project = project();
+    run_json(&user, &["install", "--agent", "claude"], project.path());
+    let out = user
+        .vibe()
+        .args([
+            "skill",
+            "install",
+            "--agent",
+            "claude",
+            "--replace-and-discard-local",
+            "--path",
+        ])
+        .arg(project.path())
+        .write_stdin("")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(8), "{out:?}");
+}

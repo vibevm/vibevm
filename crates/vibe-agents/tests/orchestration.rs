@@ -135,6 +135,7 @@ fn ask_resume_reply() {
     let e = engine();
     let q=e.call(A,"ask",&json!({"request":"ask","to":B.session,"question":"answer?","wait":true,"timeout_ms":0})).unwrap();
     assert_eq!(q["status"], "timeout");
+    assert_eq!(q["timed_out"], true);
     e.call(
         B,
         "reply",
@@ -376,6 +377,17 @@ fn startup_reconciles_vanished_dispatch() {
     e.call(A, "task_create", &json!({"request":"a","brief":"work"}))
         .unwrap();
     let row = start(&e);
+    let client = Engine::observer(dir.path()).unwrap();
+    assert_eq!(
+        client.call(A, "dispatch_show", &json!({"item":1})).unwrap()["context"]["state"],
+        "active"
+    );
+    assert!(
+        client
+            .call(A, "tick", &json!({"request":"offline"}))
+            .is_err()
+    );
+    drop(client);
     drop(e);
     let e = Engine::open(dir.path()).unwrap();
     let info = e
@@ -398,4 +410,52 @@ fn approval_deltas_are_bounded_and_scoped() {
     assert_eq!(frames[0]["dropped"], 5);
     assert_eq!(frames[100]["watermark"], 105);
     assert_eq!(stream.snapshot("b", "two", "other", &[]).unwrap().len(), 2);
+}
+
+#[test]
+fn dispatch_selectors_and_replacement_guidance() {
+    let e = engine();
+    let d = start(&e);
+    let id = &d["dispatch"];
+    let by_id = e
+        .call(A, "dispatch_show", &json!({"dispatch":id,"preamble":true}))
+        .unwrap();
+    assert_eq!(by_id["preamble"], "first");
+    assert_eq!(
+        by_id,
+        e.call(A, "dispatch_show", &json!({"item":1,"preamble":true}))
+            .unwrap()
+    );
+    assert!(
+        e.call(A, "dispatch_show", &json!({"item":1,"dispatch":id}))
+            .is_err()
+    );
+    let err=e.call(A,"send",&json!({"request":"mail","type":"status","subject":"more","to":format!("dispatch:{}",id.as_str().unwrap()),"item":1})).unwrap_err();
+    assert!(err.to_string().contains("worker-start --item"), "{err}");
+    let stop = e
+        .call(A, "worker_stop", &json!({"request":"stop","dispatch":id}))
+        .unwrap();
+    assert_eq!(stop["exit_code"], 1);
+}
+#[test]
+fn mail_is_consumed_even_on_gate_blocked_tick() {
+    let e = engine();
+    e.call(
+        A,
+        "gate_create",
+        &json!({"request":"gate","task":"task_1","question":"go?"}),
+    )
+    .unwrap();
+    e.call(
+        A,
+        "send",
+        &json!({"request":"mail","type":"status","subject":"waiting"}),
+    )
+    .unwrap();
+    let tick = e.call(A, "tick", &json!({"request":"tick"})).unwrap();
+    assert_eq!(tick["mail"]["items"][0]["subject"], "waiting");
+    assert_eq!(
+        e.call(A, "check", &json!({"peek":true})).unwrap()["items"],
+        json!([])
+    );
 }

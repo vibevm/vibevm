@@ -191,7 +191,24 @@ pub(super) fn refresh(r: &mut Roster, path: &Path) {
         r.pult.crew.reset();
         return;
     }
-    let Ok(engine) = Engine::open(path) else {
+    let online = crate::commands::agents::runtime::request("service.health", json!({}))
+        .is_ok_and(|v| v["running"] == true);
+    if !online {
+        r.pult.crew.reset();
+        r.tasks.rows.clear();
+        r.decisions.offline();
+        r.tasks.notice = if r.pult.stage.ru {
+            "Хост недоступен"
+        } else {
+            "Host offline"
+        }
+        .into();
+        return;
+    }
+    if matches!(r.tasks.notice.as_str(), "Host offline" | "Хост недоступен") {
+        r.tasks.notice.clear();
+    }
+    let Ok(engine) = Engine::observer(path) else {
         r.pult.crew.reset();
         r.decisions.replace(vec![]);
         r.tasks.rows.clear();

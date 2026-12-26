@@ -201,8 +201,8 @@ fn run_install(ctx: &output::Context, args: SkillInstallArgs, offline: bool) -> 
     consent.authorize(
         ctx,
         args.dry_run,
-        args.apply.as_deref().or(discard.then_some("")),
-        previews.iter().any(|r| r.status.starts_with("would-")),
+        args.apply.as_deref(),
+        discard || previews.iter().any(|r| r.status.starts_with("would-")),
     )?;
     if args.dry_run {
         return emit_reports(

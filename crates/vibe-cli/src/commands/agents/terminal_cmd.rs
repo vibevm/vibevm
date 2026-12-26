@@ -13,10 +13,10 @@ pub const SPECS: &[Spec] = &[
     ("create", "name cwd worktree ?focus", ""),
     ("split", "!terminal name cwd orientation ?focus", "terminal"),
     ("rename", "!terminal !name", "terminal name"),
-    ("close", "terminal worktree ?yes ?tab", "terminal"),
+    ("close", "terminal worktree apply ?tab ?all", "terminal"),
     ("wait", "terminal worktree timeout request", "terminal"),
 ];
-pub const DAEMON: &[Spec] = &[("status", "", ""), ("restart", "?yes", "")];
+pub const DAEMON: &[Spec] = &[("status", "", ""), ("restart", "apply", "")];
 pub fn launch(p: &Value, provider: &str, parent: Option<&Value>) -> Result<Value> {
     ensure!(
         p["focus"] != true,
@@ -76,9 +76,24 @@ fn daemon(cmd: &str, p: &Value) -> Result<Value> {
     ensure!(session()?.is_none(), "forbidden");
     let mut v = runtime::health(None)?;
     if cmd == "restart" {
-        ensure!(p["yes"] == true, "restart requires --yes");
-        if v["running"] == true {
-            rpc("service.shutdown", json!({}))?;
+        if v["severed"] != true {
+            v["notice"] = json!("Daemon is not severed; restart refused");
+            return Ok(v);
+        }
+        let identity = &v["identity"];
+        ensure!(
+            v["running"] == true
+                && identity["pid"].is_u64()
+                && identity["pid"] == v["pid"]
+                && identity["start_ticks"].is_u64()
+                && !text(identity, "boot_id")?.is_empty()
+                && v["count"].is_u64(),
+            "unverifiable daemon"
+        );
+        let plan = json!({"action":"terminal-daemon restart","identity":identity,"live_terminals":v["count"]});
+        confirm_plan(p, &plan)?;
+        {
+            rpc("service.shutdown", json!({"restart":plan}))?;
             let end = Instant::now() + Duration::from_secs(5);
             while runtime::health(None)?["running"] == true {
                 ensure!(Instant::now() < end, "shutdown unverified");
@@ -211,17 +226,26 @@ pub fn run(group: &str, cmd: &str, p: Value) -> Result<Value> {
         )
     }
     if cmd == "close" {
-        ensure!(p["yes"] == true, "close requires --yes");
         ensure!(
-            p["terminal"].is_string() || p["worktree"].is_string(),
-            "missing close target"
-        )
+            if p["all"] == true {
+                p["worktree"].is_string()
+                    && p["worktree"] != "all"
+                    && p["terminal"].is_null()
+                    && p["tab"] != true
+            } else {
+                p["terminal"].is_string() && p["worktree"].is_null()
+            },
+            "use --terminal [--tab] or --worktree <selector> --all"
+        );
     }
     let key = if agent { "id" } else { "terminal" };
     let selector = p[key]
         .as_str()
         .map(|s| link_cmd::reference(s, key))
         .transpose()?;
+    if cmd == "close" && session()?.is_none() {
+        ensure!(runtime::root()?.try_exists()?, "terminal not found");
+    }
     let rows = list(&p, agent)?;
     let all = rows.as_array().context("invalid roster")?;
     let mut matches: Vec<_> = all
@@ -236,16 +260,18 @@ pub fn run(group: &str, cmd: &str, p: Value) -> Result<Value> {
             matches = all.iter().filter(|r| r["tab_id"] == tab).collect()
         }
         ensure!(!matches.is_empty(), "terminal not found");
-        let ids: Vec<_> = matches.iter().map(|r| &r["id"]).collect();
-        let mut result = rpc("pty.terminate", json!({"ids":ids,"confirmed":true}))?;
-        let after = rpc("pty.roster", json!({}))?;
-        let live = after
-            .as_array()
-            .context("missing roster")?
+        let mut ids = matches
             .iter()
-            .any(|r| ids.contains(&&r["id"]));
-        result["liveness"] = json!(if live { "live" } else { "exited" });
-        return Ok(result);
+            .map(|r| text(r, "id"))
+            .collect::<Result<Vec<_>>>()?;
+        ids.sort_unstable();
+        confirm_plan(
+            &p,
+            &json!({"action":"terminal close","ids":ids,"tab":p["tab"],"worktree":p["worktree"],"profile":state_dir()?}),
+        )?;
+        let result = rpc("pty.terminate", json!({"ids":ids,"confirmed":true}))?;
+        let after = rpc("pty.roster", json!({})).ok();
+        return close_receipt(result, &ids, after.as_ref());
     }
     ensure!(matches.len() == 1, "missing or ambiguous terminal");
     let row = matches[0];
@@ -263,4 +289,43 @@ pub fn run(group: &str, cmd: &str, p: Value) -> Result<Value> {
         ),
         _ => anyhow::bail!("unknown terminal operation"),
     }
+}
+
+fn close_receipt(mut result: Value, ids: &[&str], after: Option<&Value>) -> Result<Value> {
+    let verdict = match after.and_then(Value::as_array) {
+        _ if result["liveness"] == "live" => "live",
+        Some(rows)
+            if rows
+                .iter()
+                .any(|r| r["id"].as_str().is_some_and(|id| ids.contains(&id))) =>
+        {
+            "live"
+        }
+        Some(rows)
+            if rows.iter().all(|r| r["id"].is_string())
+                && (result["liveness"].is_null() || result["liveness"] == "exited") =>
+        {
+            "exited"
+        }
+        _ => "unverifiable",
+    };
+    result["liveness"] = json!(verdict);
+    if verdict != "exited" {
+        let envelope = json!({"ok":false,"error":{"code":"stop_unconfirmed","message":format!("Terminal stop unconfirmed: {verdict}")},"receipt":result});
+        return Err(
+            std::io::Error::other(vibe_agents::runtime::local::HostFailure(envelope)).into(),
+        );
+    }
+    Ok(result)
+}
+#[test]
+fn unconfirmed_close_is_not_success() {
+    let ids = ["a"];
+    let empty = json!([]);
+    assert!(close_receipt(json!({}), &ids, Some(&json!([{"id":"a"}]))).is_err());
+    for status in ["live", "unverifiable"] {
+        assert!(close_receipt(json!({"liveness":status}), &ids, Some(&empty)).is_err());
+    }
+    assert!(close_receipt(json!({}), &ids, None).is_err());
+    assert!(close_receipt(json!({}), &ids, Some(&empty)).is_ok());
 }

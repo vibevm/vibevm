@@ -19,7 +19,7 @@ pub const SPECS: &[Spec] = &[
     ("task-list", "run ?all ?removed limit cursor", ""),
     (
         "send",
-        "run from to !type !subject body outcome dispatch task priority thread-id ?interrupt request",
+        "run from to item !type !subject body outcome dispatch task priority thread-id ?interrupt request",
         "",
     ),
     ("reply", "run from !id !body request", "id"),
@@ -55,7 +55,7 @@ pub const SPECS: &[Spec] = &[
     ),
     ("worker-show", "run !dispatch", "dispatch"),
     ("worker-ack", "run !dispatch request", "dispatch"),
-    ("dispatch-show", "run !dispatch", "dispatch"),
+    ("dispatch-show", "run dispatch item ?preamble", "dispatch"),
     ("tick", "run agent worktree request", ""),
     ("trust-plan", "!workspace", "workspace"),
     ("trust-apply", "!workspace !apply", "workspace"),

@@ -180,14 +180,42 @@ fn placement(
         kind @ ("new-child" | "new-top-level") => {
             let name = format!("vibe-{dispatch}");
             let path = root.parent().ok_or(bad)?.join(&name);
-            let status = std::process::Command::new("git")
-                .current_dir(&root)
-                .args(["worktree", "add", "-b", &name])
-                .arg(&path)
-                .arg("HEAD")
-                .stdin(std::process::Stdio::null())
-                .output()?;
-            if !status.status.success() {
+            use crate::launch_seam::*;
+            let spec = LaunchSpec {
+                program: "git".into(),
+                args: vec![
+                    "worktree".into(),
+                    "add".into(),
+                    "-b".into(),
+                    name,
+                    path.to_str()
+                        .ok_or(Error::Invalid("invalid_directory"))?
+                        .into(),
+                    "HEAD".into(),
+                ],
+                cwd: root.clone(),
+                env: Default::default(),
+                policy: EnvPolicy::AllowList(
+                    [
+                        "PATH",
+                        "HOME",
+                        "SystemRoot",
+                        "USERPROFILE",
+                        "TMPDIR",
+                        "TEMP",
+                    ]
+                    .map(String::from)
+                    .into(),
+                ),
+                launch_token: format!("placement-{dispatch}"),
+                host_target: crate::HostId("local".into()),
+                prompt: PromptChannel::None,
+                stdio: StdioMode::Null,
+            };
+            let mut child = LocalProcessExecutor
+                .spawn(spec)
+                .map_err(|_| Error::Invalid("worktree_creation_failed"))?;
+            if child.wait()?.code != Some(0) {
                 return Err(Error::Invalid("worktree_creation_failed"));
             }
             Ok((path, (kind == "new-child").then_some(root)))
@@ -203,5 +231,70 @@ fn placement(
             }
             Ok((path, None))
         }
+    }
+}
+
+/// The serving process verifies its own incarnation again at shutdown.
+pub(super) fn identity() -> Option<Value> {
+    let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
+    let ticks = stat
+        .rsplit_once(") ")?
+        .1
+        .split_whitespace()
+        .nth(19)?
+        .parse::<u64>()
+        .ok()?;
+    let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
+    if boot.trim().is_empty() {
+        return None;
+    }
+    Some(json!({"pid":std::process::id(),"boot_id":boot.trim(),"start_ticks":ticks}))
+}
+#[cfg(target_os = "linux")]
+#[test]
+fn restart_identity_tracks_the_serving_process() {
+    let id = identity().unwrap();
+    assert_eq!(id["pid"], std::process::id());
+    assert!(id["start_ticks"].is_u64());
+    assert_eq!(Some(id), identity());
+}
+#[test]
+fn placement_creates_both_workspace_kinds() {
+    use crate::launch_seam::*;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("repo");
+    std::fs::create_dir(&root).unwrap();
+    for args in [
+        vec!["init"],
+        vec![
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "base",
+        ],
+    ] {
+        let mut child = LocalProcessExecutor
+            .spawn(LaunchSpec {
+                program: "git".into(),
+                args: args.into_iter().map(String::from).collect(),
+                cwd: root.clone(),
+                env: Default::default(),
+                policy: EnvPolicy::AllowList(vec!["PATH".into()]),
+                prompt: PromptChannel::None,
+                host_target: crate::HostId("local".into()),
+                stdio: StdioMode::Null,
+                launch_token: "test".into(),
+            })
+            .unwrap();
+        assert_eq!(child.wait().unwrap().code, Some(0));
+    }
+    for kind in ["new-child", "new-top-level"] {
+        let (path, parent) = placement(&root, &json!({"worktree":kind}), kind, false).unwrap();
+        assert!(path.join(".git").is_file());
+        assert_eq!(parent.is_some(), kind == "new-child");
     }
 }

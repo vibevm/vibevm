@@ -11,7 +11,7 @@ pub const SPECS: &[Spec] = &[
         "!name repo branch from parent-worktree ?no-parent setup ?run-hooks approved-hash member retry-request",
         "name",
     ),
-    ("rm", "!worktree ?yes member", "worktree"),
+    ("rm", "!worktree apply member", "worktree"),
     ("ps", "worktree", ""),
 ];
 pub const PROJECT: &[Spec] = &[
@@ -231,16 +231,30 @@ pub fn run(group: &str, cmd: &str, p: Value) -> Result<Value> {
         "rm" => {
             let id = text(&p, "worktree")?;
             ensure!(
-                !matches!(id, "active" | "current") && p["yes"] == true,
-                "explicit worktree and --yes required"
+                !matches!(id, "active" | "current"),
+                "explicit worktree required"
             );
             let path = resolve(id)?;
             ensure!(
                 !std::env::current_dir()?.starts_with(&path),
                 "cannot remove own workspace"
             );
-            let health = runtime::health(None)?;
-            if health["running"] == true {
+            let repo = Repo::discover(&root)?;
+            let snapshot = || -> Result<Value> {
+                let head = repo.git_checked(&path, &["rev-parse", "HEAD"])?;
+                let gitdir = repo.git_checked(&path, &["rev-parse", "--absolute-git-dir"])?;
+                Ok(
+                    json!({"action":"worktree rm","root":root,"worktree":path,"head":head,"gitdir":gitdir}),
+                )
+            };
+            let plan = snapshot()?;
+            confirm_plan(&p, &plan)?;
+            ensure!(plan == snapshot()?, "worktree changed");
+            if runtime::root()?.try_exists()? {
+                ensure!(
+                    runtime::health(None)?["running"] == true,
+                    "daemon liveness unverifiable"
+                );
                 let sessions = rpc("pty.roster", json!({}))?;
                 ensure!(
                     !sessions
@@ -252,10 +266,8 @@ pub fn run(group: &str, cmd: &str, p: Value) -> Result<Value> {
                             .is_none_or(|s| Path::new(s).starts_with(&path))),
                     "live sessions in workspace"
                 )
-            } else {
-                ensure!(!runtime::root()?.exists(), "daemon liveness unverifiable")
             }
-            Repo::discover(&root)?.git_checked(
+            repo.git_checked(
                 &root,
                 &[
                     "worktree",

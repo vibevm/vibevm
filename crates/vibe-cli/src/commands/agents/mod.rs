@@ -179,11 +179,58 @@ pub fn run(ctx: &crate::output::Context, args: Args) -> Result<()> {
     } else if !ctx.is_quiet() {
         println!("{}", serde_json::to_string_pretty(&value)?)
     }
-    if value["result"]["timed_out"] == true {
-        std::process::exit(2)
+    if let Some(code) = result_exit(&value["result"]) {
+        std::process::exit(code)
     }
     if value["ok"] == false {
         anyhow::bail!("Hook update incomplete; inspect results[].detail and retry")
     }
     Ok(())
+}
+
+fn result_exit(result: &serde_json::Value) -> Option<i32> {
+    if result["timed_out"] == true {
+        return Some(2);
+    }
+    result["exit_code"].as_i64().filter(|n| *n != 0).map(|n| {
+        i32::try_from(n)
+            .ok()
+            .filter(|n| (1..=255).contains(n))
+            .unwrap_or(1)
+    })
+}
+fn confirm_plan(p: &serde_json::Value, plan: &serde_json::Value) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::IsTerminal;
+    let hash = format!("sha256:{:x}", Sha256::digest(serde_json::to_vec(plan)?));
+    if p["dry_run"] == true || p["apply"] == hash {
+        return Ok(hash);
+    }
+    if p.get("apply").is_none()
+        && !crate::output::resolve_unattended(false)
+        && std::io::stdin().is_terminal()
+        && std::io::stderr().is_terminal()
+    {
+        eprintln!("{plan}");
+        if crate::output::prompts::confirm("Apply this exact plan?", false)? {
+            return Ok(hash);
+        }
+        return Err(crate::exit_code::InstallError::UserDeclined.into());
+    }
+    Err(crate::exit_code::ForeignConsentRequired {
+        message: format!("Review {plan} and repeat with --apply {hash}"),
+        apply_hint: format!("--apply {hash}"),
+        plan_hash: hash,
+    }
+    .into())
+}
+#[test]
+fn unconfirmed_release_and_timeout_are_failures() {
+    use serde_json::json;
+    assert_eq!(
+        result_exit(&json!({"exit_code":1,"state":"release_unknown"})),
+        Some(1)
+    );
+    assert_eq!(result_exit(&json!({"timed_out":true})), Some(2));
+    assert_eq!(result_exit(&json!({"exit_code":0})), None);
 }

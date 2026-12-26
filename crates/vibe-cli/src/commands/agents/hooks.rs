@@ -52,11 +52,6 @@ pub(super) fn status() -> Result<Value> {
     })
 }
 pub(super) fn nested(cmd: &str, p: &Value) -> Result<Value> {
-    let action = match cmd {
-        "hooks on" => Action::Install,
-        "hooks off" => Action::Remove,
-        _ => Action::Status,
-    };
     let agents = p["agents"]
         .as_str()
         .map(|s| {
@@ -70,12 +65,40 @@ pub(super) fn nested(cmd: &str, p: &Value) -> Result<Value> {
     let dry_run = p["dry_run"] == true;
     let apply = p["apply"].as_str().map(String::from);
     ensure!(!dry_run || apply.is_none(), "conflicting flags");
-    run(Options {
-        action,
-        agents,
-        dry_run,
-        apply,
-    })
+    let agents = if agents.is_empty() {
+        Tier1Agent::ALL.to_vec()
+    } else {
+        agents
+    };
+    let mut before = json!({});
+    for &agent in &agents {
+        before[agent.slug()] = json!(runtime::hooks(agent, None)?);
+    }
+    if cmd == "hooks status" {
+        let mut status = run(Options {
+            action: Action::Status,
+            agents,
+            dry_run,
+            apply,
+        })?;
+        status["future_launch"] = before;
+        return Ok(status);
+    }
+    let enabled = cmd == "hooks on";
+    let plan = json!({"action":cmd,"profile":state_dir()?,"before":before,"enabled":enabled});
+    let hash = confirm_plan(p, &plan)?;
+    if !dry_run {
+        for &agent in &agents {
+            ensure!(
+                json!(runtime::hooks(agent, None)?) == before[agent.slug()],
+                "hook preferences changed"
+            );
+        }
+        for agent in agents {
+            runtime::hooks(agent, Some(enabled))?;
+        }
+    }
+    Ok(json!({"dry_run":dry_run,"plan_hash":hash,"plan":plan}))
 }
 pub fn run(o: Options) -> Result<Value> {
     let home = dirs::home_dir().context("missing home directory")?;

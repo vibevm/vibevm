@@ -322,6 +322,8 @@ impl Bridge {
         }
         let p = &r.params;
         let n = self.live.len();
+        let severed = matches!(r.method.as_str(), "service.health" | "service.shutdown")
+            && self.live.keys().any(|id| self.host.session(id).is_none());
         let limit = self.host.admission.limit;
         match r.method.as_str() {
             "session.call" => self.session_request(p),
@@ -350,10 +352,17 @@ impl Bridge {
                 Ok(json!({"ceiling":self.host.admission.limit.count}))
             }
             "service.health" => Ok(
-                json!({"running":true,"declined":self.declined,"pid":std::process::id(),"count":n,"ceiling":limit.count,"source":limit.source,"warning":limit.warning(n),"paused":self.host.admission.paused(),"pending":self.skipped_while_paused,"badge":self.awake.badge(p["en"]==true),"recovery":"healthy"}),
+                json!({"running":true,"identity":worker_host::identity(),"severed":severed,"declined":self.declined,"pid":std::process::id(),"count":n,"ceiling":limit.count,"source":limit.source,"warning":limit.warning(n),"paused":self.host.admission.paused(),"pending":self.skipped_while_paused,"badge":self.awake.badge(p["en"]==true),"recovery":"healthy"}),
             ),
             "service.shutdown" => {
-                if n != 0 {
+                if let Some(plan) = p.get("restart") {
+                    if !severed
+                        || plan["live_terminals"] != n
+                        || worker_host::identity().is_none_or(|id| id != plan["identity"])
+                    {
+                        return Err("unverifiable");
+                    }
+                } else if n != 0 {
                     return Err("stop_live_sessions_first");
                 }
                 self.stopping = true;

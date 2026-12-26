@@ -1,21 +1,20 @@
 #![deny(unsafe_code)]
 use super::UiLang;
-use crate::commands::{
-    agents::state_dir,
-    tree::tui::{
-        theme::{Role, Theme, Tier},
-        ui::system::panel::{ChromePanelSpec, Panel},
-    },
+use crate::commands::tree::tui::{
+    theme::{Role, Theme, Tier},
+    ui::system::panel::{ChromePanelSpec, Panel},
 };
 use ratatui_core::{buffer::Buffer, layout::Rect, text::Line};
 use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyEvent, KeyEventKind};
 use serde_json::{Value, json};
+#[cfg(test)]
 use vibe_agents::orchestration::{Actor, Engine};
 #[derive(Default)]
 pub(crate) struct Queue {
     rows: Vec<Value>,
     cursor: usize,
     hidden: bool,
+    offline: bool,
     draft: Option<String>,
     comment: String,
     notice: String,
@@ -38,13 +37,12 @@ fn options(v: &Value, l: UiLang) -> Vec<String> {
         _ => vec![],
     }
 }
-fn resolve(
-    e: &Engine,
+fn decision(
     v: &Value,
     choice: Option<usize>,
     comment: &str,
     l: UiLang,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<(String, Value)> {
     let mut p = json!({"run":v["run"]});
     let m = if v["type"] == "approval" {
         let i = choice.ok_or_else(|| anyhow::anyhow!("choice"))?;
@@ -87,18 +85,34 @@ fn resolve(
             .duration_since(std::time::UNIX_EPOCH)?
             .as_nanos()
     ));
+    Ok((m.into(), p))
+}
+#[cfg(test)]
+fn resolve(
+    e: &Engine,
+    v: &Value,
+    choice: Option<usize>,
+    comment: &str,
+    l: UiLang,
+) -> anyhow::Result<()> {
+    let (m, p) = decision(v, choice, comment, l)?;
     e.call(
         Actor {
             session: "human",
             person: true,
         },
-        m,
+        &m,
         &p,
     )?;
     Ok(())
 }
 impl Queue {
+    pub(crate) fn offline(&mut self) {
+        self.replace(vec![]);
+        self.offline = true;
+    }
     pub(crate) fn replace(&mut self, rows: Vec<Value>) {
+        self.offline = false;
         let old = self.rows.get(self.cursor);
         if let Some(i) = rows.iter().position(|v| Some(v) == old) {
             self.cursor = i
@@ -176,15 +190,16 @@ impl Queue {
             self.draft = Some(String::new());
             return true;
         }
-        let result = state_dir().and_then(|path| {
-            resolve(
-                &Engine::open(&path)?,
-                v,
-                choice,
-                self.draft.as_deref().unwrap_or(&self.comment),
-                l,
-            )
-        });
+        if !crate::commands::agents::runtime::request("service.health", json!({}))
+            .is_ok_and(|v| v["running"] == true)
+        {
+            self.offline();
+            return true;
+        }
+        let result = decision(v, choice, self.draft.as_deref().unwrap_or(&self.comment), l)
+            .and_then(|(method, params)| {
+                crate::commands::agents::runtime::request(&format!("orch.{method}"), params)
+            });
         if result.is_ok() {
             self.rows.remove(self.cursor);
             self.cursor = self.cursor.min(self.rows.len().saturating_sub(1));
@@ -202,6 +217,16 @@ impl Queue {
         true
     }
     pub(crate) fn draw(&self, a: Rect, b: &mut Buffer, t: &Theme, l: UiLang) {
+        if self.offline && a.height > 0 {
+            b.set_stringn(
+                a.x,
+                a.y,
+                l.tr("Host offline", "Хост недоступен"),
+                a.width as usize,
+                t.danger(),
+            );
+            return;
+        }
         if self.rows.is_empty() || a.width < 30 || a.height < 10 {
             return;
         }

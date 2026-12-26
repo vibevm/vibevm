@@ -196,6 +196,21 @@ impl Engine {
         }
         Ok(engine)
     }
+    /// A UI observer never owns process recovery, migrations or database creation.
+    pub fn observer(dir: &Path) -> Result<Self> {
+        use rusqlite::OpenFlags;
+        let db = Connection::open_with_flags(
+            dir.join("orch.db"),
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )?;
+        Ok(Self {
+            db: Mutex::new(db),
+            read_only: true,
+            recovered_ms: 0,
+            policy: Policy::default(),
+            host: Box::new(Offline),
+        })
+    }
     pub fn memory() -> Result<Self> {
         Ok(Self {
             db: Mutex::new(store::memory()?),
@@ -242,6 +257,7 @@ impl Engine {
             }
             if start.elapsed() >= Duration::from_millis(timeout) {
                 v["status"] = json!("timeout");
+                v["timed_out"] = json!(true);
                 v["timeout_ms"] = json!(timeout);
                 if m == "ask" {
                     v["resume_hint"] = json!(format!(

@@ -38,6 +38,7 @@ pub fn validate(method: &str, p: &Value) -> Result<()> {
         opt(p, name)?;
     }
     for name in [
+        "preamble",
         "unread",
         "peek",
         "all",
@@ -95,6 +96,9 @@ pub fn validate(method: &str, p: &Value) -> Result<()> {
                 )
             ) =>
         {
+            return Err(BAD);
+        }
+        "dispatch_show" if p.get("item").is_some() == p.get("dispatch").is_some() => {
             return Err(BAD);
         }
         "worker_start" if p.get("item").is_some() && p.get("task").is_some() => return Err(BAD),

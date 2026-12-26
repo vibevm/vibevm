@@ -132,6 +132,12 @@ fn live_socket_work() {
         "once",
     ]);
     assert_eq!(run["result"]["coordinator"], "owner");
+    let refusal = r.json(&["terminal-daemon", "restart"]);
+    assert_eq!(
+        refusal["result"]["pid"],
+        r.json(&["terminal-daemon", "status"])["result"]["pid"]
+    );
+    assert!(refusal["result"]["notice"].is_string());
     let task = r.json(&["orchestration", "task-create", "--brief", "test"]);
     assert_eq!(task["result"]["status_ru"], "запланирована");
     let id = task["result"]["id"].as_str().unwrap();
@@ -171,4 +177,81 @@ fn live_socket_work() {
             .status
             .success()
     );
+}
+
+#[test]
+fn destructive_commands_reject_blanket_approval_and_invalid_scopes() {
+    let r = Rig::new();
+    for args in [
+        "terminal close --terminal x --yes",
+        "terminal-daemon restart --yes",
+        "worktree rm current --yes",
+        "terminal close --worktree current",
+        "terminal close --terminal x --all",
+        "orchestration dispatch-show --item 1 --dispatch x",
+    ] {
+        assert!(
+            !r.call(&args.split_whitespace().collect::<Vec<_>>())
+                .status
+                .success(),
+            "{args}"
+        );
+    }
+}
+#[test]
+fn nested_hook_consent_changes_only_launch_preferences() {
+    let r = Rig::new();
+    let path = r.0.path().join(".claude/settings.json");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, "{}").unwrap();
+    for action in ["on", "off"] {
+        let mut args = vec!["agent", "hooks", action, "--agents", "claude"];
+        let out = r.call(&args);
+        assert_eq!(out.status.code(), Some(8), "{out:?}");
+        let plan: Value = serde_json::from_slice(&out.stderr).unwrap();
+        args.extend(["--apply", plan["plan_hash"].as_str().unwrap()]);
+        r.json(&args);
+        assert_eq!(fs::read(&path).unwrap(), b"{}");
+        assert_eq!(
+            r.json(&["agent", "hooks", "status", "--agents", "claude"])["result"]["future_launch"]
+                ["claude"],
+            action == "on"
+        );
+    }
+}
+#[test]
+fn remove_requires_exact_checkout_consent() {
+    let r = Rig::new();
+    for args in [
+        "init",
+        "-c user.name=test -c user.email=test@example.invalid commit --allow-empty -m base",
+        "worktree add -b topic topic",
+    ] {
+        assert!(
+            Command::new("git")
+                .current_dir(r.0.path())
+                .args(args.split_whitespace())
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+    }
+    let out = r.call(&["worktree", "rm", "topic"]);
+    assert_eq!(out.status.code(), Some(8), "{out:?}");
+    let plan: Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(
+        r.call(&["worktree", "rm", "topic", "--apply", "wrong"])
+            .status
+            .code(),
+        Some(8)
+    );
+    r.json(&[
+        "worktree",
+        "rm",
+        "topic",
+        "--apply",
+        plan["plan_hash"].as_str().unwrap(),
+    ]);
+    assert!(!r.0.path().join("topic").exists());
 }

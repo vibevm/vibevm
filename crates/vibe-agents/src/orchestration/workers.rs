@@ -177,12 +177,13 @@ impl Run {
         if self.tasks.is_empty() {
             return Err(Error::Invalid("empty_run"));
         }
-        self.rehold();
         let manager = self.coordinator.clone();
         let a = Actor {
             session: &manager,
             person: false,
         };
+        let mail = self.mail_op(c, a, "check", &json!({}), &e.policy)?;
+        self.rehold();
         if m == "tick" {
             self.expire_workers(c, e)?;
             self.reconcile(c, e)?;
@@ -208,9 +209,9 @@ impl Run {
             p["item"] = json!(t.item);
             dispatch = self.start(c, a, &p, e, depth)?
         } else if active == 0 && self.tasks.iter().any(|t| t.status == Status::WaitingForYou) {
-            return Ok(json!({"status":"stuck_on_gates"}));
+            return Ok(json!({"status":"stuck_on_gates","mail":mail}));
         }
-        let mail = self.mail_op(c, a, "check", &json!({}), &e.policy)?;
+
         Ok(
             json!({"status":self.status,"dispatch":dispatch,"mail":mail,"interval_ms":e.policy.interval_ms}),
         )
@@ -265,7 +266,7 @@ impl Run {
                 100,
             );
         }
-        let w = if m == "dispatch_show" {
+        let w = if m == "dispatch_show" && p.get("item").is_some() {
             let t = self
                 .tasks
                 .iter()
@@ -285,9 +286,13 @@ impl Run {
         }
         match m {
             "dispatch_show" => {
-                return Ok(
-                    json!({"dispatch":id,"attempt":w.attempt,"brief":self.task(&w.task)?.brief,"context":w}),
-                );
+                let brief = &self.task(&w.task)?.brief;
+                let mut receipt =
+                    json!({"dispatch":id,"attempt":w.attempt,"brief":brief,"context":w});
+                if p["preamble"] == true {
+                    receipt["preamble"] = json!(brief);
+                }
+                return Ok(receipt);
             }
             "worker_show" | "worker_read" => return inspect(w, m, p, e),
             _ => {}

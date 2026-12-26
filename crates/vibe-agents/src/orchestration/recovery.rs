@@ -121,6 +121,9 @@ impl Run {
         if !self.manager(a) && w.manager != a.session {
             return self.mail_op(c, a, "send", p, &e.policy);
         }
+        if to.starts_with("dispatch:") && p.get("item").is_some() {
+            return self.mail_op(c, a, "send", p, &e.policy);
+        }
         if p.get("item").is_some()
             || p.get("dispatch").is_some_and(|d| d != &w.id)
             || p.get("task").is_some_and(|t| t != &w.task)
