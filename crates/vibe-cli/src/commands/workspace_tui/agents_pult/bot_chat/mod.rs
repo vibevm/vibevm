@@ -20,9 +20,18 @@ pub(in super::super) struct Chat {
     pub pending: bool,
     pub path: Option<PathBuf>,
     pub failed: bool,
+    pub disabled: bool,
 }
 impl Chat {
     pub(in super::super) fn open(root: &Path, state: &Path) -> Option<Self> {
+        if crate::commands::prefs::load(root)
+            .ok()
+            .and_then(|p| vibe_settings::agents::AgentSettings::resolve(&p.raw).ok())
+            .and_then(|s| s.values.get("bots_enabled")?.as_bool())
+            == Some(false)
+        {
+            return None;
+        }
         let mut defs = std::fs::read_dir(root.join(".vibe/agents/bots"))
             .ok()?
             .flatten()
@@ -56,6 +65,9 @@ impl Chat {
         })
     }
     pub(super) fn key(&mut self, k: KeyEvent) -> bool {
+        if self.disabled {
+            return false;
+        }
         if self.pending {
             if k.code == K::Char('1') {
                 let _ = self.home.reset(Caller::Owner, true);
@@ -66,9 +78,13 @@ impl Chat {
                 K::Esc => return false,
                 K::Enter if k.modifiers.contains(M::SHIFT) => self.home.thread.draft.push('\n'),
                 K::Enter => {
-                    let _ = self
+                    if let Err("bots disabled") = self
                         .home
-                        .send(&chrono::Local::now().format("%H:%M").to_string());
+                        .send(&chrono::Local::now().format("%H:%M").to_string())
+                    {
+                        self.disabled = true;
+                        return true;
+                    }
                 }
                 K::Backspace => {
                     self.home.thread.draft.pop();
@@ -339,7 +355,9 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, full: Rect, rows: &[AgentStatusR
         p.line(content, y + 1 + i, format!("   ✉ {text}"), t.text());
     }
     if h >= 4 {
-        let header = if chat.failed {
+        let header = if chat.disabled {
+            l.tr("Bots disabled", "Боты отключены")
+        } else if chat.failed {
             l.tr("Save failed", "Ошибка записи")
         } else if chat.pending {
             l.tr(

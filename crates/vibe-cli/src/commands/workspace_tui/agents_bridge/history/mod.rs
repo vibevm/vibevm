@@ -31,6 +31,31 @@ pub(super) struct ViewState {
     weekly: i64,
     index: Option<Index>,
 }
+fn purge_index(path: &std::path::Path) -> std::io::Result<()> {
+    for name in [
+        "history.sqlite",
+        "history.sqlite-wal",
+        "history.sqlite-shm",
+        "history.sqlite-journal",
+    ] {
+        match std::fs::remove_file(path.join(name)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+#[test]
+fn purge_only_search_files() {
+    let d = tempfile::tempdir().unwrap();
+    for name in ["sessions.db", "history.sqlite", "history.sqlite-wal"] {
+        std::fs::write(d.path().join(name), b"test").unwrap();
+    }
+    purge_index(d.path()).unwrap();
+    purge_index(d.path()).unwrap();
+    assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 1);
+    assert!(d.path().join("sessions.db").exists());
+}
 impl ViewState {
     fn hits(&self) -> Vec<&Entry> {
         self.rows
@@ -46,6 +71,10 @@ impl ViewState {
             self.preference = Some(preference);
             self.enabled = preference;
             self.index = None;
+            if !preference && purge_index(path).is_err() {
+                self.notice = "Cannot remove history search index".into();
+                self.preference = None;
+            }
             self.rows.clear();
             self.ask = false;
         }
@@ -159,6 +188,30 @@ pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEv
     if v.ask {
         match k.code {
             K::Enter => {
+                use vibe_settings::{
+                    agents::{Writer, save_setting},
+                    loader::Layer,
+                };
+                if !vibe_core::settings::settings_dir().is_some_and(|dir| {
+                    save_setting(
+                        &dir.join("settings.toml"),
+                        Layer::L1,
+                        Writer::InteractiveTui,
+                        "agents.session_history.search_enabled",
+                        toml::Value::Boolean(true),
+                    )
+                    .is_ok()
+                }) {
+                    v.notice = app
+                        .lang
+                        .tr(
+                            "Cannot enable history search",
+                            "Не удалось включить поиск по истории",
+                        )
+                        .into();
+                    v.ask = false;
+                    return Some(Control::Changed);
+                }
                 v.enabled = true;
                 v.rows.clear();
                 r.last = None
