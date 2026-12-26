@@ -1,7 +1,7 @@
 #![deny(unsafe_code)]
 //! Host settings seed event triggers and deletion UI, never launch authority.
 use super::*;
-use crate::sessions::history::global_agents;
+use crate::sessions::history::layered_agents;
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -86,7 +86,10 @@ pub(super) fn arguments<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<St
 }
 impl Defaults {
     pub fn load() -> Self {
-        Self::resolved(&global_agents().unwrap_or_default()).unwrap_or_default()
+        Self::for_checkout(std::env::current_dir().ok().as_deref())
+    }
+    pub fn for_checkout(root: Option<&Path>) -> Self {
+        Self::resolved(&layered_agents(root)).unwrap_or_default()
     }
     pub fn resolved(agents: &toml::Table) -> Checked<Self> {
         let Some(t) = agents.get("automations") else {

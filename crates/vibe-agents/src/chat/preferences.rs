@@ -377,7 +377,7 @@ impl Chat {
         if state.draft.trim().is_empty() {
             return;
         }
-        if busy && (!steer || self.flag("queue_follow_ups", false)) {
+        if busy && (!steer || self.flag("queue_follow_ups", true)) {
             state.pending.push_back(std::mem::take(&mut state.draft));
         } else if send(&state.draft, busy) {
             state.draft.clear()

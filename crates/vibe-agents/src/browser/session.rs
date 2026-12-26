@@ -301,15 +301,10 @@ fn first_read_scrubs_without_replacing_clean_files() {
 
 /// Resolve the executable before constructing a headless browser command. An invalid override never falls back to PATH.
 pub fn chromium(path: &Path) -> io::Result<Option<std::process::Command>> {
-    chromium_at(
-        path,
-        &std::env::current_dir()?,
-        std::env::var_os("VIBE_BROWSER_CHROMIUM_BINARY_PATH"),
-    )
+    chromium_at(path, std::env::var_os("VIBE_BROWSER_CHROMIUM_BINARY_PATH"))
 }
 fn chromium_at(
     path: &Path,
-    cwd: &Path,
     override_path: Option<std::ffi::OsString>,
 ) -> io::Result<Option<std::process::Command>> {
     // Executables are host-owned. A shared checkout must not choose a program.
@@ -324,21 +319,7 @@ fn chromium_at(
             })
             .transpose()
     };
-    let mut resolved = override_path.map(std::path::PathBuf::from);
-    if resolved.is_none() {
-        for root in cwd.ancestors() {
-            let local = root.join(".vibe/settings.local.toml");
-            if local.try_exists()? || root.join(".git").exists() || root.join("vibe.toml").exists()
-            {
-                if local.is_symlink() || root.join(".vibe").is_symlink() {
-                    return Err(io::ErrorKind::InvalidInput.into());
-                }
-                resolved = configured(&local)?;
-                break;
-            }
-        }
-    }
-    let binary = match resolved {
+    let binary = match override_path.map(std::path::PathBuf::from) {
         Some(p) => p,
         None => match configured(path)? {
             Some(p) => p,
@@ -381,17 +362,17 @@ fn private_chromium_path_and_environment_precedence() {
         format!("agents.browser.chromium_binary_path={:?}", exe),
     )
     .unwrap();
-    assert_eq!(
-        chromium_at(&host, d.path(), None)
-            .unwrap()
-            .unwrap()
-            .get_program(),
-        exe
-    );
-    assert!(chromium_at(&host, d.path(), Some("invalid".into())).is_err());
+    assert!(chromium_at(&host, None).is_err());
+    fs::write(&host, fs::read(&file).unwrap()).unwrap();
     fs::write(&file, "invalid").unwrap();
     assert_eq!(
-        chromium_at(&host, d.path(), Some(exe.clone().into()))
+        chromium_at(&host, None).unwrap().unwrap().get_program(),
+        exe
+    );
+    assert!(chromium_at(&host, Some("invalid".into())).is_err());
+    fs::write(&file, "invalid").unwrap();
+    assert_eq!(
+        chromium_at(&host, Some(exe.clone().into()))
             .unwrap()
             .unwrap()
             .get_program(),

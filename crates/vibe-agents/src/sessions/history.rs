@@ -171,24 +171,12 @@ fn resolve(mut host: toml::Table, cwd: Option<&Path>) -> toml::Table {
             continue;
         };
         checkout::overlay_launch(&mut host, &layer);
-        for section in ["attention", "chat"] {
+        for section in ["attention", "chat", "browser", "automations"] {
             let Some(values) = layer.get(section).and_then(V::as_table) else {
                 continue;
             };
             for (key, value) in values {
-                let valid = match (section, key.as_str()) {
-                    ("attention", "enabled")
-                    | ("chat", "composer_markdown" | "prompt_suggestions" | "queue_follow_ups") => {
-                        value.is_bool()
-                    }
-                    ("attention", "muted_hosts") => {
-                        value.as_array().is_some_and(|a| a.iter().all(V::is_str))
-                    }
-                    ("attention", "call_outside_set") => {
-                        matches!(value.as_str(), Some("always" | "never" | "failures"))
-                    }
-                    _ => false,
-                };
+                let valid = checkout::allowed(section, key, value, name == "settings.local.toml");
                 if valid
                     && let Some(t) = host
                         .entry(section)

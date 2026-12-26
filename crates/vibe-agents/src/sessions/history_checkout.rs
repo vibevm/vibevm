@@ -89,3 +89,109 @@ fn history_checkout_symlink_blocks_legacy_fallback() {
     std::os::unix::fs::symlink("missing", tmp.path().join(".vibe")).unwrap();
     assert!(directory(tmp.path()).is_none());
 }
+
+pub(super) fn allowed(section: &str, key: &str, value: &V, local: bool) -> bool {
+    match (section, key) {
+        ("attention", "enabled" | "muted_workspaces")
+        | (
+            "browser",
+            "localhost_worktree_labels"
+            | "link_routing"
+            | "link_routing_background"
+            | "link_routing_modifier_inverts",
+        )
+        | (
+            "chat",
+            "composer_markdown"
+            | "prompt_suggestions"
+            | "queue_follow_ups"
+            | "ci_result_lines"
+            | "composer_details"
+            | "inline_visuals"
+            | "mark_new_messages"
+            | "opened_pull_requests"
+            | "resume_on_restart"
+            | "scroll_to_latest_on_send"
+            | "turn_diff_summary",
+        ) => value.is_bool(),
+        ("attention", "muted_hosts") => value.as_array().is_some_and(|a| a.iter().all(V::is_str)),
+        ("attention", "call_outside_set") => {
+            matches!(value.as_str(), Some("always" | "never" | "failures"))
+        }
+        ("chat", "width") => matches!(value.as_str(), Some("comfortable" | "wide" | "full")),
+        ("chat", "send_shortcut") => {
+            matches!(value.as_str(), Some("enter" | "mod-enter" | "shift-enter"))
+        }
+        ("chat", "per_agent_surface") => value.as_table().is_some_and(|t| {
+            t.values()
+                .all(|v| matches!(v.as_str(), Some("chat" | "terminal")))
+        }),
+        ("chat", "remembered_session_options") => value.is_table(),
+        ("browser", "default_search_engine") => matches!(
+            value.as_str(),
+            Some("google" | "duckduckgo" | "bing" | "kagi")
+        ),
+        ("browser", "home_page") => value
+            .as_str()
+            .is_some_and(|s| s.is_empty() || s.starts_with("https://") || s.starts_with("http://")),
+        ("browser", "link_placement") => matches!(value.as_str(), Some("split" | "tab")),
+        ("browser", "terminal_url_middle_click") => {
+            matches!(value.as_str(), Some("open" | "actions" | "none"))
+        }
+        ("browser", "default_zoom") => value
+            .as_float()
+            .or_else(|| value.as_integer().map(|n| n as f64))
+            .is_some_and(|n| (-7.0..=9.0).contains(&n)),
+        // Personal, not shared: a committed file cannot seed event triggers.
+        ("automations", "event_triggers") if local => value.as_array().is_some_and(|a| {
+            a.iter().all(|v| {
+                ["event", "trigger", "name"]
+                    .iter()
+                    .any(|k| v.get(*k).is_some_and(V::is_str))
+            })
+        }),
+        _ => false,
+    }
+}
+
+#[test]
+fn shared_and_personal_checkout_boundaries() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join(".vibe");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(
+        dir.join("settings.toml"),
+        r#"[agents]
+chat.width="wide"
+chat.turn_diff_summary=false
+attention.muted_workspaces=true
+automations.event_triggers=[{event="git.push"}]
+"#,
+    )
+    .unwrap();
+    let resolve = || super::resolve(Table::new(), Some(tmp.path()));
+    assert!(!resolve().contains_key("automations"));
+    std::fs::write(
+        dir.join("settings.local.toml"),
+        r#"[agents]
+chat.width="full"
+chat.auto_name=false
+browser.chromium_binary_path="bad"
+browser.default_search_engine="kagi"
+browser.localhost_worktree_labels=true
+automations.event_triggers=[{event="ci.failed"}]
+"#,
+    )
+    .unwrap();
+    let t = resolve();
+    assert_eq!(t["chat"]["width"].as_str(), Some("full"));
+    assert_eq!(t["chat"]["turn_diff_summary"].as_bool(), Some(false));
+    assert!(t["chat"].get("auto_name").is_none());
+    assert_eq!(t["attention"]["muted_workspaces"].as_bool(), Some(true));
+    assert!(t["browser"].get("chromium_binary_path").is_none());
+    assert_eq!(t["browser"]["default_search_engine"].as_str(), Some("kagi"));
+    assert_eq!(
+        t["automations"]["event_triggers"][0]["event"].as_str(),
+        Some("ci.failed")
+    );
+}

@@ -86,7 +86,9 @@ pub enum Route {
     Boundary(bool),
 }
 pub fn preferences() -> serde_json::Value {
-    crate::catalog::settings::global()
+    std::env::current_dir()
+        .map(|cwd| crate::catalog::settings::for_workspace(&cwd))
+        .unwrap_or_else(|_| crate::catalog::settings::global())
 }
 /// A virtual HTTP origin and its original loopback upstream. Never resolve a
 /// worktree-derived name to obtain the upstream or mutate navigation history.
@@ -153,7 +155,7 @@ impl Tab {
     }
     pub fn navigate(&mut self, input: &str, typed: bool) -> Result<(), Error> {
         let prefs = if typed {
-            crate::catalog::settings::global()
+            preferences()
         } else {
             serde_json::Value::Null
         };
