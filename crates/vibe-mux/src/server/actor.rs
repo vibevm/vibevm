@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::{
     ClientEnd, ClientHost, ClientHostFactory, Frame,
     child::Child,
@@ -27,11 +28,15 @@ mod geometry;
 mod io_command;
 mod output;
 mod panes;
+mod runtime;
 mod settings;
+use crate::model::config;
 mod windows;
 use crate::bus::parser::Command;
 use dispatch::{Cli, Level, Reply, Target};
 pub(super) struct Actor {
+    config: Option<std::path::PathBuf>,
+    runtime: runtime::Runtime,
     ended: BTreeMap<ClientId, ClientEnd>,
     cli: Cli,
     state: MuxState,
@@ -57,13 +62,29 @@ impl Actor {
         path: &Path,
         specs: Vec<PtyCommandSpec>,
         factory: Box<dyn ClientHostFactory>,
+        config: Option<std::path::PathBuf>,
     ) -> io::Result<Self> {
         let mut state = MuxState::default();
+        let options = config
+            .as_deref()
+            .map(config::load)
+            .transpose()?
+            .unwrap_or_default();
+        if let Some(global) = options.get("") {
+            for (k, v) in global {
+                state.options.update(k, Some(v), false);
+            }
+        }
         let mut children = BTreeMap::new();
         for (n, spec) in (1..).zip(specs) {
             let (sid, wid, pid) = (SessionId(n), WindowId(n), PaneId(n));
             state.create_session(sid, n.to_string(), false);
             let session = state.sessions.get_mut(&sid).unwrap();
+            if let Some(local) = options.get(&sid.to_string()) {
+                for (k, v) in local {
+                    session.options.update(k, Some(v), false);
+                }
+            }
             session.links.push(WindowLink {
                 index: session.options.base_index(),
                 window: wid,
@@ -73,26 +94,48 @@ impl Actor {
             let window = Window::new(n.to_string(), intention, pid, &session.options);
             let mut pane = Pane::new(wid);
             pane.cwd = spec.cwd.clone();
-            let child = Child::spawn(path, sid, pid, spec, window.sizing().size())?;
+            let child = Child::spawn(
+                path,
+                sid,
+                pid,
+                spec,
+                window.sizing().size(),
+                session.options.number("history-limit") as usize,
+            )?;
             pane.pid = Some(child.pty.pid());
             children.insert(pid, child);
             state.windows.insert(wid, window);
             state.panes.insert(pid, pane);
         }
-        Ok(Self {
+        let mut cli = Cli::new(path, children.len() as u64);
+        cli.options = options;
+        let mut actor = Self {
+            config,
+            runtime: Default::default(),
             ended: BTreeMap::new(),
-            cli: Cli::new(path, children.len() as u64),
+            cli,
             state,
             children,
             factory,
             hosts: BTreeMap::new(),
             zones: BTreeMap::new(),
             prefixes: Default::default(),
-        })
+        };
+        actor.refresh_modes();
+        Ok(actor)
     }
     pub fn run(&mut self, rx: mpsc::Receiver<Message>) {
         loop {
-            match rx.recv_timeout(Duration::from_millis(20)) {
+            self.expire_escape();
+            let timeout = self
+                .runtime
+                .escape
+                .values()
+                .map(|(when, _)| when.saturating_duration_since(Instant::now()))
+                .min()
+                .unwrap_or(Duration::from_millis(20))
+                .min(Duration::from_millis(20));
+            match rx.recv_timeout(timeout) {
                 Ok(Message::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 Ok(Message::Closed(id)) => {
                     self.detach(id);
@@ -103,6 +146,7 @@ impl Actor {
                 }
                 _ => (),
             }
+            self.lifecycle();
             if self.cli.stop {
                 break;
             }
@@ -119,6 +163,7 @@ impl Actor {
         self.state.detach(id);
         self.zones.remove(&id);
         self.prefixes.remove(&id);
+        self.runtime.escape.remove(&id);
         let host = self.hosts.remove(&id);
         let _ = catch_unwind(AssertUnwindSafe(|| drop(host)));
     }
@@ -207,6 +252,8 @@ impl Actor {
             _ => (),
         }
         let caps = client.capabilities.clone();
+        let sid = client.session;
+        let pid = self.route(id, Target(sid, wid, pid), &mut input)?;
         self.state
             .windows
             .get_mut(&wid)
@@ -219,8 +266,8 @@ impl Actor {
         } else if action == Action::Enter {
             self.tick(false)?;
         }
-        let child = self.children.get_mut(&pid).unwrap();
-        child.input(&input)?;
+        self.send_input(Target(sid, wid, pid), &input)?;
+        let child = &self.children[&pid];
         let sizing = self.state.windows[&wid].sizing();
         let desktop = sizing.size();
         let screen = child
@@ -251,7 +298,7 @@ impl Actor {
         let Some(mut host) = self.hosts.remove(&id) else {
             return false;
         };
-        let model = self.state.snapshot();
+        let model = self.snapshot();
         if let Some(client) = self.state.clients.get_mut(&id) {
             client.copy_mode_req = None;
         }

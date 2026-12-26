@@ -39,7 +39,7 @@ fn stripe(axis: Axis, span: u16, nodes: &[SplitNode], even: bool) -> SplitNode {
         stripe(axis, span.saturating_sub(cut + 1), &nodes[1..], even),
     )
 }
-fn preset(name: &str, r: Rect, ids: &[u64]) -> Option<SplitNode> {
+fn preset(main: u16, name: &str, r: Rect, ids: &[u64]) -> Option<SplitNode> {
     let nodes: Vec<_> = ids.iter().copied().map(SplitNode::Leaf).collect();
     let n = nodes.len();
     Some(match name {
@@ -49,10 +49,10 @@ fn preset(name: &str, r: Rect, ids: &[u64]) -> Option<SplitNode> {
             if n == 1 {
                 return Some(nodes[0].clone());
             }
-            let (a, b, len, cross, main) = if name == "main-horizontal" {
-                (Vertical, Horizontal, r.height, r.width, 24)
+            let (a, b, len, cross) = if name == "main-horizontal" {
+                (Vertical, Horizontal, r.height, r.width)
             } else {
-                (Horizontal, Vertical, r.width, r.height, 80)
+                (Horizontal, Vertical, r.width, r.height)
             };
             pair(
                 a,
@@ -155,7 +155,18 @@ impl Actor {
         let next = if let Some(spec) = GridSpec::from_vmx1(name) {
             ArrangementIntention::grid(spec, &ids).ok_or("invalid grid")?
         } else {
-            let tree = preset(name, area, &ids)
+            let main = self
+                .window_option(
+                    w,
+                    if name == "main-horizontal" {
+                        "main-pane-height"
+                    } else {
+                        "main-pane-width"
+                    },
+                )
+                .parse()
+                .unwrap();
+            let tree = preset(main, name, area, &ids)
                 .or_else(|| custom(name, &ids))
                 .ok_or("invalid layout")?;
             tree.geometry(wide(area), (1, 1))
@@ -175,11 +186,12 @@ impl Actor {
         {
             t.clone()
         } else {
-            preset("tiled", self.area(w), &i.ids()).unwrap()
+            preset(0, "tiled", self.area(w), &i.ids()).unwrap()
         }
     }
     pub fn tick(&mut self, sync: bool) -> Result<(), String> {
         // Only reap between scripts: even an instant exit must see a trailing set-option.
+        self.observe();
         let mut closed = Vec::new();
         for (&pid, child) in &mut self.children {
             let pane = self.state.panes.get_mut(&pid).unwrap();
@@ -219,6 +231,31 @@ impl Actor {
             .values()
             .filter_map(|client| self.state.sessions.get(&client.session)?.active_window)
             .collect();
+        // Only clients displaying this window vote when aggressive resizing is enabled.
+        for (&w, window) in &mut self.state.windows {
+            if matches!(
+                window.sizing().policy(),
+                crate::model::DesktopSizePolicy::Largest
+                    | crate::model::DesktopSizePolicy::Smallest
+            ) {
+                let aggressive = self
+                    .cli
+                    .options
+                    .get(&w.to_string())
+                    .and_then(|v| v.get("aggressive-resize"))
+                    .map_or(self.state.options.aggressive_resize, |v| v == "on");
+                for (&id, c) in &self.state.clients {
+                    let s = &self.state.sessions[&c.session];
+                    let mut caps = c.capabilities.clone();
+                    caps.ignore_size |= if aggressive {
+                        s.active_window != Some(w)
+                    } else {
+                        !s.links.iter().any(|l| l.window == w)
+                    };
+                    window.update_size(id, &caps, Action::Layout, now);
+                }
+            }
+        }
         let mut targets = BTreeMap::new();
         for (&w, window) in &self.state.windows {
             self.state.scheduler.set_visible(w, visible.contains(&w));

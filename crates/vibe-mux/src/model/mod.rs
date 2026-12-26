@@ -1,4 +1,5 @@
 #![deny(unsafe_code)]
+pub(crate) mod config;
 pub mod options;
 pub mod scheduler;
 pub mod sizing;

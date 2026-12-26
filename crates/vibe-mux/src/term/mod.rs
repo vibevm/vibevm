@@ -141,6 +141,7 @@ struct State {
     live_events: VecDeque<(Instant, bool, Event)>,
     notifications: VecDeque<Notification>,
     reply: Vec<u8>,
+    accept_clipboard: bool,
     host: bool,
     query_suffix: u8,
     replay: bool,
@@ -175,6 +176,7 @@ impl Terminal {
                 live_events: VecDeque::new(),
                 notifications: VecDeque::new(),
                 reply: Vec::new(),
+                accept_clipboard: true,
                 host: false,
                 query_suffix: 0,
                 replay: false,
@@ -213,6 +215,17 @@ impl Terminal {
             let _ = child.wait();
         });
         Ok(())
+    }
+    pub fn configure_mux(&mut self, limit: usize, accept_clipboard: bool) {
+        self.state.accept_clipboard = accept_clipboard;
+        let grid = if self.state.alt {
+            &mut self.state.other
+        } else {
+            &mut self.state.grid
+        };
+        grid.limit = limit;
+        let remove = grid.history.len().saturating_sub(limit);
+        grid.history.drain(..remove);
     }
     pub fn set_allow_passthrough(&mut self, mode: AllowPassthrough) {
         self.state.config.allow_passthrough = mode;
@@ -303,6 +316,9 @@ impl State {
         }
     }
     fn emit(&mut self, e: Event) {
+        if !self.accept_clipboard && matches!(e, Event::Osc52(_)) {
+            return;
+        }
         if !self.replay {
             if self.host && matches!(e, Event::Osc52(_) | Event::ShellMark(_)) {
                 if self.live_events.len() >= 32 {

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Single-writer display server. Only transport framing and PTY readers run off actor.
 mod actor;
 mod child;
@@ -43,6 +44,20 @@ impl Server {
         sessions: Vec<PtyCommandSpec>,
         factory: Box<dyn ClientHostFactory>,
     ) -> io::Result<Self> {
+        Self::start_with_config(
+            root,
+            sessions,
+            factory,
+            crate::model::options::config_path(),
+        )
+    }
+    /// Explicit file for embedded hosts and isolated test servers. None disables disk I/O.
+    pub fn start_with_config(
+        root: &Path,
+        sessions: Vec<PtyCommandSpec>,
+        factory: Box<dyn ClientHostFactory>,
+        config: Option<PathBuf>,
+    ) -> io::Result<Self> {
         let listener = Listener::bind(root, &crate::nonce()?)?;
         let endpoint = listener.endpoint.clone();
         #[cfg(windows)]
@@ -50,18 +65,19 @@ impl Server {
         let (tx, rx) = mpsc::sync_channel(64);
         let (ready, started) = mpsc::channel();
         let path = endpoint.clone();
-        let actor = thread::Builder::new()
-            .name("mux-display".into())
-            .spawn(move || match actor::Actor::new(&path, sessions, factory) {
-                Ok(mut server) => {
-                    if ready.send(Ok(())).is_ok() {
-                        server.run(rx)
+        let actor =
+            thread::Builder::new().name("mux-display".into()).spawn(
+                move || match actor::Actor::new(&path, sessions, factory, config) {
+                    Ok(mut server) => {
+                        if ready.send(Ok(())).is_ok() {
+                            server.run(rx)
+                        }
                     }
-                }
-                Err(e) => {
-                    let _ = ready.send(Err(e));
-                }
-            })?;
+                    Err(e) => {
+                        let _ = ready.send(Err(e));
+                    }
+                },
+            )?;
         started.recv().map_err(|_| io::ErrorKind::BrokenPipe)??;
         let sender = tx.clone();
         let accept = thread::Builder::new()

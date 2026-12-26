@@ -26,7 +26,13 @@ impl Actor {
             _ => term::AllowPassthrough::Off,
         };
         if let Ok(mut terminal) = self.children[&p].pty.screen().lock() {
-            terminal.set_allow_passthrough(mode)
+            terminal.set_allow_passthrough(mode);
+            terminal.configure_mux(
+                self.option(Target(s, w, p), "history-limit")
+                    .parse()
+                    .unwrap(),
+                self.state.options.value("set-clipboard") == "on",
+            );
         }
     }
     pub fn settings(&mut self, id: ClientId, c: &Command) -> Reply {
@@ -67,13 +73,17 @@ impl Actor {
             }
             return Ok(text);
         }
-        let k = key.map_or("", String::as_str);
-        let window = c.has('w')
+        let k = config::canonical(key.map_or("", String::as_str));
+        if k.starts_with("status-format") && config::default_value(k).is_none() {
+            return Err("invalid status row".into());
+        }
+        let window = config::window(k)
+            || c.has('w')
             || matches!(
                 k,
                 "remain-on-exit" | "pane-border-status" | "window-size" | "allow-passthrough"
             );
-        let target = if c.has('g') {
+        let target = if config::server(k) || c.has('g') {
             None
         } else {
             Some(self.resolve(
@@ -104,11 +114,15 @@ impl Actor {
             ("window-size", "latest"),
             ("allow-passthrough", "off"),
             ("prefix", "C-b"),
-            ("repeat-time", "500"),
-            ("default-size", "80x24"),
         ];
         if c.spec.name == "show-options" {
             let mut values = BTreeMap::new();
+            for (n, v) in config::list_all() {
+                values.insert(config::canonical(n).to_owned(), v.to_owned());
+            }
+            for i in 1..5 {
+                values.insert(format!("status-format[{i}]"), String::new());
+            }
             for (n, v) in defaults {
                 values.insert(n.to_string(), v.to_string());
             }
@@ -130,13 +144,15 @@ impl Actor {
                     values.extend(extra.clone());
                 }
             }
-            if let Some(t) = target
-                && let Some(v) = self.effective(t, k)
-            {
-                values.insert(k.into(), v.into());
+            if let Some(t) = target {
+                for (name, value) in &mut values {
+                    if let Some(v) = self.effective(t, name) {
+                        *value = v.to_owned();
+                    }
+                }
             }
             for (n, v) in values {
-                if key.is_none_or(|x| x == &n) {
+                if key.is_none() || k == n {
                     if !c.has('v') {
                         text.push_str(&n);
                         text.push(' ');
@@ -157,9 +173,30 @@ impl Actor {
         if k.is_empty() {
             return Err("option name".into());
         }
-        let local = self.cli.options.entry(scope).or_default();
+        if config::default_value(k).is_some()
+            && (c.has('s') && !config::server(k)
+                || c.has('w') && !config::window(k)
+                || c.has('p') && !config::window(k))
+        {
+            return Err("wrong option scope".into());
+        }
+        let local = self.cli.options.entry(scope.clone()).or_default();
         if c.has('o') && local.contains_key(k) {
             return Ok(text);
+        }
+        if config::default_value(k).is_some() {
+            let value = if c.has('u') {
+                None
+            } else {
+                let v = val.ok_or("value")?;
+                if !config::valid(k, v) {
+                    return Err("invalid option value".into());
+                }
+                Some(v.as_str())
+            };
+            if let Some(path) = &self.config {
+                config::persist(path, &scope, k, value).map_err(|e| e.to_string())?;
+            }
         }
         if c.has('u') {
             local.remove(k);
@@ -214,7 +251,7 @@ impl Actor {
                     };
                     self.state.windows.get_mut(&w).unwrap().set_policy(policy);
                 }
-                if k == "allow-passthrough" {
+                if matches!(k, "allow-passthrough" | "history-limit" | "set-clipboard") {
                     for p in self.state.windows[&w].intention.ids() {
                         self.apply_mode(s, w, PaneId(p))
                     }
