@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
-//! Per-page listener and protocol boundary. The host owns transport framing.
+//! Per-page listener and protocol boundary. Authenticated HTTP and WebSocket transport.
+mod wire;
 use super::{
     Error,
     gate::{Agent, Approval, Caller, Class, Gate},
@@ -8,6 +9,7 @@ use super::{
 use serde_json::{Value, json};
 use std::net::TcpListener;
 use subtle::ConstantTimeEq;
+pub use wire::Client;
 pub const MAX_FRAME: usize = 100 * 1024 * 1024;
 pub struct Proxy {
     pub(super) agent: Agent,
@@ -15,6 +17,7 @@ pub struct Proxy {
     token: String,
     target: Value,
     generation: u64,
+    active: Option<std::net::TcpStream>,
 }
 #[derive(Debug, PartialEq)]
 pub enum Dispatch {
@@ -64,6 +67,7 @@ impl Gate {
                 token,
                 target,
                 generation: 0,
+                active: None,
             },
         );
         Ok(endpoint)
@@ -171,7 +175,7 @@ impl Proxy {
                 .iter()
                 .any(|(k, _)| k.eq_ignore_ascii_case("origin"))
             || hosts.len() != 1
-            || hosts[0] != addr.to_string() && hosts[0] != format!("localhost:{}", addr.port())
+            || hosts[0] != addr.to_string()
         {
             return Http::Forbidden;
         }
@@ -184,6 +188,7 @@ impl Proxy {
         }
         match (upgrade, route) {
             (true, "") => {
+                self.disconnect();
                 self.generation += 1;
                 Http::Upgrade(self.generation)
             }
@@ -220,7 +225,8 @@ fn screen(cmd: &mut Value, depth: u8) -> Result<(Class, String), Error> {
                 serde_json::from_str(p["message"].as_str().ok_or(Error::InvalidCommand)?)
                     .map_err(|_| Error::InvalidCommand)?;
             let result = screen(&mut nested, depth + 1)?;
-            p["message"] = nested.to_string().into();
+            // Route the screened command only to this page, not an arbitrary target.
+            *cmd = nested;
             return Ok(result);
         }
         "Network.clearBrowserCookies" | "Storage.clearCookies" => return Err(Error::Denied),

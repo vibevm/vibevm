@@ -277,3 +277,86 @@ fn computer_policy() {
         Err(Error::BackgroundUnavailable)
     )
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn loopback_discovery_and_screened_websocket() {
+    use std::{
+        io::{Read, Write},
+        net::TcpStream,
+    };
+    let mut gate = Gate::default();
+    gate.enable(true);
+    let endpoint = gate
+        .issue(agent(), "wt", "p", "http://example.test?private", "Page")
+        .unwrap();
+    let (host, token) = endpoint[5..].split_once("/").unwrap();
+    let connect = |path: &str, headers: &str| {
+        let mut s = TcpStream::connect(host).unwrap();
+        s.set_read_timeout(Some(std::time::Duration::from_secs(3)))
+            .unwrap();
+        write!(s, "GET {path} HTTP/1.1\r\nHost: {host}\r\n{headers}\r\n").unwrap();
+        s
+    };
+    let auth = format!("Authorization: Bearer {token}\r\n");
+    for (path, headers, status) in [
+        ("/json/list", "", "401"),
+        ("/json/list", "Authorization: Bearer wrong\r\n", "401"),
+        ("/json/list", "Origin: https://elsewhere.test\r\n", "403"),
+        ("/json/list", "Host: localhost\r\n", "403"),
+        ("/json/list", auth.as_str(), "200"),
+        ("/json/version", auth.as_str(), "200"),
+    ] {
+        let mut socket = connect(path, headers);
+        assert!(gate.accept_http("p").unwrap().is_none());
+        let mut response = String::new();
+        socket.read_to_string(&mut response).unwrap();
+        assert!(response.starts_with(&format!("HTTP/1.1 {status}")));
+        assert!(!response.contains(token));
+        assert!(!response.contains("private"));
+        if status == "200" && path == "/json/list" {
+            let targets: serde_json::Value =
+                serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+            assert_eq!(targets.as_array().unwrap().len(), 1);
+            assert_eq!(targets[0]["type"], "page");
+        }
+    }
+    let mut s = connect(
+        &format!("/{token}"),
+        "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n",
+    );
+    let mut client = gate.accept_http("p").unwrap().unwrap();
+    let mut header = Vec::new();
+    while !header.ends_with(b"\r\n\r\n") {
+        let mut byte = [0];
+        s.read_exact(&mut byte).unwrap();
+        header.push(byte[0]);
+    }
+    let header = String::from_utf8(header).unwrap();
+    assert!(header.contains("s3pPLMBiTxaQ9kYGzzhZRbK+xOo="));
+    assert!(!header.contains(token));
+    for (method, expect) in [
+        ("Network.clearBrowserCookies", "Denied"),
+        ("Storage.getCookies", "Ask"),
+        ("Accessibility.getFullAXTree", "••••••••"),
+    ] {
+        let request = json!({"id":9,"method":method}).to_string();
+        let mask = [1, 2, 3, 4];
+        let mut data = vec![129, 128 | request.len() as u8];
+        data.extend(mask);
+        data.extend(request.bytes().enumerate().map(|(i, b)| b ^ mask[i % 4]));
+        s.write_all(&data).unwrap();
+        assert!(client.step(&mut gate,|cmd|{assert_eq!(cmd["method"],"Accessibility.getFullAXTree");Ok(json!({"nodes":[{"nodeId":"1","protected":true,"value":{"value":"private"}}]}))}).unwrap());
+        let mut h = [0; 2];
+        s.read_exact(&mut h).unwrap();
+        assert_eq!(h[0], 129);
+        let mut reply = vec![0; h[1] as usize];
+        s.read_exact(&mut reply).unwrap();
+        let reply = String::from_utf8(reply).unwrap();
+        assert!(reply.contains(expect));
+        assert!(!reply.contains("private"));
+        assert!(!reply.contains(token));
+    }
+    gate.enable(false);
+    assert_eq!(s.read(&mut [0]).unwrap(), 0);
+}

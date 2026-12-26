@@ -1,6 +1,7 @@
 #![deny(unsafe_code)]
 use super::Error::{self, InvalidAddress};
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct AddressBar {
     pub text: String,
     pub suggestions: Vec<String>,

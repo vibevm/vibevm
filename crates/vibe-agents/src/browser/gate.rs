@@ -4,13 +4,13 @@ use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
 };
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Class {
     Observe,
     Interact,
     Secrets,
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Agent {
     pub name: String,
     pub tree: String,
@@ -26,11 +26,12 @@ pub enum Approval {
     Always,
     No,
 }
-#[derive(Hash, Eq, PartialEq)]
+#[derive(Hash, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Grant(String, String, Class, String, Option<u64>);
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Gate {
     enabled: bool,
+    #[serde(default)]
     grants: HashSet<Grant>,
     cancelled: HashSet<(String, u64)>,
     pub history: Vec<(String, String, Class)>,
@@ -40,6 +41,7 @@ pub struct Gate {
     pub sized_by: Option<String>,
     pub entered: bool,
     pub hidden: bool,
+    #[serde(skip)]
     pub(super) proxies: HashMap<String, super::cdp::Proxy>,
 }
 impl Gate {

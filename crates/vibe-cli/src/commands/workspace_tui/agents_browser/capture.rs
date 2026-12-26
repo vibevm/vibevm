@@ -231,6 +231,7 @@ fn browser_frames() -> anyhow::Result<()> {
                 .draw(Rect::new(0, top, 120, 36 - top), &mut b, &app.theme, l);
             app.draw_chrome(Rect::new(0, 0, 120, top), &mut b);
             let mut view = Preview {
+                fixture: true,
                 selected: true,
                 inspector: true,
                 ..Default::default()

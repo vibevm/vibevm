@@ -1,6 +1,7 @@
 #![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-106-vibevm-agentic#surfaces");
 mod agent_cmd;
+mod browser_cmd;
 mod chat_cmd;
 mod doctor_cmd;
 pub mod hook_emit;
@@ -52,8 +53,9 @@ enum Command {
     /// Offline command and flag catalogue.
     #[command(visible_alias = "agent-context")]
     Schema,
-    /// Browser automation requires a graphical client.
-    Browser,
+    /// Manage local browser tabs and permissions.
+    #[command(subcommand)]
+    Browser(browser_cmd::Command),
     /// Coordinate runs, tasks, gates, mail and workers.
     Orchestration(surface::Invocation),
     /// Inspect, launch and message coding sessions.
@@ -107,6 +109,7 @@ pub fn run(ctx: &crate::output::Context, args: Args) -> Result<()> {
         && !matches!(
             &args.command,
             Command::HookEmit { .. }
+                | Command::Browser(_)
                 | Command::Schema
                 | Command::Orchestration(_)
                 | Command::Agent(_)
@@ -115,6 +118,9 @@ pub fn run(ctx: &crate::output::Context, args: Args) -> Result<()> {
         )
     {
         anyhow::bail!("forbidden")
+    }
+    if let Command::Browser(command) = args.command {
+        return browser_cmd::run(ctx, command, args.host);
     }
     let execute = |group: &str, o| surface::execute(group, o, args.host, ctx.is_json());
     let value = match args.command {
@@ -150,9 +156,7 @@ pub fn run(ctx: &crate::output::Context, args: Args) -> Result<()> {
         }
         Command::Doctor(o) => doctor_cmd::run(o)?,
         Command::Schema => surface::schema(None),
-        Command::Browser => {
-            serde_json::json!({"available":false,"message":"Browser automation requires a graphical client"})
-        }
+        Command::Browser(_) => unreachable!(),
         Command::Orchestration(o) => execute("orchestration", o)?,
         Command::Agent(o) => execute("agent", o)?,
         Command::Chat(o) => execute("chat", o)?,

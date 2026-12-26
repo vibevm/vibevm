@@ -17,30 +17,33 @@ pub fn mask(
     let mut hidden = HashSet::new();
     for n in nodes.iter() {
         let value = n["value"]["value"].as_str().unwrap_or_default();
-        if value.is_empty() {
+        let protected =
+            n["protected"] == true || n["type"] == "password" || n["inputType"] == "password";
+        if !protected && value.is_empty() {
             continue;
         }
-        let private = if value.contains('•') {
-            let _guard = PROBES.lock().map_err(|_| Error::Retry)?;
-            live()?;
-            match n["backendDOMNodeId"]
-                .as_u64()
-                .ok_or(Error::Retry)
-                .and_then(|id| describe(session, id))
-            {
-                Ok(attrs) => {
-                    attrs.len() % 2 != 0
-                        || attrs.chunks_exact(2).any(|p| {
-                            p[0].eq_ignore_ascii_case("type")
-                                && p[1].eq_ignore_ascii_case("password")
-                        })
+        let private = protected
+            || if value.contains('•') {
+                let _guard = PROBES.lock().map_err(|_| Error::Retry)?;
+                live()?;
+                match n["backendDOMNodeId"]
+                    .as_u64()
+                    .ok_or(Error::Retry)
+                    .and_then(|id| describe(session, id))
+                {
+                    Ok(attrs) => {
+                        attrs.len() % 2 != 0
+                            || attrs.chunks_exact(2).any(|p| {
+                                p[0].eq_ignore_ascii_case("type")
+                                    && p[1].eq_ignore_ascii_case("password")
+                            })
+                    }
+                    Err(Error::Retry) => true,
+                    Err(e) => return Err(e),
                 }
-                Err(Error::Retry) => true,
-                Err(e) => return Err(e),
-            }
-        } else {
-            n["protected"] == true
-        };
+            } else {
+                false
+            };
         if private {
             hidden.insert(
                 n["nodeId"]

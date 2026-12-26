@@ -15,8 +15,11 @@ use ratatui_core::{
 #[cfg(test)]
 mod capture;
 mod footer;
+mod live;
 #[derive(Default)]
 pub(super) struct Preview {
+    fixture: bool,
+    live: live::Pane,
     selected: bool,
     button: Rect,
     pub inspector: bool,
@@ -32,6 +35,9 @@ impl Preview {
         self.selected = self.button.contains((x, y).into())
     }
     pub fn key(&mut self, key: &str) -> Option<Intent> {
+        if !self.fixture {
+            return self.handle(key);
+        }
         if !self.selected {
             return None;
         }
@@ -49,6 +55,9 @@ impl Preview {
     pub fn draw(&mut self, b: &mut Buffer, t: &Theme, l: UiLang, a: Rect, ascii: bool) {
         if a.width < 10 || a.height < 6 {
             return;
+        }
+        if !self.fixture {
+            return self.draw_live(b, t, l, a, ascii);
         }
         let clean = |s: &str| super::agents_bridge::display_text(s, ascii, l);
         for y in a.y..a.bottom() {

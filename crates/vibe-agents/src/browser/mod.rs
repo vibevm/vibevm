@@ -3,6 +3,7 @@
 mod address;
 pub mod cdp;
 pub mod gate;
+pub mod session;
 pub mod snapshot;
 pub use address::*;
 use std::collections::{BTreeMap, VecDeque};
@@ -21,14 +22,14 @@ pub enum Error {
     Retry,
     StaleRef,
 }
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Inhibitors {
     pub grabbing: bool,
     pub unsaved: bool,
     pub interception: bool,
     pub recording: bool,
 }
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Tab {
     root: u64,
     entries: Vec<String>,
@@ -42,7 +43,7 @@ pub struct Tab {
     pub entered: bool,
     pub new: bool,
 }
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Find {
     pub query: String,
     pub focused: bool,
@@ -152,7 +153,7 @@ impl Tab {
         Route::Handled
     }
 }
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Tabs {
     pages: BTreeMap<u64, Tab>,
     next: u64,
