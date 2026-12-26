@@ -88,8 +88,18 @@ fn changing_a_shortcut_moves_live_dispatch() {
         let path = dir.path().join("keymap.toml");
         let settings = dir.path().join("settings.toml");
         let row = inventory().find(|r| r.id == id).unwrap();
-        for (key, other, text) in [(a, b, "Ctrl+Alt+F7"), (b, a, "Ctrl+Alt+F8")] {
-            std::fs::write(&settings, format!("{} = \"{text}\"\n", row.key)).unwrap();
+        app.user_keymap = user_keymap::UserKeymapState::from_path(path.clone(), &app.actions);
+        for (key, other) in [(a, b), (b, a)] {
+            let saved = app
+                .user_keymap
+                .replace_primary(&app.actions, &addr, key, false);
+            if row.access == Access::Personal {
+                saved.unwrap_or_else(|e| panic!("{id}: {e:?}"));
+                assert_eq!(dispatch(&app, key).as_ref(), Some(&addr), "{id}");
+                assert_ne!(dispatch(&app, other).as_ref(), Some(&addr), "{id}");
+            } else {
+                assert!(saved.is_err(), "{id}");
+            }
             app.user_keymap = user_keymap::UserKeymapState::from_path(path.clone(), &app.actions);
             assert!(app.user_keymap.issues().is_empty(), "{id}");
             if row.access == Access::Personal {

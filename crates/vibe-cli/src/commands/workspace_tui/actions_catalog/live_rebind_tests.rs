@@ -53,22 +53,22 @@ fn fixture(screen: Screen) -> (tempfile::TempDir, WorkspaceApp) {
 }
 fn load(app: &mut WorkspaceApp, bindings: &[(&str, &str)]) {
     let path = app.root.join("keymap.toml");
-    let mut data = String::from("schema = 1\n[bindings]\n");
-    let mut settings = String::from("[agents.keybindings.common]\n");
-    for (addr, key) in bindings {
-        if let Some(owners) = register_keymap::OWNERS.get(&format!("action://{addr}")) {
-            let leaf = owners[0]
-                .key
-                .strip_prefix("agents.keybindings.common.")
-                .unwrap();
-            settings.push_str(&format!("{leaf} = {key:?}\n"));
-            continue;
-        }
-        let keys = key.split(',').collect::<Vec<_>>();
-        data.push_str(&format!("\"action://{addr}\" = {keys:?}\n"));
-    }
-    fs::write(path.with_file_name("settings.toml"), settings).unwrap();
-    fs::write(&path, data).unwrap();
+    let mut prev = vibe_core::keymap_store::load_keymap_file(&path);
+    let mut overlay = vibe_actions::KeymapOverlay::default();
+    let register =
+        register_keymap::RegisterMap::load(&path, None, &mut prev, &mut overlay, &app.actions);
+    let next = bindings
+        .iter()
+        .map(|(addr, keys)| {
+            (
+                format!("action://{addr}"),
+                keys.split(',').map(str::to_owned).collect(),
+            )
+        })
+        .collect();
+    register
+        .save(&path, &prev, next, &Default::default())
+        .unwrap();
     app.user_keymap = UserKeymapState::from_path(path, &app.actions);
     assert!(
         app.user_keymap.issues().is_empty(),

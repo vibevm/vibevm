@@ -1,6 +1,7 @@
 #![deny(unsafe_code)]
 use super::*;
 use crate::commands::tree::tui::ui::diff::DiffLayout;
+use crate::commands::workspace_tui::prefs_effects_tests::World;
 use ratatui_crossterm::crossterm::event::{KeyEvent, KeyModifiers};
 use std::time::Duration;
 
@@ -18,6 +19,14 @@ fn with_file<T>(
         format!("[agents.editor]\n{settings}"),
     )
     .unwrap();
+    open_file(root, name, text, observe)
+}
+fn open_file<T>(
+    root: &std::path::Path,
+    name: &str,
+    text: &str,
+    observe: impl FnOnce(&mut WorkspaceApp, &std::path::Path) -> T,
+) -> T {
     let path = root.join(name);
     fs::write(&path, text).unwrap();
     let mut app = WorkspaceApp::new(Screen::Files, None, root.into(), None, true);
@@ -50,8 +59,19 @@ fn saved_terminator() {
 #[test]
 // effect-witness: SET-EDITOR-FORMAT-ON-SAVE
 fn formatted_json() {
-    assert_eq!(saved("format_on_save=false", "[1]"), "[1]");
-    assert_eq!(saved("format_on_save=true", "[1]"), "[\n  1\n]");
+    World::run(|w| {
+        for (enabled, expected) in [(false, "[1]"), (true, "[\n  1\n]")] {
+            w.set("editor.format_on_save", enabled);
+            open_file(&w.0, "a.json", "[1]", |app, path| {
+                app.file_edit
+                    .as_mut()
+                    .unwrap()
+                    .save(false, app.history_sink.as_ref(), app.lang)
+                    .unwrap();
+                assert_eq!(fs::read_to_string(path).unwrap(), expected);
+            });
+        }
+    });
 }
 fn after_pause(enabled: bool, delay: u64) -> String {
     with_file(
@@ -348,34 +368,54 @@ fn vim_insert_and_escape() {
 #[test]
 // effect-witness: SET-REPO-EDITOR-FORMATTER
 fn formatter_requires_exact_text() {
-    with_file(
-        "format_on_save=true\n[agents.repo.editor_formatter]\ncommand=\"tr a-z A-Z\"\nglobs=[\"*.rs\"]",
-        "a.rs",
-        "abc",
-        |app, path| {
-            let save = |app: &mut WorkspaceApp| {
-                app.file_edit
-                    .as_mut()
-                    .unwrap()
-                    .save(false, app.history_sink.as_ref(), app.lang)
+    use crate::{
+        cli::{AgentModeArg, PrefsArgs, PrefsSetArgs, PrefsSubcommand},
+        commands::prefs,
+        output,
+    };
+    World::run(|w| {
+        w.set("editor.format_on_save", true);
+        for (command, expected) in [("tr a-z A-Z", b"ABC"), ("tr abc xyz", b"xyz")] {
+            let args = PrefsSetArgs {
+                key: "agents.repo.editor_formatter".into(),
+                value: format!("{{command='{command}',globs=['*.rs']}}"),
+                layer: Some("L3".into()),
+                path: w.0.clone(),
             };
-            save(app).unwrap();
-            assert!(
-                app.file_edit
-                    .as_ref()
-                    .unwrap()
-                    .shell
-                    .notice
-                    .as_deref()
-                    .unwrap()
-                    .starts_with(app.lang.tr("Untrusted formatter", "Недоверенная команда"))
-            );
-            assert_eq!(fs::read(path).unwrap(), b"abc");
-            for code in "tr a-z A-Z".chars().map(K::Char).chain([K::Enter]) {
-                app.edit_event(&Event::Key(KeyEvent::new(code, KeyModifiers::NONE)), false);
-            }
-            save(app).unwrap();
-            assert_eq!(fs::read(path).unwrap(), b"ABC");
-        },
-    );
+            let ctx = output::Context::from_flags(true, false, None, false, AgentModeArg::Auto);
+            prefs::run(
+                &ctx,
+                PrefsArgs {
+                    command: Some(PrefsSubcommand::Set(args)),
+                },
+                true,
+            )
+            .unwrap();
+            open_file(&w.0, "a.rs", "abc", |app, path| {
+                let save = |app: &mut WorkspaceApp| {
+                    app.file_edit
+                        .as_mut()
+                        .unwrap()
+                        .save(false, app.history_sink.as_ref(), app.lang)
+                };
+                save(app).unwrap();
+                assert!(
+                    app.file_edit
+                        .as_ref()
+                        .unwrap()
+                        .shell
+                        .notice
+                        .as_deref()
+                        .unwrap()
+                        .starts_with(app.lang.tr("Untrusted formatter", "Недоверенная команда"))
+                );
+                assert_eq!(fs::read(path).unwrap(), b"abc");
+                for code in command.chars().map(K::Char).chain([K::Enter]) {
+                    app.edit_event(&Event::Key(KeyEvent::new(code, KeyModifiers::NONE)), false);
+                }
+                save(app).unwrap();
+                assert_eq!(fs::read(path).unwrap(), expected);
+            });
+        }
+    });
 }
