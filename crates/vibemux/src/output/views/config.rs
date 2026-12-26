@@ -40,7 +40,7 @@ pub(crate) struct Config {
     pub options: super::options::Editor,
     pub error: bool,
     pub(super) close_request: Option<(String, std::time::Instant)>,
-    mouse_error: bool,
+    pub(super) mouse_error: bool,
     pub last_mouse: Option<bool>,
     pub pending_mouse: Option<&'static str>,
     pub hits: Vec<(RibbonTarget, Rect)>,
@@ -343,7 +343,7 @@ impl Views {
             self.apply_setting(intent);
         }
     }
-    fn apply_setting(&mut self, intent: SettingsIntent) {
+    pub(super) fn apply_setting(&mut self, intent: SettingsIntent) {
         match intent {
             SettingsIntent::OpenPage => {
                 self.page = if self.page == "settings" {

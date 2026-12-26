@@ -135,7 +135,11 @@ pub(crate) fn options(
             item.label(l)
         };
         items.push(Item {
-            name: name.into(),
+            name: if setting.inline_toggle() {
+                format!("{name}\t{}", p.label(setting, l))
+            } else {
+                name.into()
+            },
             preview: p.label(setting, l).into(),
             intent: Intent::Setting(setting),
         });

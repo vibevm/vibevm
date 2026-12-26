@@ -23,6 +23,9 @@ impl Descriptor {
     }
 }
 impl Setting {
+    pub(crate) fn inline_toggle(self) -> bool {
+        matches!(self, Motion | Mouse | Slim | Broadcast)
+    }
     pub(crate) fn inspector_link(self) -> bool {
         matches!(
             self,

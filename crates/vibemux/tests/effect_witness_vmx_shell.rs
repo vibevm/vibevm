@@ -111,6 +111,7 @@ fn desktop_geometry_uses_all_four_window_policies() {
 // of the option map. Each server owns a private config and socket directory.
 #[cfg(unix)]
 mod live {
+    mod interactive;
     use super::VibemuxSettings;
     use serde_json::{Value, json};
     use std::{
@@ -342,6 +343,9 @@ mod live {
     }
     impl Display {
         fn start(root: &std::path::Path) -> Self {
+            Self::localized(root, false)
+        }
+        fn localized(root: &std::path::Path, russian: bool) -> Self {
             let path = root.join("run/live.sock");
             let mut process = Command::new(env!("CARGO_BIN_EXE_vibemux"))
                 .env_clear()
@@ -374,7 +378,7 @@ mod live {
                 term: Terminal::new(120, 36, 0),
             };
             d.run("new-session -s demo -n Zenith");
-            let frame=d.ask(json!({"Display":{"opening":"desktop","size":[120,36,0,0],"color":true,"russian":false,"fresh":true}}));
+            let frame=d.ask(json!({"Display":{"opening":"desktop","size":[120,36,0,0],"color":true,"russian":russian,"fresh":true}}));
             d.term.feed(frame.as_bytes());
             d.tick(b"");
             d

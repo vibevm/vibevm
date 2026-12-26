@@ -41,6 +41,8 @@ pub(crate) struct Views {
     picker: sessions::SessionPicker,
     search: search::Search,
     query: String,
+    search_navigated: bool,
+    replace_query: bool,
     catalog: Option<crate::services::launcher::LauncherService>,
     launching: bool,
     filter_key: bool,
@@ -68,6 +70,8 @@ impl Views {
         }
         if self.page == "search" {
             self.search.reset();
+            self.search_navigated = false;
+            self.replace_query = false;
             self.launching = false;
         }
         self.page = "";
@@ -406,6 +410,8 @@ impl Views {
                         )
                     })
                     .collect();
+                let code =
+                    self.inline_setting(code, d.lang, m.clients[&client].capabilities.read_only);
                 self.search_items(&mut items, m, sid, d.lang);
                 if code == Some(K::Enter)
                     && let Some(search::Intent::Command(action)) = self.search.activate()

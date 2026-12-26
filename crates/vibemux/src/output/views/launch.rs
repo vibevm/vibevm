@@ -143,6 +143,46 @@ impl Views {
         self.search.launcher.picking = true;
         self.search.set(search::Scope::Launch, "", items, lang);
     }
+    // Consume a toggle before collecting items so both badge and preview use the new draft.
+    pub(super) fn inline_setting(
+        &mut self,
+        code: Option<K>,
+        lang: UiLang,
+        readonly: bool,
+    ) -> Option<K> {
+        let key = code?;
+        if key == K::Char(' ')
+            && let Some(search::Intent::Setting(field)) = self.search.activate()
+            && field.inline_toggle()
+            && (self.search_navigated
+                || self.replace_query
+                || !field
+                    .descriptor()
+                    .label(lang)
+                    .to_lowercase()
+                    .contains(&format!("{} ", self.query.to_lowercase())))
+            && let Some(page) = &mut self.settings
+        {
+            if readonly {
+                self.local.blocked();
+            } else {
+                let previous = page.draft;
+                let intent = page.activate(field);
+                self.apply_setting(intent);
+                if self.config.error || self.config.mouse_error {
+                    self.settings.as_mut().unwrap().draft = previous;
+                }
+                self.replace_query = true;
+            }
+            return None;
+        }
+        if matches!(key, K::Char(_)) && self.replace_query {
+            self.query.clear();
+        }
+        self.replace_query = false;
+        self.search_navigated = matches!(key, K::Up | K::Down);
+        Some(key)
+    }
     pub(super) fn search_input(
         &mut self,
         code: Option<K>,
