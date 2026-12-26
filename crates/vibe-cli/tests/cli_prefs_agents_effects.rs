@@ -17,9 +17,7 @@ use vibe_agents::{
     chat::preferences::{Chat, Turn},
     orchestration::skills,
     remote::{
-        Caller::{Mobile, Person},
-        Refusal,
-        pairing::Devices,
+        Caller::Person,
         ssh::{Client, Mode, Platform, Target},
     },
     sessions::history::{self, Entry, Index},
@@ -333,6 +331,30 @@ fn ssh_launch() {
 #[test]
 fn pairing_offers() {
     isolated("pairing_offers", || {
+        use vibe_agents::{daemon::admission::Limit, runtime::bridge::Bridge};
+        let state = tempfile::tempdir().unwrap();
+        let mut bridge =
+            Bridge::new_with_state(state.path(), "owner", Limit::resolve(None).unwrap()).unwrap();
+        let rpc = |bridge: &mut Bridge, method: &str, params: Value| {
+            bridge.dispatch(
+                serde_json::from_value(json!({
+                    "id":"pair", "authToken":"owner", "method":method, "params":params
+                }))
+                .unwrap(),
+            )
+        };
+        let issue = |bridge: &mut Bridge| {
+            let reply = rpc(bridge, "remote.pair.create", json!({"tty":true}));
+            assert_eq!(reply["ok"], true);
+            reply["result"]["code"].as_str().unwrap().to_owned()
+        };
+        let verify = |bridge: &mut Bridge, code: String| {
+            rpc(
+                bridge,
+                "remote.pair.verify",
+                json!({"code":code,"device":vec![2u8;32]}),
+            )
+        };
         for (key, before, after) in [
             // witness: SET-MOBILE-PAIRING-HOST-ADDRESS
             ("mobile.pairing_host_address", "192.0.2.1", "192.0.2.2"),
@@ -354,24 +376,27 @@ fn pairing_offers() {
             ),
         ] {
             save(key, before);
-            let mut devices = Devices::new("local".into(), [1; 32]);
-            let issue = |d: &mut Devices| {
-                d.issue(Person, true, Mobile, Default::default(), 1)
-                    .unwrap()
-            };
-            let code = issue(&mut devices);
-            devices.exchange(code.qr_payload(), [2; 32], 2).unwrap();
-            let pending = issue(&mut devices);
-            save(key, after);
-            assert!(
-                matches!(
-                    devices.exchange(pending.qr_payload(), [3; 32], 2),
-                    Err(Refusal::Superseded)
-                ),
+            // The bridge binds each pending code to the reach at issue time.
+            let stable = issue(&mut bridge);
+            save(key, before);
+            assert_eq!(
+                verify(&mut bridge, stable)["result"]["verified"],
+                true,
                 "{key}"
             );
-            let fresh = issue(&mut devices);
-            devices.exchange(fresh.qr_payload(), [3; 32], 3).unwrap();
+            let pending = issue(&mut bridge);
+            save(key, after);
+            assert_eq!(
+                verify(&mut bridge, pending)["error"]["code"],
+                "pair_denied",
+                "{key}"
+            );
+            let fresh = issue(&mut bridge);
+            assert_eq!(
+                verify(&mut bridge, fresh)["result"]["verified"],
+                true,
+                "{key}"
+            );
         }
         // witness: SET-REMOTE-SERVE-PAIRING-AND-PUBLIC-POLICY
         for allowed in [true, false] {
@@ -379,13 +404,11 @@ fn pairing_offers() {
                 "remote.serve_pairing_and_public_policy",
                 &format!("{{pairing={allowed},public=false}}"),
             );
-            let mut devices = Devices::new("local".into(), [1; 32]);
-            assert_eq!(
-                devices
-                    .issue(Person, true, Mobile, Default::default(), 1)
-                    .is_ok(),
-                allowed
-            );
+            let reply = rpc(&mut bridge, "remote.pair.create", json!({"tty":true}));
+            assert_eq!(reply["ok"], allowed);
+            if !allowed {
+                assert_eq!(reply["error"]["code"], "pair_denied");
+            }
         }
     });
 }
@@ -454,7 +477,10 @@ fn transcript_layout() {
         // witness: SET-CHAT-WIDTH
         for (width, columns) in [("comfortable", 80), ("wide", 120)] {
             save("chat.width", width);
-            assert_eq!(Chat::resolved(resolved()).columns(160), columns);
+            assert_eq!(
+                Chat::for_workspace(&env::current_dir().unwrap()).columns(160),
+                columns
+            );
         }
         // witness: SET-CHAT-TURN-DIFF-SUMMARY
         for show in [false, true] {
@@ -467,7 +493,7 @@ fn transcript_layout() {
                 visual: None,
                 ci: "",
             };
-            let lines = Chat::resolved(resolved()).transcript(turn, 80);
+            let lines = Chat::for_workspace(&env::current_dir().unwrap()).transcript(turn, 80);
             assert_eq!(lines.iter().any(|s| s.contains("changed")), show);
         }
     });

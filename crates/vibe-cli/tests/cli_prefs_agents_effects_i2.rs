@@ -320,13 +320,31 @@ fn workspace_dispatch() {
 #[test]
 fn language() {
     isolated("language", || {
-        for (lang, marker) in [("en", "Usage:"), ("ru", "Использование:")] {
+        for (lang, layer, marker) in [
+            ("ja", "L1", None),
+            ("en", "L1", Some("Usage:")),
+            ("ru", "L1", Some("Использование:")),
+            // Top-level help reads only L1; prefs get resolves the workspace.
+            ("en", "L3", None),
+        ] {
             let vibe = || Command::new(env!("CARGO_BIN_EXE_vibe"));
             let out = vibe()
-                .args(["prefs", "set", "vibe.ui.language", lang])
+                .args(["prefs", "set", "vibe.ui.language", lang, "--layer", layer])
                 .output()
                 .unwrap();
             assert!(out.status.success(), "{out:?}");
+            let resolved = vibe()
+                .args(["--json", "prefs", "get", "vibe.ui.language"])
+                .output()
+                .unwrap();
+            assert!(resolved.status.success(), "{resolved:?}");
+            let data: serde_json::Value = serde_json::from_slice(&resolved.stdout).unwrap();
+            assert_eq!(data["value"], lang, "{data}");
+            if layer == "L3" {
+                assert_eq!(data["layers"]["l1"], "ru");
+                assert_eq!(data["layers"]["l3"], "en");
+            }
+            let Some(marker) = marker else { continue };
             let help = vibe().arg("--help").output().unwrap();
             assert!(help.status.success());
             // SET-APPEARANCE-LANGUAGE
