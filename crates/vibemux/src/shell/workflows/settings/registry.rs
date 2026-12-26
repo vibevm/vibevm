@@ -456,6 +456,21 @@ pub(crate) const SETTINGS: &[Descriptor] = &[
         ),
     },
     Descriptor {
+        id: Clipboard,
+        key: "set-clipboard",
+        tmux_option: Some("set-clipboard"),
+        scope: "-s",
+        quick: false,
+        command: 29,
+        category: 4,
+        row: 0,
+        label: ("OSC 52 clipboard policy", "Политика буфера OSC 52"),
+        help: (
+            "on: allow apps and copies · external: copies only · off: disable OSC 52",
+            "on: приложения и копирование · external: только копирование · off: отключить OSC 52",
+        ),
+    },
+    Descriptor {
         id: All,
         key: "vibemux.options",
         tmux_option: None,

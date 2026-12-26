@@ -116,6 +116,78 @@ impl Views {
 }
 
 #[test]
+fn clipboard_category_edits_server_policy_and_resets_origin() {
+    use vibe_mux::server::{Client, Server};
+    for lang in [UiLang::En, UiLang::Ru] {
+        let tmp = tempfile::tempdir().unwrap();
+        let server =
+            Server::start_with_config(&tmp.path().join("ipc"), vec![], Box::new(tests::Host), None)
+                .unwrap();
+        let mut ctl = Client::connect(&server.endpoint).unwrap();
+        ctl.execute("new-session -s desk").unwrap();
+        let d = Display {
+            lang,
+            width: 140,
+            height: 36,
+            tier: vibe_tui_kit::UiTier::T3,
+        };
+        let mut v = Views::default();
+        v.load_path(d, None);
+        v.open(Some("settings"));
+        let mut b = Buffer::empty(Rect::new(0, 0, d.width, d.height));
+        let mut press = |code: Option<K>| {
+            let mut out = Pending::default();
+            v.config
+                .options
+                .load(&ctl.execute("show-options -Hs").unwrap());
+            assert!(v.settings_surface(d, code.map(KeyEvent::from), code, &mut b, &mut out));
+            if let Some(script) = &out.script {
+                ctl.execute(script).unwrap();
+            }
+            (
+                out.script,
+                b.content.iter().map(|c| c.symbol()).collect::<String>(),
+                ctl.execute("show-options -sv set-clipboard").unwrap(),
+                ctl.execute("show-options -Hs").unwrap(),
+            )
+        };
+        for k in [K::Tab, K::Down, K::Down, K::Down, K::Down, K::Right] {
+            press(Some(k));
+        }
+        for (value, script) in [
+            ("off", "set-option -s set-clipboard off"),
+            ("on", "set-option -s set-clipboard on"),
+            ("external", "set-option -su set-clipboard"),
+        ] {
+            let reset = value == "external";
+            if reset {
+                press(Some(K::Delete));
+                press(Some(K::Tab));
+            }
+            let (sent, _, actual, rows) = press(Some(K::Enter));
+            assert_eq!(sent.as_deref(), Some(script));
+            assert_eq!(actual.trim(), value);
+            let origin = if reset { "default" } else { "runtime" };
+            assert!(
+                rows.contains(&format!("-s\t{origin}\tset-clipboard {value}")),
+                "{rows}"
+            );
+            let text = press(None).1;
+            let label = if reset {
+                lang.tr("default", "по умолчанию")
+            } else {
+                lang.tr("runtime", "во время работы")
+            };
+            assert!(
+                text.contains(&format!("tmux: set-clipboard -s · {label}"))
+                    && text.contains(Clipboard.descriptor().label(lang)),
+                "{text}"
+            );
+        }
+    }
+}
+
+#[test]
 fn config_category_follows_real_prefix_assignments() {
     if !tests::isolated_settings() {
         return;

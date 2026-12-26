@@ -57,6 +57,7 @@ pub enum Setting {
     DefaultGrid,
     DesktopMode,
     ConfirmClose,
+    Clipboard,
     FollowMouse,
     SelectionModifier,
     HandOver,
@@ -466,7 +467,7 @@ impl Settings {
                     c.text(81,4,l.tr("⚙ All settings…","⚙ Все настройки…"),ACC,CARD,true);
                     (81,4,c.badge(99,4,","))
                 }
-                BaseIndex|Border|History|Passthrough|WindowSize|ConfigFile|DefaultGrid|DesktopMode|ConfirmClose|FollowMouse|SelectionModifier|HandOver|ResizeHud|LaunchShow|DirectKeys|Shim|AllowList|TrustedRepos=>continue,
+                BaseIndex|Border|History|Passthrough|WindowSize|ConfigFile|DefaultGrid|DesktopMode|ConfirmClose|Clipboard|FollowMouse|SelectionModifier|HandOver|ResizeHud|LaunchShow|DirectKeys|Shim|AllowList|TrustedRepos=>continue,
                 Dock | Restore => (81,1,c.text(81,1,&format!("{label}: {}",d.label(key,l)),TXT,CARD,false)),
             };
             hit(RibbonTarget::Command(item.command),x,y,end);

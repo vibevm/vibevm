@@ -26,7 +26,8 @@ impl Setting {
     pub(crate) fn control(self) -> bool {
         matches!(
             self,
-            BaseIndex
+            Clipboard
+                | BaseIndex
                 | Border
                 | Passthrough
                 | History
@@ -56,7 +57,9 @@ impl Controls {
             return;
         }
         let key = item.tmux_option.unwrap_or(item.key);
-        self.script = Some(if item.scope == "-w" {
+        self.script = Some(if item.scope == "-s" {
+            format!("set-option -su {key}")
+        } else if item.scope == "-w" {
             format!("set-option -wu {key}; set-option -gwu {key}")
         } else if item.scope == "-p" {
             format!("set-option -pu {key}; set-option -gpu {key}")
@@ -71,6 +74,7 @@ impl Controls {
             return;
         }
         let flag = match item.scope {
+            "-s" => "-s",
             "-w" => "-gw",
             "-p" => "-gp",
             _ => "-g",
@@ -103,6 +107,7 @@ impl Controls {
             DesktopMode => &["tiling", "grid"],
             SelectionModifier => &["Shift", "Alt", "Ctrl"],
             WindowSize => &["latest", "manual", "largest", "smallest"],
+            Clipboard => &["on", "external", "off"],
             Border => &["off", "top", "bottom"],
             Passthrough => &["off", "on", "all"],
             BaseIndex | History => {

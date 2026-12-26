@@ -443,7 +443,7 @@ fn mouse_holding_layer_and_live_reset() {
 }
 
 use vibe_mux::server::{Client, ClientHost, ClientHostFactory, Server};
-struct Host;
+pub(super) struct Host;
 impl ClientHostFactory for Host {
     fn create(&mut self, _: ClientId) -> Box<dyn ClientHost> {
         unreachable!()
