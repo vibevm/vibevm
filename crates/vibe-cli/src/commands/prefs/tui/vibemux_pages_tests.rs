@@ -149,6 +149,22 @@ fn every_editable_field_resets_without_touching_other_values() {
 }
 
 #[test]
+fn embedded_restore_rejects_missing_program() {
+    let mut state = VibemuxPagesState::default();
+    let missing = "vmx-missing-executable-92217";
+    for key in [K::Enter]
+        .into_iter()
+        .chain(missing.chars().map(K::Char))
+        .chain([K::Enter])
+    {
+        state.key(3, KeyEvent::from(key));
+    }
+    assert_eq!(state.editing.as_deref(), Some(missing));
+    assert_eq!(state.dirty(), 0);
+    assert!(state.draft.program.is_empty());
+}
+
+#[test]
 fn embedded_controls_survive_reopen() -> anyhow::Result<()> {
     let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("settings.toml");

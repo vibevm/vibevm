@@ -392,6 +392,27 @@ fn filter_metadata_and_reset_persist() {
 }
 
 #[test]
+fn restore_editor_rejects_missing_program() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("settings.toml");
+    let mut v = fresh(&path);
+    let mut b = Buffer::empty(Area::new(0, 0, 120, 36));
+    for key in "/vibemux.restore.program"
+        .chars()
+        .map(K::Char)
+        .chain([K::Enter])
+        .chain("vmx-missing-executable-92217".chars().map(K::Char))
+        .chain([K::Enter])
+    {
+        v.option_page(DISPLAY, Some(key), &mut b, &mut Pending::default());
+    }
+    v.option_page(DISPLAY, None, &mut b, &mut Pending::default());
+    let text: String = b.content.iter().map(|c| c.symbol()).collect();
+    assert!(text.contains("executable on PATH"), "{text}");
+    assert!(!path.exists());
+}
+
+#[test]
 fn theme_editor_enum() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("settings.toml");

@@ -231,20 +231,22 @@ pub(super) fn parse_value(s: &str) -> Result<toml::Value> {
     Ok(toml::Value::String(s.to_owned()))
 }
 
-/// Persist a layer table to disk via the enriched `vibe-settings::persist`
-/// cell: strip default-valued keys (§6 `#diff-from-default`), preserve an
-/// existing file's comments + role-marker header (§3 `#role-marker`), and
-/// install atomically (sibling `.tmp` + rename). Against the real schema this
-/// is live: a declared key written at its built-in default is diffed away
-/// again, and unknown keys (no schema entry) pass through unchanged.
+/// Strip defaults only from L1. Repository defaults and empty tables can
+/// intentionally override values inherited from lower layers.
 pub(super) fn persist_layer(
     path: &Path,
     table: &toml::Table,
     layer: Layer,
     schema: &Schema,
 ) -> Result<()> {
-    let diffed = vibe_settings::persist::diff_from_default(table, schema);
-    vibe_settings::persist::write_layer(path, &diffed, layer)
+    let diffed;
+    let table = if layer == Layer::L1 {
+        diffed = vibe_settings::persist::diff_from_default(table, schema);
+        &diffed
+    } else {
+        table
+    };
+    vibe_settings::persist::write_layer(path, table, layer)
         .with_context(|| format!("persisting {layer} to `{}`", path.display()))?;
     Ok(())
 }

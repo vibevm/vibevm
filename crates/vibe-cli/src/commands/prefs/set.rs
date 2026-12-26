@@ -70,7 +70,14 @@ pub(super) fn write(
             .unwrap_or(if language { "L1" } else { "L3" }),
     )?;
     let value = parse_value(&args.value)?;
-    vibe_settings::vibemux::validate_choice(&args.key, &value).map_err(anyhow::Error::msg)?;
+    if args.key == "vibemux.restore.program"
+        && let Some(program) = value.as_str()
+    {
+        anyhow::ensure!(
+            program.is_empty() || vibe_settings::vibemux::executable(program),
+            "vibemux.restore.program: expected executable on PATH"
+        );
+    }
     let value = if language {
         toml::Value::String(
             value
@@ -95,6 +102,8 @@ pub(super) fn write(
     } = load(&repo)?;
     warn_load_warnings(&warnings);
 
+    vibe_settings::cli::validate_mux_value(&schema, &args.key, &value)
+        .map_err(anyhow::Error::msg)?;
     let empty = toml::Table::new();
     // A declared key written to a forbidden layer yields `PrefsError::WrongLayer`
     // (thiserror, cites PROP-040 §7 #scope-matrix) — `?` propagates it to the
