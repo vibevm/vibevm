@@ -51,6 +51,7 @@ pub(crate) struct Draft {
     pub broadcast: bool,
     pub program: String,
     pub direct: bool,
+    repeat_ms: u32,
 }
 impl Default for Draft {
     fn default() -> Self {
@@ -62,13 +63,47 @@ impl Default for Draft {
             broadcast: false,
             program: String::new(),
             direct: false,
+            repeat_ms: 500,
         }
     }
 }
 const THEMES: [&str; 3] = ["dark", "light", "system"];
 impl Draft {
     pub(super) fn load(raw: LayeredRaw, repo: &str) -> Result<Self, String> {
+        Self::load_with_config(
+            raw,
+            repo,
+            vibe_mux::model::options::config_path().as_deref(),
+        )
+    }
+    fn load_with_config(
+        raw: LayeredRaw,
+        repo: &str,
+        path: Option<&std::path::Path>,
+    ) -> Result<Self, String> {
         let mut d = Self::default();
+        // Mirror the server's global assignments without executing startup commands.
+        if let Some(source) = path.and_then(|p| std::fs::read_to_string(p).ok()) {
+            for line in source.lines() {
+                let Ok(parsed) = vibe_mux::bus::parser::parse(line) else {
+                    continue;
+                };
+                let [cmd] = parsed.commands.as_slice() else {
+                    continue;
+                };
+                if cmd.spec.name != "set-option"
+                    || cmd.args.first().map(String::as_str) != Some("repeat-time")
+                    || !cmd.value('t').unwrap_or_default().is_empty()
+                {
+                    continue;
+                }
+                if cmd.has('u') {
+                    d.repeat_ms = 500;
+                } else if let Some(ms) = cmd.args.get(1).and_then(|v| v.parse().ok()) {
+                    d.repeat_ms = ms;
+                }
+            }
+        }
         if let Some(t) = raw.l1.get("vibemux") {
             d.program = t
                 .get("restore")
@@ -103,6 +138,7 @@ impl Draft {
         let table = t.as_table_mut().expect("preferences table");
         table.insert("theme".into(), THEMES[self.theme].into());
         for (k, v) in [
+            ("direct_keys", self.direct),
             ("mouse", self.mouse),
             ("slim", self.slim),
             ("broadcast", self.broadcast),
@@ -111,40 +147,6 @@ impl Draft {
         }
         Ok(t)
     }
-}
-#[test]
-fn embedded_controls_survive_reopen() -> anyhow::Result<()> {
-    let tmp = tempfile::tempdir()?;
-    let path = tmp.path().join("settings.toml");
-    let mut state = VibemuxPagesState::default();
-    for field in [Theme, Mouse, Slim, Broadcast] {
-        field.step(&mut state.draft, false);
-    }
-    for k in [K::Enter, K::Char('v'), K::Char('i'), K::Enter] {
-        state.key(3, KeyEvent::from(k));
-    }
-    assert_eq!(state.dirty(), 5);
-    state.persist(&path)?;
-    state.saved();
-    let mut fresh = VibemuxPagesState::default();
-    let raw = vibe_settings::loader::load_all(
-        &path,
-        &tmp.path().join("project"),
-        &tmp.path().join("local"),
-    )?;
-    fresh.sync(&Draft::load(raw, "").unwrap());
-    assert_eq!(
-        (
-            fresh.draft.theme,
-            fresh.draft.mouse,
-            fresh.draft.slim,
-            fresh.draft.broadcast
-        ),
-        (0, false, false, true)
-    );
-    assert_eq!(fresh.draft.program, "vi");
-    assert_eq!(fresh.dirty(), 0);
-    Ok(())
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Field {
@@ -194,7 +196,7 @@ impl Field {
         }
     }
     pub(crate) fn editable(self) -> bool {
-        !matches!(self, Backup | Repeat | ShowRibbon | Direct | KeySet | Grids)
+        !matches!(self, Backup | Repeat | ShowRibbon | KeySet | Grids)
     }
     pub(crate) fn value(self, d: &Draft, l: UiLang) -> String {
         let yes = |b| l.tr(if b { "yes" } else { "no" }, if b { "да" } else { "нет" });
@@ -211,10 +213,21 @@ impl Field {
                 "Ctrl+B"
             }
             .into(),
-            Repeat => l.tr("0.5 s", "0,5 с").into(),
+            Repeat => format!(
+                "{} {}",
+                (f64::from(d.repeat_ms) / 1000.)
+                    .to_string()
+                    .replace('.', l.tr(".", ",")),
+                l.tr("s", "с")
+            ),
             ShowRibbon => yes(true).into(),
             Program => d.program.clone(),
-            Direct => yes(d.direct).into(),
+            Direct => if d.direct {
+                l.tr("enabled", "включены")
+            } else {
+                l.tr("disabled", "выключены")
+            }
+            .into(),
             KeySet => "vibemux (tmux)".into(),
             Theme => [
                 l.tr("Dark", "Тёмная"),
@@ -250,6 +263,7 @@ impl Field {
             Dock => d.prefs.dock_visibility = defaults.prefs.dock_visibility,
             Motion => d.prefs.reduced_motion = defaults.prefs.reduced_motion,
             Theme => d.theme = defaults.theme,
+            Direct => d.direct = defaults.direct,
             Mouse => d.mouse = defaults.mouse,
             Slim => d.slim = defaults.slim,
             Broadcast => d.broadcast = defaults.broadcast,
@@ -282,6 +296,7 @@ impl Field {
                 ][next(d.prefs.dock_visibility as usize)]
             }
             Motion => d.prefs.reduced_motion = !d.prefs.reduced_motion,
+            Direct => d.direct = !d.direct,
             Mouse => d.mouse = !d.mouse,
             Slim => d.slim = !d.slim,
             Broadcast => d.broadcast = !d.broadcast,
@@ -335,6 +350,7 @@ impl VibemuxPagesState {
             "dock_visibility",
             "reduced_motion",
             "theme",
+            "direct_keys",
             "mouse",
             "slim",
             "broadcast",
@@ -459,102 +475,5 @@ impl VibemuxPagesState {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    fn key(s: &mut VibemuxPagesState, k: K) {
-        s.key(0, KeyEvent::new(k, KeyModifiers::NONE));
-    }
-    #[test]
-    fn reset_requires_explicit_approval() {
-        let mut s = VibemuxPagesState::default();
-        key(&mut s, K::Enter);
-        assert_eq!(s.draft.prefs.leader, vibemux::Leader::F12);
-        for cancel in [K::Enter, K::Esc] {
-            key(&mut s, K::Delete);
-            assert!(!s.confirm_reset.as_ref().unwrap().1.confirmed_selected);
-            key(&mut s, cancel);
-            assert!(s.confirm_reset.is_none());
-            assert_eq!(s.draft.prefs.leader, vibemux::Leader::F12);
-        }
-        for k in [K::Delete, K::Tab, K::Enter] {
-            key(&mut s, k);
-        }
-        assert_eq!(s.draft.prefs.leader, vibemux::Leader::CtrlB);
-        assert_eq!(s.dirty(), 0);
-    }
-    #[test]
-    fn diagnostic_does_not_change_leader_or_backup() {
-        let mut s = VibemuxPagesState::default();
-        key(&mut s, K::F(12));
-        assert!(!s.received);
-        s.key(0, KeyEvent::new(K::Char('b'), KeyModifiers::CONTROL));
-        assert!(s.received);
-        assert_eq!(s.dirty(), 0);
-        key(&mut s, K::Enter);
-        assert!(!s.received);
-        key(&mut s, K::F(12));
-        assert!(s.received);
-        assert_eq!(s.draft.prefs.leader, vibemux::Leader::F12);
-    }
-    #[test]
-    fn pages_and_host_contract() {
-        let p = pages(UiLang::Ru);
-        assert_eq!(p.len(), 5);
-        assert_eq!(index(GROUP_VIBEMUX), Some(0));
-        for (i, p) in p[1..].iter().enumerate() {
-            assert_eq!(index(&p.id), Some(i));
-        }
-        let mut s = VibemuxPagesState::default();
-        let mut live = Draft::default();
-        live.prefs.leader = vibemux::Leader::F12;
-        s.received = true;
-        s.sync(&live);
-        assert!(!s.received);
-        assert_eq!(s.dirty(), 0);
-        key(&mut s, K::Enter);
-        assert_eq!(s.dirty(), 1);
-        s.sync(&live);
-        assert_eq!(s.dirty(), 1);
-        assert_eq!(s.key(0, KeyEvent::from(K::F(2))), Some(Intent::Save));
-        s.saved();
-        assert_eq!(s.dirty(), 0);
-        assert_eq!(
-            s.key(2, KeyEvent::from(K::Enter)),
-            Some(Intent::OpenGridEditor)
-        );
-        key(&mut s, K::Down);
-        key(&mut s, K::Delete);
-        assert!(s.confirm_reset.is_none());
-    }
-    #[test]
-    fn every_editable_field_resets_without_touching_other_values() {
-        for page in [0, 1] {
-            for (i, field) in fields(page)
-                .iter()
-                .enumerate()
-                .filter(|(_, f)| f.editable())
-            {
-                let mut s = VibemuxPagesState::default();
-                s.draft
-                    .prefs
-                    .trusted_repos
-                    .push("keep-this-repository".into());
-                s.selected[page] = i;
-                s.key(page, KeyEvent::from(K::Right));
-                assert_ne!(
-                    field.value(&s.draft, UiLang::En),
-                    field.value(&Draft::default(), UiLang::En)
-                );
-                for k in [K::Delete, K::Right, K::Enter] {
-                    s.key(page, KeyEvent::from(k));
-                }
-                assert_eq!(
-                    field.value(&s.draft, UiLang::En),
-                    field.value(&Draft::default(), UiLang::En)
-                );
-                assert_eq!(s.draft.prefs.trusted_repos, ["keep-this-repository"]);
-                assert!(s.confirm_reset.is_none());
-            }
-        }
-    }
-}
+#[path = "vibemux_pages_tests.rs"]
+mod tests;
