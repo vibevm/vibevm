@@ -11,13 +11,16 @@ use std::collections::BTreeMap;
 use toml::{Table, Value};
 
 pub fn register(schema: &mut Schema) -> Result<(), SchemaError> {
-    for (name, kind, default, description) in [
-        (
-            "launch_show",
+    schema.register(
+        KeyMeta::new(
+            "launch.show",
             KeyType::Enum,
-            Value::from("terminal"),
+            Scope::User,
             "Launcher visibility: terminal or all",
-        ),
+        )?
+        .with_default(Value::from("terminal")),
+    )?;
+    for (name, kind, default, description) in [
         (
             "theme",
             KeyType::Enum,
@@ -185,10 +188,19 @@ pub fn resolve(mut raw: LayeredRaw, repo: &str) -> Result<Preferences, String> {
     }
     let prefs = resolve_with_trust(raw, &schema, Table::new(), Table::new(), trusted);
     if !matches!(
-        prefs.get("vibemux.launch_show").and_then(Value::as_str),
+        prefs.get("launch.show").and_then(Value::as_str),
         Some("terminal" | "all")
     ) {
-        return Err("expected terminal or all for vibemux.launch_show".into());
+        return Err("expected terminal or all for launch.show".into());
+    }
+    let theme = prefs.get("vibemux.theme");
+    if !matches!(
+        theme.and_then(Value::as_str),
+        Some("system" | "dark" | "light")
+    ) {
+        return Err(format!(
+            "invalid vibemux.theme {theme:?}: expected system, dark or light"
+        ));
     }
     prefs
         .get("vibemux")
@@ -222,7 +234,6 @@ mod tests {
     fn standalone_defaults_and_launch_filter() {
         let mut raw = LayeredRaw::new();
         let p = resolve(raw.clone(), "").unwrap();
-        assert_eq!(p.extra["launch_show"].as_str(), Some("terminal"));
         assert_eq!(p.extra["theme"].as_str(), Some("system"));
         for k in ["mouse", "slim", "tmux_shim", "broadcast", "direct_keys"] {
             assert_eq!(
@@ -230,10 +241,9 @@ mod tests {
                 Some(matches!(k, "mouse" | "slim" | "tmux_shim"))
             );
         }
-        raw.l1 = parse("vibemux.launch_show='all'").unwrap();
+        raw.l1 = parse("launch.show='all'").unwrap();
         raw.l2 = parse("vibemux.restore.program='sh'\nvibemux.restore.allow_list=['sh']").unwrap();
         let p = resolve(raw.clone(), "").unwrap();
-        assert_eq!(p.extra["launch_show"].as_str(), Some("all"));
         assert_eq!(p.extra["restore"]["program"].as_str(), Some(""));
         assert!(
             p.extra["restore"]["allow_list"]
@@ -241,8 +251,21 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
-        raw.l1 = parse("vibemux.launch_show='other'").unwrap();
+        raw.l1 = parse("launch.show='other'").unwrap();
         assert!(resolve(raw, "").is_err());
+    }
+    #[test]
+    fn theme_enum() {
+        for name in ["light", "dark", "system", "unknown"] {
+            let mut raw = LayeredRaw::new();
+            raw.l1 = parse(&format!("vibemux.theme={name:?}")).unwrap();
+            let result = resolve(raw, "");
+            if name == "unknown" {
+                assert!(result.unwrap_err().contains(name));
+            } else {
+                assert_eq!(result.unwrap().extra["theme"].as_str(), Some(name));
+            }
+        }
     }
     #[test]
     fn grids_merge_only_with_independent_trust() {
