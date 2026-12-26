@@ -59,7 +59,7 @@ pub(crate) fn notice(
     target: &str,
     force: bool,
 ) -> WtResult<Option<UnmergedBranchNotice>> {
-    if force || proof.commits_reachable() {
+    if force || proof.removal_safe() {
         return Ok(None);
     }
     let branch = &proof.branch;

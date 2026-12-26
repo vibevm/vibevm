@@ -55,7 +55,7 @@ impl Item {
                 live.source_oid == p.source_oid
                     && live.target_ref == p.target_ref
                     && live.target_oid == p.target_oid
-                    && live.commits_reachable() == p.commits_reachable()
+                    && live.removal_safe() == p.removal_safe()
             };
             if !same {
                 return Err(invalid(
@@ -395,9 +395,8 @@ impl Plan {
                 crate::git::validate_branch_name(b)?;
                 if b != default {
                     let mut proof = check_branch_integration(repo, b, &effective_target)?;
-                    // This plan proves deletion eligibility. Content equivalence
-                    // must not advertise deletion in read-only previews either.
-                    if !proof.commits_reachable() {
+                    // Keep preview, revalidation and final deletion on the same proof.
+                    if !proof.removal_safe() {
                         proof.reason = None;
                     }
                     return Ok(Some(proof));
@@ -423,10 +422,10 @@ impl Plan {
             };
             if let Some(p) = integration_check
                 .as_ref()
-                .filter(|p| !opts.keep_branch && (opts.force_delete || p.commits_reachable()))
+                .filter(|p| !opts.keep_branch && (opts.force_delete || p.removal_safe()))
             {
                 let b = &p.branch;
-                backup |= !p.commits_reachable();
+                backup |= !p.removal_safe();
                 if wts
                     .iter()
                     .any(|w| w.branch.as_ref() == Some(b) && !removing.contains(&canon(&w.path)))

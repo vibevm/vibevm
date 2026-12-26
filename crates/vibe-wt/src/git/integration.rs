@@ -87,6 +87,10 @@ pub struct IntegrationCheck {
 }
 
 impl IntegrationCheck {
+    /// Checkout cleanup accepts integrated net changes, but never empty or reverted work.
+    pub(crate) fn removal_safe(&self) -> bool {
+        self.is_integrated() && self.reason != Some(IntegrationReason::NoAddedChanges)
+    }
     /// Only ancestry proves that deleting the source loses no commits.
     /// Content-equivalence tiers remain useful for display and checkout cleanup.
     pub const fn commits_reachable(&self) -> bool {

@@ -101,3 +101,49 @@ fn symbolic_tag_head_is_detached_in_inventory() {
     assert_eq!(rows[0].branch, None);
     assert!(rows[0].is_detached);
 }
+
+#[test]
+fn cleanup_requires_integration_of_net_changes() {
+    for merged in [true, false] {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path().join("repo");
+        let wt = temp.path().join("topic");
+        fs::create_dir(&repo).unwrap();
+        git(&repo, &["init", "-q", "-b", "main"]);
+        git(&repo, &["config", "user.name", "Tester"]);
+        git(&repo, &["config", "user.email", "test@example.invalid"]);
+        git(&repo, &["commit", "--allow-empty", "-qm", "initial"]);
+        git(
+            &repo,
+            &["worktree", "add", "-b", "topic", wt.to_str().unwrap()],
+        );
+
+        for change in ["one", "two"] {
+            fs::write(wt.join("change"), change).unwrap();
+            git(&wt, &["add", "change"]);
+            git(&wt, &["commit", "-qm", change]);
+        }
+        if merged {
+            git(&repo, &["merge", "--squash", "topic"]);
+            git(&repo, &["commit", "-qm", "squashed"]);
+        }
+        let opts = RemoveOptions {
+            target: Some("topic".into()),
+            foreground: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            vibe_wt::ops_dry_run::preview_remove(&repo, &WtEnv::empty(), &opts, None)
+                .unwrap()
+                .would_delete_branch,
+            merged
+        );
+        let result = run_remove(&repo, &WtEnv::empty(), &opts).unwrap();
+        assert_eq!(result.branch_deleted, merged);
+        assert_eq!(result.unmerged_branch.is_some(), !merged);
+        assert_eq!(
+            git(&repo, &["branch", "--list", "topic"]).is_empty(),
+            merged
+        );
+    }
+}
