@@ -1,0 +1,27 @@
+schema = 1
+change = "chg-c8ddacaeaa3a88a462a04771d64b192a"
+delta_identity = "sha256:198c3d1b7b0077b12a1395e22c99d288cbef3ee38671d630f58b3030dc3c3c2f"
+
+[[operation]]
+id = "op-001"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A20-terminal-links-and-network#SEC-W3-LNK-DET"
+base = "sha256:f3d4404f2ea82deb392a7d8d08e5d649009fa979fe1a59af9e5230e8e1980f12"
+result = "sha256:0c87d87fadc4a77bc20e48962433968b1a105922fef69b95596b6cf3261e153f"
+
+[[operation]]
+id = "op-002"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A20-terminal-links-and-network#SEC-W3-LNK-RTE"
+base = "sha256:1f1faa2a2c0fda8810af2563c6d5025e04cbacc507e84688b48c6ab4d1c6c54c"
+result = "sha256:79c9c8c47932b2ad90641baf82ded7706d8094e26f777ceddf7a7e8f334484a9"
+
+[[operation]]
+id = "op-003"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A22-cli#W4-CAGT"
+base = "sha256:d7fef2de3ed030355d54643f61ad48c8727179938d6f09560cdf473aff41a5b0"
+result = "sha256:46194b81192a2269f30bf5bd693ec40990853c27f9bb240e118529bf434b987b"
+
+[[operation]]
+id = "op-004"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A23-workspaces#W4-CARD-SEC"
+base = "sha256:b46435a8e406208f08c666086c47617de092d2eea4aae341979dbfd83db00dc9"
+result = "sha256:40922627cdcf72994fa36496734eda43439db6469f0db708d7bdeebc92db12fd"

@@ -1,0 +1,25 @@
+schema = 1
+[[operation]]
+id = "op-001"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A20-terminal-links-and-network#SEC-W3-LNK-DET"
+base = "sha256:f3d4404f2ea82deb392a7d8d08e5d649009fa979fe1a59af9e5230e8e1980f12"
+payload = "payload/op-001.xml"
+[[operation]]
+id = "op-002"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A20-terminal-links-and-network#SEC-W3-LNK-RTE"
+base = "sha256:1f1faa2a2c0fda8810af2563c6d5025e04cbacc507e84688b48c6ab4d1c6c54c"
+payload = "payload/op-002.xml"
+[[operation]]
+id = "op-003"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A22-cli#W4-CAGT"
+base = "sha256:d7fef2de3ed030355d54643f61ad48c8727179938d6f09560cdf473aff41a5b0"
+payload = "payload/op-003.xml"
+[[operation]]
+id = "op-004"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A23-workspaces#W4-CARD-SEC"
+base = "sha256:b46435a8e406208f08c666086c47617de092d2eea4aae341979dbfd83db00dc9"
+payload = "payload/op-004.xml"
