@@ -105,7 +105,7 @@ pub(super) fn load(
             Some(Path::new(&rel_path)),
         ));
         let diff = LoadedDiff {
-            wrap: wrap_enabled(vibe_core::settings::settings_dir().as_deref()),
+            wrap: layered_wrap(Some(root), vibe_core::settings::settings_dir().as_deref()),
             key,
             partial,
             rel_path: rel_path.clone(),
@@ -391,14 +391,44 @@ pub(super) fn recovery(error: &str, l: UiLang) -> Recovery {
         fix,
     }
 }
-pub(super) fn wrap_enabled(root: Option<&std::path::Path>) -> bool {
-    root.and_then(|r| std::fs::read_to_string(r.join("settings.toml")).ok())
-        .and_then(|s| s.parse::<toml::Table>().ok())
-        .and_then(|t| {
-            t.get("agents")?
-                .get("editor")?
-                .get("diff_word_wrap")?
-                .as_bool()
-        })
+#[cfg(test)]
+pub(super) fn wrap_enabled(user: Option<&Path>) -> bool {
+    layered_wrap(None, user)
+}
+fn layered_wrap(repo: Option<&Path>, user: Option<&Path>) -> bool {
+    use vibe_settings::{
+        agents::AgentSettings,
+        loader::{LayeredRaw, load_layer},
+    };
+    let project = repo.map(|root| root.join(".vibe"));
+    let load = |dir: Option<&Path>, file: &str| {
+        dir.and_then(|d| load_layer(&d.join(file)).ok())
+            .unwrap_or_default()
+    };
+    let raw = LayeredRaw {
+        l1: load(user, "settings.toml"),
+        l2: load(project.as_deref(), "settings.toml"),
+        l3: load(project.as_deref(), "settings.local.toml"),
+    };
+    AgentSettings::resolve(&raw)
+        .ok()
+        .and_then(|s| s.values.get("editor")?.get("diff_word_wrap")?.as_bool())
         .unwrap_or(false)
+}
+#[test]
+fn project_and_local_diff_wrap_override_user() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let project = root.join(".vibe");
+    std::fs::create_dir(&project)?;
+    let wrap = || layered_wrap(Some(root), Some(root));
+    for (file, value) in [
+        (root.join("settings.toml"), true),
+        (project.join("settings.toml"), false),
+        (project.join("settings.local.toml"), true),
+    ] {
+        std::fs::write(file, format!("agents.editor.diff_word_wrap = {value}"))?;
+        assert_eq!(wrap(), value);
+    }
+    Ok(())
 }
