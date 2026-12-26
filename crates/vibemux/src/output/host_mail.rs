@@ -40,6 +40,21 @@ impl Factory {
     }
 }
 impl ClientHostFactory for Factory {
+    fn shared_mouse(&self) -> bool {
+        true
+    }
+    fn save_mouse(&mut self, value: Option<bool>) -> io::Result<()> {
+        super::super::cli::save_local(&["mouse"], serde_json::json!(value))?;
+        self.2 = Default::default();
+        Ok(())
+    }
+    fn snapshot(&self, command: &[String]) {
+        if let Some(program) = command.first().filter(|name| super::super::cli::bare(name))
+            && let Err(e) = snapshot(program)
+        {
+            eprintln!("session snapshot: {e}");
+        }
+    }
     fn mouse_preference(&mut self) -> Option<bool> {
         let path = super::super::cli::settings_path()?;
         let metadata = match path.metadata() {
@@ -84,6 +99,52 @@ impl ClientHostFactory for Factory {
     }
 }
 
+fn snapshot(program: &str) -> io::Result<()> {
+    use std::{fs, io::Write};
+    let path = super::super::cli::settings_path().ok_or(io::ErrorKind::InvalidInput)?;
+    let dir = path
+        .parent()
+        .ok_or(io::ErrorKind::InvalidInput)?
+        .join("vibemux");
+    vibe_mux::private(&dir)?;
+    let tmp = dir.join(vibe_mux::nonce()?);
+    let mut options = fs::OpenOptions::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.write(true).create_new(true).open(&tmp)?;
+    let result = (|| {
+        file.write_all(&serde_json::to_vec(
+            &serde_json::json!({"program":program}),
+        )?)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&tmp, dir.join("session.json"))
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(tmp);
+    }
+    result
+}
+
+fn save_policy(value: &str) -> io::Result<()> {
+    use vibe_settings::{
+        agents::{Writer, save_setting},
+        loader::Layer,
+    };
+    let path = super::super::cli::settings_path().ok_or(io::ErrorKind::InvalidInput)?;
+    std::fs::create_dir_all(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    save_setting(
+        &path,
+        Layer::L1,
+        Writer::InteractiveTui,
+        "agents.osc52_policy",
+        value.into(),
+    )
+    .map_err(io::Error::other)
+}
 fn policy() -> Osc52Policy {
     let Some(path) = super::super::cli::settings_path() else {
         return Osc52Policy::Ask;
@@ -131,11 +192,17 @@ impl Clipboard {
         }
         if let Some((_, sequence)) = &self.pending {
             let policy = policy();
-            let answer = self.shown && matches!(key.as_slice(), b"y" | b"n" | b"\x1b");
+            let key_text = std::str::from_utf8(key).unwrap_or_default();
+            let once = self.shown && matches!(key_text, "y" | "Y" | "д" | "Д");
+            let always = self.shown && matches!(key_text, "a" | "A" | "в" | "В");
+            let answer =
+                once || always || self.shown && matches!(key_text, "n" | "N" | "н" | "Н" | "\x1b");
             if policy == Osc52Policy::Ask && !answer {
                 return;
             }
-            if policy == Osc52Policy::Allow || (policy == Osc52Policy::Ask && key == b"y") {
+            if policy == Osc52Policy::Allow
+                || (policy == Osc52Policy::Ask && (once || always && save_policy("allow").is_ok()))
+            {
                 frame.push_str(sequence);
             }
             if answer {
@@ -148,13 +215,19 @@ impl Clipboard {
             self.shown = false;
         }
     }
-    pub(super) fn prompt(&mut self, frame: &mut String) {
+    pub(super) fn prompt(&mut self, lang: UiLang, frame: &mut String) {
         if let Some((pane, _)) = &self.pending
             && (!self.shown || !frame.is_empty())
         {
-            frame.push_str(&format!(
-                "\x1b7\x1b[H\x1b[7mPane {pane}: write to clipboard? [y/n]\x1b[0m\x1b8"
-            ));
+            let text = match lang {
+                UiLang::Ru => format!(
+                    "Окно {pane}: записать в буфер обмена? [y] Разрешить · [a] Всегда разрешать · [n] Запретить"
+                ),
+                UiLang::En => format!(
+                    "Pane {pane}: write to clipboard? [y] Allow · [a] Always allow · [n] Deny"
+                ),
+            };
+            frame.push_str(&format!("\x1b7\x1b[H\x1b[7m{text}\x1b[0m\x1b8"));
             self.shown = true;
         }
     }

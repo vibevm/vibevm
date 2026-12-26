@@ -122,6 +122,52 @@ pub(super) fn settings_path() -> Option<PathBuf> {
         .filter(|p| p.is_absolute())
 }
 
+pub(super) fn bare(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with("-")
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_+-".contains(&c))
+}
+fn executable(name: &str) -> bool {
+    bare(name)
+        && env::split_paths(&env::var_os("PATH").unwrap_or_default()).any(|dir| {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                dir.join(name)
+                    .metadata()
+                    .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+            }
+            #[cfg(windows)]
+            {
+                dir.join(name).with_extension("exe").is_file()
+            }
+        })
+}
+pub(super) fn save_local(key: &[&str], value: serde_json::Value) -> io::Result<()> {
+    let path = settings_path().ok_or(io::ErrorKind::InvalidInput)?;
+    let source = match std::fs::read_to_string(&path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+        result => result?,
+    };
+    let mut settings = crate::services::settings::VibemuxSettings::load(&source, "", "", "")
+        .map_err(io::Error::other)?;
+    settings.set_local(key, value).map_err(io::Error::other)?;
+    std::fs::create_dir_all(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    settings.save(&path).map_err(io::Error::other)
+}
+fn configured_views() -> super::views::Views {
+    let mut views = super::views::Views::default();
+    views.load_config(crate::shell::host::Display {
+        width: 0,
+        height: 0,
+        tier: vibe_tui_kit::UiTier::T0,
+        lang: vibe_tui_kit::UiLang::En,
+    });
+    views
+}
+
 pub fn run(args: Vec<String>) -> io::Result<()> {
     if args.first().is_some_and(|s| s == "--serve") {
         return relay::serve(
@@ -142,20 +188,30 @@ pub fn run(args: Vec<String>) -> io::Result<()> {
     }
     if let [verb, key, program] = &args[n..]
         && verb == "set"
-        && key == "restore.program"
     {
-        let path = settings_path().ok_or(io::ErrorKind::InvalidInput)?;
-        let source = match std::fs::read_to_string(&path) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
-            result => result?,
-        };
-        let mut settings = crate::services::settings::VibemuxSettings::load(&source, "", "", "")
-            .map_err(io::Error::other)?;
-        settings
-            .set_local(&["restore", "program"], serde_json::json!(program))
-            .map_err(io::Error::other)?;
-        std::fs::create_dir_all(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
-        return settings.save(&path).map_err(io::Error::other);
+        use serde_json::json;
+        match key.strip_prefix("vibemux.").unwrap_or(key) {
+            "restore.program" => {
+                if !program.is_empty() && !executable(program) {
+                    return Err(io::Error::other(format!(
+                        "Invalid program {program:?}: expected a bare executable on PATH"
+                    )));
+                }
+                return save_local(&["restore", "program"], json!(program));
+            }
+            "restore.allow_list" => {
+                let names: Vec<String> = serde_json::from_str(program)?;
+                return save_local(&["restore", "allow_list"], json!(names));
+            }
+            "theme" => return save_local(&["theme"], json!(program)),
+            name @ ("tmux_shim" | "mouse") if key.starts_with("vibemux.") => {
+                return save_local(
+                    &[name],
+                    json!(program.parse::<bool>().map_err(io::Error::other)?),
+                );
+            }
+            _ => (),
+        }
     }
     let smart = n == args.len();
     let mut words: Vec<_> = args.iter().map(|s| quote(s)).collect();
@@ -184,17 +240,28 @@ pub fn run(args: Vec<String>) -> io::Result<()> {
             )
         } else {
             fresh = true;
-            let mut views = super::views::Views::default();
-            views.load_config(crate::shell::host::Display {
-                width: 0,
-                height: 0,
-                tier: vibe_tui_kit::UiTier::T0,
-                lang: vibe_tui_kit::UiLang::En,
-            });
-            views.fresh_session()
+            configured_views().fresh_session()
         }
     } else {
         fresh = first.spec.name == "new-session" && !first.has('d');
+        // Use the same shim builder as interactive spawns, including aliases and command lists.
+        for (command, group) in inv
+            .commands
+            .iter()
+            .zip(words[n..].split_mut(|w| w == ";").filter(|g| !g.is_empty()))
+        {
+            if matches!(
+                command.spec.name,
+                "new-session" | "new-window" | "split-window"
+            ) {
+                let mut pending = super::in_server_host::Pending {
+                    script: Some(command.spec.name.into()),
+                    ..Default::default()
+                };
+                configured_views().child_path(&mut pending);
+                group[0] = pending.script.unwrap();
+            }
+        }
         words[n..].join(" ")
     };
     let result = link.run(&script)?;

@@ -123,7 +123,7 @@ impl ClientHost for Host {
             m.frame.push_str(&String::from_utf8_lossy(&bytes));
             self.previous = Some(scene);
         }
-        self.clipboard.prompt(&mut m.frame);
+        self.clipboard.prompt(d.lang, &mut m.frame);
         let s = &model.sessions[&client.session];
         m.counts = (
             s.links.len(),

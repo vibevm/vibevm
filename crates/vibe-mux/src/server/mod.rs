@@ -19,6 +19,13 @@ pub type Surfaces = BTreeMap<PaneId, Arc<Grid>>;
 pub type Effects = (Vec<BusCommand>, ExclusiveZones);
 
 pub trait ClientHostFactory: Send + 'static {
+    fn shared_mouse(&self) -> bool {
+        false
+    }
+    fn save_mouse(&mut self, _value: Option<bool>) -> io::Result<()> {
+        Ok(())
+    }
+    fn snapshot(&self, _command: &[String]) {}
     fn mouse_preference(&mut self) -> Option<bool> {
         None
     }

@@ -74,11 +74,13 @@ impl Actor {
             .unwrap_or_default();
         let mouse_preference = factory.mouse_preference();
         if let Some(on) = mouse_preference {
+            for scoped in options.values_mut() {
+                scoped.remove("mouse");
+            }
             options
                 .entry(String::new())
                 .or_default()
-                .entry("mouse".into())
-                .or_insert_with(|| if on { "on" } else { "off" }.into());
+                .insert("mouse".into(), if on { "on" } else { "off" }.into());
         }
         if let Some(global) = options.get("") {
             for (k, v) in global {
@@ -172,8 +174,17 @@ impl Actor {
             let _ = self.tick(false);
         }
     }
+    fn save_session(&self, sid: SessionId) {
+        if let Some(w) = self.state.sessions.get(&sid).and_then(|s| s.active_window)
+            && let Some(window) = self.state.windows.get(&w)
+            && let Some(cmd) = self.cli.commands.get(&window.active_pane)
+        {
+            self.factory.snapshot(cmd);
+        }
+    }
     fn detach(&mut self, id: ClientId) {
         if let Some(client) = self.state.clients.get(&id) {
+            self.save_session(client.session);
             self.ended.entry(id).or_insert_with(|| ClientEnd {
                 session: self.state.sessions[&client.session].name.clone(),
                 closed: false,
@@ -322,7 +333,6 @@ impl Actor {
                 _ => Vec::new(),
             };
         }
-        self.send_input(Target(sid, wid, pid), &input)?;
         let child = &self.children[&pid];
         let sizing = self.state.windows[&wid].sizing();
         let desktop = sizing.size();
@@ -344,6 +354,7 @@ impl Actor {
             pty: dimensions(child.applied),
             screen,
         };
+        self.send_input(Target(sid, wid, pid), &input)?;
         if detach {
             self.detach(id);
             frame.ended = self.ended.get(&id).cloned();

@@ -99,6 +99,7 @@ pub(crate) fn valid(k: &str, v: &str) -> bool {
         return false;
     }
     match k {
+        "remain-on-exit" => matches!(v, "on" | "off" | "failed" | "key" | "failed-key"),
         "base-index" => v.parse::<u32>().is_ok(),
         "allow-passthrough" => matches!(v, "off" | "on" | "all"),
         "window-size" => matches!(v, "latest" | "largest" | "smallest" | "manual"),

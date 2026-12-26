@@ -118,6 +118,9 @@ impl Actor {
                 }
                 "start-server" => Ok(String::new()),
                 "kill-server" => {
+                    if let Ok(s) = self.sid(id, None) {
+                        self.save_session(s);
+                    }
                     self.cli.stop = true;
                     break;
                 }

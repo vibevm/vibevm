@@ -201,7 +201,7 @@ impl Actor {
                 #[cfg(windows)]
                 let code = child.pty.try_wait().ok().flatten().map(|n| n as i32);
                 if let Some(code) = code {
-                    if !pane.keep_on_exit {
+                    if !pane.keep_on_exit || code == 0 {
                         closed.push((pane.window, pid));
                     }
                     pane.exit_code = Some(code);
@@ -216,6 +216,21 @@ impl Actor {
                 .iter()
                 .find(|(_, session)| session.links.iter().any(|l| l.window == w))
             {
+                if self.state.panes[&p].exit_code == Some(0) {
+                    if self.state.sessions[&s].active_window == Some(w)
+                        && self.state.windows[&w].active_pane == p
+                    {
+                        self.save_session(s);
+                    }
+                    if self.state.panes[&p].keep_on_exit
+                        && matches!(
+                            self.effective(Target(s, w, p), "remain-on-exit"),
+                            Some("on" | "key")
+                        )
+                    {
+                        continue;
+                    }
+                }
                 self.remove(Target(s, w, p));
                 self.forget_pane(p);
             }

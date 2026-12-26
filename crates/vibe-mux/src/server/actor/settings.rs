@@ -7,8 +7,10 @@ impl Actor {
             for link in &session.links {
                 for id in self.state.windows[&link.window].intention.ids() {
                     let p = PaneId(id);
-                    let keep =
-                        self.effective(Target(sid, link.window, p), "remain-on-exit") == Some("on");
+                    let keep = matches!(
+                        self.effective(Target(sid, link.window, p), "remain-on-exit"),
+                        Some("on" | "key" | "failed" | "failed-key")
+                    );
                     self.state.panes.get_mut(&p).unwrap().keep_on_exit = keep;
                 }
             }
@@ -78,7 +80,8 @@ impl Actor {
             return Err("invalid status row".into());
         }
         let window = config::window(k) || c.has('w');
-        let target = if config::server(k) || c.has('g') {
+        let shared_mouse = k == "mouse" && self.factory.shared_mouse();
+        let target = if shared_mouse || config::server(k) || c.has('g') {
             None
         } else {
             Some(self.resolve(
@@ -197,7 +200,7 @@ impl Actor {
             return Err("option name".into());
         }
         if config::default_value(k).is_some()
-            && (c.has('s') && !config::server(k)
+            && (c.has('s') && !shared_mouse && !config::server(k)
                 || c.has('w') && !config::window(k)
                 || c.has('p') && !config::window(k))
         {
@@ -217,6 +220,11 @@ impl Actor {
                 }
                 Some(v.as_str())
             };
+            if shared_mouse && id != ClientId(0) {
+                let mouse = value.map(|v| v == "on");
+                self.factory.save_mouse(mouse).map_err(|e| e.to_string())?;
+                self.mouse_preference = mouse;
+            }
             if let Some(path) = &self.config {
                 config::persist(path, &scope, k, value).map_err(|e| e.to_string())?;
                 self.sources = config::load(path).map_err(|e| e.to_string())?.1;

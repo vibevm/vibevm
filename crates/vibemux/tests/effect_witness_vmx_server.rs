@@ -68,31 +68,194 @@ impl Live {
         self.ask(json!({"Tick":{"key":key,"resize":null}}))
     }
 }
+fn set(root: &Path, key: &str, value: &str) {
+    if key == "agents.osc52_policy" {
+        use vibe_settings::{
+            agents::{Writer, save_setting},
+            loader::Layer,
+        };
+        std::fs::create_dir_all(root.join(".vibe")).unwrap();
+        save_setting(
+            &root.join(".vibe/settings.toml"),
+            Layer::L1,
+            Writer::InteractiveTui,
+            key,
+            value.into(),
+        )
+        .unwrap();
+        return;
+    }
+    let out = cli(root).args(["set", key, value]).output().unwrap();
+    assert!(
+        out.status.success(),
+        "{key}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+fn prefs(root: &Path) -> String {
+    fs::read_to_string(root.join(".vibe/settings.toml")).unwrap()
+}
 #[test]
 fn nested_socket_and_restore_writer() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
-    let mut s = Live::start(root);
-    s.run(&format!(
-        "new-session -d -s unique '{} list-sessions -F \"#{{session_name}}\" > nested; cat'",
-        BIN
-    ));
-    wait(|| fs::read_to_string(root.join("nested")).is_ok_and(|s| s.trim() == "unique"));
+    let _server = Live::start(root);
+    let socket = root.join("run/custom,server.sock");
+    for (name, args) in [
+        ("session", &["new-session", "-d", "-s", "unique"][..]),
+        ("window", &["new-window"]),
+        ("split", &["split-window"]),
+    ] {
+        let cmd = format!(
+            r##"command -v tmux > {name}; printenv TMUX >> {name}; tmux list-sessions -F "#{{session_name}}" >> {name}; cat"##
+        );
+        assert!(
+            cli(root)
+                .arg("-S")
+                .arg(&socket)
+                .args(args)
+                .arg(cmd)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let file = root.join(name);
+        wait(|| fs::read_to_string(&file).is_ok_and(|s| s.ends_with("unique\n")));
+        let body = fs::read_to_string(file).unwrap();
+        assert!(
+            body.starts_with(&format!(
+                "{}/.vibe/vibemux-shim/tmux\n{},",
+                root.display(),
+                socket.display()
+            )),
+            "{body}"
+        );
+    }
+    set(root, "vibemux.tmux_shim", "false");
     assert!(
         cli(root)
-            .args(["set", "restore.program", "htop"])
+            .arg("-S")
+            .arg(socket)
+            .args(["new-window", "printenv PATH > disabled; cat"])
             .status()
             .unwrap()
             .success()
     );
-    let settings = vibe_settings::vibemux::parse(
-        &fs::read_to_string(root.join(".vibe/settings.toml")).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(
-        settings["vibemux"]["restore"]["program"].as_str(),
-        Some("htop")
-    );
+    wait(|| fs::read_to_string(root.join("disabled")).is_ok_and(|s| s.trim() == "/usr/bin:/bin"));
+}
+#[test]
+fn validate_cli_settings() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    for (key, value, words) in [
+        (
+            "restore.program",
+            "definitely-no-such-bin-xyz",
+            &["PATH"][..],
+        ),
+        ("restore.program", "/bin/sh", &["PATH"]),
+        (
+            "vibemux.theme",
+            "purple",
+            &["purple", "dark", "light", "system"],
+        ),
+    ] {
+        let out = cli(root).args(["set", key, value]).output().unwrap();
+        assert!(!out.status.success());
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(words.iter().all(|w| err.contains(w)), "{err}");
+    }
+    set(root, "restore.program", "sh");
+    for theme in ["light", "dark", "system"] {
+        set(root, "vibemux.theme", theme);
+        let user = vibe_settings::vibemux::parse(&prefs(root)).unwrap();
+        assert_eq!(user["vibemux"]["theme"].as_str(), Some(theme));
+        assert_eq!(user["vibemux"]["restore"]["program"].as_str(), Some("sh"));
+    }
+    set(root, "restore.program", "");
+}
+#[test]
+fn production_snapshots() {
+    use std::{io::Write, os::unix::fs::PermissionsExt, process::Stdio};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let file = root.join(".vibe/vibemux/session.json");
+    let saved = |name: &str| {
+        fs::read(&file)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+            == Some(json!({"program":name}))
+    };
+    {
+        let mut s = Live::start(root);
+        s.run("new-session cat");
+        s.display(100, 30);
+        assert!(!file.exists());
+        s.run("detach-client");
+        wait(|| saved("cat"));
+    }
+    for (list, expected) in [(r#"["sh"]"#, ""), (r#"["cat"]"#, "cat")] {
+        set(root, "restore.allow_list", list);
+        let mut s = Live::start(root);
+        let mut child = cli(root)
+            .arg("-S")
+            .arg(root.join("run/custom,server.sock"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(b"\x02d").unwrap();
+        assert!(child.wait().unwrap().success());
+        assert_eq!(
+            s.run("display-message -p '#{pane_start_command}'").trim(),
+            expected
+        );
+    }
+    let mut s = Live::start(root);
+    s.run("new-session -d cat; new-window true");
+    wait(|| saved("true"));
+    assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+}
+#[test]
+fn pane_exit_policy() {
+    for (mode, code, keep, key) in [
+        ("off", 1, false, false),
+        ("on", 0, true, false),
+        ("on", 1, true, false),
+        ("failed", 0, false, false),
+        ("failed", 1, true, false),
+        ("key", 0, true, true),
+        ("key", 1, true, true),
+        ("failed-key", 0, false, false),
+        ("failed-key", 1, true, true),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut s = Live::start(tmp.path());
+        s.run(&format!(
+            "new-session -d cat; split-window 'exit {code}'; set-option -p remain-on-exit {mode}"
+        ));
+        let rows = "list-panes -F '#{pane_dead}:#{pane_dead_status}'";
+        if keep {
+            wait(|| s.run(rows).contains(&format!("1:{code}")));
+            s.run("send-keys x");
+        }
+        wait(|| s.run(rows).lines().count() == if keep && !key { 2 } else { 1 });
+    }
+}
+#[test]
+fn base_index() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut s = Live::start(tmp.path());
+    s.run("new-session -d cat");
+    for index in [0, 1, 7] {
+        if index != 0 {
+            s.run(&format!("set-option -g base-index {index}; new-window cat"));
+        }
+        assert_eq!(
+            s.run("display-message -p '#{window_index}'").trim(),
+            index.to_string()
+        );
+    }
 }
 #[test]
 fn scoped_restart() {
@@ -128,14 +291,20 @@ fn live_mouse_and_focus() {
     let root = tmp.path();
     fs::create_dir(root.join(".vibe")).unwrap();
     let prefs = root.join(".vibe/settings.toml");
-    fs::write(&prefs, "vibemux.mouse=false").unwrap();
+
     let mut s = Live::start(root);
     s.run(r#"new-session 'stty raw -echo; printf "\033[?1004h\033[?1000h\033[?1006hREADY"; cat > received'"#);
+    s.run("set-option -g mouse off");
+    let stored = || {
+        vibe_settings::vibemux::parse(&fs::read_to_string(&prefs).unwrap()).unwrap()["vibemux"]["mouse"].as_bool().unwrap()
+    };
+    assert!(!stored());
     s.display(100, 30);
     wait(|| s.run("capture-pane -p").contains("READY"));
     s.tick(b"\x1b[I");
     s.tick(b"\x1b[<0;4;4M");
-    fs::write(&prefs, "vibemux.mouse=true").unwrap();
+    s.run("set-option -s mouse on");
+    assert!(stored());
     s.tick(b"\x1b[<0;5;5M");
     s.run("set mouse off; set -s focus-events on");
     s.tick(b"\x1b[<0;6;6M");
@@ -149,32 +318,53 @@ fn live_mouse_and_focus() {
         fs::read(file).unwrap(),
         b"\x1b[<0;6;6M\x1b[O\x1b[<0;8;8M\x1b[I"
     );
+    drop(s);
+    set(root, "vibemux.mouse", "false");
+    let mut fresh = Live::start(root);
+    fresh.run("new-session -d cat");
+    assert_eq!(fresh.run("show-options -gv mouse").trim(), "off");
 }
 #[test]
 fn clipboard_policy() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
-    fs::create_dir(root.join(".vibe")).unwrap();
-    let prefs = root.join(".vibe/settings.toml");
+    let seq = "\x1b]52;c;YWJj\x07";
+    for (ru, text, keys) in [
+        (
+            false,
+            "write to clipboard? [y] Allow · [a] Always allow · [n] Deny",
+            ["y", "n", "a"],
+        ),
+        (
+            true,
+            "записать в буфер обмена? [y] Разрешить · [a] Всегда разрешать · [n] Запретить",
+            ["Д", "н", "в"],
+        ),
+    ] {
+        set(root, "agents.osc52_policy", "ask");
+        let mut s = Live::start(root);
+        s.run("new-session cat");
+        s.ask(json!({"Display":{"opening":"desktop","size":[120,30,0,0],"color":false,"russian":ru,"fresh":false}}));
+        for (i, key) in keys.iter().enumerate() {
+            s.run("set-buffer -w abc");
+            let prompt = s.tick(b"");
+            assert!(prompt.contains(text) && !prompt.contains(seq), "{prompt:?}");
+            assert_eq!(s.tick(key.as_bytes()).contains(seq), i != 1);
+            assert!(!s.tick(b"").contains(seq));
+        }
+        s.run("set-buffer -w abc");
+        assert!(s.tick(b"").contains(seq));
+    }
     let mut s = Live::start(root);
     s.run("new-session cat");
     s.display(100, 30);
-    let seq = "\x1b]52;c;YWJj\x07";
-    s.run("set-buffer -w abc");
-    let prompt = s.tick(b"");
-    assert!(
-        prompt.contains("write to clipboard?") && !prompt.contains(seq),
-        "{prompt:?}"
-    );
-    assert!(s.tick(b"y").contains(seq));
-    assert!(!s.tick(b"").contains(seq));
     for (policy, mode, emit) in [
         ("deny", "external", false),
         ("allow", "off", false),
         ("allow", "external", true),
         ("allow", "on", true),
     ] {
-        fs::write(&prefs, format!("agents.osc52_policy='{policy}'")).unwrap();
+        set(root, "agents.osc52_policy", policy);
         s.run(&format!("set -s set-clipboard {mode}; set-buffer -w abc"));
         let frame = s.tick(b"");
         assert_eq!(frame.contains(seq), emit, "{policy} {mode}: {frame:?}");

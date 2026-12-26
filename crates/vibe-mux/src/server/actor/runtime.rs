@@ -177,6 +177,21 @@ impl Actor {
             return Ok(());
         }
         let Target(_, w, p) = t;
+        if self
+            .state
+            .panes
+            .get(&p)
+            .is_some_and(|pane| pane.exit_code.is_some())
+        {
+            if matches!(
+                self.effective(t, "remain-on-exit"),
+                Some("key" | "failed-key")
+            ) {
+                self.remove(t);
+                self.forget_pane(p);
+            }
+            return Ok(());
+        }
         let sync = self.option(t, "synchronize-panes") == "on";
         self.children
             .get_mut(&p)
