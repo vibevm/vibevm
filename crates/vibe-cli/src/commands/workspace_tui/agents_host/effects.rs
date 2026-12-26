@@ -12,7 +12,7 @@ pub(in super::super) fn shell(
     let provider = if windows {
         match s.windows.as_str() {
             "pwsh" => "pwsh.exe",
-            "wsl" => "wsl.exe",
+            "wsl" | "wsl.exe" => "wsl.exe",
             "cmd" | "cmd.exe" => "cmd.exe",
             "bash" | "bash.exe" => "bash.exe",
             _ => match s.powershell.as_str() {
@@ -28,11 +28,18 @@ pub(in super::super) fn shell(
             other => other,
         }
     };
-    let args = s.shell_arguments();
-    json!({"provider":provider,"client":client,"cwd":cwd,"args":args})
+    let args = if windows { vec![] } else { s.shell_arguments() };
+    let mut request = json!({"provider":provider,"client":client,"cwd":cwd,"args":args});
+    if s.history {
+        let env = vibe_agents::runtime::bridge::Bridge::history_env(provider, cwd);
+        if !env.is_empty() {
+            request["env"] = json!(env);
+        }
+    }
+    request
 }
 
-fn due(s: &Settings, idle_ms: u64) -> bool {
+pub(super) fn due(s: &Settings, idle_ms: u64) -> bool {
     (1..=1440).contains(&s.sleep) && idle_ms >= s.sleep as u64 * 60_000
 }
 pub(super) fn park_idle(
@@ -95,7 +102,7 @@ mod tests {
     #[test]
     fn shell_args_preserve_argument_boundaries() {
         let mut s = Settings::default();
-        assert_eq!(open(&s, false)["args"], json!([]));
+        assert_eq!(open(&s, false)["args"], json!(["-l"]));
         s.args = "-l\nwith spaces".into();
         assert_eq!(open(&s, false)["args"], json!(["-l", "with spaces"]));
     }

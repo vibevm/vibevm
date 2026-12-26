@@ -113,9 +113,9 @@ fn shell_args() {
 #[test]
 // effect-witness: SET-TERMINAL-WINDOWS-SHELL
 fn windows_shell() {
-    for name in ["cmd", "pwsh"] {
+    for name in ["cmd", "bash", "wsl"] {
         assert_eq!(
-            launch(&format!("terminal.windows_shell='{name}'"), true)["provider"],
+            launch(&format!("terminal.windows_shell='{name}.exe'"), true)["provider"],
             format!("{name}.exe")
         )
     }
@@ -123,9 +123,12 @@ fn windows_shell() {
 #[test]
 // effect-witness: SET-TERMINAL-WINDOWS-POWERSHELL-VERSION
 fn powershell() {
-    for (v, exe) in [(5, "powershell.exe"), (7, "pwsh.exe")] {
+    for exe in ["powershell.exe", "pwsh.exe"] {
         assert_eq!(
-            launch(&format!("terminal.windows_powershell_version='{v}'"), true)["provider"],
+            launch(
+                &format!("terminal.windows_powershell_version='{exe}'"),
+                true
+            )["provider"],
             exe
         )
     }
@@ -181,7 +184,7 @@ fn shape() {
 fn inactive() {
     for n in [0, 20] {
         assert_eq!(
-            frame(&format!("inactiveDim={n}"), b"x", false, false)[(0, 0)]
+            frame(&format!("inactiveDim=0.{n}"), b"x", false, false)[(0, 0)]
                 .modifier
                 .contains(Modifier::DIM),
             n > 0
@@ -192,8 +195,8 @@ fn inactive() {
 // effect-witness: SET-TERMINAL-COLOR-CONTRAST
 fn contrast() {
     assert_ne!(
-        fg("terminal.color_contrast=0", false),
-        fg("terminal.color_contrast=100", false)
+        fg("terminal.color_contrast=1.0", false),
+        fg("terminal.color_contrast=21.0", false)
     );
 }
 #[test]
@@ -216,7 +219,7 @@ fn custom() {
         assert_eq!(
             fg(
                 &format!(
-                    "terminal.theme_dark='mine'\nterminal.custom_themes.mine.foreground='#0000{n:02x}'"
+                    "terminal.theme_dark='mine'\n[[agents.terminal.custom_themes]]\nname='mine'\nforeground='#0000{n:02x}'"
                 ),
                 false
             ),
@@ -368,7 +371,7 @@ fn tui() {
 #[test]
 // effect-witness: SET-TERMINAL-SCROLLBACK-ROWS
 fn rows() {
-    for n in [0, 3] {
+    for n in [1, 3] {
         let (s, id) = pane(&format!("scrollback={n}"), LINES);
         assert_eq!(
             s.sessions[&id]
@@ -387,8 +390,11 @@ fn rows() {
 #[test]
 // effect-witness: SET-TERMINAL-BACKGROUND-SCROLLBACK-LIMIT
 fn background() {
-    for n in [1, 3] {
-        let (mut s, id) = pane(&format!("terminal.background_scrollback_limit={n}"), LINES);
+    for n in [100, 150] {
+        let (mut s, id) = pane(
+            &format!("terminal.background_scrollback_limit={n}"),
+            &LINES.repeat(30),
+        );
         s.trim_background(&[]);
         assert_eq!(
             s.sessions[&id]
@@ -408,7 +414,13 @@ fn background() {
 // effect-witness: SET-TERMINAL-BACKGROUND-IDLE-SUSPEND
 fn suspend() {
     for on in [false, true] {
-        let (mut s, id) = pane(&format!("terminal.background_idle_suspend={on}"), LINES);
+        let (mut s, id) = pane(
+            &format!(
+                "terminal.background_idle_suspend='{}'",
+                if on { "0" } else { "off" }
+            ),
+            LINES,
+        );
         s.trim_background(std::slice::from_ref(&id));
         assert!(s.sessions[&id].terminal.is_some());
         s.trim_background(&[]);
@@ -430,7 +442,7 @@ fn osc52() {
 fn query_theme() {
     let response = |sync| {
         let s = configured(&format!(
-            "terminal.theme_dark=\"dark\"\nterminal.claude_code_theme_sync={sync}"
+            "terminal.distinct_light_theme=false\nterminal.theme_dark=\"dark\"\nterminal.claude_code_theme_sync={sync}"
         ));
         let mut t = Terminal::new(4, 2, 0);
         t.set_light_theme(s.settings.query_light(Some(Tier1Agent::Claude), true));

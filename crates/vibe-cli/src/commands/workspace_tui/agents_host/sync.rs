@@ -246,7 +246,7 @@ impl Host {
                     s.display.cropped = v["cropped"] == true;
                     s.display
                         .apply_settings(&st.settings, v["bellSerial"].as_u64().unwrap_or_default());
-                    let capacity = st.settings.history_capacity();
+                    let capacity = st.settings.scrollback;
                     let mut term = vibe_agents::term::Terminal::new(
                         v["cols"].as_u64().unwrap_or(80) as usize,
                         v["rows"].as_u64().unwrap_or(24) as usize,

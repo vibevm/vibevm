@@ -153,6 +153,8 @@ impl Field {
                     l.tr("always", "всегда"),
                 ],
             ),
+            Sleep => Toggle(s.sleep != 0),
+            SleepMinutes => Text(s.sleep_minutes.to_string()),
             Screen => Toggle(s.screen),
             Follow => Toggle(s.follow),
             Bright => Toggle(s.appearance.bright.unwrap_or(true)),
@@ -188,6 +190,7 @@ impl Field {
             Right => s.right ^= true,
             Middle => s.middle ^= true,
             Awake => s.awake = step(s.awake, &[0, 1, 2], back),
+            Sleep => s.sleep = if s.sleep == 0 { s.sleep_minutes } else { 0 },
             Screen => s.screen ^= true,
             Follow => s.follow ^= true,
             Bright => s.appearance.bright = Some(!s.appearance.bright.unwrap_or(true)),
@@ -215,8 +218,21 @@ impl Field {
                 }
             }
             Unc => s.unc_hosts = text,
-            Windows => s.windows = text,
-            Powershell => s.powershell = text,
+            Windows if matches!(text.as_str(), "powershell.exe" | "cmd.exe" | "bash.exe") => {
+                s.windows = text
+            }
+            Powershell if matches!(text.as_str(), "auto" | "powershell.exe" | "pwsh.exe") => {
+                s.powershell = text
+            }
+            SleepMinutes => {
+                let Ok(n @ 1..=1440) = text.parse::<usize>() else {
+                    return false;
+                };
+                s.sleep_minutes = n;
+                if s.sleep != 0 {
+                    s.sleep = n;
+                }
+            }
             Scroll | Limit => {
                 let Ok(n) = text.parse::<usize>() else {
                     return false;
@@ -490,4 +506,19 @@ impl PrefsApp {
         }
         Some(Control::Changed)
     }
+}
+
+#[test]
+fn idle_sleep_edits_preserve_delay_while_disabled() {
+    let mut s = Settings::default();
+    assert!(!SleepMinutes.assign(&mut s, "0".into()));
+    assert!(!SleepMinutes.assign(&mut s, "1441".into()));
+    assert!(SleepMinutes.assign(&mut s, "17".into()));
+    assert_eq!(s.sleep, 0);
+    Sleep.change(&mut s, false);
+    assert_eq!(s.sleep, 17);
+    assert!(SleepMinutes.assign(&mut s, "1440".into()));
+    assert_eq!(s.sleep, 1440);
+    Sleep.change(&mut s, false);
+    assert_eq!((s.sleep, s.sleep_minutes), (0, 1440));
 }

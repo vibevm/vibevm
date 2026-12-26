@@ -427,10 +427,10 @@ mod effects {
         }
     }
     #[test]
-    fn pane_history_capacity_tracks_setting() {
+    fn scrollback_is_independent_of_shell_history() {
         let mut s = Settings::default();
         s.scrollback = 2;
-        for expected in [2, 0] {
+        for expected in [2, 2] {
             let mut t = Terminal::new(20, 3, s.history_capacity());
             t.feed(b"a\r\nb\r\nc\r\nd\r\ne\r\nf");
             assert_eq!(t.grid().history.len(), expected);

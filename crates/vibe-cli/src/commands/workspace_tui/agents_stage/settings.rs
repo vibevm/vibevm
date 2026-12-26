@@ -42,6 +42,7 @@ pub struct Settings {
     pub launch_host: String,
     pub guard: bool,
     pub sleep: usize,
+    pub sleep_minutes: usize,
     pub awake: usize,
     pub screen: bool,
     pub limit: usize,
@@ -63,10 +64,14 @@ impl Default for Settings {
             click: 0,
             load_link_preview: true,
             shell: String::new(),
-            args: String::new(),
+            args: if cfg!(windows) {
+                String::new()
+            } else {
+                "-l".into()
+            },
             terminal: super::terminal_options::Options::initial(),
-            windows: String::new(),
-            powershell: String::new(),
+            windows: "powershell.exe".into(),
+            powershell: "auto".into(),
             history: true,
             bell: false,
             wrap: true,
@@ -84,6 +89,7 @@ impl Default for Settings {
             launch_host: String::new(),
             guard: true,
             sleep: 0,
+            sleep_minutes: 30,
             awake: 0,
             screen: false,
             limit: 256,
@@ -100,7 +106,7 @@ impl Settings {
     pub const TEAMS: [&'static str; 3] = ["off", "in-process", "native-panes"];
     pub const OUTSIDE: [&'static str; 3] = ["failures", "never", "always"];
     pub fn history_capacity(&self) -> usize {
-        if self.history { self.scrollback } else { 0 }
+        self.scrollback
     }
     pub fn normalize(&mut self) {
         let mut seen = std::collections::BTreeSet::new();

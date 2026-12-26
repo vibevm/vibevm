@@ -11,14 +11,14 @@ pub struct Options {
     pub scroll_speed_fast: usize,
     pub scroll_speed_tui: usize,
     background_scrollback_limit: usize,
-    background_idle_suspend: bool,
+    background_idle_suspend: String,
     inline_images: bool,
     claude_code_theme_sync: bool,
     color_contrast: u8,
     theme_dark: String,
     theme_light: String,
     distinct_light_theme: bool,
-    custom_themes: toml::Table,
+    custom_themes: Vec<toml::Table>,
     color_overrides: toml::Table,
     #[serde(skip)]
     arguments: Option<Vec<String>>,
@@ -55,21 +55,24 @@ impl Settings {
             })
         };
         let p = &settings.preferences;
-        self.terminal = settings.values["terminal"].clone().try_into()?;
-        // Retain legacy native-only preferences until a registered value is supplied.
+        let mut terminal = settings.values["terminal"].clone();
+        for key in ["scroll_speed_fast", "color_contrast"] {
+            if let Some(n) = terminal.get(key).and_then(toml::Value::as_float) {
+                terminal[key] = toml::Value::Integer(n.round() as i64);
+            }
+        }
+        self.terminal = terminal.try_into()?;
+        self.history = settings.values["terminal"]["per_workspace_history"]
+            .as_bool()
+            .unwrap_or(true);
+        self.args = Settings::default().args;
         if explicit("shell_args") {
             self.args = p.shell_args.join("\n");
             self.terminal.arguments = Some(p.shell_args.clone());
         }
-        if explicit("wordSeparators") {
-            self.separators = p.word_separators.clone();
-        }
-        if explicit("terminal.windows_shell") {
-            self.windows = p.terminal.windows_shell.clone();
-        }
-        if explicit("terminal.windows_powershell_version") {
-            self.powershell = p.terminal.windows_powershell_version.clone();
-        }
+        self.separators = p.word_separators.clone();
+        self.windows = p.terminal.windows_shell.clone();
+        self.powershell = p.terminal.windows_powershell_version.clone();
         Ok(())
     }
     pub fn shell_arguments(&self) -> Vec<&str> {
@@ -106,7 +109,7 @@ impl Stage {
             if !s.hosted || s.ended || visible.contains(id) {
                 continue;
             }
-            if options.background_idle_suspend
+            if options.background_idle_suspend == "0"
                 && s.running.is_none()
                 && !s.delivery_pending
                 && s.queue.is_empty()
@@ -162,7 +165,8 @@ impl Display {
         };
         let custom = o
             .custom_themes
-            .get(name)
+            .iter()
+            .find(|t| t.get("name").and_then(toml::Value::as_str) == Some(name))
             .filter(|_| !matches!(name, "" | "terminal-default" | "light" | "dark"));
         let component = |key: &str, i: usize| {
             o.color_overrides

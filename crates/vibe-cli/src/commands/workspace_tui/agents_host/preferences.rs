@@ -9,35 +9,18 @@ pub(in super::super) struct Preferences {
     before: Table,
     grants: BTreeSet<String>,
     delivery: Table,
-    native: Table,
+    registered: Table,
     unc: String,
 }
-// Native-only controls are user preferences, not portable repository overrides.
-fn native(s: &Settings) -> Table {
-    let mut t = Table::new();
-    for (k, v) in [("bell", s.bell), ("wrap", s.wrap), ("history", s.history)] {
-        t.insert(k.into(), V::Boolean(v));
-    }
-    for (k, v) in [
-        ("launch_host", &s.launch_host),
-        ("args", &s.args),
-        ("windows", &s.windows),
-        ("powershell", &s.powershell),
-        ("separators", &s.separators),
-    ] {
-        t.insert(k.into(), V::String(v.clone()));
-    }
-    t.insert(
-        "ssh_hosts".into(),
-        V::try_from(&s.ssh_hosts).expect("host list"),
-    );
-    t
-}
+mod migration;
+use migration::registered;
 fn values(s: &Settings) -> Table {
     let mut t = menu::values(s);
     let power = ["off", "auto", "on"].get(s.awake).unwrap_or(&"off");
     t.insert("keep_awake".into(), V::String((*power).into()));
     for (k, v) in [
+        ("bell", s.bell),
+        ("wrap", s.wrap),
         ("closeGuard", s.guard),
         ("keep_display_on", s.screen),
         ("copyOnSelect", s.copy_on_select),
@@ -61,14 +44,6 @@ fn values(s: &Settings) -> Table {
     ] {
         t.insert(k.into(), V::Integer(v as i64));
     }
-    t.insert(
-        "hibernation".into(),
-        if s.sleep == 0 {
-            V::String("off".into())
-        } else {
-            V::Integer(s.sleep as i64)
-        },
-    );
     t.insert(
         "shell".into(),
         V::String(if s.shell.is_empty() {
@@ -112,14 +87,17 @@ impl Preferences {
     ) -> Result<Self> {
         let mut layers = vec![];
         if !selector && let Some(global) = global {
-            for (name, path) in [
-                ("user", global.join("settings.toml")),
-                ("repository", root.join(".vibe/settings.toml")),
-                ("local", root.join(".vibe/settings.local.toml")),
+            Settings::migrate(&global.join("settings.toml"), state)?;
+            use vibe_settings::loader::Layer;
+            for (name, path, level) in [
+                ("user", global.join("settings.toml"), Layer::L1),
+                ("repository", root.join(".vibe/settings.toml"), Layer::L2),
+                ("local", root.join(".vibe/settings.local.toml"), Layer::L3),
             ] {
-                layers.push(LayerFile::open(
+                layers.push(LayerFile::open_at(
                     path,
                     state.join(format!("{name}.pending.toml")),
+                    level,
                 )?);
             }
         }
@@ -135,32 +113,6 @@ impl Preferences {
                 .find_map(|layer| layer.get("agents")?.get("middleClickPaste")?.as_bool())
             {
                 stage.settings.middle = value;
-            }
-            if let Some(native) = raw.l1.get("agents_native").and_then(V::as_table) {
-                let s = &mut stage.settings;
-                for (k, v) in [
-                    ("bell", &mut s.bell),
-                    ("wrap", &mut s.wrap),
-                    ("history", &mut s.history),
-                ] {
-                    if let Some(b) = native.get(k).and_then(V::as_bool) {
-                        *v = b;
-                    }
-                }
-                for (k, v) in [
-                    ("launch_host", &mut s.launch_host),
-                    ("args", &mut s.args),
-                    ("windows", &mut s.windows),
-                    ("powershell", &mut s.powershell),
-                    ("separators", &mut s.separators),
-                ] {
-                    if let Some(text) = native.get(k).and_then(V::as_str) {
-                        *v = text.into();
-                    }
-                }
-                if let Some(hosts) = native.get("ssh_hosts") {
-                    s.ssh_hosts = hosts.clone().try_into()?;
-                }
             }
             menu::load(&mut stage.settings, &raw, &layers);
             projection =
@@ -180,6 +132,8 @@ impl Preferences {
         s.load_link_preview = projection.load_link_preview;
         let t = LayerFile::resolve(&layers.iter().collect::<Vec<_>>());
         for (k, v) in [
+            ("bell", &mut s.bell),
+            ("wrap", &mut s.wrap),
             ("closeGuard", &mut s.guard),
             ("copyOnSelect", &mut s.copy_on_select),
             ("trimGutter", &mut s.trim),
@@ -191,12 +145,14 @@ impl Preferences {
                 *v = b;
             }
         }
-        s.sleep = 0;
+        let w = &projection.preferences.workspaces;
+        s.sleep_minutes = w.sleep_minutes as usize;
+        s.sleep = if w.sleep { s.sleep_minutes } else { 0 };
+        s.launch_host = projection.preferences.hosts.default_host.clone();
         for (k, v) in [
             ("scrollback", &mut s.scrollback),
             ("scrollSpeed", &mut s.speed),
             ("terminalLimit", &mut s.limit),
-            ("hibernation", &mut s.sleep),
         ] {
             if let Some(n) = t[k].as_integer() {
                 *v = n as usize;
@@ -209,7 +165,8 @@ impl Preferences {
             .and_then(V::as_bool)
             .unwrap_or(false);
         s.appearance.bright = t["boldBright"].as_bool();
-        s.appearance.inactive_dim = t["inactiveDim"].as_integer() != Some(0);
+        s.appearance.inactive_dim =
+            t["inactiveDim"].as_float() != Some(0.0) && t["inactiveDim"].as_integer() != Some(0);
         s.appearance.cursor = match t["cursorStyle"].as_str() {
             Some("bar") => 6,
             Some("underline") => 4,
@@ -220,7 +177,7 @@ impl Preferences {
             before: values(s),
             grants: s.grants.clone(),
             delivery: delivery(s),
-            native: native(s),
+            registered: registered(s),
             unc: s.unc_hosts.clone(),
         })
     }
@@ -288,17 +245,21 @@ impl Preferences {
             save_setting(path, L1, Writer::InteractiveTui, key, hosts)?;
             self.unc = s.unc_hosts.clone();
         }
-        let native = native(s);
-        if let Some(layer) = self.layers.first()
-            && native != self.native
-        {
-            use vibe_settings::persist::patch;
-            let path = &layer.status().path;
-            let mut changes = native.clone();
-            changes.retain(|k, v| self.native.get(k) != Some(v));
-            patch::patch(path, &patch::read(path)?, "agents_native", &changes)?;
-            self.native = native;
+        let next = registered(s);
+        if let Some(layer) = self.layers.first() {
+            for (key, value) in &next {
+                if self.registered.get(key) != Some(value) {
+                    vibe_settings::agents::save_setting(
+                        &layer.status().path,
+                        vibe_settings::loader::Layer::L1,
+                        vibe_settings::agents::Writer::InteractiveTui,
+                        key,
+                        value.clone(),
+                    )?;
+                }
+            }
         }
+        self.registered = next;
         self.before = current;
         Ok(())
     }
@@ -419,9 +380,10 @@ pub(super) fn from_wire_preset(
 fn power_survives_layer_reopen() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let open = || {
-        LayerFile::open(
+        LayerFile::open_at(
             dir.path().join("settings.toml"),
             dir.path().join("pending.toml"),
+            vibe_settings::loader::Layer::L1,
         )
     };
     let mut settings = Settings::default();
@@ -430,7 +392,7 @@ fn power_survives_layer_reopen() -> Result<()> {
         before: values(&settings),
         grants: settings.grants.clone(),
         delivery: delivery(&settings),
-        native: native(&settings),
+        registered: registered(&settings),
         unc: settings.unc_hosts.clone(),
     };
     settings.awake = 2;
@@ -549,9 +511,9 @@ fn native_settings_screen_restart() -> Result<()> {
         s.launch[0].1 = false;
         s.args = "-l".into();
         s.separators = ";".into();
-        s.windows = "cmd".into();
-        s.powershell = "pwsh".into();
-        let expected = native(s);
+        s.windows = "cmd.exe".into();
+        s.powershell = "pwsh.exe".into();
+        let expected = registered(s);
         host.prefs.save(s)?;
         activate(&mut app)?;
         for page in ["power", "delivery"] {
@@ -569,14 +531,14 @@ fn native_settings_screen_restart() -> Result<()> {
         let (mut app, mut host) = open()?;
         let s = &app.roster.pult.stage.settings;
         assert_eq!((s.awake, s.threshold), (1, 65536));
-        assert_eq!(native(s), expected);
+        assert_eq!(registered(s), expected);
         assert_eq!(s.unc_hosts, "files");
         let raw = vibe_settings::loader::load_layer(&host.prefs.layers[0].status().path)?;
         assert_eq!(
             raw["agents"]["links"]["unc_hosts"][0].as_str(),
             Some("files")
         );
-        assert!(raw["agents_native"].get("unc_hosts").is_none());
+        assert!(!raw.contains_key("agents_native"));
         assert_eq!(s.appearance.bright, Some(false));
         assert!(s.grants.contains("claude"));
         assert!(
@@ -597,3 +559,6 @@ fn native_settings_screen_restart() -> Result<()> {
 
 #[cfg(test)]
 mod shell_effects;
+
+#[cfg(test)]
+mod migration_tests;

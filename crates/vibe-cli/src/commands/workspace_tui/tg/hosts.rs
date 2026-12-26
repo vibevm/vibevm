@@ -5,7 +5,6 @@ use ratatui_core::text::Line;
 use ratatui_crossterm::crossterm::event::KeyCode;
 use std::{
     io::Write,
-    path::PathBuf,
     sync::mpsc::{self, Receiver},
 };
 use vibe_agents::{
@@ -17,7 +16,8 @@ type Probe = Receiver<(Attempt, Result<Key, &'static str>)>;
 #[derive(Default)]
 pub(super) struct View {
     store: Option<Hosts>,
-    extra: Vec<String>,
+    caption: Option<String>,
+    editing: Option<String>,
     selected: usize,
     edit: Option<String>,
     probe: Option<Probe>,
@@ -25,43 +25,27 @@ pub(super) struct View {
     prompt: Option<(String, String)>,
     error: bool,
 }
-fn discover(store: &mut Hosts, path: &std::path::Path) -> anyhow::Result<Vec<String>> {
+fn discover(
+    store: &mut Hosts,
+    path: &std::path::Path,
+    state: &std::path::Path,
+) -> anyhow::Result<Option<String>> {
+    super::super::agents_stage::settings::Settings::migrate(path, state)?;
+    store.reload().map_err(anyhow::Error::msg)?;
     let raw = vibe_settings::loader::load_layer(path)?;
-    let mut extra = Vec::new();
+
     let mut layers = vibe_settings::loader::LayeredRaw::new();
     layers.l1 = raw.clone();
     let config =
         vibe_settings::agents::AgentSettings::resolve(&layers).map_err(anyhow::Error::msg)?;
-    if let Some(name) = config
+    Ok(config
         .values
         .get("remote")
         .and_then(|v| v.get("machine_name"))
         .and_then(toml::Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty() && !s.chars().any(char::is_control))
-    {
-        extra.push(format!("⌂ {}", name.chars().take(255).collect::<String>()));
-    }
-    if let Some(hosts) = raw
-        .get("agents_native")
-        .and_then(|n| n.get("ssh_hosts"))
-        .and_then(toml::Value::as_array)
-    {
-        for address in hosts.iter().filter_map(toml::Value::as_str) {
-            // The SSH catalog probes port 22 only. Keep explicit nonstandard ports visible without redirecting them.
-            let name = address.strip_suffix(":22").unwrap_or(address);
-            if name.contains(':') {
-                if !name.chars().any(char::is_control) {
-                    extra.push(name.to_owned());
-                }
-                continue;
-            }
-            if !store.names().any(|n| n == name) {
-                store.edit("add", name).map_err(anyhow::Error::msg)?;
-            }
-        }
-    }
-    Ok(extra)
+        .map(|name| format!("⌂ {}", name.chars().take(255).collect::<String>())))
 }
 #[test]
 // effect-witness: SET-REMOTE-MACHINE-NAME
@@ -76,7 +60,7 @@ fn local_caption() -> anyhow::Result<()> {
     let theme = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
     for name in ["desk", "lab"] {
         std::fs::write(&path, format!("agents.remote.machine_name=' {name} '"))?;
-        view.extra = discover(view.store.as_mut().unwrap(), &path)?;
+        view.caption = discover(view.store.as_mut().unwrap(), &path, tmp.path())?;
         assert!(
             view.lines(UiLang::En, &theme, 100, 20)
                 .iter()
@@ -95,8 +79,13 @@ fn saved_hosts_are_discovered() -> anyhow::Result<()> {
         &path,
         "[agents_native]\nssh_hosts=['example.test:22','other.test:2222']\n",
     )?;
-    assert_eq!(discover(&mut store, &path)?, ["other.test:2222"]);
-    assert_eq!(store.names().collect::<Vec<_>>(), ["example.test"]);
+    assert_eq!(discover(&mut store, &path, tmp.path())?, None);
+    assert_eq!(
+        store.names().collect::<Vec<_>>(),
+        ["example.test", "other.test:2222"]
+    );
+    assert!(store.begin("other.test:2222").is_ok());
+    assert!(!std::fs::read_to_string(path)?.contains("ssh_hosts"));
     Ok(())
 }
 impl View {
@@ -104,8 +93,12 @@ impl View {
         if let Some(store) = &mut self.store
             && let Some(root) = vibe_core::settings::settings_dir()
         {
-            match discover(store, &root.join("settings.toml")) {
-                Ok(extra) => self.extra = extra,
+            let Ok(state) = crate::commands::agents::state_dir() else {
+                self.error = true;
+                return;
+            };
+            match discover(store, &root.join("settings.toml"), &state) {
+                Ok(caption) => self.caption = caption,
                 Err(_) => self.error = true,
             }
         }
@@ -119,14 +112,7 @@ impl View {
             self.discover();
             return;
         }
-        let dir = std::env::var_os("VIBE_AGENTS_STATE_DIR")
-            .map(PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("VIBE_SETTINGS")
-                    .map(PathBuf::from)
-                    .or_else(|| std::env::home_dir().map(|h| h.join(".vibe")))
-                    .map(|d| d.join("agents"))
-            });
+        let dir = crate::commands::agents::state_dir().ok();
         self.store = dir.and_then(|d| Hosts::open(&d).ok());
         self.error = self.store.is_none();
         self.discover();
@@ -202,14 +188,20 @@ impl View {
                     input.pop();
                 }
                 KeyCode::Char(c)
-                    if input.len() < 253 && (c.is_ascii_alphanumeric() || ".-_".contains(c)) =>
+                    if input.len() < 520
+                        && (c.is_ascii_alphanumeric() || ".-_:@/[]".contains(c)) =>
                 {
                     input.push(c)
                 }
                 KeyCode::Enter => {
-                    self.error = store.edit("add", input).is_err();
+                    self.error = match &self.editing {
+                        Some(old) => store.rename(old, input),
+                        None => store.edit("add", input),
+                    }
+                    .is_err();
                     if !self.error {
-                        self.selected = store.names().position(|v| v == input).unwrap_or_default();
+                        let name = Hosts::normalize(input).unwrap_or_default();
+                        self.selected = store.names().position(|v| v == name).unwrap_or_default();
                         self.edit = None;
                     }
                 }
@@ -222,8 +214,14 @@ impl View {
         let host = store.names().nth(self.selected).map(str::to_owned);
         match key {
             KeyCode::Char('+') => {
+                self.editing = None;
                 self.edit = Some(String::new());
                 self.error = false
+            }
+            KeyCode::Char('e' | 'E' | 'р' | 'Р') => {
+                self.editing = host.clone();
+                self.edit = host;
+                self.error = false;
             }
             KeyCode::Left => self.selected = self.selected.saturating_sub(1),
             KeyCode::Right => self.selected = (self.selected + 1).min(count.saturating_sub(1)),
@@ -275,7 +273,7 @@ impl View {
                 theme.key(),
             ));
             lines.push(Line::styled(
-                l.tr("+ Add host…", "+ Добавить хост…"),
+                l.tr("+ Add host… · E Edit", "+ Добавить хост… · Р Изменить"),
                 theme.key(),
             ));
             lines.push(Line::styled(
@@ -308,7 +306,7 @@ impl View {
                 theme.text(),
             ));
         }
-        for address in &self.extra {
+        if let Some(address) = &self.caption {
             lines.push(Line::from(address.clone()));
         }
         if let Some((host, fp)) = &self.prompt {
@@ -391,6 +389,41 @@ mod tests {
     use super::super::{Row, TgState, TransportKind};
     use super::*;
     use ratatui_crossterm::crossterm::event::{KeyEvent, KeyModifiers};
+    #[test]
+    fn edit_nonstandard_endpoint_and_trust_only_that_port() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut view = View {
+            store: Some(Hosts::open(dir.path()).unwrap()),
+            ..Default::default()
+        };
+        for c in "+ssh://user@other.test:2222".chars() {
+            view.handle(KeyCode::Char(c));
+        }
+        view.handle(KeyCode::Enter);
+        view.handle(KeyCode::Char('e'));
+        view.handle(KeyCode::Backspace);
+        view.handle(KeyCode::Char('3'));
+        view.handle(KeyCode::Enter);
+        let store = view.store.as_mut().unwrap();
+        let name = "user@other.test:2223";
+        assert_eq!(store.names().next(), Some(name));
+        let attempt = store.begin(name).unwrap();
+        let key = Key::parse(
+            "ssh-ed25519",
+            "AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+        )
+        .unwrap();
+        let fp = store.finish(attempt, Ok(key)).unwrap().unwrap();
+        store.trust(name, &fp).unwrap();
+        let path = dir.path().join("known_hosts");
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .starts_with("[other.test]:2223 ssh-ed25519 ")
+        );
+        store.forget(name).unwrap();
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "");
+    }
     #[test]
     fn add_default_probe_cancel_trust_and_forget() {
         let dir = tempfile::tempdir().unwrap();

@@ -71,16 +71,10 @@ pub(crate) fn private(dir: &Path) -> io::Result<()> {
     }
     Ok(())
 }
+mod endpoint;
+use endpoint::Endpoint;
 fn valid(host: &str) -> bool {
-    host != "here"
-        && host.len() <= 253
-        && host
-            .as_bytes()
-            .first()
-            .is_some_and(u8::is_ascii_alphanumeric)
-        && host
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"-._".contains(&c))
+    Endpoint::parse(host).is_ok()
 }
 #[derive(Default, Serialize, Deserialize)]
 struct Saved {
@@ -144,6 +138,16 @@ impl Hosts {
         self.saved.default.as_deref().unwrap_or("here")
     }
     pub fn edit(&mut self, operation: &str, host: &str) -> Checked<()> {
+        self.change(operation, host, None)
+    }
+    fn change(&mut self, operation: &str, host: &str, old: Option<&str>) -> Checked<()> {
+        let normalized;
+        let host = if matches!(operation, "add" | "rename") {
+            normalized = Self::normalize(host)?;
+            normalized.as_str()
+        } else {
+            host
+        };
         if !(valid(host) || operation == "default_set" && host == "here") {
             return Err("invalid_host");
         }
@@ -166,7 +170,15 @@ impl Hosts {
             guard.lock()?;
             let mut next = Saved::load(&self.dir)?;
             match operation {
-                "add" => {
+                "add" | "rename" => {
+                    if let Some(old) = old {
+                        if !next.hosts.remove(old) {
+                            return Ok(Err("unknown_host"));
+                        }
+                        if next.default.as_deref() == Some(old) {
+                            next.default = Some(host.into());
+                        }
+                    }
                     if next
                         .hosts
                         .iter()
@@ -196,8 +208,8 @@ impl Hosts {
             Ok(Ok(next))
         };
         self.saved = save().map_err(|_| "storage")??;
-        if operation == "remove" {
-            self.reset_health(host);
+        if operation == "remove" || old.is_some() {
+            self.reset_health(old.unwrap_or(host));
             self.cancel();
         }
         Ok(())
@@ -217,20 +229,16 @@ impl Hosts {
         self.catalog.begin(host).map_err(|_| "blocked")
     }
     pub fn scan(host: &str) -> Checked<Key> {
-        if !valid(host) {
-            return Err("invalid_host");
-        }
-        let output = Command::new("ssh-keyscan")
-            .args(["-T", "4", "-t", "ed25519", host])
-            .output()
-            .map_err(|_| "probe_failed")?;
+        let target = Endpoint::parse(host)?;
+        let output = target.probe().output().map_err(|_| "probe_failed")?;
         if !output.status.success() {
             return Err("disconnected");
         }
         let data = std::str::from_utf8(&output.stdout).map_err(|_| "invalid_key")?;
         let mut keys = data.lines().filter(|l| !l.starts_with('#')).map(|l| {
             let mut fields = l.split_ascii_whitespace();
-            if fields.next() != Some(host) || fields.next() != Some("ssh-ed25519") {
+            if fields.next() != Some(target.lookup.as_str()) || fields.next() != Some("ssh-ed25519")
+            {
                 return Err("invalid_key");
             }
             Key::parse("ssh-ed25519", fields.next().ok_or("invalid_key")?)
@@ -245,7 +253,8 @@ impl Hosts {
     pub fn finish(&mut self, a: Attempt, key: Checked<Key>) -> Checked<Option<String>> {
         self.catalog.check(&a).map_err(|_| "superseded")?;
         let result = key.and_then(|k| {
-            let external = external(a.host())?;
+            let lookup = Endpoint::parse(a.host())?.lookup;
+            let external = external(&lookup)?;
             let path = self.dir.join("known_hosts");
             if path.is_symlink() {
                 return Err("storage");
@@ -255,7 +264,7 @@ impl Hosts {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
                 Err(_) => return Err("storage"),
             };
-            match ssh_keys::inspect(a.host(), &k, &format!("{external}\n{own}"), false) {
+            match ssh_keys::inspect(&lookup, &k, &format!("{external}\n{own}"), false) {
                 Ok(Trust::Trusted) => Ok(None),
                 Ok(Trust::Confirm) => Ok(Some(k)),
                 _ => Err("key_refused"),
@@ -300,7 +309,14 @@ impl Hosts {
         }
         KeyStore::new(self.dir.clone())
             .map_err(|_| "storage")?
-            .accept(&self.catalog, a, Person, key, &external(host)?, false)
+            .accept(
+                &self.catalog,
+                a,
+                Person,
+                key,
+                &external(&Endpoint::parse(host)?.lookup)?,
+                false,
+            )
             .map_err(|_| "key_refused")?;
         let (a, _) = self.pending.take().unwrap();
         self.mark_available(&a)
@@ -312,7 +328,7 @@ impl Hosts {
         }
         KeyStore::new(self.dir.clone())
             .map_err(|_| "storage")?
-            .forget(Person, host)
+            .forget(Person, &Endpoint::parse(host)?.lookup)
             .map_err(|_| "storage")?;
         self.cancel();
         self.reset_health(host);
@@ -349,9 +365,10 @@ impl Hosts {
             }
             "remote.ssh.forget" => self.forget(h)?,
             "remote.ssh.plan" if self.saved.hosts.contains(h) => {
+                let parsed = Endpoint::parse(h)?;
                 let target = ssh::Target {
-                    destination: h.into(),
-                    port: None,
+                    destination: parsed.destination,
+                    port: (parsed.port != 22).then_some(parsed.port),
                     identity_file: None,
                     jump: None,
                     unclaimed_hostname: None,

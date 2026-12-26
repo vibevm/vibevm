@@ -283,7 +283,9 @@ impl KeyStore {
     ) -> Result<(), Refusal> {
         caller.person()?;
         catalog.check(attempt)?;
-        let host = attempt.host();
+        let lookup = crate::state_api::w9_w10::Hosts::lookup_name(attempt.host())
+            .map_err(|_| Refusal::Invalid)?;
+        let host = lookup.as_str();
         self.edit(host, |text| {
             match inspect(host, key, &format!("{external}\n{text}"), strict)? {
                 Trust::Trusted => return Ok(text.into()),

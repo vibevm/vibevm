@@ -52,8 +52,6 @@ pub(super) fn load(
         s.launch = ids("newMenuOrder")
             .map(|id| (id.to_owned(), true))
             .collect();
-    } else if let Some(legacy) = raw.l1.get("agents_native").and_then(|n| n.get("launch")) {
-        s.launch = legacy.clone().try_into().unwrap_or_default();
     }
     s.normalize();
     if present("newMenuHidden") {
@@ -84,7 +82,7 @@ fn portable_launch_menu_reorders_and_hides_after_restart() -> Result<()> {
         raw["agents"]["newMenuHidden"][0].as_str(),
         Some(Tier1Agent::ALL[1].slug())
     );
-    assert_eq!(raw["agents_native"]["launch"].as_array().unwrap().len(), 1);
+    assert!(!raw.contains_key("agents_native"));
     let mut fresh = crate::commands::workspace_tui::agents_stage::Stage::default();
     Preferences::open_stage(&mut fresh, root, false, Some(root), root)?;
     let providers = fresh.settings.providers();

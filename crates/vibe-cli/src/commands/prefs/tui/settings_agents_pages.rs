@@ -131,6 +131,8 @@ pub(super) enum Field {
     Limit,
     Awake,
     Screen,
+    Sleep,
+    SleepMinutes,
     Follow,
     Unc,
     Bright,
@@ -268,6 +270,12 @@ pub(super) fn rows(page: usize, l: UiLang, s: &Settings) -> Vec<Row> {
         6 => {
             row!(Awake, "Prevent sleep", "Не давать уснуть", "SLEEP", "СОН");
             row!(Screen, "Keep display awake", "Не выключать экран");
+            row!(Sleep, "Park idle agents", "Усыплять простаивающих агентов");
+            row!(
+                SleepMinutes,
+                "Minutes before parking (1–1440)",
+                "Минут до сна (1–1440)"
+            );
         }
         7 => {}
         11 => {
