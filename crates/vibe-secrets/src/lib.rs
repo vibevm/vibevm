@@ -230,6 +230,14 @@ impl Store {
         })
     }
 
+    /// Bind host credentials to the same settings root as the revision store.
+    pub fn credentials<'a>(
+        &self,
+        native: Option<(vault::Backend, &'a dyn vault::Keyring)>,
+        cipher: &'a dyn vault::Cipher,
+    ) -> vault::Vault<'a> {
+        vault::Vault::new(self.root.parent().expect("settings root"), native, cipher)
+    }
     fn open(&self, create: bool) -> Result<Option<(Project, Pinned)>, Error> {
         Ok(self
             .open_recording(create)?

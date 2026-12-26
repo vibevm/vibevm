@@ -77,8 +77,19 @@ struct Cached {
     until: Instant,
     value: Vec<u8>,
 }
+pub struct Credentials {
+    vault: std::sync::Arc<Vault<'static>>,
+    pub resolver: std::sync::Arc<crate::runtime::Resolver>,
+}
+impl Credentials {
+    pub fn put(&self, id: &str, value: &crate::ProtectedValue) -> Result<(), Failure> {
+        self.vault.put(id, &value.0)?;
+        self.resolver.invalidate();
+        Ok(())
+    }
+}
 pub struct Vault<'a> {
-    parent: &'a Path,
+    parent: std::path::PathBuf,
     backend: Backend,
     native: Option<&'a dyn Keyring>,
     cipher: &'a dyn Cipher,
@@ -87,23 +98,40 @@ pub struct Vault<'a> {
 impl<'a> Vault<'a> {
     /// Pass None only on hosts without a system keyring. Never downgrade on access denial.
     pub fn new(
-        parent: &'a Path,
+        parent: &Path,
         native: Option<(Backend, &'a dyn Keyring)>,
         cipher: &'a dyn Cipher,
     ) -> Self {
         Self {
-            parent,
+            parent: parent.into(),
             backend: native.map_or(Backend::HostKey, |n| n.0),
             native: native.map(|n| n.1),
             cipher,
             cache: Mutex::new(None),
         }
     }
+    /// Use the runtime cache for reads and invalidate it after successful rotations.
+    pub fn runtime(self: std::sync::Arc<Self>) -> Credentials
+    where
+        Self: 'static,
+    {
+        let reader = self.clone();
+        let resolver = crate::runtime::Resolver::new(std::sync::Arc::new(move |id, _| {
+            reader
+                .get(id)?
+                .map(|bytes| String::from_utf8(bytes).map_err(|_| Failure::Unreadable))
+                .transpose()
+        }));
+        Credentials {
+            vault: self,
+            resolver: std::sync::Arc::new(resolver),
+        }
+    }
     pub fn backend(&self) -> Backend {
         self.backend
     }
     fn root(&self) -> Result<Pinned, Failure> {
-        let root = Project::open(self.parent)
+        let root = Project::open(&self.parent)
             .and_then(|p| p.root_dir())
             .map_err(|_| Failure::Unreadable)?;
         root.verify_user_owned_parent()
@@ -276,11 +304,45 @@ mod tests {
         }
     }
     #[test]
+    fn store_credentials_refresh_runtime_on_rotation() {
+        use crate::runtime::{Declaration, Principal, Project, Stage};
+        static CIPHER: Mock = Mock(AtomicUsize::new(0));
+        let dir = tempfile::tempdir().unwrap();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let store = crate::Store::at_settings(dir.path()).unwrap();
+        let credentials = std::sync::Arc::new(store.credentials(None, &CIPHER)).runtime();
+        for value in ["first", "second"] {
+            credentials
+                .put(
+                    "SERVICE_TOKEN",
+                    &crate::ProtectedValue::new(value.as_bytes().to_vec()).unwrap(),
+                )
+                .unwrap();
+            let mut project = Project::default();
+            project.secrets.insert(
+                "SERVICE_TOKEN".into(),
+                Declaration {
+                    stage: Stage::Runtime,
+                    required: true,
+                },
+            );
+            let ctx = credentials.resolver.assemble(
+                project,
+                None,
+                Principal::Terminal,
+                Stage::Runtime,
+                std::time::Duration::from_secs(2),
+            );
+            assert_eq!(ctx.settings.env["SERVICE_TOKEN"], value);
+        }
+    }
+    #[test]
     fn private_key_and_cross_reader_rotation() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
         let m = Mock(AtomicUsize::new(0));
-        let a = Vault::new(dir.path(), None, &m);
+        let store = crate::Store::at_settings(dir.path()).unwrap();
+        let a = store.credentials(None, &m);
         let b = Vault::new(dir.path(), None, &m);
         a.put("id", b"first").unwrap();
         let root = dir.path().join("credentials");
