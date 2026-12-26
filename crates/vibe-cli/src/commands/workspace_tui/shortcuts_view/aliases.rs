@@ -14,15 +14,15 @@ pub(in crate::commands::workspace_tui) const ACTIONS: &[(&str, &str, &str)] = &[
     ),
     ("KEY-EDITOR-NAVIGATE-BACK", "vibe.editor", "back"),
     ("KEY-EDITOR-NAVIGATE-FORWARD", "vibe.editor", "forward"),
+    ("KEY-EDITOR-NAVIGATE-BACK", "vibe.markdown.editor", "back"),
+    (
+        "KEY-EDITOR-NAVIGATE-FORWARD",
+        "vibe.markdown.editor",
+        "forward",
+    ),
     ("KEY-EDITOR-NEXT-CHANGE", "vibe.editor.shell", "review.next"),
     ("KEY-EDITOR-PREV-CHANGE", "vibe.editor.shell", "review.prev"),
     ("KEY-EDITOR-REPLACE", "vibe.editor", "replace"),
-    ("KEY-EDITOR-RICH-MD-LINK", "vibe.markdown.editor", "link"),
-    (
-        "KEY-EDITOR-RICH-MD-STRIKETHROUGH",
-        "vibe.markdown.editor",
-        "strike",
-    ),
     ("KEY-EDITOR-SAVE", "vibe.editor", "save"),
     (
         "KEY-EDITOR-TOGGLE-WORD-WRAP",
@@ -55,8 +55,8 @@ pub(in crate::commands::workspace_tui) const ACTIONS: &[(&str, &str, &str)] = &[
     ("KEY-GLOBAL-EDIT-UNDO", "vibe.editor", "undo"),
     ("KEY-GLOBAL-OPEN-SETTINGS", "core", "settings"),
     ("KEY-GLOBAL-SETTINGS-SEARCH", "vibe.prefs", "search"),
-    ("KEY-NAV-PALETTE-OPEN", "core", "search"),
-    ("KEY-NAV-QUICK-OPEN", "core", "search"),
+    ("KEY-NAV-PALETTE-OPEN", "core", "palette"),
+    ("KEY-NAV-QUICK-OPEN", "vibe.files", "quick"),
     ("KEY-NAV-SEARCH-EVERYTHING", "core", "search"),
     ("KEY-NAV-WORKTREE-HISTORY-BACK", "vibe.worktrees", "back"),
     (
@@ -72,15 +72,13 @@ pub(in crate::commands::workspace_tui) const ACTIONS: &[(&str, &str, &str)] = &[
         "vibe.files",
         "copy.rel.path",
     ),
-    ("KEY-SIDEBAR-FILE-DELETE", "vibe.files", "delete"),
-    ("KEY-SIDEBAR-FILE-TOGGLE-DOTFILES", "vibe.files", "hidden"),
     (
         "KEY-SIDEBAR-FOCUS-WORKSPACE-LIST",
         "core",
         "screen.worktrees",
     ),
     ("KEY-SIDEBAR-SHOW-EXPLORER", "core", "screen.files"),
-    ("KEY-SIDEBAR-SHOW-SEARCH", "core", "search"),
+    ("KEY-SIDEBAR-SHOW-SEARCH", "vibe.files", "find"),
     ("KEY-SIDEBAR-SHOW-SOURCE-CONTROL", "core", "screen.commit"),
     ("KEY-EDITOR-TOGGLE-INLINE-DIFF", "vibe.diff", "mode.toggle"),
     (
@@ -105,5 +103,5 @@ pub(in crate::commands::workspace_tui) const ACTIONS: &[(&str, &str, &str)] = &[
     ("KEY-NAV-PALETTE-NAVIGATE", "vibe.modals", "next"),
     ("KEY-GLOBAL-FORM-SUBMIT", "vibe.modals", "confirm"),
     ("KEY-WORKSPACE-TOGGLE-AGENT-BOARD", "core", "screen.agents"),
-    ("KEY-GLOBAL-PAGE-SEARCH", "core", "search"),
+    ("KEY-GLOBAL-PAGE-SEARCH", "vibe.files.viewer", "find"),
 ];

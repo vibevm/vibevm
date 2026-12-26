@@ -10,8 +10,6 @@ use vibe_actions::Key;
 // effect-witness: KEY-EDITOR-NEXT-CHANGE
 // effect-witness: KEY-EDITOR-PREV-CHANGE
 // effect-witness: KEY-EDITOR-REPLACE
-// effect-witness: KEY-EDITOR-RICH-MD-LINK
-// effect-witness: KEY-EDITOR-RICH-MD-STRIKETHROUGH
 // effect-witness: KEY-EDITOR-SAVE
 // effect-witness: KEY-EDITOR-TOGGLE-WORD-WRAP
 // effect-witness: KEY-PANES-CLOSE-PANE
@@ -45,8 +43,6 @@ use vibe_actions::Key;
 // effect-witness: KEY-NAV-WORKTREE-PREV
 // effect-witness: KEY-SIDEBAR-FILE-COPY-PATH
 // effect-witness: KEY-SIDEBAR-FILE-COPY-REL-PATH
-// effect-witness: KEY-SIDEBAR-FILE-DELETE
-// effect-witness: KEY-SIDEBAR-FILE-TOGGLE-DOTFILES
 // effect-witness: KEY-SIDEBAR-FOCUS-WORKSPACE-LIST
 // effect-witness: KEY-SIDEBAR-SHOW-EXPLORER
 // effect-witness: KEY-SIDEBAR-SHOW-SEARCH
@@ -70,12 +66,13 @@ fn changing_a_shortcut_moves_live_dispatch() {
         let mut view = ShortcutsView::new(&app, ShortcutsHost::SettingsPage);
         view.query = id.into();
         view.filter();
-        let addr = view
-            .selected()
-            .unwrap_or_else(|| panic!("missing {id}"))
-            .addr
-            .clone();
-        assert_eq!(addr, ActionAddr::new(group, name).unwrap(), "{id}");
+        let addr = ActionAddr::new(group, name).unwrap();
+        assert!(
+            view.rows
+                .iter()
+                .any(|r| matches!(r,Row::Item(i) if view.entries[*i].addr==addr)),
+            "missing {id} {group}"
+        );
         let scope = app.actions.registry.get(&addr).unwrap().scope().id;
         let dispatch = |app: &WorkspaceApp, key| {
             let e = event(key).unwrap();

@@ -62,6 +62,9 @@ pub(super) fn run(app: &mut WorkspaceApp, addr: &ActionAddr, other_screen: bool)
         }
         ("core", "zen") => app.toggle_mode(),
         ("core", "cache") => app.open_cache(),
+        ("core", "palette") => {
+            return Ok(app.open_search_action(true)?.unwrap_or(Control::Changed));
+        }
         ("core", "search") => return apply(app, Effect::Search, true),
         ("core", id) if id.starts_with("screen.") => {
             if let Some(target) = screen_for_scope(&id[7..]) {
