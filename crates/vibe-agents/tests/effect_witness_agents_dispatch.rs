@@ -47,14 +47,11 @@ fn start(e: &Engine) -> Result<Value> {
 #[test]
 // effect-witness: SET-ORCHESTRATION-WORKER-NESTING-LIMIT
 fn nesting() {
-    assert!(matches!(
-        start(&engine(json!({"worker_nesting_limit":0}))),
-        Err(Error::Invalid("depth_limit"))
-    ));
-    assert_eq!(
-        start(&engine(json!({"worker_nesting_limit":1}))).unwrap()["session"],
-        "worker"
-    );
+    for (limit, expected) in [(0, 4), (1, 1), (2, 2), (6, 6), (64, 64), (65, 4)] {
+        let e = engine(json!({"worker_nesting_limit":limit}));
+        assert_eq!(e.policy.worker_nesting_limit, expected);
+        assert_eq!(start(&e).unwrap()["session"], "worker");
+    }
 }
 #[test]
 // effect-witness: SET-ORCHESTRATION-COORDINATOR-APPROVALS

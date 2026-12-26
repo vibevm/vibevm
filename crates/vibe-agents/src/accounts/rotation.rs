@@ -125,8 +125,15 @@ impl Registry {
         {
             self.manual(id, now);
         }
+        let ids = |key: &str| {
+            settings[key]
+                .get(&self.provider)
+                .unwrap_or(&settings[key])
+                .as_array()
+        };
+        let paused = ids("paused_accounts");
         for account in &mut self.accounts {
-            if let Some(paused) = settings["paused_accounts"].as_array() {
+            if let Some(paused) = paused {
                 account.paused = paused.iter().any(|id| id == &account.id);
             }
             if let Some(name) = settings["managed_display_names"][&account.id]
@@ -136,7 +143,7 @@ impl Registry {
                 account.label = name.into();
             }
         }
-        if let Some(order) = settings["provider_order"].as_array() {
+        if let Some(order) = ids("provider_order") {
             self.accounts
                 .sort_by_key(|a| order.iter().position(|v| v == &a.id).unwrap_or(usize::MAX));
         }
@@ -400,4 +407,24 @@ impl LiveChat<'_> {
             && !self.wake_pending
             && reauth.map_or(self.home != registry.active, |home| self.home == home)
     }
+}
+
+#[test]
+fn provider_order_and_pauses_are_scoped() {
+    let accounts = ["a", "b"].map(|id| Account {
+        id: id.into(),
+        label: id.into(),
+        runtime: id.into(),
+        paused: false,
+        subscription: true,
+        authenticated_ms: 1,
+        signed_out_ms: None,
+        cooldown_ms: 0,
+        windows: vec![],
+    });
+    let mut r = Registry::new("codex", accounts.into(), "a").unwrap();
+    r.configure(&serde_json::json!({"paused_accounts":{"codex":["a"],"claude":["b"]},"provider_order":{"codex":["b"],"claude":["a"]}}),2);
+    assert_eq!(r.accounts()[0].id, "b");
+    assert!(!r.accounts()[0].paused);
+    assert!(r.active().paused);
 }

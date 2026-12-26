@@ -29,7 +29,7 @@ impl Policy {
                 .unwrap_or(60),
             worker_nesting_limit: v["worker_nesting_limit"]
                 .as_u64()
-                .filter(|n| *n <= 64)
+                .filter(|n| (1..=64).contains(n))
                 .unwrap_or(4),
             worker_auto_release: v["worker_auto_release"] != false,
             coordinator_approvals: v["coordinator_approvals"] == true,
