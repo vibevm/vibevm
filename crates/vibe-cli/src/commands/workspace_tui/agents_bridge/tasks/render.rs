@@ -104,9 +104,10 @@ impl Paint<'_> {
             x += label.width() as u16 + 3;
         }
         for (i, label) in [
-            l.tr("list", "список"),
-            l.tr("dependency graph", "граф зависимостей"),
-            l.tr("board", "доска"),
+            l.tr("List", "Список"),
+            l.tr("Projects", "Проекты"),
+            l.tr("Runs", "Прогоны"),
+            l.tr("Graph", "Граф"),
         ]
         .iter()
         .enumerate()
@@ -139,7 +140,7 @@ impl Paint<'_> {
             3,
             1,
             if v.query.is_empty() && !v.search {
-                l.tr("is:open sort:updated", "is:open sort:обновлено")
+                l.tr("Search tasks", "Поиск задач")
             } else {
                 &v.query
             },
@@ -258,8 +259,8 @@ impl Paint<'_> {
                 format!(" · {}: {}", l.tr("open gate", "открыто решение"), r.gate)
             } else if r.task.failed {
                 format!(" · {}", l.tr("attempt failed", "попытка не удалась"))
-            } else if let Some(dep) = r.suffix.strip_prefix("waiting on ") {
-                format!(" · {} {dep}", l.tr("waiting on", "ждёт"))
+            } else if let Some(dep) = r.suffix.strip_prefix("waiting on #") {
+                format!(" · {}{dep}", l.tr("waiting on #", "ждёт №"))
             } else {
                 String::new()
             };
@@ -292,29 +293,58 @@ impl Paint<'_> {
             }
         }
     }
-    pub(super) fn board(&mut self, a: Rect, v: &ViewState, rows: &[&Row]) {
+    pub(super) fn grouped(&mut self, a: Rect, v: &ViewState, rows: &[&Row]) {
         let (t, l) = (self.t, self.l);
-        let n = if v.closed { 4 } else { 3 };
-        let w = a.width / n;
-        for g in 0..n {
-            let panel = Rect::new(a.x + g * w, a.y, w - 1, a.height);
-            let g = g as usize;
-            self.put(panel, 0, 1, groups(l)[g], t.role_fg_bold(ROLES[g]));
-            let mut y = 3;
-            for (i, r) in rows.iter().enumerate().filter(|(_, r)| r.group() == g) {
-                if i == v.cursor {
-                    self.b.set_style(row(panel, y), t.surface_raised())
-                }
+        self.put(
+            a,
+            0,
+            0,
+            if v.mode == 1 {
+                l.tr("Projects", "Проекты")
+            } else {
+                l.tr("Runs", "Прогоны")
+            },
+            t.role_fg_bold(Role::Iris),
+        );
+        let mut previous = None;
+        let mut y = 1;
+        let capacity = usize::from(a.height.saturating_sub(1) / 2).max(1);
+        for (i, r) in rows
+            .iter()
+            .enumerate()
+            .skip(v.cursor.saturating_sub(capacity - 1))
+        {
+            let group = if v.mode == 1 { &r.source } else { &r.run };
+            if previous != Some(group) {
                 self.put(
-                    panel,
+                    a,
                     0,
                     y,
-                    format!("#{} {}", r.task.item, r.task.title),
-                    t.text(),
+                    if group.is_empty() {
+                        l.tr("Unassigned", "Без привязки")
+                    } else {
+                        group
+                    },
+                    t.role_fg_bold(Role::Foam),
                 );
-                self.put(panel, 0, y + 1, r.status(l), t.dim());
-                y += 3
+                previous = Some(group);
+                y += 1;
             }
+            if y >= a.height {
+                break;
+            }
+            self.put(
+                a,
+                2,
+                y,
+                format!("#{} · {} · {}", r.task.item, r.status(l), r.task.title),
+                if i == v.cursor {
+                    t.row_selection()
+                } else {
+                    t.text()
+                },
+            );
+            y += 1;
         }
     }
     pub(super) fn detail(&mut self, a: Rect, r: &Row) {

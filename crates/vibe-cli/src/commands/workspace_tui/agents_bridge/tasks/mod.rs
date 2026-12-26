@@ -31,7 +31,7 @@ impl Row {
     }
     fn status(&self, l: UiLang) -> &'static str {
         match self.task.status {
-            Status::Scheduled => l.tr("scheduled", "запланирована"),
+            Status::Scheduled => l.tr("planned", "запланирована"),
             Status::InProgress => l.tr("in progress", "в работе"),
             Status::WaitingForYou => l.tr("waiting for you", "ждёт вас"),
             Status::Done => l.tr("done", "готово"),
@@ -59,7 +59,7 @@ impl ViewState {
             .rows
             .iter()
             .filter(|r| {
-                (self.mode == 1
+                (self.mode == 3
                     || (self.closed || r.group() != 3)
                         && (self.filter == 0 || self.filter == 1 + r.group()))
                     && format!(
@@ -70,8 +70,11 @@ impl ViewState {
                     .contains(&q)
             })
             .collect::<Vec<_>>();
-        if self.mode != 1 {
-            rows.sort_by_key(|r| r.group())
+        match self.mode {
+            1 => rows.sort_by(|a, b| a.source.cmp(&b.source)),
+            2 => rows.sort_by(|a, b| a.run.cmp(&b.run)),
+            3 => {}
+            _ => rows.sort_by_key(|r| r.group()),
         }
         rows
     }
@@ -268,11 +271,21 @@ pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEv
     match k.code {
         K::Up => v.cursor = v.cursor.saturating_sub(1),
         K::Down => v.cursor = (v.cursor + 1).min(rows.len().saturating_sub(1)),
-        K::Tab => {
-            v.mode = (v.mode + 1) % 3;
+        K::Tab | K::Char('m' | 'M' | 'ь' | 'Ь') => {
+            v.mode = if k.code == K::Tab {
+                3
+            } else {
+                (v.mode + 1) % 4
+            };
+            v.detail = false;
             v.cursor = 0
         }
         K::Char('/') => v.search = true,
+        K::Char(c @ '1'..='4') if v.expanded => {
+            v.mode = c as usize - '1' as usize;
+            v.detail = false;
+            v.cursor = 0;
+        }
         K::F(9) => v.expanded = !v.expanded,
         K::Left | K::Right => {
             v.filter = (v.filter + if k.code == K::Right { 1 } else { 3 }) % 4;

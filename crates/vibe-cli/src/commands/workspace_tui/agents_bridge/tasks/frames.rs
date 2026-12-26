@@ -155,6 +155,11 @@ fn frames_and_export() -> anyhow::Result<()> {
             assert!(app.roster.tasks_active);
             let list = frame(&mut app);
             assert!(plain(&list).contains("db::retry"));
+            assert!(plain(&list).contains(l.tr("Search tasks", "Поиск задач")));
+            app.roster.tasks.expanded = true;
+            app.agent_input(KeyEvent::new(K::Char('2'), M::NONE), false);
+            assert_eq!(app.roster.tasks.mode, 1);
+            app.roster.tasks.expanded = false;
             export(
                 &list,
                 &format!("19-tasks-{}-{tier:?}-120x36", l.tr("en", "ru")),
@@ -166,6 +171,12 @@ fn frames_and_export() -> anyhow::Result<()> {
                 assert!(text.contains(r.status(l)), "{text}");
             }
             assert!(text.contains("#412"));
+            assert_eq!(app.roster.tasks.mode, 3);
+            for (key, mode) in [('m', 0), ('ь', 1), ('m', 2), ('ь', 3)] {
+                app.agent_input(KeyEvent::new(K::Char(key), M::NONE), false);
+                assert_eq!(app.roster.tasks.mode, mode);
+                assert!(plain(&frame(&mut app)).contains("#418"));
+            }
             app.agent_input(KeyEvent::new(K::Tab, M::NONE), false);
             assert!(plain(&frame(&mut app)).contains("#418"));
             if l != UiLang::Ru || tier != Tier::T3 {
@@ -175,7 +186,7 @@ fn frames_and_export() -> anyhow::Result<()> {
             export(&graph, "02-tasks-graph-5status-ru-T3-120x36")?;
             app.agent_input(KeyEvent::new(K::Char('2'), M::SHIFT), false);
             app.roster.decisions.replace(vec![
-                json!({"type":"gate", "task":"#412, #421", "question":"Выберите стратегию повторов",
+                json!({"type":"gate", "task":"#412", "question":"Выберите стратегию повторов",
                     "task_title":"Повторы с задержкой в auth",
                     "body":"auth-retry добавил задержку между попытками и запустил тесты.",
                     "command":"cargo test -p auth retry", "branch":"fix/auth-retry-412",
@@ -189,6 +200,8 @@ fn frames_and_export() -> anyhow::Result<()> {
             assert!(text.contains("cargo test -p auth retry") && text.contains("Нужен ответ: 3"));
             assert!(text.contains("1  Повторить") && !text.contains("Выберите разрешение"));
             app.agent_input(KeyEvent::new(K::Down, M::NONE), false);
+            assert!(text.contains("нужно ваше решение"));
+            assert!(!text.contains("Какую ветку проверить?") && !text.contains("Разрешение ·"));
             let permission = plain(&frame(&mut app));
             assert!(
                 permission.contains("1  Да")

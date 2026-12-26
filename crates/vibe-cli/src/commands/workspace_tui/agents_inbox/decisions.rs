@@ -293,24 +293,16 @@ impl Queue {
             }
         };
         let v = &self.rows[self.cursor];
-        for (i, r) in self
-            .rows
-            .iter()
-            .skip(self.cursor.saturating_sub(2))
-            .take(4)
-            .enumerate()
-        {
-            let (label, key) = match r["type"].as_str() {
-                Some("gate") => (l.tr("Decision gate", "Решение"), "question"),
-                Some("approval") => (l.tr("Permission", "Разрешение"), "prompt"),
-                _ => (l.tr("Question", "Вопрос"), "subject"),
-            };
-            put(
-                i as u16,
-                format!("{label} · {}", r[key].as_str().unwrap_or_default()),
-                if r == v { t.row_selection() } else { t.text() },
-            );
-        }
+        let (label, key) = match v["type"].as_str() {
+            Some("gate") => (l.tr("decision needed", "нужно ваше решение"), "question"),
+            Some("approval") => (l.tr("Permission", "Разрешение"), "prompt"),
+            _ => (l.tr("Question", "Вопрос"), "subject"),
+        };
+        put(
+            0,
+            format!("{label} · {}", v[key].as_str().unwrap_or_default()),
+            t.row_selection(),
+        );
         let choices = options(v, l);
         let end = a.height.saturating_sub(3);
         let start = end

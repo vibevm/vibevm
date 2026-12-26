@@ -63,10 +63,19 @@ pub(in super::super) fn draw(a: Rect, b: &mut Buffer, v: &ViewState, t: &Theme, 
                 groups: vec![AgentsRibbonGroup {
                     label: l.tr("View", "Вид").into(),
                     row1: vec![
-                        l.tr("Tab mode · Left/Right filter", "Tab вид · ←→ фильтр")
-                            .into(),
+                        l.tr(
+                            "m view · Tab graph · Left/Right filter",
+                            "ь вид · Tab граф · ←→ фильтр",
+                        )
+                        .into(),
                     ],
-                    row2: vec![l.tr("Space closed", "Пробел закрытые").into()],
+                    row2: vec![
+                        l.tr(
+                            "1 List · 2 Projects · 3 Runs · 4 Graph",
+                            "1 Список · 2 Проекты · 3 Прогоны · 4 Граф",
+                        )
+                        .into(),
+                    ],
                     width: 50,
                 }],
                 all_commands_label: l.tr("All commands", "Все команды").into(),
@@ -89,10 +98,10 @@ pub(in super::super) fn draw(a: Rect, b: &mut Buffer, v: &ViewState, t: &Theme, 
         && let Some(r) = rows.get(v.cursor)
     {
         p.detail(center, r)
-    } else if v.mode == 1 {
+    } else if v.mode == 3 {
         p.graph(center, v, &rows)
-    } else if v.mode == 2 {
-        p.board(center, v, &rows)
+    } else if matches!(v.mode, 1 | 2) {
+        p.grouped(center, v, &rows)
     } else {
         if wide && let Some(r) = rows.get(v.cursor) {
             let w = a.width * 50 / 120;
@@ -105,7 +114,7 @@ pub(in super::super) fn draw(a: Rect, b: &mut Buffer, v: &ViewState, t: &Theme, 
         p.put(center, 1, 4, l.tr("No tasks", "Нет задач"), t.dim())
     }
     let hint = if v.notice.is_empty() {
-        l.tr("Tasks: ↑↓ task · Enter launch · / filter · Tab graph · O open · Q quote · P Pocket","Задачи: ↑↓ — задача · Enter — запустить агента · / — фильтр · Tab — граф · О — открыть · Ц — цитировать · В — Карман")
+        l.tr("Tasks: ↑↓ task · Enter launch · / filter · m view · Tab graph · O open · Q quote · P Pocket","Задачи: ↑↓ — задача · Enter — запустить агента · / — фильтр · ь — вид · Tab — граф · О — открыть · Ц — цитировать · В — Карман")
     } else {
         &v.notice
     };
