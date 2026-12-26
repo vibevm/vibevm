@@ -25,6 +25,7 @@ pub mod accounts;
 pub mod backends;
 pub mod catalog;
 pub mod daemon;
+pub mod sessions;
 pub mod sets;
 
 pub mod state_api;

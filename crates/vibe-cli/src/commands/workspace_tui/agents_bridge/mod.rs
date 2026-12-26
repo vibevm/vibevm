@@ -1,6 +1,13 @@
 #![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-106-vibevm-agentic#surfaces");
+mod history;
 mod tasks;
+#[derive(Default, PartialEq, Eq)]
+enum Tab {
+    #[default]
+    Other,
+    History,
+}
 use super::*;
 use crate::commands::agents::{state_dir, status::State};
 use agents_inbox::{Inbox, InboxAction as I};
@@ -25,6 +32,8 @@ pub(super) struct Roster {
     pub pocket_active: bool,
     pub tasks_active: bool,
     tasks: tasks::ViewState,
+    tab: Tab,
+    history: history::ViewState,
     decisions: agents_inbox::decisions::Queue,
     pub pocket_view: agents_pocket::PocketView,
     pub snapshot: StatusSnapshot,
@@ -68,6 +77,9 @@ impl Roster {
                     .cloned(),
             );
             self.snapshot = snapshot;
+            if self.tab == Tab::History {
+                self.history.refresh(&self.snapshot, &path);
+            }
             self.marks = s.marks;
             self.pult.now_ms = s.now;
         }
@@ -100,6 +112,10 @@ impl Roster {
         )
     }
     pub fn draw(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
+        if self.tab == Tab::History && self.pult.stage.page.is_none() {
+            history::draw(area, buf, &self.history, theme, lang);
+            return;
+        }
         if self.tasks_active
             && !self.inbox_active
             && !self.pocket_active

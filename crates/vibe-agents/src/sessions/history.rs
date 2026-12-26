@@ -1,0 +1,323 @@
+#![deny(unsafe_code)]
+use super::journal::{self, Error, Result};
+pub use super::snapshot::{Diagnostic, Snapshot};
+use regex::Regex;
+use rusqlite::{Connection, params, params_from_iter};
+use std::{
+    collections::HashSet,
+    fs,
+    path::{Component, Path, PathBuf},
+    sync::LazyLock,
+};
+const DAY: i64 = 86_400_000;
+static SECRET: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?ix)https?://[^/\s]+@|(?:[\w-]*(?:token|password|secret|api[_-]?key|sessionid)|authorization)["']?\s*[:=]\s*["']?(?:bearer\s+|basic\s+)?[^&\s"']+|bearer\s+\S+|(?:sk-|ghp_|github_pat_)[\w-]+"#).expect("fixed expression")
+});
+pub fn redact(s: &str) -> String {
+    SECRET
+        .replace_all(s, "[redacted]")
+        .chars()
+        .map(|c| if c.is_control() && c != '\n' { ' ' } else { c })
+        .collect()
+}
+#[derive(Default, Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Entry {
+    pub id: String,
+    pub title: String,
+    pub provider: String,
+    pub path: String,
+    pub repo: String,
+    pub text: String,
+    pub prompt: String,
+    pub summary: String,
+    pub started_ms: i64,
+    pub duration_minutes: i64,
+    pub cents: i64,
+    pub status: String,
+    pub subtitle: String,
+    pub diff: String,
+    pub turns: u32,
+}
+impl Entry {
+    pub fn sanitize(&mut self) {
+        for s in [
+            &mut self.title,
+            &mut self.provider,
+            &mut self.path,
+            &mut self.repo,
+            &mut self.text,
+            &mut self.prompt,
+            &mut self.summary,
+            &mut self.subtitle,
+            &mut self.diff,
+            &mut self.status,
+        ] {
+            *s = redact(s)
+        }
+    }
+    pub fn matches(&self, q: &str, full: bool) -> bool {
+        let meta = format!(
+            "{} {} {} {} {}",
+            self.title, self.provider, self.path, self.repo, self.subtitle
+        )
+        .to_lowercase();
+        let q = q.to_lowercase();
+        q.split_whitespace().all(|word| {
+            if let Some(repo) = word.strip_prefix("repo:") {
+                self.repo.to_lowercase().contains(repo)
+            } else if let Some(path) = word.strip_prefix("path:") {
+                self.path.to_lowercase().contains(path)
+            } else {
+                meta.contains(word)
+                    || full
+                        && [&self.text, &self.prompt, &self.summary]
+                            .iter()
+                            .any(|s| s.to_lowercase().contains(word))
+            }
+        })
+    }
+}
+pub struct Index(Connection);
+impl Index {
+    pub fn open(path: &Path, enabled: bool) -> Result<Option<Self>> {
+        if !enabled {
+            return Ok(None);
+        }
+        journal::private_file(path)?;
+        let db = Connection::open(path)?;
+        db.execute_batch("PRAGMA journal_mode=WAL;CREATE TABLE IF NOT EXISTS history(id TEXT PRIMARY KEY,started INTEGER,cents INTEGER,body BLOB);CREATE INDEX IF NOT EXISTS age ON history(started);CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(title,provider,path,repo,subtitle,text,prompt,summary);")?;
+        Ok(Some(Self(db)))
+    }
+    pub fn put(&mut self, mut e: Entry) -> Result<()> {
+        e.sanitize();
+        if e.id.is_empty() || e.cents < 0 {
+            return Err(Error::Invalid);
+        }
+        let tx = self.0.transaction()?;
+        let row:i64=tx.query_row("INSERT INTO history VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET started=excluded.started,cents=excluded.cents,body=excluded.body RETURNING rowid",params![e.id,e.started_ms,e.cents,journal::encode(&e)?],|r|r.get(0))?;
+        tx.execute("INSERT OR REPLACE INTO search(rowid,title,provider,path,repo,subtitle,text,prompt,summary) VALUES(?,?,?,?,?,?,?,?,?)",params![row,e.title,e.provider,e.path,e.repo,e.subtitle,e.text,e.prompt,e.summary])?;
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn search(&self, q: &str, now: i64) -> Result<Vec<Entry>> {
+        let filter = q
+            .split_whitespace()
+            .filter_map(|s| {
+                let (col, v) = if let Some(v) = s.strip_prefix("repo:") {
+                    ("repo:", v)
+                } else if let Some(v) = s.strip_prefix("path:") {
+                    ("path:", v)
+                } else {
+                    ("", s)
+                };
+                v.chars()
+                    .any(char::is_alphanumeric)
+                    .then(|| format!("{col}\"{}\"*", v.replace('"', "\"\"")))
+            })
+            .collect::<Vec<_>>()
+            .join(" AND ");
+        let sql = if filter.is_empty() {
+            "SELECT body FROM history WHERE started BETWEEN ?1 AND ?2 AND ?3='' ORDER BY started DESC,id"
+        } else {
+            "SELECT h.body FROM history h JOIN search ON h.rowid=search.rowid WHERE h.started BETWEEN ?1 AND ?2 AND search MATCH ?3 ORDER BY h.started DESC,h.id"
+        };
+        let mut st = self.0.prepare(sql)?;
+        let rows = st.query_map(params![now.saturating_sub(30 * DAY), now, filter], |r| {
+            r.get::<_, Vec<u8>>(0)
+        })?;
+        rows.map(|row| serde_json::from_slice(&row?).map_err(|_| Error::Unreadable))
+            .collect()
+    }
+    pub fn retain_month(&mut self, now: i64) -> Result<usize> {
+        let tx = self.0.transaction()?;
+        let cutoff = now.saturating_sub(30 * DAY);
+        tx.execute(
+            "DELETE FROM search WHERE rowid IN (SELECT rowid FROM history WHERE started<?)",
+            [cutoff],
+        )?;
+        let n = tx.execute("DELETE FROM history WHERE started<?", [cutoff])?;
+        tx.commit()?;
+        Ok(n)
+    }
+    pub fn weekly_cents(&self, now: i64) -> Result<i64> {
+        Ok(self.0.query_row(
+            "SELECT coalesce(sum(cents),0) FROM history WHERE started BETWEEN ? AND ?",
+            [now.saturating_sub(7 * DAY), now],
+            |r| r.get(0),
+        )?)
+    }
+}
+fn dated(rel: &Path) -> bool {
+    let Some(parts) = rel.iter().map(|p| p.to_str()).collect::<Option<Vec<_>>>() else {
+        return false;
+    };
+    let [year, month, day, name] = parts.as_slice() else {
+        return false;
+    };
+    let Some(id) = name.strip_prefix("rollout-").and_then(|n| {
+        n.strip_suffix(".jsonl")
+            .or_else(|| n.strip_suffix(".jsonl.zst"))
+    }) else {
+        return false;
+    };
+    year.len() == 4
+        && year.bytes().all(|b| b.is_ascii_digit())
+        && month.len() == 2
+        && matches!(month.parse::<u8>(), Ok(1..=12))
+        && day.len() == 2
+        && matches!(day.parse::<u8>(), Ok(1..=31))
+        && !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+/// Selected home goes first; do not canonicalize an untrusted candidate before containment.
+pub fn trusted_rollout(p: &Path, homes: &[PathBuf]) -> Option<PathBuf> {
+    let s = p.to_str()?;
+    if !p.is_absolute()
+        || s.contains("GLOBALROOT")
+        || s.starts_with(r"\\.")
+        || s.starts_with(r"\\?")
+        || s.split(['\\', '/']).any(|s| s == "..")
+        || p.components()
+            .any(|c| matches!(c,Component::Normal(v) if v.to_string_lossy().contains(':')))
+    {
+        return None;
+    }
+    for h in homes {
+        let root = h.join("sessions");
+        let direct = p.strip_prefix(&root).ok();
+        if direct.is_none() && h.to_string_lossy().starts_with(r"\\") {
+            continue;
+        }
+        let Ok(real) = root.canonicalize() else {
+            continue;
+        };
+        let Some(rel) = direct.or_else(|| p.strip_prefix(&real).ok()) else {
+            continue;
+        };
+        if !dated(rel) {
+            continue;
+        }
+        let mut next = real.clone();
+        for comp in rel.iter().take(3) {
+            next.push(comp);
+            if !fs::symlink_metadata(&next).ok()?.is_dir() || next.canonicalize().ok()? != next {
+                return None;
+            }
+        }
+        let file = real.join(rel);
+        if !fs::symlink_metadata(&file).ok()?.is_file() || file.canonicalize().ok()? != file {
+            return None;
+        }
+        return Some(root.join(rel));
+    }
+    None
+}
+pub fn twin(plain: &Path) -> Option<PathBuf> {
+    if plain.extension()? != "jsonl" {
+        return None;
+    }
+    let z = plain.with_extension("jsonl.zst");
+    let stamp = |p: &Path| {
+        let m = fs::symlink_metadata(p).ok()?;
+        (m.is_file() && m.len() > 0)
+            .then(|| m.modified().ok())
+            .flatten()
+    };
+    let a = stamp(plain);
+    let b = stamp(&z);
+    if b > a {
+        Some(z)
+    } else {
+        a.map(|_| plain.into())
+    }
+}
+#[derive(Default)]
+pub struct Recovery {
+    stopped: bool,
+}
+impl Recovery {
+    pub fn can_spawn(&mut self, running: bool, terminating: bool) -> bool {
+        self.stopped |= terminating;
+        running && !self.stopped
+    }
+}
+/// Return only missing, externally visible threads for the host's backfill queue.
+pub fn heal(db: &Connection, candidates: &[(&str, &str)]) -> Result<Vec<String>> {
+    let mut seen = HashSet::new();
+    let mut result = Vec::new();
+    for batch in candidates.chunks(500) {
+        let sql = format!(
+            "SELECT id FROM threads WHERE id IN ({})",
+            vec!["?"; batch.len()].join(",")
+        );
+        let mut stmt = db.prepare(&sql)?;
+        for row in stmt.query_map(params_from_iter(batch.iter().map(|p| p.0)), |r| {
+            r.get::<_, String>(0)
+        })? {
+            seen.insert(row?);
+        }
+        for &(id, source) in batch {
+            if matches!(source, "cli" | "exec" | "subagent") && seen.insert(id.to_owned()) {
+                result.push(id.into())
+            }
+        }
+    }
+    Ok(result)
+}
+
+/// Project only complete local prefixes; never repair or migrate the source on a read.
+pub fn native(path: &Path, now: i64, full: bool) -> Result<Vec<Entry>> {
+    let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    db.busy_timeout(std::time::Duration::from_millis(250))?;
+    let mut st=db.prepare("SELECT id,CAST(record AS BLOB),started,last FROM sessions JOIN activity ON session=id WHERE last>=? ORDER BY last DESC")?;
+    let mut rows = st.query([now.saturating_sub(30 * DAY)])?;
+    let mut result = Vec::new();
+    while let Some(row) = rows.next()? {
+        let raw: Vec<u8> = row.get(1)?;
+        let Ok(s) = serde_json::from_slice::<super::session::Session>(&raw) else {
+            continue;
+        };
+        let started: i64 = row.get(2)?;
+        let last: i64 = row.get(3)?;
+        let mut e = Entry {
+            id: row.get(0)?,
+            title: s
+                .handles
+                .last()
+                .cloned()
+                .unwrap_or_else(|| s.provider.clone()),
+            provider: s.provider,
+            subtitle: s.workspace.clone(),
+            path: s.workspace,
+            started_ms: started,
+            duration_minutes: last.saturating_sub(started) / 60000,
+            ..Default::default()
+        };
+        if full {
+            let page = journal::replay(&db, &e.id, 0, usize::MAX)?;
+            for event in page.events {
+                let text = event.text();
+                match event {
+                    journal::Event::Send { .. } => {
+                        e.prompt = text.clone();
+                        e.turns += 1
+                    }
+                    journal::Event::Output(_) => e.summary = text.clone(),
+                    _ => {}
+                }
+                if !text.is_empty() {
+                    e.text.push_str(&text);
+                    e.text.push(char::from(10))
+                }
+            }
+            if page.truncated {
+                e.status = "interrupted".into()
+            }
+        }
+        e.sanitize();
+        result.push(e)
+    }
+    Ok(result)
+}
