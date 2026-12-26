@@ -201,3 +201,48 @@ pub(in super::super::super) fn export(
     }
     Ok(b)
 }
+
+#[test]
+fn rule_editor_trust_and_global_pause() -> anyhow::Result<()> {
+    use crate::commands::workspace_tui::agents_stage::Request;
+    let dir = tempfile::tempdir()?;
+    let make = || WorkspaceApp::new(Screen::Agents, None, dir.path().into(), None, true);
+    let press = |app: &mut WorkspaceApp, code| {
+        input(app, KeyEvent::new(code, M::NONE));
+    };
+    let mut app = make();
+    for code in [K::Char('N'), K::Char('a'), K::Enter] {
+        press(&mut app, code);
+    }
+    assert!(app.active == Screen::Files);
+    let file = dir.path().join(".vibe/agents/automations/a.md");
+    assert!(
+        !Rule::parse(&std::fs::read_to_string(&file)?)
+            .unwrap()
+            .meta()
+            .enabled
+    );
+    let mut app = make();
+    app.lang = UiLang::En;
+    app.roster.automation.load(dir.path(), app.lang);
+    press(&mut app, K::Enter);
+    assert_eq!(app.roster.automation.notice, "1 Trust this text · 3 Skip");
+    press(&mut app, K::Esc);
+    std::fs::write(&file, "changed")?;
+    assert_eq!(
+        manual(&mut app.roster.automation.rows[0], UiLang::Ru).unwrap_err(),
+        "Текст изменился с последнего доверия"
+    );
+    press(&mut app, K::F(4));
+    assert!(app.active == Screen::Files);
+    let mut app = make();
+    press(&mut app, K::Char('k'));
+    assert!(
+        matches!(app.roster.pult.stage.requests.pop_back(),Some(Request::PauseAutomation(reason)) if reason=="manual")
+    );
+    app.roster.pult.stage.paused = Some("manual".into());
+    press(&mut app, K::Char('л'));
+    assert!(app.roster.pult.stage.confirm_resume);
+    assert!(app.roster.pult.stage.requests.is_empty());
+    Ok(())
+}

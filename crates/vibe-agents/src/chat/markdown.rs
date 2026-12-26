@@ -95,7 +95,7 @@ fn tag(raw: &str) -> String {
         format!("<{name}>")
     }
 }
-fn prose(line: &str) -> String {
+fn prose(line: &str, base: usize, open: &mut Vec<usize>) -> String {
     let mut out = String::new();
     let mut labels = Vec::new();
     let mut s = line;
@@ -108,6 +108,18 @@ fn prose(line: &str) -> String {
             let end = s[n..].find(&s[..n]).map_or(s.len(), |i| i + 2 * n);
             out.push_str(&s[..end]);
             s = &s[end..];
+            continue;
+        }
+        if s.starts_with("<!--") {
+            open.push(base + out.len());
+            out.push_str("<!--");
+            s = &s[4..];
+            continue;
+        }
+        if s.starts_with("-->") {
+            open.pop();
+            out.push_str("-->");
+            s = &s[3..];
             continue;
         }
         if s.starts_with('<') {
@@ -151,9 +163,14 @@ fn prose(line: &str) -> String {
             } else {
                 let label = out[at + 1..].to_string();
                 out.truncate(at - usize::from(image));
+                let start = open.partition_point(|&i| i < base + at);
                 if label.is_empty() || label.contains(['/', '\\']) {
+                    open.truncate(start);
                     out.push_str(&escaped(&basename(path)))
                 } else {
+                    for pos in &mut open[start..] {
+                        *pos -= 1 + usize::from(image);
+                    }
                     out.push_str(&label)
                 }
             }
@@ -166,8 +183,21 @@ fn prose(line: &str) -> String {
     }
     out
 }
-/// All raw comment openers are escaped in prose (also below the flood threshold).
 pub fn render(text: &str) -> String {
+    render_stream(text, text.len()).0
+}
+/// Byte cursor in the sanitized stream, before comment flood protection.
+pub fn render_stream(text: &str, cursor: usize) -> (String, usize) {
+    let mut open = Vec::new();
+    let mut escape = Vec::new();
+    let flush = |open: &mut Vec<usize>, escape: &mut Vec<usize>| {
+        if open.len() > 64 {
+            escape.append(open)
+        } else {
+            open.clear()
+        }
+    };
+
     let mut out = String::new();
     let mut fence = None;
     let mut boundary = true;
@@ -192,6 +222,7 @@ pub fn render(text: &str) -> String {
             continue;
         }
         if line.trim().is_empty() {
+            flush(&mut open, &mut escape);
             boundary = true;
             out.push_str(line);
             continue;
@@ -204,6 +235,7 @@ pub fn render(text: &str) -> String {
                     .starts_with(". ");
             code = false;
             if mark.is_some() {
+                flush(&mut open, &mut escape);
                 fence = mark;
                 out.push_str(line);
                 continue;
@@ -215,13 +247,44 @@ pub fn render(text: &str) -> String {
         if code {
             out.push_str(line)
         } else {
-            out.push_str(&prose(line.trim_end_matches('\n')));
+            out.push_str(&prose(line.trim_end_matches('\n'), out.len(), &mut open));
             if line.ends_with('\n') {
                 out.push('\n')
             }
         }
     }
-    out
+    flush(&mut open, &mut escape);
+    let cursor = cursor.min(out.len());
+    let mut adjusted = cursor;
+    if escape.is_empty() {
+        return (out, cursor);
+    }
+    let mut guarded = String::with_capacity(out.len() + escape.len() * 3);
+    let mut start = 0;
+    for i in escape {
+        guarded.push_str(&out[start..i]);
+        guarded.push_str("&lt;");
+        start = i + 1;
+        if i < cursor {
+            adjusted += 3;
+        }
+    }
+    guarded.push_str(&out[start..]);
+    (guarded, adjusted)
+}
+#[test]
+fn block_flood_and_stream_cursor() {
+    let small = "<!--".repeat(64);
+    let large = "<!--".repeat(65);
+    assert_eq!(render(&small), small);
+    assert_eq!(render(&format!("{large}-->")), format!("{large}-->"));
+    let input = format!("{small}\n\n{large}here\n~~~\n{large}\n~~~");
+    let (out, c) = render_stream(&input, input.find("here").unwrap());
+    assert!(out[c..].starts_with("here"));
+    assert_eq!(out.matches("&lt;!--").count(), 65);
+    assert_eq!(render_stream(&large, 4).1, 7);
+    assert_eq!(render(&format!("[{large}/](local)")), "local");
+    assert_eq!(render(&format!("[{large}](local)")), render(&large));
 }
 pub fn inline_math(text: &str) -> Option<&str> {
     math_nodes(text).next()

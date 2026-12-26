@@ -78,3 +78,76 @@ stats:"+212 -18".into(),..Default::default()});
     }
     Ok(())
 }
+
+#[test]
+fn review_actions_are_consumed() -> anyhow::Result<()> {
+    use crate::commands::workspace_tui::agents_stage::{Request, links};
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let run = |args: &[&str]| {
+        assert!(
+            std::process::Command::new("git")
+                .current_dir(root)
+                .args([
+                    "-c",
+                    "user.name=Test",
+                    "-c",
+                    "user.email=test@example.org",
+                    "-c",
+                    "commit.gpgsign=false",
+                    "-c",
+                    "core.hooksPath=/dev/null"
+                ])
+                .args(args)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        )
+    };
+    run(&["init"]);
+    std::fs::write(root.join("a.rs"), "old")?;
+    run(&["add", "a.rs"]);
+    run(&["commit", "-m", "test"]);
+    std::fs::write(root.join("a.rs"), "new")?;
+    let mut app = WorkspaceApp::new(Screen::Agents, None, root.into(), None, true);
+    vis1b_pult_frames::populate(&mut app, false, false);
+    let row = &mut app.roster.snapshot.rows[2];
+    row.attention_state = AttentionState::Review;
+    let id = SetMember::agent(row);
+    let p = &mut app.roster.pult;
+    p.stage.place(id.clone(), 1, false);
+    p.stage.layout.focus(1);
+    p.stage.layout.rail = false;
+    let session = p.stage.sessions.get_mut(&id).unwrap();
+    session.local = true;
+    session.root = root.into();
+    p.conversations.insert(id.clone(), ViewState::default());
+    let press = |app: &mut WorkspaceApp, k| {
+        let captures = app.roster.pult.captures();
+        app.agent_input(KeyEvent::new(k, M::NONE), captures);
+    };
+    p.key(
+        KeyEvent::new(K::Char('t'), M::NONE),
+        &app.roster.snapshot.rows,
+    );
+    assert_eq!(p.conversations[&id].files[0].path, "a.rs");
+    for k in [K::Char('1'), K::Char('3')] {
+        press(&mut app, k);
+        let v = &app.roster.pult.conversations[&id];
+        assert!(v.request.is_none() && !v.interaction.hint(UiLang::En).is_empty());
+    }
+    press(&mut app, K::Enter);
+    assert!(matches!(
+        app.roster.pult.stage.requests.pop_back(),
+        Some(Request::Navigate(links::Target::Editor { line: 1, .. }))
+    ));
+    for k in [K::Char('N'), K::Char('x'), K::Enter, K::Char('2')] {
+        press(&mut app, k);
+    }
+    let p = &app.roster.pult;
+    assert_eq!(p.conversations[&id].notes.len(), 1);
+    let text = &p.stage.message.as_ref().unwrap().draft;
+    assert!(text.contains("new") && text.contains("a.rs") && text.contains('x'));
+    Ok(())
+}

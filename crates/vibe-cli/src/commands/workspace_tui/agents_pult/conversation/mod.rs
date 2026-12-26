@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 use super::*;
+mod actions;
 use crate::commands::tree::tui::ui::{
     editor_chrome::{ModeToggle, StatusSegmentStyled, draw_agents_status},
     system::panel::{ChromePanelSpec, Panel},
@@ -33,6 +34,7 @@ pub struct ViewState {
     pub status: String,
     pub stats: String,
     pub request: Option<Action>,
+    interaction: actions::Interaction,
     changes: bool,
     index: usize,
     fold: bool,
@@ -49,7 +51,7 @@ pub(super) fn key(s: &mut Pult, k: KeyEvent, rows: &[AgentStatusRecord]) -> bool
         || s.stage.message.is_some()
         || s.stage.dialog.is_some()
         || desk::grid(s)
-        || !k.modifiers.is_empty()
+        || k.modifiers.intersects(M::CONTROL | M::ALT)
     {
         return false;
     }
@@ -59,6 +61,11 @@ pub(super) fn key(s: &mut Pult, k: KeyEvent, rows: &[AgentStatusRecord]) -> bool
     let Some(row) = rows.iter().find(|r| SetMember::agent(r) == id) else {
         return false;
     };
+    if let Some(v) = s.conversations.get_mut(&id).filter(|v| v.open)
+        && v.interact(&s.stage, &id, row, k.code, s.now_ms)
+    {
+        return true;
+    }
     let details = &row.lead.details;
     if k.code == K::Char('t') {
         if !s.conversations.contains_key(&id)
@@ -75,6 +82,9 @@ pub(super) fn key(s: &mut Pult, k: KeyEvent, rows: &[AgentStatusRecord]) -> bool
         }
         if let Some(v) = s.conversations.get_mut(&id) {
             v.open = !v.open;
+            if v.open {
+                v.refresh(&s.stage, &id);
+            }
             return true;
         }
         return false;
@@ -107,7 +117,7 @@ pub(super) fn key(s: &mut Pult, k: KeyEvent, rows: &[AgentStatusRecord]) -> bool
                 }
             }
         }
-        K::Enter | K::Char('n' | 'н' | 'Н') => {
+        K::Enter | K::Char('n' | 'N' | 'н' | 'Н') => {
             if let Some(file) = v.files.get(v.index) {
                 v.request = Some(if k.code == K::Enter {
                     Action::Open(file.path.clone())
@@ -118,6 +128,7 @@ pub(super) fn key(s: &mut Pult, k: KeyEvent, rows: &[AgentStatusRecord]) -> bool
         }
         _ => return false,
     }
+    v.consume(&mut s.stage, &id);
     true
 }
 fn region(a: Rect, x: u16, y: u16, w: u16, h: u16) -> Rect {
@@ -258,6 +269,10 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, body: Rect, rows: &[AgentSt
         ),
         t.dim(),
     );
+    let hint = v.interaction.hint(l);
+    if !hint.is_empty() {
+        p.line(footer, 2, hint, t.role_fg_bold(Role::Gold));
+    }
     let bar = Rect::new(body.x, body.bottom(), body.width, 2).intersection(p.buf.area);
     p.clear(bar);
     p.line(

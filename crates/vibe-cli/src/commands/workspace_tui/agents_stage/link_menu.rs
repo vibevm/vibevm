@@ -116,6 +116,8 @@ impl Stage {
         }
         if !confirmed
             && let Some(host) = unc::host(&hit.raw)
+            && !host.eq_ignore_ascii_case("wsl$")
+            && !host.eq_ignore_ascii_case("wsl.localhost")
             && !self
                 .unc_session
                 .iter()
@@ -495,6 +497,11 @@ mod panel_tests {
         );
 
         let mut unc_hit = file_hit.clone();
+        for host in ["WSL$", "Wsl.Localhost"] {
+            unc_hit.raw = format!(r"\\{host}\share\main.rs");
+            p.stage.open_hit(unc_hit.clone(), false);
+            assert!(!p.stage.unc);
+        }
         unc_hit.raw = r"\\server\share\main.rs".into();
         p.stage.open_hit(unc_hit, false);
         assert!(p.stage.unc && p.stage.link_popup);

@@ -34,7 +34,7 @@ struct Row {
 pub(super) struct StateView {
     rows: Vec<Row>,
     cursor: usize,
-    paused: bool,
+    creating: Option<String>,
     expanded: bool,
     notice: String,
     delete: bool,
@@ -107,6 +107,7 @@ impl StateView {
         rows.sort_by(|a, b| a.name.cmp(&b.name));
         self.rows = rows;
         self.cursor = 0;
+        self.creating = None;
         self.review = false;
         self.delete = false;
     }
@@ -115,9 +116,49 @@ pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEv
     let l = app.lang;
     let v = &mut app.roster.automation;
     v.notice.clear();
+    let stage = &mut app.roster.pult.stage;
+    if let Some(mut name) = v.creating.take() {
+        match k.code {
+            K::Esc => return Some(Control::Changed),
+            K::Backspace => {
+                name.pop();
+            }
+            K::Char(c)
+                if name.len() < 64 && (c.is_ascii_alphanumeric() || matches!(c, '-' | '_')) =>
+            {
+                name.push(c)
+            }
+            K::Enter if !name.is_empty() => {
+                let source = format!(
+                    "+++\nname=\"{name}\"\nagent=\"claude\"\non=[\"pr.opened\"]\nenabled=false\n+++\n{}\n",
+                    l.tr("Describe the task", "Опишите задачу")
+                );
+                let dir = app.root.join(".vibe/agents/automations");
+                if std::fs::create_dir_all(&dir).is_ok()
+                    && inside(&app.root, &dir)
+                    && Rule::save(&dir, Caller::Owner, &source, true).is_ok()
+                {
+                    v.load(&app.root, l);
+                    v.cursor = v
+                        .rows
+                        .iter()
+                        .position(|r| r.name == name)
+                        .unwrap_or_default();
+                    edit(app, dir.join(format!("{name}.md")));
+                    return Some(Control::Changed);
+                }
+                v.notice = l
+                    .tr("Cannot create rule", "Не удалось создать правило")
+                    .into();
+            }
+            _ => {}
+        }
+        v.creating = Some(name);
+        return Some(Control::Changed);
+    }
     if v.review {
         v.review = false;
-        if k.code == K::Char('1') && v.reviewed.replace(false) {
+        if stage.paused.is_none() && k.code == K::Char('1') && v.reviewed.replace(false) {
             let r = v.rows.get_mut(v.cursor)?;
             match manual(r, l) {
                 Ok(args) => {
@@ -142,7 +183,7 @@ pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEv
                 v.rows.remove(v.cursor);
                 v.cursor = v.cursor.saturating_sub(1)
             } else {
-                v.notice = l.tr("Rule changed", "Правило изменено").into()
+                v.notice = changed(l).into()
             }
         }
         return Some(Control::Changed);
@@ -152,8 +193,16 @@ pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEv
         K::Down => v.cursor = (v.cursor + 1).min(v.rows.len().saturating_sub(1)),
         K::Up => v.cursor = v.cursor.saturating_sub(1),
         K::F(9) => v.expanded = !v.expanded,
-        K::Char('k' | 'K' | 'л' | 'Л') => v.paused = !v.paused,
-        K::Char('n' | 'N' | 'т' | 'Т') => v.notice = ".vibe/agents/automations/<name>.md".into(),
+        K::Char('k' | 'K' | 'л' | 'Л') => {
+            let action = if stage.paused.is_some() {
+                "resume"
+            } else {
+                "pause"
+            };
+            stage.action(action, None);
+            app.roster.tab = Tab::Other;
+        }
+        K::Char('n' | 'N' | 'т' | 'Т') => v.creating = Some(String::new()),
         code => {
             let r = v.rows.get_mut(v.cursor)?;
             match code {
@@ -166,14 +215,17 @@ pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEv
                         l.tr("1 Delete · 3 Cancel", "1 Удалить · 3 Отмена")
                     )
                 }
-                K::F(4) => v.notice = r.path.display().to_string(),
-                K::Enter if !v.paused => {
+                K::F(4) => {
+                    let path = r.path.clone();
+                    edit(app, path)
+                }
+                K::Enter if stage.paused.is_none() => {
                     v.reviewed.set(false);
                     v.review = true;
                     v.notice = l
                         .tr(
-                            "Review exact text · 1 Trust and run · 3 Cancel",
-                            "Проверьте текст · 1 Доверять и запустить · 3 Отмена",
+                            "1 Trust this text · 3 Skip",
+                            "1 Доверять этому тексту · 3 Пропустить",
                         )
                         .into();
                 }
@@ -248,7 +300,7 @@ pub(in super::super) fn footer(
 
 fn manual(row: &mut Row, l: UiLang) -> Result<Vec<String>, &'static str> {
     if std::fs::read_to_string(&row.path).ok().as_ref() != Some(&row.source) {
-        return Err("Rule changed; reload");
+        return Err(changed(l));
     }
     let rule = Rule::parse(&row.source)?;
     if rule.meta().bot.is_some() || rule.meta().results_to.is_some() {
@@ -281,4 +333,25 @@ fn manual(row: &mut Row, l: UiLang) -> Result<Vec<String>, &'static str> {
         },
     )?;
     Ok(args)
+}
+
+fn changed(l: UiLang) -> &'static str {
+    l.tr(
+        "Text changed since last trust",
+        "Текст изменился с последнего доверия",
+    )
+}
+fn inside(root: &std::path::Path, path: &std::path::Path) -> bool {
+    root.canonicalize().is_ok_and(|base| {
+        path.canonicalize()
+            .is_ok_and(|p| p.starts_with(base.join(".vibe/agents/automations")))
+    })
+}
+fn edit(app: &mut WorkspaceApp, path: PathBuf) {
+    if !inside(&app.root, &path) || !path.symlink_metadata().is_ok_and(|m| m.is_file()) {
+        app.roster.automation.notice = changed(app.lang).into();
+        return;
+    }
+    let slot = app.roster.pult.stage.layout.view.focus;
+    super::super::agents_host::open_link(app, path, 1, 1, slot);
 }

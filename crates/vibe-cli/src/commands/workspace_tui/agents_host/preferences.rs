@@ -10,6 +10,7 @@ pub(super) struct Preferences {
     grants: BTreeSet<String>,
     delivery: Table,
     native: Table,
+    unc: String,
 }
 // Native-only controls are user preferences, not portable repository overrides.
 fn native(s: &Settings) -> Table {
@@ -19,7 +20,6 @@ fn native(s: &Settings) -> Table {
     }
     for (k, v) in [
         ("launch_host", &s.launch_host),
-        ("unc_hosts", &s.unc_hosts),
         ("args", &s.args),
         ("windows", &s.windows),
         ("powershell", &s.powershell),
@@ -35,20 +35,11 @@ fn native(s: &Settings) -> Table {
 }
 fn values(s: &Settings) -> Table {
     let mut t = menu::values(s);
-    t.insert(
-        "keepAwake".into(),
-        V::String(
-            match s.awake {
-                1 => "while-working",
-                2 => "always",
-                _ => "off",
-            }
-            .into(),
-        ),
-    );
+    let power = ["off", "auto", "on"].get(s.awake).unwrap_or(&"off");
+    t.insert("keep_awake".into(), V::String((*power).into()));
     for (k, v) in [
         ("closeGuard", s.guard),
-        ("keepDisplayOn", s.screen),
+        ("keep_display_on", s.screen),
         ("copyOnSelect", s.copy_on_select),
         ("trimGutter", s.trim),
         ("rightClickPaste", s.right),
@@ -158,7 +149,6 @@ impl Preferences {
                 }
                 for (k, v) in [
                     ("launch_host", &mut s.launch_host),
-                    ("unc_hosts", &mut s.unc_hosts),
                     ("args", &mut s.args),
                     ("windows", &mut s.windows),
                     ("powershell", &mut s.powershell),
@@ -175,6 +165,7 @@ impl Preferences {
             menu::load(&mut stage.settings, &raw, &layers);
             projection =
                 vibe_settings::agents::AgentSettings::resolve(&raw).map_err(anyhow::Error::msg)?;
+            stage.settings.unc_hosts = projection.preferences.links.unc_hosts.join(", ");
         }
         stage.slots = projection.presets;
         stage.pocket = vibe_agents::transfer::KarmanStore::new(projection.ring_capacity);
@@ -211,8 +202,11 @@ impl Preferences {
             }
         }
         s.shell = t["shell"].as_str().unwrap_or_default().into();
-        s.awake = awake(t.get("keepAwake"));
-        s.screen = t.get("keepDisplayOn").and_then(V::as_bool).unwrap_or(false);
+        s.awake = awake(t.get("keep_awake"));
+        s.screen = t
+            .get("keep_display_on")
+            .and_then(V::as_bool)
+            .unwrap_or(false);
         s.appearance.bright = t["boldBright"].as_bool();
         s.appearance.inactive_dim = t["inactiveDim"].as_integer() != Some(0);
         s.appearance.cursor = match t["cursorStyle"].as_str() {
@@ -226,6 +220,7 @@ impl Preferences {
             grants: s.grants.clone(),
             delivery: delivery(s),
             native: native(s),
+            unc: s.unc_hosts.clone(),
         })
     }
     pub fn save(&mut self, s: &Settings) -> Result<()> {
@@ -275,6 +270,22 @@ impl Preferences {
                     layer.set(k, v.clone())?;
                 }
             }
+        }
+        if let Some(layer) = self.layers.first()
+            && self.unc != s.unc_hosts
+        {
+            use vibe_settings::agents::{Writer, save_setting};
+            use vibe_settings::loader::Layer::L1;
+            let path = &layer.status().path;
+            let names = s
+                .unc_hosts
+                .split(',')
+                .map(str::trim)
+                .filter(|x| !x.is_empty());
+            let hosts = V::Array(names.map(|x| V::String(x.to_ascii_lowercase())).collect());
+            let key = "agents.links.unc_hosts";
+            save_setting(path, L1, Writer::InteractiveTui, key, hosts)?;
+            self.unc = s.unc_hosts.clone();
         }
         let native = native(s);
         if let Some(layer) = self.layers.first()
@@ -333,8 +344,8 @@ fn delivery(s: &Settings) -> Table {
 
 fn awake(v: Option<&V>) -> usize {
     match v.and_then(V::as_str) {
-        Some("always") => 2,
-        Some("while-working") => 1,
+        Some("on") => 2,
+        Some("auto") => 1,
         _ => usize::from(v.and_then(V::as_bool) == Some(true)),
     }
 }
@@ -419,15 +430,16 @@ fn power_survives_layer_reopen() -> Result<()> {
         grants: settings.grants.clone(),
         delivery: delivery(&settings),
         native: native(&settings),
+        unc: settings.unc_hosts.clone(),
     };
     settings.awake = 2;
     settings.screen = true;
     prefs.save(&settings)?;
     drop(prefs);
     let table = LayerFile::resolve(&[&open()?]);
-    assert_eq!(table["keepAwake"].as_str(), Some("always"));
-    assert_eq!(awake(table.get("keepAwake")), 2);
-    assert_eq!(table["keepDisplayOn"].as_bool(), Some(true));
+    assert_eq!(table["keep_awake"].as_str(), Some("on"));
+    assert_eq!(awake(table.get("keep_awake")), 2);
+    assert_eq!(table["keep_display_on"].as_bool(), Some(true));
     Ok(())
 }
 
@@ -438,8 +450,8 @@ fn power_roundtrip() {
         settings.awake = i;
         settings.screen = true;
         let t = values(&settings);
-        assert_eq!(awake(t.get("keepAwake")), i);
-        assert_eq!(t["keepDisplayOn"].as_bool(), Some(true));
+        assert_eq!(awake(t.get("keep_awake")), i);
+        assert_eq!(t["keep_display_on"].as_bool(), Some(true));
     }
     for b in [true, false] {
         assert_eq!(awake(Some(&V::Boolean(b))), usize::from(b));
@@ -557,6 +569,13 @@ fn native_settings_screen_restart() -> Result<()> {
         let s = &app.roster.pult.stage.settings;
         assert_eq!((s.awake, s.threshold), (1, 65536));
         assert_eq!(native(s), expected);
+        assert_eq!(s.unc_hosts, "files");
+        let raw = vibe_settings::loader::load_layer(&host.prefs.layers[0].status().path)?;
+        assert_eq!(
+            raw["agents"]["links"]["unc_hosts"][0].as_str(),
+            Some("files")
+        );
+        assert!(raw["agents_native"].get("unc_hosts").is_none());
         assert_eq!(s.appearance.bright, Some(false));
         assert!(s.grants.contains("claude"));
         assert!(

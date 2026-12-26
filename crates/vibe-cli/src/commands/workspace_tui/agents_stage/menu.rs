@@ -20,9 +20,11 @@ impl Quick {
         }
         let mut s = self
             .text
-            .trim_end()
-            .replace("\r\n", "\n")
-            .replace(['\r', '\n'], "; ");
+            .split(['\r', '\n'])
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect::<Vec<_>>()
+            .join("; ");
         if self.enter {
             s.push('\r')
         }
@@ -546,4 +548,21 @@ impl Stage {
         }
         self.dialog = Some(d)
     }
+}
+
+#[test]
+fn multiline_quick() {
+    let session = Session {
+        shell: true,
+        terminal: Some(Arc::new(Mutex::new(Terminal::new(40, 8, 1)))),
+        ..Default::default()
+    };
+    let q = Quick {
+        id: String::new(),
+        project: None,
+        label: String::new(),
+        text: "  a \r\n \n\t\rb   \n".into(),
+        enter: true,
+    };
+    assert_eq!(q.bytes(&session).unwrap(), b"a; b\r");
 }

@@ -144,7 +144,14 @@ impl Pult {
         self.bot.is_some() || self.stage.captures() || self.other_modal()
     }
     pub fn other_modal(&self) -> bool {
-        self.search
+        (!self.stage.captures()
+            && self
+                .stage
+                .layout
+                .current()
+                .and_then(|id| self.conversations.get(id))
+                .is_some_and(|v| v.open))
+            || self.search
             || self.manager.is_some()
             || self.new_dialog.is_some()
             || self.consent.is_some()

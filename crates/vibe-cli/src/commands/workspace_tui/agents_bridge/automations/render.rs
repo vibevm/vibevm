@@ -103,11 +103,7 @@ pub(in super::super) fn draw(a: Rect, b: &mut Buffer, v: &StateView, t: &Theme, 
     let left = Rect::new(a.x, a.y + rh, w, a.height - rh - 3);
     let band = |y| Rect::new(left.x, left.y + y, w, 1).intersection(left);
     let n = v.rows.len();
-    let status = if v.paused {
-        l.tr("Ⅱ Automations paused", "Ⅱ Автоматизации на паузе")
-    } else {
-        l.tr("▶ Automations running", "▶ Автоматизации работают")
-    };
+    let status = l.tr("Automations", "Автоматизации");
     let counts = if l == UiLang::Ru {
         format!(
             "{n} правил · сегодня {} запусков, {} сбой",
@@ -122,12 +118,7 @@ pub(in super::super) fn draw(a: Rect, b: &mut Buffer, v: &StateView, t: &Theme, 
         };
     }
     b.set_style(band(1), t.surface_band());
-    line!(
-        0,
-        1,
-        status,
-        t.role_fg_bold(if v.paused { Role::Gold } else { Role::Success })
-    );
+    line!(0, 1, status, t.role_fg_bold(Role::Foam));
     line!(
         status.chars().count() as u16,
         1,
@@ -259,7 +250,15 @@ pub(in super::super) fn draw(a: Rect, b: &mut Buffer, v: &StateView, t: &Theme, 
             }
         }
     }
-    let hint = if v.review && !v.reviewed.get() {
+    let prompt;
+    let hint = if let Some(name) = &v.creating {
+        prompt = format!(
+            "{}: {name}_ · Enter · Esc  {}",
+            l.tr("New rule", "Новое правило"),
+            v.notice
+        );
+        &prompt
+    } else if v.review && !v.reviewed.get() {
         l.tr(
             "Cannot display exact text · Run blocked · Esc",
             "Текст не виден целиком · Запуск запрещён · Esc",
@@ -267,7 +266,7 @@ pub(in super::super) fn draw(a: Rect, b: &mut Buffer, v: &StateView, t: &Theme, 
     } else if !v.notice.is_empty() {
         &v.notice
     } else {
-        l.tr("Automations: ↑↓ rule · Enter run now · N new · Space toggle · K pause all","Автоматизации: ↑↓ — правило · Enter — запустить сейчас · N — новое · Пробел — вкл/выкл · K — пауза всех правил")
+        l.tr("Automations: ↑↓ rule · Enter run now · N new · Space toggle · K pause/resume","Автоматизации: ↑↓ — правило · Enter — запустить сейчас · N — новое · Пробел — вкл/выкл · Л — пауза/возобновить")
     };
     footer(
         a,

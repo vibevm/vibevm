@@ -5,7 +5,14 @@ use vibe_agents::catalog::{
     options::Catalog,
     preflight::{Check, Verdict},
 };
-const MODES: [&str; 5] = ["ask", "accept-edits", "auto", "full-access", "default"];
+const MODES: [&str; 5] = ["own", "ask", "accept-edits", "auto", "full-access"];
+const MODE_RU: [&str; 5] = [
+    "как в настройках агента",
+    "спрашивать разрешения",
+    "принимать правки",
+    "автоматически",
+    "полный доступ",
+];
 const SOURCES: [&str; 5] = ["New branch", "Branch", "PR/MR", "From task", "This tree"];
 const RU: [&str; 5] = ["Новая ветка", "Ветка", "PR/MR", "Из задачи", "Это дерево"];
 #[derive(Default)]
@@ -231,10 +238,21 @@ impl NewDialog {
         let h = a.height as usize;
         let source = p.tr(SOURCES[self.source], RU[self.source]);
         let branch = self.branch();
-        let mode = if self.mode == 0 {
-            p.tr("ask permissions", "спрашивать разрешения")
-        } else {
-            MODES[self.mode]
+        let mode = p.tr(
+            if self.mode == 1 {
+                "ask permissions"
+            } else {
+                MODES[self.mode]
+            },
+            MODE_RU[self.mode],
+        );
+        let danger = p.theme.role_fg_bold(Role::Love);
+        let ink = |i: usize, style: Style| {
+            if i == 8 && MODES[self.mode] == "full-access" {
+                style.patch(danger)
+            } else {
+                style
+            }
         };
         for (i, (title, value)) in [
             (p.tr("Task", "Задача"), self.task.as_str()),
@@ -295,6 +313,7 @@ impl NewDialog {
                 } else {
                     p.theme.surface_band()
                 };
+                let style = ink(i, style);
                 p.buf.set_style(value_rect, style);
                 let value = if i == 6 && !self.model_enabled() {
                     &line
@@ -308,11 +327,14 @@ impl NewDialog {
                 r,
                 y,
                 format!("{marker} {line}"),
-                if i == self.field {
-                    iris
-                } else {
-                    p.theme.text()
-                },
+                ink(
+                    i,
+                    if i == self.field {
+                        iris
+                    } else {
+                        p.theme.text()
+                    },
+                ),
             )
         }
         let (badge, style) = match self.check() {
@@ -460,4 +482,19 @@ fn readiness_requires_fields_and_preflight() {
     assert!(d.ready());
     d.task = "  ".into();
     assert!(!d.ready());
+}
+
+#[test]
+fn permission_defaults_and_translations() {
+    let d = NewDialog::default();
+    assert!(
+        d.args()
+            .windows(2)
+            .any(|p| p == ["--permission-mode", "own"])
+    );
+    assert!(
+        MODE_RU
+            .iter()
+            .all(|label| label.chars().any(|c| !c.is_ascii()))
+    );
 }

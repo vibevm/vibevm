@@ -114,7 +114,7 @@ impl Accounts {
                     true,
                     p["kinds"].as_u64().unwrap_or(1) as usize,
                     n,
-                    false,
+                    p["skip_claude_reset_confirm"] == true,
                     p["confirmed"] == true,
                     ru,
                 ) {
@@ -253,5 +253,22 @@ impl Accounts {
             return json!({"accounts":[],"active":null});
         };
         json!({"accounts":r.accounts(),"active":r.active().id,"automatic":r.automatic,"priority_visible":r.priority_visible()})
+    }
+}
+
+#[test]
+fn reset_preference_requires_one_kind() {
+    let mut a = Accounts::default();
+    for (skip, kinds, decision) in [
+        (false, 1, "confirm"),
+        (true, 1, "spend"),
+        (true, 2, "choose_kind"),
+    ] {
+        let p = json!({"skip_claude_reset_confirm":skip,"remaining":1,"kinds":kinds});
+        assert_eq!(
+            a.call(Path::new("."), "accounts.reset_grant", &p, 0)
+                .unwrap()["decision"],
+            decision
+        );
     }
 }

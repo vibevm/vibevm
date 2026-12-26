@@ -116,7 +116,33 @@ pub fn valid_mail(raw: &str) -> bool {
     if !is_mail(raw) || raw.len() > 2048 {
         return false;
     }
-    let Some((user, domain)) = raw[7..].split_once('@') else {
+    let mut address = &raw[7..];
+    if let Some((to, query)) = address.split_once('?') {
+        if query
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || "#\"'`<>\\".contains(c))
+            || !query
+                .split('&')
+                .all(|part| matches!(part.split_once('='), Some(("subject" | "body", _))))
+        {
+            return false;
+        }
+        for (i, _) in query.match_indices('%') {
+            let Some(hex) = query.get(i + 1..i + 3) else {
+                return false;
+            };
+            if !hex.bytes().all(|b| b.is_ascii_hexdigit())
+                || matches!(
+                    u8::from_str_radix(hex, 16),
+                    Ok(0..=31 | 34 | 39 | 60 | 62 | 92 | 96 | 127)
+                )
+            {
+                return false;
+            }
+        }
+        address = to;
+    }
+    let Some((user, domain)) = address.split_once('@') else {
         return false;
     };
     !user.is_empty()
@@ -135,6 +161,19 @@ pub fn valid_mail(raw: &str) -> bool {
 }
 #[test]
 fn mail() {
+    assert!(valid_mail(
+        "mailto:a@b.org?subject=Hello%20world&body=reply@b.org"
+    ));
+    for suffix in [
+        "subject=%0d",
+        "body=%3C",
+        "body=x#y",
+        "subject=x&bcc=a@b",
+        "body=%",
+        "body=\"x\"",
+    ] {
+        assert!(!valid_mail(&format!("mailto:a@b?{suffix}")));
+    }
     let p = Path::new(".");
     assert!(matches!(
         resolve("mailto:x+y@example.org", p, p, 1),
