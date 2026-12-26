@@ -1,7 +1,7 @@
 #![deny(unsafe_code)]
 use super::*;
 use crate::{
-    accounts::rotation::LiveChat,
+    accounts::rotation::{LiveChat, Sweep},
     backends::{registry, third_party::Adapter},
     sessions::{
         history::{self, Metrics},
@@ -25,6 +25,7 @@ pub(super) struct State {
     journal: Journal,
     attached: BTreeMap<String, Attached>,
     accounts: Accounts,
+    sweeps: BTreeMap<String, Sweep>,
     registry: registry::Cache,
     _guard: std::fs::File,
 }
@@ -53,6 +54,7 @@ impl State {
         Ok(Self {
             dir: dir.into(),
             accounts: Accounts::load(dir)?,
+            sweeps: BTreeMap::new(),
             journal,
             attached: BTreeMap::new(),
             registry: Default::default(),
@@ -129,6 +131,50 @@ impl State {
             true
         });
         released
+    }
+    fn rotate(&mut self, p: &Value, now: u64) -> Result<Value, Code> {
+        let mut v = self.accounts.call(&self.dir, "accounts.rotate", p, now)?;
+        let released = self.release_idle(
+            text(p, "provider")?,
+            v["card"]["message"].as_str().unwrap_or_default(),
+            now as i64,
+        );
+        v["released"] = json!(released);
+        Ok(v)
+    }
+    fn health(&mut self, provider: Option<&str>, now: u64, ru: bool) -> Result<(), Code> {
+        let settings = crate::catalog::settings::global();
+        let prefs = &settings["accounts"];
+        // Refresh rotation policy without replaying an initial active-account
+        // selection over a successful automatic switch on every status read.
+        let policy = json!({"automatic_switching":prefs["automatic_switching"],"paused_accounts":prefs["paused_accounts"],"provider_order":prefs["provider_order"]});
+        let mut pending = Vec::new();
+        for (name, reg) in &mut self.accounts.pools {
+            if provider.is_some_and(|id| id != name) {
+                continue;
+            }
+            reg.configure(&policy, now);
+            let Some(item) = reg.sweep_item(now) else {
+                continue;
+            };
+            // A status request for one provider must not throttle other pools.
+            let sweep = self.sweeps.entry(name.clone()).or_default();
+            if let Some(cuts) = sweep.due(now, [item]).remove(name) {
+                pending.extend(cuts.into_iter().map(|cut| (name.clone(), cut)));
+            }
+        }
+        for (name, cut) in pending {
+            let params = json!({"provider":name,"source":cut.source,"observed_ms":cut.observed_ms,"reset_ms":cut.reset_ms,"verified_subscription":cut.verified_subscription,"ru":ru});
+            if let Err(e) = self.rotate(&params, now) {
+                if let Some(sweep) = self.sweeps.get_mut(&name) {
+                    sweep.failed(&name, now);
+                }
+                if e != "rotation_unavailable" {
+                    return Err(e);
+                }
+            }
+        }
+        Ok(())
     }
     fn call(&mut self, r: &Request, now: u64) -> Result<Value, Code> {
         let p = &r.params;
@@ -330,8 +376,14 @@ impl State {
                 let (month, week, _) = self.journal.totals(ms).map_err(code)?;
                 Ok(json!({"month":month,"week":week}))
             }
+            "accounts.list" => {
+                self.accounts.call(&self.dir, method, p, now)?;
+                self.health(p["provider"].as_str(), now, p["ru"] == true)?;
+                self.accounts.call(&self.dir, method, p, now)
+            }
             "accounts.usage" => {
                 let provider = text(p, "provider")?;
+                self.health(Some(provider), now, p["ru"] == true)?;
                 let (_, _, mut ledger) = self.journal.totals(ms).map_err(code)?;
                 if let Some(reg) = self.accounts.pools.get(provider) {
                     for a in reg.accounts() {
@@ -366,18 +418,8 @@ impl State {
                     json!({"qwen":{"args":a.args,"modes":a.modes,"deletes_sessions":a.deletes_sessions}}),
                 )
             }
-            _ => {
-                let mut v = self.accounts.call(&self.dir, method, p, now)?;
-                if method == "accounts.rotate" {
-                    let released = self.release_idle(
-                        text(p, "provider")?,
-                        v["card"]["message"].as_str().unwrap_or_default(),
-                        ms,
-                    );
-                    v["released"] = json!(released);
-                }
-                Ok(v)
-            }
+            "accounts.rotate" => self.rotate(p, now),
+            _ => self.accounts.call(&self.dir, method, p, now),
         }
     }
 }

@@ -234,6 +234,39 @@ impl Registry {
         self.chain_until = 0;
         true
     }
+    /// Only a current, exhausted subscription window with a known reset can
+    /// trigger a background switch. A cooldown alone only excludes a target.
+    pub(crate) fn sweep_item(&self, now: u64) -> Option<(String, u64, String, Cut)> {
+        let active = self.active();
+        if !self.automatic
+            || !active.subscription
+            || active
+                .signed_out_ms
+                .is_some_and(|t| t >= active.authenticated_ms)
+        {
+            return None;
+        }
+        let (reset_ms, observed_ms) = active
+            .windows
+            .iter()
+            .filter(|w| {
+                w.remaining == 0
+                    && w.measured_ms > self.floor
+                    && w.current(now, active.authenticated_ms)
+            })
+            .filter_map(|w| Some((w.reset_ms?, w.measured_ms)))
+            .max()?;
+        let cut = Cut {
+            source: active.id.clone(),
+            observed_ms,
+            reset_ms,
+            verified_subscription: true,
+        };
+        // Reconsider when order, pauses, or time-dependent eligibility change.
+        let ranks: Vec<_> = self.accounts.iter().map(|a| (&a.id, a.rank(now))).collect();
+        let state = format!("{}:{ranks:?}", self.revision);
+        Some((self.provider.clone(), self.floor, state, cut))
+    }
     pub fn plan(&self, cut: &Cut, now: u64) -> Option<Switch> {
         if !self.automatic
             || !cut.verified_subscription
