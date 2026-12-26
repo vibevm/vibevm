@@ -167,7 +167,8 @@ impl GitPreferences {
         }
         Ok(prefs)
     }
-    pub(crate) fn host(env: &crate::WtEnv) -> crate::WtResult<Self> {
+    /// Resolve machine-owned Git execution preferences without checkout overrides.
+    pub fn host(env: &crate::WtEnv) -> crate::WtResult<Self> {
         let settings = crate::repo_settings::Settings::load(env)?;
         let mut table = toml::Table::new();
         for k in [
