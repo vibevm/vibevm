@@ -94,3 +94,22 @@ fn stale_or_corrupt_settings_cannot_be_overwritten() {
         );
     }
 }
+
+#[test]
+fn external_keys_cannot_write_legacy_overrides() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("keymap.toml");
+    let b = WorkspaceActionBundle::build();
+    let mut state = UserKeymapState::from_path(path.clone(), &b);
+    for (group, name) in [
+        ("vibe.editor", "copy"),
+        ("vibe.editor", "paste"),
+        ("vibe.agents", "pane.find.next"),
+        ("vibe.agents", "pane.find.prev"),
+    ] {
+        let addr = ActionAddr::new(group, name).unwrap();
+        assert!(!b.is_rebindable(&addr));
+        assert!(state.unbind_all(&b, &addr).is_err());
+    }
+    assert!(!path.exists());
+}

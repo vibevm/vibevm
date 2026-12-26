@@ -435,7 +435,26 @@ impl WorkspaceApp {
             e
         };
         let action = if s.prompt.is_none() && !s.editor.inner() {
-            s.blame_key(e).unwrap_or_else(|| s.shell.handle(e))
+            use crate::commands::tree::tui::ui::editor_chrome::shell::ShellFocus;
+            if s.shell.active_modal.is_none()
+                && matches!(s.shell.focus, ShellFocus::Editor)
+                && !s.shell.ribbon.focused()
+                && matches!(s.editor, Source(_))
+                && let Event::Key(k) = e
+                && k.kind == ratatui_crossterm::crossterm::event::KeyEventKind::Press
+                && let Some((addr, _)) = super::actions_catalog::editor_action_for(
+                    self.user_keymap.effective_keymap(),
+                    *k,
+                )
+                && matches!(
+                    addr.name(),
+                    "copy.with.context" | "review.next" | "review.prev"
+                )
+            {
+                A::Invoke(addr)
+            } else {
+                s.blame_key(e).unwrap_or_else(|| s.shell.handle(e))
+            }
         } else {
             A::Pass
         };
@@ -500,3 +519,62 @@ mod word_shell_tests;
 mod w2_integration_tests;
 
 mod actions;
+
+#[test]
+fn source_editor_register_keys_dispatch_context_and_hunks() {
+    use super::actions_catalog::user_keymap::UserKeymapState;
+    use ratatui_crossterm::crossterm::event::{KeyEvent, KeyModifiers as M};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let path = root.join("sample.rs");
+    std::fs::write(&path, "zero\nnew\n2\n3\n4\n5\n6\n7\n8\n9\nnew\n").unwrap();
+    let mut settings = String::new();
+    for (id, key) in [
+        ("KEY-EDITOR-COPY-CONTEXT", 8),
+        ("KEY-EDITOR-NEXT-CHANGE", 10),
+        ("KEY-EDITOR-PREV-CHANGE", 11),
+    ] {
+        let row = vibe_settings::schema::register::inventory()
+            .find(|r| r.id == id)
+            .unwrap();
+        settings.push_str(&format!("{}='Ctrl+Alt+F{key}'\n", row.key));
+    }
+    std::fs::write(root.join("settings.toml"), settings).unwrap();
+    let mut app = WorkspaceApp::new(Screen::Files, None, root.into(), None, true);
+    app.user_keymap = UserKeymapState::from_path(root.join("keymap.toml"), &app.actions);
+    assert!(app.install_editor(Origin::Files, path, None, false, false));
+    let s = app.file_edit.as_mut().unwrap();
+    s.live.switch(
+        s.live.base.clone(),
+        "zero\nold\n2\n3\n4\n5\n6\n7\n8\n9\nold\n".into(),
+        "",
+    );
+    s.refresh_line_map_now();
+    s.jump_line(5);
+    assert_eq!(s.map_ready().unwrap().next_hunk_line(5, true), Some(10));
+    let press = |app: &mut WorkspaceApp, code| {
+        let mods = if matches!(code, K::F(_)) {
+            M::CONTROL | M::ALT
+        } else {
+            M::CONTROL
+        };
+        let event = KeyEvent::new(code, mods);
+        if matches!(code, K::F(_)) {
+            assert!(
+                super::actions_catalog::editor_action_for(
+                    app.user_keymap.effective_keymap(),
+                    event
+                )
+                .is_some()
+            );
+        }
+        app.edit_event(&Event::Key(event), false)
+    };
+    press(&mut app, K::F(10));
+    assert_eq!(app.file_edit.as_ref().unwrap().location().position.line, 10);
+    press(&mut app, K::F(11));
+    assert_eq!(app.file_edit.as_ref().unwrap().location().position.line, 1);
+    press(&mut app, K::Char('a'));
+    press(&mut app, K::F(8));
+    assert!(app.file_edit.as_ref().unwrap().shell.notice.is_some());
+}

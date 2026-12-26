@@ -46,7 +46,10 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
 fn stage_scopes() {
     let b = WorkspaceActionBundle::build();
     for a in b.order.iter().filter(|a| a.group() == "vibe.agents") {
-        assert!(b.is_rebindable(a));
+        assert_eq!(
+            b.is_rebindable(a),
+            !matches!(a.name(), "pane.find.next" | "pane.find.prev")
+        );
         for binding in b.keymap.bindings_for(a) {
             for conflict in
                 b.keymap

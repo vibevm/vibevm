@@ -124,7 +124,9 @@ impl WorkspaceActionBundle {
             ("core", "quit" | "back" | "shortcuts" | "screen.settings" | "settings" | "search")
             | ("vibe.tree", "quit" | "confirm" | "up" | "down")
             | ("vibe.prefs", "quit" | "up" | "down" | "page.open") => BindingPolicy::Protected,
-            ("vibe.markdown.editor", "link" | "strike") => BindingPolicy::ReadOnly,
+            ("vibe.markdown.editor", "link" | "strike")
+            | ("vibe.editor", "copy" | "paste")
+            | ("vibe.agents", "pane.find.next" | "pane.find.prev") => BindingPolicy::ReadOnly,
             ("vibe.files.viewer", "find") => BindingPolicy::Rebindable,
             ("vibe.files", _) if keys.starts_with("Ctrl+X ") => BindingPolicy::ReadOnly,
             _ if matches!(

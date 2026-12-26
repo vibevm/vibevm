@@ -112,7 +112,7 @@ impl Stage {
                 _ => (),
             }
         }
-        if !self.agent && self.dialog.is_none() && self.find_key(k) {
+        if !self.agent && self.dialog.is_none() && self.mapped_find_key(k, km) {
             return true;
         }
         if !self.agent && self.dialog.is_none() && (self.hint_key(k) || self.link_key(k)) {
