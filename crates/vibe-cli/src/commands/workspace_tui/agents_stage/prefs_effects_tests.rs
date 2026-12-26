@@ -144,6 +144,54 @@ fn images_and_launch_overlay() {
     });
 }
 #[test]
+fn fractional_fast_wheel() {
+    World::run(|w| {
+        for (speed, offsets) in [("1.5", [1, 3]), ("2.5", [2, 5])] {
+            w.set("terminal.scroll_speed_fast", speed);
+            let (mut s, id) = pane(&w, LINES);
+            for offset in offsets {
+                click(&mut s, ScrollUp, 1, M::SHIFT);
+                // SET-TERMINAL-SCROLL-SPEED-FAST
+                assert_eq!(s.sessions[&id].display.scroll, offset);
+            }
+        }
+    });
+}
+
+#[test]
+fn scrollback_limit() {
+    use crate::{
+        cli::{AgentModeArg, PrefsArgs, PrefsSetArgs, PrefsSubcommand},
+        commands::prefs,
+        output,
+    };
+    World::run(|w| {
+        w.set("scrollback", 100_000);
+        let ctx = output::Context::from_flags(true, false, None, false, AgentModeArg::Auto);
+        let args = PrefsSetArgs {
+            key: "agents.scrollback".into(),
+            value: "100001".into(),
+            layer: None,
+            path: w.0.clone(),
+        };
+        let result = prefs::run(
+            &ctx,
+            PrefsArgs {
+                command: Some(PrefsSubcommand::Set(args)),
+            },
+            true,
+        );
+        // SET-TERMINAL-SCROLLBACK-ROWS
+        assert!(result.is_err());
+        let mut settings = configured(&w).settings;
+        assert_eq!(settings.history_capacity(), 100_000);
+        settings.scrollback += 1;
+        settings.normalize();
+        assert_eq!(settings.history_capacity(), 100_000);
+    });
+}
+
+#[test]
 fn scrolling() {
     World::run(|w| {
         for on in [true, false] {
