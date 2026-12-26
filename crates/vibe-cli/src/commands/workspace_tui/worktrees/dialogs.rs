@@ -77,7 +77,9 @@ impl WorkspaceApp {
                 };
                 let page = match job.operation {
                     Operation::Remove(_) if !job.descendants.is_empty() => Page::Choose,
-                    Operation::Remove(_) => Page::Danger(Default::default()),
+                    Operation::Sleep | Operation::Wake | Operation::Remove(_) => {
+                        Page::Danger(Default::default())
+                    }
                     _ => Page::Edit,
                 };
                 self.worktrees.dialog = Some(Dialog {
@@ -396,6 +398,36 @@ impl WorkspaceApp {
                     l.tr("Cancel", "Отмена"),
                     true,
                 )
+            }
+            Operation::Sleep | Operation::Wake => {
+                let sleep = matches!(d.job.operation, Operation::Sleep);
+                let names = self
+                    .roster
+                    .snapshot
+                    .rows
+                    .iter()
+                    .filter(|r| {
+                        !r.ended
+                            && r.owner.workspace.host.0 == "local"
+                            && std::path::Path::new(&r.owner.workspace.worktree_id)
+                                == d.job.target.canonical_path
+                    })
+                    .map(|r| repos::safe_text(l.tr(&r.label().en, &r.label().ru)))
+                    .collect::<Vec<_>>();
+                summary = format!(
+                    "{}: {}",
+                    l.tr("Active agents / shells", "Активные агенты / терминалы"),
+                    names.join(", ")
+                );
+                if !names.is_empty() {
+                    blocks.push(ModalBlock::Warning(&summary));
+                }
+                let title = if sleep {
+                    l.tr("Sleep worktree…", "Усыпить дерево…")
+                } else {
+                    l.tr("Wake worktree…", "Разбудить дерево…")
+                };
+                spec(l, ModalKind::Confirm, title, blocks, title, true)
             }
             Operation::PurgeNow => {
                 branch = format!(

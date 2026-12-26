@@ -100,6 +100,7 @@ impl WorkspaceApp {
             return;
         }
         let p = self.worktree_prefs;
+        self.update_sidebar();
         let w = &mut self.worktrees;
         let mut l = Layout::default();
         buf.set_style(bar, self.theme.status_bar());
@@ -305,7 +306,7 @@ impl WorkspaceApp {
             let active = current && !w.files_focus;
             let node = &w.model.nodes[tile.id];
             let tier = self.theme.tier();
-            let title_name = coordinate(node);
+            let title_name = w.sidebar.title(node, coordinate(node), lang);
             let state = cursor(current, w.files_focus);
             if l.view == View::List {
                 let a = paint_row_bg(r, state, &self.theme, buf);

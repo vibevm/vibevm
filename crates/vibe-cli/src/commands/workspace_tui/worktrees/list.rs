@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES");
 use super::*;
 pub(super) fn connector(ascii: bool, last: bool) -> &'static str {
@@ -17,6 +18,8 @@ pub(super) fn layout(w: &Worktrees, l: &mut Layout, p: WorktreePrefs, ascii: boo
     };
     let mut stack = Vec::new();
     let push = |s: &mut Vec<_>, set: &[usize], depth: usize, parent| {
+        let ordered = w.sidebar.ordered(m, set);
+        let set = &ordered;
         let colors = accent::tokens(m, set, parent, p);
         for (rank, (&id, t)) in set.iter().zip(colors).enumerate().rev() {
             s.push((id, t, depth, rank + 1 == set.len()));

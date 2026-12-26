@@ -34,6 +34,7 @@ impl Default for Worktrees {
             preview_cache: None,
             columns_mode: false,
             filter: String::new(),
+            sidebar: Default::default(),
         }
     }
 }

@@ -9,6 +9,14 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-
 
 pub mod borrow_guard;
 pub mod cache;
+pub mod cards;
+pub mod disk_scan;
+pub mod lineage;
+pub mod metadata;
+pub mod ops_archive;
+pub mod sparse;
+pub mod standby;
+
 pub mod cli;
 pub mod config;
 pub mod display;

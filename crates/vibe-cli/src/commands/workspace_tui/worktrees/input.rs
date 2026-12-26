@@ -194,6 +194,9 @@ impl WorkspaceApp {
         if self.embedded_focused() {
             return self.embedded_input(&Event::Key(KeyEvent { code, ..k }));
         }
+        if self.sidebar_key(code) {
+            return Control::Changed;
+        }
         if let Some(command) = actions::WorktreeCommand::from_key(code)
             && (code != K::F(8) || k.modifiers.is_empty())
         {

@@ -23,6 +23,7 @@ use std::{
     time::Duration,
 };
 mod estimate;
+pub mod lifecycle;
 pub(crate) use estimate::estimate_awake_sleep_reclaimable_bytes_readonly;
 pub use estimate::estimate_sleep_reclaimable_bytes_readonly;
 const WAIT: &str = "wait for the active agent to exit";
@@ -309,6 +310,9 @@ pub(crate) fn run_sleep_with_min_idle(
         Ok((repo, path, wt.branch))
     })?;
     let common = &repo.git_common_dir;
+    let _permit = (!opts.dry_run)
+        .then(|| lifecycle::local(&path, lifecycle::Operation::Sleep))
+        .transpose()?;
     let _lease = (!opts.dry_run)
         .then(|| lease::acquire_mutation_lease_guard(common, &path, WAIT))
         .transpose()?;
@@ -436,6 +440,7 @@ pub fn run_wake(cwd: &Path, env: &WtEnv, target: Option<&str>) -> WtResult<WakeR
     };
     let path = &report.worktree_path;
     let common = &repo.git_common_dir;
+    let _permit = lifecycle::local(path, lifecycle::Operation::Wake)?;
     let _lease = lease::acquire_mutation_lease_guard(common, path, WAIT)?;
     let Some(mut rec) = inspect_sleep_readonly(common, path)? else {
         return Ok(report);

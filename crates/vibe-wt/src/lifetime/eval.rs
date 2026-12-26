@@ -148,14 +148,7 @@ pub(crate) fn evaluate_loaded_worktree_lifetime(
             LifetimePolicy::Manual => active("manual".into()),
             LifetimePolicy::Merged => {
                 if let Some(branch) = wt.branch.as_deref()
-                    && branch != effective_target
-                    && crate::git::integration::check_branch_integration(
-                        repo,
-                        branch,
-                        effective_target,
-                    )?
-                    .reason
-                    .is_some()
+                    && super::cleanup::merged(repo, branch, effective_target)?
                 {
                     expired(format!(
                         "branch `{branch}` is merged into `{effective_target}`"

@@ -37,6 +37,7 @@ mod list;
 mod prefs;
 mod probe;
 mod render;
+mod sidebar;
 mod squarify;
 #[cfg(test)]
 mod tests_d10;
@@ -69,6 +70,7 @@ pub(super) struct Worktrees {
     preview_cache: Option<preview::CachedPreview>,
     columns_mode: bool,
     filter: String,
+    sidebar: sidebar::Sidebar,
 }
 #[derive(Default)]
 struct Layout {
@@ -142,6 +144,7 @@ impl Worktrees {
     }
     fn install(&mut self, mut model: WorktreeModel) {
         let same = self.model.common == model.common;
+        self.sidebar.install(&model, same);
         let explicit = self.focus.take();
         let stale = explicit.as_ref().is_some_and(|(c, p)| {
             Some(c) != model.common.as_ref() || !model.nodes.iter().any(|n| n.key.path == *p)

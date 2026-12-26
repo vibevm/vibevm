@@ -1,10 +1,13 @@
 //! Per-checkout lifecycle policy and atomic repository-local records.
 #![deny(unsafe_code)]
+pub mod cleanup;
 mod eval;
+pub mod retention;
 use crate::{
     WtError, WtResult,
     git::{audit::without_preview_writes, canonicalize_with_parents as canon},
 };
+pub use cleanup::evaluate_cleanup_plan;
 pub(crate) use eval::evaluate_loaded_worktree_lifetime;
 pub use eval::{
     LifetimeEvalStatus, evaluate_worktree_lifetime, evaluate_worktree_lifetime_with_forge,

@@ -14,12 +14,16 @@ pub(super) enum WorktreeCommand {
     Create,
     Merge,
     Remove,
+    Sleep,
+    Wake,
 }
 impl WorktreeCommand {
     pub(super) fn from_key(key: K) -> Option<Self> {
         Some(match key {
             K::Char('n' | 'т') => Self::Create,
             K::Char('m' | 'ь') => Self::Merge,
+            K::Char('s') => Self::Sleep,
+            K::Char('u') => Self::Wake,
             K::F(8) => Self::Remove,
             _ => return None,
         })
@@ -111,6 +115,8 @@ pub(super) enum Operation {
         carry_paths: Vec<PathBuf>,
     },
     MergeBatch(Vec<vibe_wt::ops_merge::MergeBatchItem>),
+    Sleep,
+    Wake,
     Remove(Removal),
     PurgeNow,
 }
@@ -248,6 +254,8 @@ impl WorkspaceApp {
                 keep: true,
                 carry_paths: vec![],
             },
+            WorktreeCommand::Sleep => Operation::Sleep,
+            WorktreeCommand::Wake => Operation::Wake,
             WorktreeCommand::Remove => Operation::Remove(Removal::Leaf),
         };
         let mut req = WorktreeJobRequest {
