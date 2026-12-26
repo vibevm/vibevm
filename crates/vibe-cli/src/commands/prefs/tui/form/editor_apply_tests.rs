@@ -358,30 +358,24 @@ fn system_language_is_saved_explicitly() {
 
 #[test]
 fn editor_register_fields_survive_apply_layer() {
-    let dir = tempdir().unwrap();
-    let path = dir.path().join("settings.toml");
-    let fields = [
-        ("agents.editor.minimap", false),
-        ("agents.editor.word_wrap", true),
-    ]
-    .map(|(key, value)| field(key, KeyType::Bool, Scope::User, Some(&value.into())));
-    let mut form = Form::for_test(
-        "Editor",
-        fields.into(),
-        Layer::L1,
-        LayerPaths::new(
-            path.clone(),
-            dir.path().join("shared"),
-            dir.path().join("local"),
-        ),
-    );
-    for f in &mut form.fields {
-        if let FieldControl::Toggle(b) = &mut f.control {
-            *b = !*b;
+    for layer in [Layer::L1, Layer::L3] {
+        let dir = tempdir().unwrap();
+        let paths = paths(&dir);
+        let path = paths.path(layer).to_owned();
+        let fields = [
+            ("agents.editor.minimap", false),
+            ("agents.editor.word_wrap", true),
+        ]
+        .map(|(key, value)| field(key, KeyType::Bool, Scope::User, Some(&value.into())));
+        let mut form = Form::for_test("Editor", fields.into(), layer, paths);
+        for f in &mut form.fields {
+            if let FieldControl::Toggle(b) = &mut f.control {
+                *b = !*b;
+            }
         }
+        form.apply_layer(&schema(), layer).unwrap();
+        let doc: toml::Table = toml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(doc["agents"]["editor"]["minimap"].as_bool(), Some(true));
+        assert_eq!(doc["agents"]["editor"]["word_wrap"].as_bool(), Some(false));
     }
-    form.apply_layer(&schema(), Layer::L1).unwrap();
-    let doc: toml::Table = toml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    assert_eq!(doc["agents"]["editor"]["minimap"].as_bool(), Some(true));
-    assert_eq!(doc["agents"]["editor"]["word_wrap"].as_bool(), Some(false));
 }

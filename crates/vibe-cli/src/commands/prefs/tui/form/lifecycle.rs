@@ -136,10 +136,10 @@ impl Form {
         let path = self.paths.path(layer);
         let mut ordinary = Vec::new();
         for field in changed {
-            if layer == vibe_settings::loader::Layer::L1
-                && field.key.starts_with("agents.editor.")
-                && crate::commands::prefs::tui::settings::editor::save_editor(
+            if field.key.starts_with("agents.editor.")
+                && crate::commands::prefs::tui::settings::editor::save_editor_layer(
                     path,
+                    layer,
                     &field.key,
                     field.value(),
                 )

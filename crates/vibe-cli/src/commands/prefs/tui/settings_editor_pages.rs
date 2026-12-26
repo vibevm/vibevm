@@ -8,21 +8,25 @@ pub(in crate::commands) fn save_editor(
     key: &str,
     value: toml::Value,
 ) -> anyhow::Result<bool> {
-    use crate::commands::tree::tui::settings::{editor_migration, ui_prefs::*};
-    use vibe_settings::{
-        agents::{Writer, save_setting},
-        loader::Layer,
-    };
-    if !matches!(
-        key,
-        EDITOR_MINIMAP_VISIBLE | PAGE_SOFT_WRAP | DIFF_VIEW_MODE | DIFF_WHITESPACE
-    ) {
+    save_editor_layer(path, vibe_settings::loader::Layer::L1, key, value)
+}
+pub(in crate::commands) fn save_editor_layer(
+    path: &std::path::Path,
+    layer: vibe_settings::loader::Layer,
+    key: &str,
+    value: toml::Value,
+) -> anyhow::Result<bool> {
+    use crate::commands::tree::tui::settings::editor_migration;
+    use vibe_settings::agents::{Writer, save_setting};
+    if !key.starts_with("agents.editor.") {
         return Ok(false);
     }
-    if editor_migration::needs_compat(path, key, &value)? {
+    if layer == vibe_settings::loader::Layer::L1
+        && editor_migration::needs_compat(path, key, &value)?
+    {
         editor_migration::write_compat(path, key, value)?;
     } else {
-        save_setting(path, Layer::L1, Writer::InteractiveTui, key, value)?;
+        save_setting(path, layer, Writer::InteractiveTui, key, value)?;
     }
     Ok(true)
 }
