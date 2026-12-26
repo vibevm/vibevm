@@ -82,6 +82,8 @@ enum Command {
     Status,
     /// Inspect or edit managed hook entries.
     Hooks(hooks::Options),
+    /// Connect, run or inspect local MCP server helpers.
+    Mcp(mcp::McpArgs),
     /// Check an agent ID or change an inbox event ID.
     Mark(marks::Options),
     /// Forward one native JSON observation, acknowledging before reading stdin.
@@ -166,6 +168,7 @@ pub fn run(ctx: &crate::output::Context, args: Args) -> Result<()> {
         Command::Status => status::read()?,
         Command::Mark(o) => marks::apply(o)?,
         Command::Hooks(o) => hooks::run(o)?,
+        Command::Mcp(args) => return mcp::run_cli(args),
     };
     if ctx.is_json() {
         ctx.emit_json(&value)?

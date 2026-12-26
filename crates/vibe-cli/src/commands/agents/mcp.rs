@@ -97,18 +97,18 @@ use std::{
     time::{Duration, Instant},
 };
 use vibe_mcp::bridge::{self, Env, Reply, Upstream, local::Local};
-#[derive(clap::Args)]
+#[derive(Debug, clap::Args)]
 pub(crate) struct McpArgs {
     #[command(subcommand)]
     action: Action,
 }
-#[derive(clap::Subcommand)]
+#[derive(Debug, clap::Subcommand)]
 enum Action {
     Connect(Selector),
     Exec(Selector),
     Env(Selector),
 }
-#[derive(clap::Args)]
+#[derive(Debug, clap::Args)]
 struct Selector {
     #[arg(long)]
     id: String,
