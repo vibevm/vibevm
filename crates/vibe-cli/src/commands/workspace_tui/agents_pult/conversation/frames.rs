@@ -149,5 +149,39 @@ fn review_actions_are_consumed() -> anyhow::Result<()> {
     assert_eq!(p.conversations[&id].notes.len(), 1);
     let text = &p.stage.message.as_ref().unwrap().draft;
     assert!(text.contains("new") && text.contains("a.rs") && text.contains('x'));
+    let target = tempfile::tempdir()?;
+    let dest = target.path().join("review");
+    run(&[
+        "worktree",
+        "add",
+        "-b",
+        "review",
+        dest.to_str().unwrap(),
+        "HEAD",
+    ]);
+    run(&["commit", "-am", "advance"]);
+    let p = &mut app.roster.pult;
+    let v = p.conversations.get_mut(&id).unwrap();
+    let row = &app.roster.snapshot.rows[2];
+    for (ru, file, merged) in [
+        (false, "File unavailable", "Merged"),
+        (true, "Файл недоступен", "Слияние выполнено"),
+    ] {
+        p.stage.ru = ru;
+        v.request = Some(Action::Open("missing".into()));
+        v.consume(&mut p.stage, &id);
+        assert_eq!(v.interaction.hint(UiLang::En), file);
+        v.request = Some(Action::Compare);
+        v.consume(&mut p.stage, &id);
+        assert!(v.interact(&p.stage, &id, row, K::Enter, 0));
+        if !ru {
+            assert_eq!(v.files[0].path, "a.rs");
+        }
+        v.request = Some(Action::MergeReview);
+        v.consume(&mut p.stage, &id);
+        assert!(v.interact(&p.stage, &id, row, K::Enter, 0));
+        assert_eq!(v.interaction.hint(UiLang::En), merged);
+        assert_eq!(std::fs::read_to_string(dest.join("a.rs"))?, "new");
+    }
     Ok(())
 }

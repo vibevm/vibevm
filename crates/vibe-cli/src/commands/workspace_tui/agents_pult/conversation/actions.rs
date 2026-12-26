@@ -2,9 +2,8 @@
 use super::*;
 use crate::commands::workspace_tui::agents_stage::{Request, Stage, links};
 use std::{
-    io::Read,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    time::Duration,
 };
 use vibe_agents::review::comments::{Comment, Side, Source};
 
@@ -24,30 +23,19 @@ fn git(root: &Path, args: &[&str]) -> Option<String> {
     if !root.is_absolute() {
         return None;
     }
-    let mut child = Command::new("git")
-        .current_dir(root)
-        .args([
-            "--no-pager",
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-c",
-            "core.fsmonitor=false",
-        ])
-        .args(args)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .stdout(Stdio::piped())
-        .spawn()
-        .ok()?;
-    let mut buf = Vec::new();
-    let read = child.stdout.take()?.take(2_000_001).read_to_end(&mut buf);
-    if read.is_err() || buf.len() > 2_000_000 {
-        let _ = child.kill();
-        let _ = child.wait();
-        return None;
-    }
-    child.wait().ok()?.success().then(|| {
-        String::from_utf8_lossy(&buf)
+    let mut guarded = vec![
+        "--no-pager",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "core.fsmonitor=false",
+    ];
+    guarded.extend_from_slice(args);
+    let out =
+        vibe_wt::git::run_git_with_timeout(root, &guarded, Duration::from_secs(30), &[], None)
+            .ok()?;
+    (out.success && out.stdout.len() <= 2_000_000).then(|| {
+        String::from_utf8_lossy(&out.stdout)
             .trim_end_matches('\n')
             .to_owned()
     })
@@ -138,13 +126,17 @@ impl ViewState {
         let base = choice(&root, false)
             .map(|c| c.targets[0].2.clone())
             .unwrap_or_else(|| "HEAD".into());
-        self.load_diff(&root, &base);
+        self.load_diff(&root, &base, stage.ru);
     }
-    fn load_diff(&mut self, root: &Path, base: &str) {
+    fn load_diff(&mut self, root: &Path, base: &str, ru: bool) {
         self.index = 0;
         let result = changes(root, base);
         self.interaction.notice = if result.is_none() {
-            "Diff unavailable"
+            if ru {
+                "Сравнение недоступно"
+            } else {
+                "Diff unavailable"
+            }
         } else {
             ""
         }
@@ -165,7 +157,12 @@ impl ViewState {
                         .ok()
                         .filter(|p| p.starts_with(root) && p.is_file())
                 }) else {
-                    ui.notice = "File unavailable".into();
+                    ui.notice = if stage.ru {
+                        "Файл недоступен"
+                    } else {
+                        "File unavailable"
+                    }
+                    .into();
                     return;
                 };
                 stage
@@ -258,7 +255,7 @@ impl ViewState {
                 };
                 let (branch, target, head) = &c.targets[c.index];
                 if !c.merge {
-                    self.load_diff(&root, head);
+                    self.load_diff(&root, head, stage.ru);
                     self.changes = true;
                     return true;
                 }
@@ -302,5 +299,16 @@ impl Interaction {
             return format!("{action} {} · ↑↓ · Enter / Esc", c.targets[c.index].0);
         }
         self.notice.clone()
+    }
+}
+
+#[test]
+fn unavailable_diff_is_localized() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut view = ViewState::default();
+    for (ru, notice) in [(true, "Сравнение недоступно"), (false, "Diff unavailable")]
+    {
+        view.load_diff(dir.path(), "HEAD", ru);
+        assert_eq!(view.interaction.notice, notice);
     }
 }
