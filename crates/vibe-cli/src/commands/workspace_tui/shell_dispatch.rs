@@ -304,3 +304,79 @@ pub(super) fn captures(app: &WorkspaceApp) -> bool {
         }),
     }
 }
+
+// Only intercept commands with a direct executor. Legacy commands already use
+// the effective keymap in their screen; replaying their own key would recurse.
+pub(super) fn personal(event: &Event, app: &mut WorkspaceApp) -> Option<Result<Control<AppEvent>>> {
+    use super::actions_catalog::{SCOPE_EDITOR_SHELL, SCOPE_SETTINGS_KEYBOARD, scope_for_screen};
+    use ratatui_crossterm::crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
+    let Event::Key(k) = event else { return None };
+    if k.kind != KeyEventKind::Press
+        || app.navigation_open()
+        || app.omni.search.is_open()
+        || app.help.open
+        || app.is_selector()
+        || app.jobs_open()
+        || app.cache_open()
+        || app.composer_open()
+        || app.project_picker.is_some()
+        || app.keyboard_modal.is_some()
+        || captures(app)
+        || app.embedded_focused()
+        || super::compare_ui::current(app).is_some_and(|c| c.listing())
+    {
+        return None;
+    }
+    let scope = if app.file_edit_open() && app.active != Screen::Settings {
+        if matches!(k.code, KeyCode::Char(_))
+            && !k
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+        {
+            return None;
+        }
+        SCOPE_EDITOR_SHELL.id
+    } else {
+        scope_for_screen(app.active, None)
+    };
+    let addr = app.local_action(event, scope).or_else(|| {
+        (app.active == Screen::Settings)
+            .then(|| app.local_action(event, SCOPE_SETTINGS_KEYBOARD.id))
+            .flatten()
+    })?;
+    if !app.user_keymap.is_modified(&addr, &app.actions.keymap) {
+        return None;
+    }
+    match (addr.group(), addr.name()) {
+        (
+            "vibe.agents",
+            "browser.address" | "chat.find" | "chat.terminal" | "workspace.toggle.board",
+        ) => {
+            let p = &app.roster.pult;
+            if app.roster.active_tab() != 0
+                || p.stage.hints.is_some()
+                || p.stage.link_popup
+                || p.stage.pass_all
+                || (p.browser_active()
+                    && (addr.name() != "browser.address"
+                        || matches!(k.code, KeyCode::Char(_))
+                            && !k
+                                .modifiers
+                                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)))
+                || p.stage
+                    .layout
+                    .current()
+                    .and_then(|id| p.stage.sessions.get(id))
+                    .is_some_and(|s| s.display.find.is_some())
+            {
+                return None;
+            }
+        }
+        ("vibe.editor.shell", "symbol.workspace" | "review.note")
+        | ("vibe.files", "markdown.new" | "markdown.open")
+        | ("vibe.worktrees", "sidebar.right" | "checks")
+        | ("vibe.prefs", "keyboard.probe" | "keyboard.assistant") => {}
+        _ => return None,
+    }
+    Some(super::shortcuts_view::run_action(app, &addr, false))
+}

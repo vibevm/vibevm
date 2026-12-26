@@ -240,6 +240,9 @@ fn handle_input(
     if let Some(result) = app.lifecycle_event(event) {
         return Ok(result);
     }
+    if let Some(result) = super::shell_dispatch::personal(event, app) {
+        return result;
+    }
     if let Some(result) = app.stage_event(event) {
         return Ok(result);
     }
@@ -506,7 +509,6 @@ fn handle_input(
                 return Ok(Control::Quit);
             }
             // Preserve screen-specific exit confirmation and unsaved-change checks.
-            // Tree and Settings have independent local quit bindings.
             if action == Some("quit") && !plain_q && key.code != KeyCode::F(10) {
                 return super::shell_dispatch::handle_active_screen_event(
                     &Event::Key(ratatui_crossterm::crossterm::event::KeyEvent::new(

@@ -208,3 +208,52 @@ fn local_overrides_personal_and_search_survives_quick_edit() {
         );
     }
 }
+
+#[test]
+fn live_personal_actions_use_saved_keys_only_outside_capture() {
+    use super::super::{Screen, WorkspaceApp, shell, shortcuts_view};
+    for (group, name, screen) in [
+        ("vibe.agents", "browser.address", Screen::Agents),
+        ("vibe.agents", "chat.find", Screen::Agents),
+        ("vibe.agents", "chat.terminal", Screen::Agents),
+        ("vibe.agents", "workspace.toggle.board", Screen::Agents),
+        ("vibe.files", "markdown.new", Screen::Files),
+        ("vibe.files", "markdown.open", Screen::Files),
+        ("vibe.worktrees", "sidebar.right", Screen::Worktrees),
+        ("vibe.worktrees", "checks", Screen::Worktrees),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("keymap.toml");
+        let mut app = WorkspaceApp::new(screen, None, dir.path().to_owned(), None, true);
+        app.user_keymap = UserKeymapState::from_path(path.clone(), &app.actions);
+        let addr = ActionAddr::new(group, name).unwrap();
+        let key = Key::parse("Ctrl+F8").unwrap();
+        let event = shortcuts_view::event(key).unwrap();
+        let before = app.worktree_prefs.right_pane_visible;
+        let status = app.roster.pult.stage.status.clone();
+        let _ = shell::handle(&event, &mut app).unwrap();
+        assert_eq!(app.active, screen);
+        assert_eq!(app.roster.pult.stage.status, status);
+        assert_eq!(app.worktree_prefs.right_pane_visible, before);
+        assert!(!app.files.captures() && app.flash.is_none(), "{name}");
+        app.user_keymap
+            .replace_primary(&app.actions, &addr, key, false)
+            .unwrap();
+        assert!(dir.path().join("settings.toml").exists(), "{name}");
+        app.user_keymap = UserKeymapState::from_path(path, &app.actions);
+        if screen == Screen::Agents {
+            app.roster.pult.stage.agent = true;
+            assert!(super::super::shell_dispatch::personal(&event, &mut app).is_none());
+            app.roster.pult.stage.agent = false;
+        }
+        let _ = shell::handle(&event, &mut app).unwrap();
+        match name {
+            "workspace.toggle.board" => assert_eq!(app.active, Screen::Worktrees),
+            "sidebar.right" => assert_ne!(before, app.worktree_prefs.right_pane_visible),
+            "checks" => assert!(app.flash.is_some()),
+            "markdown.new" | "markdown.open" => assert!(app.files.captures()),
+            _ => assert_ne!(app.roster.pult.stage.status, status, "{name}"),
+        }
+        assert!(!app.help.open);
+    }
+}
