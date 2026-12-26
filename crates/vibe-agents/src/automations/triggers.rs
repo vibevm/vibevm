@@ -56,6 +56,14 @@ impl Events {
         if !available {
             return Err("unfireable: source unavailable");
         }
+        if rule
+            .meta
+            .tracker
+            .as_ref()
+            .is_some_and(|tracker| !subject.starts_with(&format!("{tracker}:")))
+        {
+            return Err("different tracker");
+        }
         if !rule.meta.on.iter().any(|e| e == event)
             || subject.is_empty()
             || subject.len() > 512

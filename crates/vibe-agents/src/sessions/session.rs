@@ -145,8 +145,11 @@ impl Journal {
         decline: Option<&str>,
         ru: bool,
         exec: &dyn ProcessExecutor,
-        spec: LaunchSpec,
+        mut spec: LaunchSpec,
     ) -> Result<(Lease, Box<dyn ProcessHandle>)> {
+        if s.kind == Kind::Chat && matches!(s.provider.as_str(), "claude" | "codex") {
+            crate::chat::preferences::Chat::load().launch_args(&s.provider, &mut spec.args);
+        }
         let lease = self.create(s, caller, decline, ru)?;
         match exec.spawn(spec) {
             Ok(child) => Ok((lease, child)),

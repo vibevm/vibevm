@@ -238,7 +238,7 @@ impl Paint<'_> {
         )
         .inner;
         if let Some(top) = v.journal {
-            let lines = wrap(&v.transcript, a.width.into());
+            let lines = wrap(&v.transcript, v.chat.columns(a.width.into()));
             for (y, line) in lines
                 .iter()
                 .skip(top.min(lines.len().saturating_sub(a.height.into())))

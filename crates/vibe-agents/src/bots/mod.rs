@@ -86,6 +86,7 @@ impl Bot {
         installed: impl FnOnce(&Definition) -> bool,
     ) -> Checked<String> {
         owner(c)?;
+        preferences::Bots::check_host()?;
         let bot = Self::parse(text, user)?;
         if !installed(&bot.definition) {
             return Err("unavailable agent or profile");
@@ -133,6 +134,7 @@ pub struct Home {
 }
 impl Home {
     pub fn send(&mut self, time: &str) -> Checked<()> {
+        preferences::Bots::check_host()?;
         if self.thread.draft.trim().is_empty() {
             return Err("empty draft");
         }
@@ -190,3 +192,5 @@ impl Home {
             .map_err(|_| "invalid chat")
     }
 }
+
+pub mod preferences;

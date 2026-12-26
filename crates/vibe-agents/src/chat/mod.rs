@@ -5,3 +5,5 @@ pub mod markdown;
 pub mod media;
 pub mod svg;
 pub mod view_bridge;
+
+pub mod preferences;

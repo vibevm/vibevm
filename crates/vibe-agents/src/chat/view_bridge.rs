@@ -116,6 +116,9 @@ impl Registry {
         Ok(())
     }
     pub fn restore(path: &Path, live: impl Fn(&str, &str) -> bool) -> io::Result<Self> {
+        super::preferences::Chat::load().restore(path, live)
+    }
+    pub(super) fn restore_live(path: &Path, live: impl Fn(&str, &str) -> bool) -> io::Result<Self> {
         let entries: BTreeMap<String, Pane> = serde_json::from_reader(std::fs::File::open(path)?)?;
         if entries.len() > 2048 {
             return Err(io::ErrorKind::InvalidData.into());

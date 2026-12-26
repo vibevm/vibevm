@@ -8,7 +8,7 @@ use crate::commands::tree::tui::{
     },
 };
 use ratatui_core::{style::Style, text::Line};
-use vibe_agents::automations::{Caller, Cause, Lane, Rule};
+use vibe_agents::automations::{Caller, Cause, Lane, Rule, preferences::Defaults};
 mod render;
 pub(super) use render::draw;
 #[cfg(test)]
@@ -129,10 +129,15 @@ pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEv
                 name.push(c)
             }
             K::Enter if !name.is_empty() => {
-                let source = format!(
-                    "+++\nname=\"{name}\"\nagent=\"claude\"\non=[\"pr.opened\"]\nenabled=false\n+++\n{}\n",
-                    l.tr("Describe the task", "Опишите задачу")
-                );
+                let Ok(source) = Defaults::load().draft(
+                    Caller::Owner,
+                    &name,
+                    l.tr("Describe the task", "Опишите задачу"),
+                ) else {
+                    v.notice = l.tr("Invalid rule", "Ошибка правила").into();
+                    v.creating = Some(name);
+                    return Some(Control::Changed);
+                };
                 let dir = app.root.join(".vibe/agents/automations");
                 if std::fs::create_dir_all(&dir).is_ok()
                     && inside(&app.root, &dir)
@@ -177,8 +182,8 @@ pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEv
         if k.code == K::Char('1')
             && let Some(r) = v.rows.get(v.cursor)
         {
-            if std::fs::read_to_string(&r.path).ok().as_ref() == Some(&r.source)
-                && std::fs::remove_file(&r.path).is_ok()
+            if inside(&app.root, &r.path)
+                && Defaults::load().delete(Caller::Owner, &r.path, &r.source, true) == Ok(true)
             {
                 v.rows.remove(v.cursor);
                 v.cursor = v.cursor.saturating_sub(1)
@@ -202,13 +207,29 @@ pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEv
             stage.action(action, None);
             app.roster.tab = Tab::Other;
         }
-        K::Char('n' | 'N' | 'т' | 'Т') => v.creating = Some(String::new()),
+        K::Char('n' | 'N' | 'т' | 'Т') => v.creating = Some(Defaults::load().initial_name()),
         code => {
             let r = v.rows.get_mut(v.cursor)?;
             match code {
                 K::Char(' ') => r.disabled = !r.disabled,
                 K::Delete => {
-                    v.delete = true;
+                    if !inside(&app.root, &r.path) {
+                        v.notice = changed(l).into();
+                        return Some(Control::Changed);
+                    }
+                    match Defaults::load().delete(Caller::Owner, &r.path, &r.source, false) {
+                        Ok(true) => {
+                            v.rows.remove(v.cursor);
+                            v.cursor = v.cursor.saturating_sub(1);
+                            return Some(Control::Changed);
+                        }
+                        Err(_) => {
+                            v.notice = changed(l).into();
+                            return Some(Control::Changed);
+                        }
+                        Ok(false) => v.delete = true,
+                    }
+
                     v.notice = format!(
                         "{}?  {}",
                         r.name,
@@ -303,9 +324,7 @@ fn manual(row: &mut Row, l: UiLang) -> Result<Vec<String>, &'static str> {
         return Err(changed(l));
     }
     let rule = Rule::parse(&row.source)?;
-    if rule.meta().bot.is_some() || rule.meta().results_to.is_some() {
-        return Err("Target requires owner host dispatch");
-    }
+    rule.local_launch()?;
     let provider = Tier1Agent::from_app(&rule.meta().agent).ok_or("Unknown agent")?;
     let trust = rule.trust(Caller::Owner)?;
     let mut args = Vec::new();

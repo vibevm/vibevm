@@ -99,6 +99,14 @@ pub(crate) fn global_agents() -> Option<toml::Table> {
         _ => None,
     }
 }
+pub fn search_enabled() -> bool {
+    global_agents()
+        .and_then(|a| a.get("session_history")?.get("search_enabled")?.as_bool())
+        .unwrap_or(false)
+}
+pub fn retained_since(now: i64) -> i64 {
+    cutoff(now, retention_days())
+}
 fn retention_days() -> Option<i64> {
     global_agents()?
         .get("session_history")?

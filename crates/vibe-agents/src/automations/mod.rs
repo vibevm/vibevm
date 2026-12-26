@@ -69,6 +69,14 @@ pub(crate) fn atomic(path: &Path, text: &str, create: bool) -> io::Result<()> {
 pub struct RuleMeta {
     pub name: String,
     pub agent: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    pub target: Option<String>,
+    pub tracker: Option<String>,
+    pub workspace: Option<String>,
+    pub setup: Option<String>,
+    #[serde(default)]
+    pub reuse_session: bool,
     pub schedule: Option<String>,
     pub timezone: Option<String>,
     #[serde(default)]
@@ -94,6 +102,14 @@ impl Rule {
         let (meta, prompt) = split::<RuleMeta>(text)?;
         if !safe_name(&meta.name)
             || !safe_name(&meta.agent)
+            || meta
+                .workspace
+                .as_deref()
+                .is_some_and(|s| !matches!(s, "existing" | "new" | "reuse"))
+            || meta
+                .setup
+                .as_deref()
+                .is_some_and(|s| !matches!(s, "ask" | "run" | "skip"))
             || meta.on.len() > 32
             || meta.on.is_empty() && meta.schedule.is_none()
             || meta.on.iter().filter(|v| *v == "webhook").count() > 1
@@ -142,3 +158,5 @@ impl Rule {
         format!("{} · {}", if ru { "авто" } else { "auto" }, self.meta.name)
     }
 }
+
+pub mod preferences;

@@ -20,9 +20,11 @@ pub(super) struct ViewState {
     expanded: bool,
     ask: bool,
     enabled: bool,
+    preference: Option<bool>,
     notice: String,
     journal: Option<usize>,
     transcript: String,
+    chat: vibe_agents::chat::preferences::Chat,
     turn: String,
     choosing: bool,
     now: i64,
@@ -37,7 +39,17 @@ impl ViewState {
             .collect()
     }
     pub(super) fn refresh(&mut self, s: &StatusSnapshot, path: &std::path::Path) {
+        self.chat = vibe_agents::chat::preferences::Chat::load();
         self.now = Utc::now().timestamp_millis();
+        let preference = vibe_agents::sessions::history::search_enabled();
+        if self.preference != Some(preference) {
+            self.preference = Some(preference);
+            self.enabled = preference;
+            self.index = None;
+            self.rows.clear();
+            self.ask = false;
+        }
+        let cutoff = vibe_agents::sessions::history::retained_since(self.now);
         let index_path = path.join("history.sqlite");
         if self.index.is_none() && self.enabled {
             match Index::open(&index_path, true) {
@@ -60,10 +72,7 @@ impl ViewState {
             .filter(|e| e.started_ms >= self.now - 7 * 86_400_000)
             .fold(0_i64, |sum, e| sum.saturating_add(e.cents));
         for row in &s.rows {
-            if !row.owner.local
-                || row.quarantine.is_some()
-                || (row.received_ms as i64) < self.now - 30 * 86_400_000
-            {
+            if !row.owner.local || row.quarantine.is_some() || (row.received_ms as i64) < cutoff {
                 continue;
             }
             let d = &row.lead.details;
@@ -97,6 +106,7 @@ impl ViewState {
                 rows.push(e)
             }
         }
+        rows.retain(|e| e.started_ms >= cutoff);
         if let Some(index) = &mut self.index {
             let mut sync = || -> vibe_agents::sessions::journal::Result<_> {
                 index.retain_month(self.now)?;

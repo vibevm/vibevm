@@ -97,6 +97,9 @@ impl Preview {
     }
 }
 pub fn wrap(text: &str) -> Vec<String> {
+    wrap_at(text, 256)
+}
+pub(super) fn wrap_at(text: &str, columns: usize) -> Vec<String> {
     let mut rows = vec![];
     let mut row = String::new();
     let mut width = 0;
@@ -109,7 +112,7 @@ pub fn wrap(text: &str) -> Vec<String> {
             | '\u{1f300}'..='\u{1faff}' => 2,
             _ => 1,
         };
-        if width + w > 256 {
+        if width + w > columns {
             rows.push(std::mem::take(&mut row));
             width = 0
         }

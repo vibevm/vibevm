@@ -96,7 +96,8 @@ impl Prompt {
     }
     pub fn render(&self, send: bool) -> String {
         let mut n = 0;
-        self.0
+        let rendered = self
+            .0
             .iter()
             .map(|p| match p {
                 Piece::Text(s) => s.clone(),
@@ -110,6 +111,12 @@ impl Prompt {
                 }
             })
             .collect::<Vec<_>>()
-            .join(" ")
+            .join(" ");
+        if send {
+            rendered
+        } else {
+            super::preferences::Chat::load()
+                .compose(&rendered, &format!("{} · {n} ▧", rendered.chars().count()))
+        }
     }
 }

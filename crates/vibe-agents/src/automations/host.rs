@@ -202,6 +202,9 @@ impl Host {
         if digest(current_text) != e.trust {
             return Err("Trust this text");
         }
+        if e.rule.meta.bot.is_some() {
+            crate::bots::preferences::Bots::check_host()?;
+        }
         let quoted = e.lane.front_payload();
         e.lane.dispatch(
             &e.rule,

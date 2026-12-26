@@ -122,6 +122,19 @@ pub(super) fn run(app: &mut WorkspaceApp, key: K, turn: Option<usize>) -> Contro
             || format!("{}\n{}\n{}", e.prompt, e.text, e.summary),
             |d| d.lines,
         );
+        if !e.diff.is_empty() {
+            let summary = v.chat.transcript(
+                vibe_agents::chat::preferences::Turn {
+                    diff: Some(&e.diff),
+                    ..Default::default()
+                },
+                usize::MAX,
+            );
+            for line in summary {
+                v.transcript.push('\n');
+                v.transcript.push_str(&line);
+            }
+        }
         if v.transcript.trim().is_empty() {
             v.notice = l.tr("Journal unavailable", "Журнал недоступен").into()
         } else {
