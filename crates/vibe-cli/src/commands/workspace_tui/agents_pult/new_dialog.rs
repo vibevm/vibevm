@@ -177,8 +177,7 @@ impl NewDialog {
                 let (idx, n) = match self.field {
                     1 => (&mut self.source, 5),
                     5 => {
-                        self.model.clear();
-                        self.effort.clear();
+                        let previous = self.provider;
                         if !self.choices.is_empty() {
                             let n = self.choices.len();
                             let i = self
@@ -188,9 +187,17 @@ impl NewDialog {
                                 .unwrap_or(0);
                             self.provider =
                                 self.choices[(i + if k.code == K::Left { n - 1 } else { 1 }) % n];
-                            return (true, A::None);
+                        } else {
+                            let n = Tier1Agent::ALL.len();
+                            self.provider =
+                                (previous + if k.code == K::Left { n - 1 } else { 1 }) % n;
                         }
-                        (&mut self.provider, 7)
+                        if previous != self.provider {
+                            self.model.clear();
+                            self.effort.clear();
+                            self.mode = 0;
+                        }
+                        return (true, A::None);
                     }
                     8 => (&mut self.mode, 5),
                     _ => return (true, A::None),
@@ -218,6 +225,16 @@ impl NewDialog {
         }
         (true, A::None)
     }
+    fn mode_label(&self, l: UiLang) -> &'static str {
+        l.tr(
+            match self.mode {
+                0 => "as in agent settings",
+                1 => "ask permissions",
+                _ => MODES[self.mode],
+            },
+            MODE_RU[self.mode],
+        )
+    }
     pub(super) fn draw(&self, p: &mut Paint, a: Rect) {
         let iris = p.style(Role::Iris);
         let title = p.tr("New agent", "Новый агент");
@@ -238,14 +255,7 @@ impl NewDialog {
         let h = a.height as usize;
         let source = p.tr(SOURCES[self.source], RU[self.source]);
         let branch = self.branch();
-        let mode = p.tr(
-            if self.mode == 1 {
-                "ask permissions"
-            } else {
-                MODES[self.mode]
-            },
-            MODE_RU[self.mode],
-        );
+        let mode = self.mode_label(p.lang);
         let danger = p.theme.role_fg_bold(Role::Love);
         let ink = |i: usize, style: Style| {
             if i == 8 && MODES[self.mode] == "full-access" {
@@ -497,4 +507,21 @@ fn permission_defaults_and_translations() {
             .iter()
             .all(|label| label.chars().any(|c| !c.is_ascii()))
     );
+}
+
+#[test]
+fn switching_provider_resets_permission_and_localizes_own() {
+    for choices in [vec![], vec![0, 1]] {
+        let mut d = NewDialog {
+            field: 5,
+            mode: 4,
+            choices,
+            ..Default::default()
+        };
+        let _ = d.key(KeyEvent::new(K::Right, M::NONE));
+        assert_eq!(d.provider, 1);
+        assert_eq!(d.mode, 0);
+        assert_eq!(d.mode_label(UiLang::En), "as in agent settings");
+        assert_eq!(d.mode_label(UiLang::Ru), "как в настройках агента");
+    }
 }
