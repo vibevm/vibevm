@@ -42,6 +42,7 @@ pub(crate) const METHODS: &[&str] = &[
     "automations.pause_status",
     "bots.list",
     "bots.create",
+    "bots.bind_session",
     "bots.sleep",
     "bots.wake",
     "bots.send_mail",

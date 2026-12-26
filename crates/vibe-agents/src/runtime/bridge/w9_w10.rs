@@ -50,6 +50,7 @@ pub(super) struct State {
     dir: PathBuf,
     hosts: Hosts,
     index: Index,
+    bindings: BTreeMap<String, (String, String)>,
     scheduler: auto::Host,
     devices: Option<Devices>,
     vm: wsl_vm::Vm,
@@ -86,6 +87,7 @@ impl State {
             hosts: Hosts::open(&dir)?,
             dir,
             index,
+            bindings: Default::default(),
             scheduler,
             devices: None,
             vm: Default::default(),
@@ -266,7 +268,11 @@ impl State {
             "bots.send_mail" => home.receive(text(p, "message")?.into()),
             "bots.memory.list" => {
                 let mem = memory()?;
-                return Ok(json!({"text":mem.load(c,name,None)?,"history":mem.history(c,now())?}));
+                let mut out = json!({"text":mem.load(c,name,None)?});
+                if c == Caller::Owner {
+                    out["history"] = json!(mem.history(c, now())?);
+                }
+                return Ok(out);
             }
             "bots.memory.forget" => memory()?.forget(c, name, now(), text(p, "line")?)?,
             "bots.memory.undo" => {
@@ -286,6 +292,7 @@ impl State {
                         !home.thread.draft.is_empty(),
                     )?;
                     self.index.bots.remove(name);
+                    self.bindings.retain(|_, (_, bot)| bot != name);
                     self.save()?;
                 }
                 if notes {
@@ -301,18 +308,47 @@ impl State {
 }
 impl Bridge {
     pub(super) fn extension_call(&mut self, r: &Request, c: Caller) -> Checked<Value> {
-        if c != Caller::Owner {
-            return Err("forbidden");
-        }
-        let paused = self.host.admission.paused();
         let m = r.method.as_str();
         let p = &r.params;
+        if m.starts_with("automations.") {
+            auto::person(c)?;
+        }
+        if c != Caller::Owner {
+            if c != Caller::Agent || !matches!(m, "bots.memory.list" | "bots.memory.forget") {
+                return Err("forbidden");
+            }
+            let state = self.extensions.as_ref().ok_or("forbidden")?;
+            if !state.bindings.iter().any(|(id, (incarnation, bot))| {
+                p["name"].as_str() == Some(bot.as_str())
+                    && self.live.get(id).is_some_and(|entry| {
+                        r.matches_launch(&entry.token) && auto::digest(&entry.token) == *incarnation
+                    })
+            }) {
+                return Err("forbidden");
+            }
+        }
+        let paused = self.host.admission.paused();
         if m == "automations.pause_status" {
             return Ok(
                 json!({"paused":paused.is_some(),"reason":paused,"pending":self.skipped_while_paused}),
             );
         }
         let state = self.extensions.as_mut().ok_or("state_unavailable")?;
+        if m == "bots.bind_session" {
+            let id = text(p, "session")?;
+            let name = text(p, "name")?;
+            let entry = self.live.get(id).ok_or("unknown_session")?;
+            let (receipt, _) = state.index.bots.get(name).ok_or("unknown_bot")?;
+            let bot = Bot::parse(&read(&state.dir, "bots", name, receipt)?, true)?;
+            if entry.row["kind"] != "agent" || entry.row["provider"] != bot.definition().agent {
+                return Err("forbidden");
+            }
+            state.bindings.retain(|id, _| self.live.contains_key(id));
+            state
+                .bindings
+                .insert(id.into(), (auto::digest(&entry.token), name.into()));
+            return Ok(json!({"ok":true}));
+        }
         if m.starts_with("remote.") {
             state.remote(m, p)
         } else if m.starts_with("bots.") {
@@ -352,4 +388,83 @@ fn distributions() -> Checked<Vec<String>> {
         return Err("unavailable");
     }
     wsl_vm::distributions(&out.stdout, None).map_err(|_| "invalid_distribution")
+}
+
+#[test]
+fn memory_requires_owner_bound_live_launch() {
+    use std::sync::{Arc, Mutex};
+    struct Test(Arc<Mutex<crate::term::Terminal>>);
+    impl Session for Test {
+        fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+            Ok(data.len())
+        }
+        fn resize(&mut self, _: u16, _: u16) -> io::Result<()> {
+            Ok(())
+        }
+        fn exited(&mut self) -> io::Result<bool> {
+            Ok(false)
+        }
+        fn screen(&self) -> Arc<Mutex<crate::term::Terminal>> {
+            self.0.clone()
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let mut b = Bridge::base("owner", Limit::resolve(None).unwrap()).unwrap();
+    b.configure_work(dir.path(), "owner").unwrap();
+    b.launch_session = |_, _, _, _, _| {
+        Ok(Box::new(Test(Arc::new(Mutex::new(
+            crate::term::Terminal::new(10, 2, 10),
+        )))))
+    };
+
+    b.extensions = Some(State::open(dir.path()).unwrap());
+    let req = |token: &str, method: &str, params: Value| {
+        serde_json::from_value(json!({"id":"a","method":method,"authToken":token,"params":params}))
+            .unwrap()
+    };
+    let row = b
+        .launch(&json!({"provider":"codex","cwd":dir.path()}))
+        .unwrap();
+    let id = row["id"].as_str().unwrap();
+    let token = b.live[id].token.clone();
+    assert_eq!(
+        b.handle(&req(&token, "automations.list", json!({}))),
+        Err("Person only: automations")
+    );
+    b.handle(&req(
+        "owner",
+        "bots.create",
+        json!({"text":"+++\nname=\"oak\"\nagent=\"codex\"\nskills=[]\n+++\nReview"}),
+    ))
+    .unwrap();
+    let params = json!({"session":id,"name":"oak"});
+    let list = req(&token, "bots.memory.list", params.clone());
+    assert_eq!(b.handle(&list), Err("forbidden"));
+    assert_eq!(
+        b.handle(&req(&token, "bots.bind_session", params.clone())),
+        Err("forbidden")
+    );
+    b.handle(&req("owner", "bots.bind_session", params))
+        .unwrap();
+    let mem = Memory::open(dir.path(), "oak").unwrap();
+    mem.remember(Caller::Owner, "oak", now(), "hello").unwrap();
+    let result = b.handle(&list).unwrap();
+    assert!(result["text"].as_str().unwrap().contains("hello"));
+    assert!(result.get("history").is_none());
+    assert_eq!(
+        b.handle(&req(&token, "bots.memory.list", json!({"name":"other"}))),
+        Err("forbidden")
+    );
+    b.handle(&req(
+        &token,
+        "bots.memory.forget",
+        json!({"name":"oak","line":result["text"].as_str().unwrap().trim()}),
+    ))
+    .unwrap();
+    assert!(
+        !b.handle(&list).unwrap()["text"]
+            .as_str()
+            .unwrap()
+            .contains("hello")
+    );
 }
