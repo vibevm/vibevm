@@ -33,6 +33,7 @@ pub(super) fn load(
         let mut partial = BTreeSet::new();
         let mut bytes = Default::default();
         let mut raw_hunks = vec![];
+        let mut summary = None;
         let source = if masked {
             dv::DiffLimitState::Empty(String::new())
         } else {
@@ -45,7 +46,7 @@ pub(super) fn load(
                 .iter()
                 .find(|e| e.rel_path == rel_path);
             let limit = if show {
-                git::RAW_HUNK_HARD_BYTES
+                dv::HARD_DIFF_MAX_BYTES
             } else {
                 git::RAW_HUNK_SOFT_BYTES
             };
@@ -82,11 +83,11 @@ pub(super) fn load(
                                 &h,
                             )?;
                         }
-                        let source = match (std::str::from_utf8(&a), std::str::from_utf8(&b)) {
-                            (Ok(x), Ok(y)) if !x.contains('\0') && !y.contains('\0') => {
-                                dv::DiffDocument::compare(x, y, prefs.whitespace, show)
-                            }
-                            _ => dv::DiffLimitState::Binary,
+                        summary = dv::ComparisonSummary::pointers(&a, &b);
+                        let source = if summary.is_some() {
+                            dv::DiffLimitState::Empty(String::new())
+                        } else {
+                            dv::compare_blobs(&a, &b, prefs.whitespace, show)
                         };
                         if !link && matches!(source, dv::DiffLimitState::Ready(_)) {
                             bytes = (a, b);
@@ -107,6 +108,7 @@ pub(super) fn load(
             prefs,
             Some(Path::new(&rel_path)),
         ));
+        view.borrow_mut().summary = summary;
         let diff = LoadedDiff {
             wrap: layered_wrap(Some(root), vibe_core::settings::settings_dir().as_deref()),
             key,

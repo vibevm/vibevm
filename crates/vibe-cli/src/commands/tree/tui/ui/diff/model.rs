@@ -8,7 +8,7 @@ use std::{
 
 pub const DEFAULT_DIFF_MAX_BYTES: usize = 512 * 1024;
 pub const DEFAULT_DIFF_MAX_LINES: usize = 10_000;
-pub const HARD_DIFF_MAX_BYTES: usize = 8 * 1024 * 1024;
+pub const HARD_DIFF_MAX_BYTES: usize = 10 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
 pub enum DiffLimitState {
@@ -301,4 +301,99 @@ pub(crate) fn link_text(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
     #[cfg(windows)]
     let target = target.replace(char::from(92), "/");
     Ok(format!("symlink -> {target}").into_bytes())
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LfsPointer {
+    pub oid: String,
+    pub size: u64,
+}
+impl LfsPointer {
+    fn parse(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() > 1024 {
+            return None;
+        }
+        let mut lines = std::str::from_utf8(bytes).ok()?.lines();
+        if lines.next()? != "version https://git-lfs.github.com/spec/v1" {
+            return None;
+        }
+        let oid = lines.next()?.strip_prefix("oid sha256:")?;
+        let size = lines.next()?.strip_prefix("size ")?;
+        if lines.next().is_some()
+            || oid.len() != 64
+            || !oid.bytes().all(|b| b.is_ascii_hexdigit())
+            || !size.bytes().all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+        Some(Self {
+            oid: oid.into(),
+            size: size.parse().ok()?,
+        })
+    }
+}
+
+pub(crate) fn compare_blobs(
+    a: &[u8],
+    b: &[u8],
+    mode: WhitespaceMode,
+    show: bool,
+) -> DiffLimitState {
+    let bytes = a.len().max(b.len());
+    if bytes > HARD_DIFF_MAX_BYTES {
+        return DiffLimitState::TooLarge {
+            bytes,
+            lines: 0,
+            hard_capped: true,
+        };
+    }
+
+    if [a, b]
+        .iter()
+        .any(|side| side[..side.len().min(8192)].contains(&0))
+    {
+        return DiffLimitState::Binary;
+    }
+    match (std::str::from_utf8(a), std::str::from_utf8(b)) {
+        (Ok(x), Ok(y)) => DiffDocument::compare(x, y, mode, show),
+        _ => DiffLimitState::Binary,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ComparisonSummary {
+    Lfs([Option<LfsPointer>; 2]),
+    UnbornHead,
+    InvalidBase(String),
+    ReadyEmpty,
+}
+impl ComparisonSummary {
+    pub fn pointers(a: &[u8], b: &[u8]) -> Option<Self> {
+        let pointers = [a, b].map(LfsPointer::parse);
+        pointers
+            .iter()
+            .any(Option::is_some)
+            .then_some(Self::Lfs(pointers))
+    }
+    pub fn message(&self, lang: super::UiLang) -> String {
+        match self {
+            Self::Lfs(_) => "Git LFS".into(),
+            Self::UnbornHead => lang
+                .tr(
+                    "Unborn HEAD: no commits yet",
+                    "HEAD ещё не создан: нет коммитов",
+                )
+                .into(),
+            Self::InvalidBase(base) => format!(
+                "{}: {base}",
+                lang.tr("Invalid base", "Недопустимая база сравнения")
+            ),
+            Self::ReadyEmpty => lang
+                .tr(
+                    "0 changes · 0 ahead · 0 behind",
+                    "0 изменений · опережение: 0 · отставание: 0",
+                )
+                .into(),
+        }
+    }
 }

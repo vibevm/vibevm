@@ -47,6 +47,7 @@ impl DiffSideSpec {
         }
     }
     pub(crate) fn read(&self, limit: usize) -> Result<git::RevisionBlob> {
+        let limit = limit.min(HARD_DIFF_MAX_BYTES);
         match self {
             Self::Snapshot { bytes, .. } => Some(git::RevisionBlob {
                 bytes: bytes[..bytes.len().min(limit)].to_vec(),
@@ -117,20 +118,24 @@ fn load(pair: &[DiffSideSpec; 2], prefs: DiffPrefs, show: bool) -> Result<Loaded
     let a = pair[0].read(limit)?;
     let b = pair[1].read(limit)?;
     let size = a.total_bytes.max(b.total_bytes);
+    let mut summary = None;
     let source = if a.truncated || b.truncated {
         DiffLimitState::TooLarge {
             bytes: size as usize,
             lines: 0,
             hard_capped: size > HARD_DIFF_MAX_BYTES as u64,
         }
-    } else if let (Ok(l), Ok(r)) = (std::str::from_utf8(&a.bytes), std::str::from_utf8(&b.bytes)) {
-        DiffDocument::compare(l, r, prefs.whitespace, show)
+    } else if let Some(lfs) = ComparisonSummary::pointers(&a.bytes, &b.bytes) {
+        summary = Some(lfs);
+        DiffLimitState::Empty(String::new())
     } else {
-        DiffLimitState::Binary
+        compare_blobs(&a.bytes, &b.bytes, prefs.whitespace, show)
     };
-    let writable = !matches!(&pair[0], DiffSideSpec::File(p) if p.is_symlink())
+    let writable = matches!(source, DiffLimitState::Ready(_))
+        && !matches!(&pair[0], DiffSideSpec::File(p) if p.is_symlink())
         && matches!(&pair[1],DiffSideSpec::File(p) if fs::symlink_metadata(p).is_ok_and(|m|m.is_file()&&!m.permissions().readonly()));
-    let view = DiffViewState::new(source, prefs, Some(pair[1].path()));
+    let mut view = DiffViewState::new(source, prefs, Some(pair[1].path()));
+    view.summary = summary;
     Ok(Loaded {
         view,
         bytes: Arc::new((a.bytes, b.bytes)),
@@ -240,7 +245,9 @@ impl PairViewer {
         );
         d.wait_ready();
         let v = d.view.get_mut();
-        if let DiffLimitState::Empty(s) = v.source() {
+        if v.summary.is_none()
+            && let DiffLimitState::Empty(s) = v.source()
+        {
             anyhow::bail!("{s}")
         };
         v.set_viewport(Rect::new(0, 0, 78, 20));

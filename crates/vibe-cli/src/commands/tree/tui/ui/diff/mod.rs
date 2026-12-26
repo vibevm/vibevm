@@ -50,6 +50,7 @@ pub enum DiffHit {
 }
 
 pub struct DiffViewState {
+    pub(crate) summary: Option<ComparisonSummary>,
     source: DiffLimitState,
     pub projection: DiffProjection,
     wrap_width: Option<u16>,
@@ -74,6 +75,7 @@ impl DiffViewState {
     pub fn new(source: DiffLimitState, mut prefs: DiffPrefs, path: Option<&Path>) -> Self {
         prefs.context_lines = prefs.context_lines.min(50);
         let mut view = Self {
+            summary: None,
             source,
             projection: DiffProjection::default(),
             wrap_width: None,

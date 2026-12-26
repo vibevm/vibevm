@@ -32,6 +32,33 @@ impl DiffViewState {
             return;
         }
         let pal = DiffPalette(theme);
+        if let Some(summary) = &self.summary {
+            if let ComparisonSummary::Lfs(sides) = summary {
+                let mut y = area.y;
+                for (side, pointer) in [lang.tr("Old", "Было"), lang.tr("New", "Стало")]
+                    .into_iter()
+                    .zip(sides)
+                {
+                    let Some(pointer) = pointer else { continue };
+                    let title = format!(
+                        "{side} · Git LFS · {}: {} {}",
+                        lang.tr("size", "размер"),
+                        pointer.size,
+                        lang.tr("bytes", "байт")
+                    );
+                    let hash = format!("oid sha256:{}", pointer.oid);
+                    for line in [title, hash] {
+                        if y >= area.bottom() {
+                            return;
+                        }
+                        buf.set_stringn(area.x, y, line, area.width as usize, theme.text());
+                        y += 1;
+                    }
+                }
+                return;
+            }
+            return EmptyState::paint(area, &summary.message(lang), None, theme, buf);
+        }
         let mut hint = None;
         let message = match &self.source {
             DiffLimitState::Ready(doc) if !doc.pairs.is_empty() => None,
@@ -41,6 +68,18 @@ impl DiffViewState {
                 lines,
                 hard_capped,
             } => {
+                if *hard_capped {
+                    return EmptyState::paint(
+                        area,
+                        lang.tr(
+                            "Diff too large: 10 MiB limit",
+                            "Слишком большой файл: предел 10 МиБ",
+                        ),
+                        None,
+                        theme,
+                        buf,
+                    );
+                }
                 if !hard_capped {
                     hint = Some(lang.tr("Enter: Show anyway", "Enter: Показать всё равно"));
                 }

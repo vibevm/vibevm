@@ -259,3 +259,40 @@ fn literal_links_include_dangling_targets_and_are_read_only() -> Result<()> {
     assert!(!viewer.writable);
     Ok(())
 }
+
+#[test]
+fn lfs_summary_and_hard_cap() {
+    let oid = "a".repeat(64);
+    let pointer =
+        format!("version https://git-lfs.github.com/spec/v1\noid sha256:{oid}\nsize 123456\n");
+    let (dir, mut viewer) = fixture("", &pointer);
+    assert!(
+        matches!(viewer.view.borrow().summary.as_ref(), Some(ComparisonSummary::Lfs([None,Some(p)])) if p.oid == oid && p.size == 123456)
+    );
+    let summary = paint(&viewer, 100);
+    assert!(summary.contains(&oid) && summary.contains("size: 123456"));
+    assert!(matches!(
+        compare_blobs(
+            b"",
+            pointer.replace(&oid, "bad").as_bytes(),
+            WhitespaceMode::None,
+            false
+        ),
+        DiffLimitState::Ready(_)
+    ));
+    assert_eq!(HARD_DIFF_MAX_BYTES, 10_485_760);
+    fs::File::create(dir.path().join("right.rs"))
+        .unwrap()
+        .set_len(10_485_761)
+        .unwrap();
+    viewer.reload();
+    viewer.wait_ready();
+    assert!(matches!(
+        viewer.view.borrow().source(),
+        DiffLimitState::TooLarge {
+            hard_capped: true,
+            ..
+        }
+    ));
+    assert!(paint(&viewer, 100).contains("10 MiB"));
+}
