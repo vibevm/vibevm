@@ -1,13 +1,20 @@
+#![deny(unsafe_code)]
 //! Host-bound review resolution. Instance URLs must come from trusted user configuration,
 //! never from a repository or a review response. Fetch plans contain data, not shell commands.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
+pub mod auth;
 mod azure;
+pub mod ci;
+pub mod circuit;
 mod cli;
-mod gitea;
+pub mod drafts;
+pub mod gitea;
 mod github;
-mod gitlab;
-mod gitverse;
+pub mod gitlab;
+pub mod gitverse;
+pub mod markdown;
 mod transport;
+pub mod workflow;
 use crate::env::resolve_forge_token;
 pub use cli::{CliTransport, ProcessCli};
 use serde_json::Value;
@@ -29,6 +36,11 @@ pub enum ForgeError {
     Forbidden,
     NotFound,
     RateLimited,
+    Incomplete,
+    Conflict,
+    ChooseAccount,
+    BindingChanged,
+    Timeout,
     Invalid,
     Transport,
     Unavailable,
@@ -115,7 +127,7 @@ impl Project {
         ))
         .map_err(|_| ForgeError::Invalid)
     }
-    fn host(&self) -> String {
+    pub fn host(&self) -> String {
         self.web[url::Position::BeforeHost..url::Position::AfterPort].to_owned()
     }
 }
@@ -336,7 +348,8 @@ impl ForgeProvider for Project {
             Forge::GitVerse => gitverse::route(self, n),
         };
         let credential = resolve_forge_token(token);
-        if let (Some(prog), Some(c)) = (program, cli)
+        if credential.is_none()
+            && let (Some(prog), Some(c)) = (program, cli)
             && let Ok(bytes) = c.run(prog, &args)
             && bytes.len() <= 1_048_576
             && let Ok(v) = serde_json::from_slice(&bytes)
@@ -373,7 +386,8 @@ impl ForgeProvider for Project {
             Forge::GitVerse => gitverse::route(self, n),
         };
         let credential = resolve_forge_token(token);
-        if let (Some(prog), Some(c)) = (program, cli)
+        if credential.is_none()
+            && let (Some(prog), Some(c)) = (program, cli)
             && let Ok(bytes) = c.run(prog, &args)
             && bytes.len() <= 1_048_576
             && let Ok(v) = serde_json::from_slice(&bytes)

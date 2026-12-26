@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use super::ForgeError;
@@ -27,7 +28,34 @@ impl CliTransport for ProcessCli {
         if !matches!(program, "gh" | "glab" | "az" | "tea") {
             return Err(ForgeError::Unavailable);
         }
+        let read = match args {
+            [api, flag, host, path]
+                if api == "api" && matches!(flag.as_str(), "--hostname" | "--login") =>
+            {
+                super::auth::host(host).is_ok()
+                    && !path.starts_with('-')
+                    && (path.starts_with("repos/")
+                        || path.starts_with("/repos/")
+                        || path.starts_with("projects/"))
+            }
+            [repos, pr, show, ..] => {
+                program == "az" && repos == "repos" && pr == "pr" && show == "show"
+            }
+            [flag] => flag == "--version",
+            _ => false,
+        };
+        if !read {
+            return Err(ForgeError::Forbidden);
+        }
         let mut c = Command::new(program)
+            .env_remove("GITHUB_TOKEN")
+            .env_remove("GH_TOKEN")
+            .env_remove("GH_ENTERPRISE_TOKEN")
+            .env_remove("GITHUB_ENTERPRISE_TOKEN")
+            .env_remove("GITLAB_TOKEN")
+            .env_remove("GITVERSE_TOKEN")
+            .env_remove("GITEA_TOKEN")
+            .env_remove("AZURE_DEVOPS_EXT_PAT")
             .args(args)
             .env("GH_PROMPT_DISABLED", "1")
             .env("GIT_TERMINAL_PROMPT", "0")
@@ -50,7 +78,7 @@ impl CliTransport for ProcessCli {
                 }
                 break;
             }
-            if start.elapsed() >= Duration::from_secs(8) {
+            if start.elapsed() >= Duration::from_secs(30) {
                 let _ = c.kill();
                 let _ = c.wait();
                 return Err(ForgeError::Transport);

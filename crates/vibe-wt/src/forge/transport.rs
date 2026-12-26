@@ -1,6 +1,11 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
-use super::{ForgeError, https};
+use super::{
+    ForgeError,
+    circuit::{Method, Request, Response},
+    https,
+};
 use crate::env::SecretToken;
 use crate::{WtEnv, config::UserPrefs};
 use std::path::PathBuf;
@@ -196,6 +201,15 @@ impl HttpTransport for ConfiguredReqwestTransport {
         self.get_with_auth(url, accept, bearer.map(ForgeAuth::Bearer))
     }
     fn get_with_auth(&self, url: &Url, accept: &str, auth: Option<ForgeAuth<'_>>) -> GetResult {
+        send_get(self.client()?, url, accept, auth)
+    }
+    fn execute(&self, r: Request) -> Result<Response, ForgeError> {
+        execute(self.client()?, r)
+    }
+}
+#[cfg(feature = "forge-http")]
+impl ConfiguredReqwestTransport {
+    fn client(&self) -> Result<reqwest::blocking::Client, ForgeError> {
         if self.offline {
             return Err(ForgeError::Offline);
         }
@@ -223,12 +237,7 @@ impl HttpTransport for ConfiguredReqwestTransport {
                 builder = builder.add_root_certificate(cert);
             }
         }
-        send_get(
-            builder.build().map_err(|_| ForgeError::Transport)?,
-            url,
-            accept,
-            auth,
-        )
+        builder.build().map_err(|_| ForgeError::Transport)
     }
 }
 
@@ -267,6 +276,20 @@ type GetResult = Result<Reply, ForgeError>;
 /// fn installed(_: &dyn HttpTransport) {}
 /// ```
 pub trait HttpTransport: Send + Sync {
+    fn execute(&self, r: Request) -> Result<Response, ForgeError> {
+        if r.method != Method::Get || r.etag.is_some() {
+            return Err(ForgeError::Unavailable);
+        }
+        if r.auth.is_some() {
+            return Err(ForgeError::Unavailable);
+        }
+        let reply = self.get_with_auth(r.url, r.accept, None)?;
+        Ok(Response {
+            status: reply.status,
+            body: reply.body,
+            ..Default::default()
+        })
+    }
     /// Make exactly one request; redirects are handled by the provider layer.
     /// ```
     /// use vibe_wt::forge::HttpTransport;
@@ -298,6 +321,17 @@ pub trait HttpTransport: Send + Sync {
 pub struct ReqwestTransport;
 #[cfg(feature = "forge-http")]
 impl HttpTransport for ReqwestTransport {
+    fn execute(&self, r: Request) -> Result<Response, ForgeError> {
+        execute(
+            reqwest::blocking::Client::builder()
+                .https_only(true)
+                .user_agent("vwt")
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .map_err(|_| ForgeError::Transport)?,
+            r,
+        )
+    }
     fn get(
         &self,
         url: &Url,
@@ -348,6 +382,58 @@ fn send_get(
         location,
         body,
     })
+}
+#[cfg(feature = "forge-http")]
+fn execute(client: reqwest::blocking::Client, r: Request) -> Result<Response, ForgeError> {
+    use std::io::Read;
+    let method = match r.method {
+        Method::Get => reqwest::Method::GET,
+        Method::Post => reqwest::Method::POST,
+        Method::Put => reqwest::Method::PUT,
+        Method::Patch => reqwest::Method::PATCH,
+        Method::Delete => reqwest::Method::DELETE,
+    };
+    let mut req = client
+        .request(method, r.url.clone())
+        .header("Accept", r.accept)
+        .timeout(r.timeout);
+    if !r.body.is_empty() {
+        req = req
+            .header("Content-Type", "application/json")
+            .body(r.body.to_owned())
+    }
+    if let Some(tag) = r.etag {
+        req = req.header("If-None-Match", tag)
+    }
+    if let Some(t) = r.auth {
+        req = if r.token_scheme {
+            req.header("Authorization", format!("token {t}"))
+        } else {
+            req.bearer_auth(t)
+        }
+    }
+    let res = req.send().map_err(|e| {
+        if e.is_timeout() {
+            ForgeError::Timeout
+        } else {
+            ForgeError::Transport
+        }
+    })?;
+    let header = |k: &str| res.headers().get(k).and_then(|v| v.to_str().ok());
+    let number = |k: &str| header(k).and_then(|s| s.parse().ok());
+    let mut reply = Response {
+        status: res.status().as_u16(),
+        etag: header("etag").map(String::from),
+        remaining: number("x-ratelimit-remaining").or_else(|| number("ratelimit-remaining")),
+        reset: number("x-ratelimit-reset"),
+        retry_after: number("retry-after"),
+        next: header("x-next-page").map(String::from),
+        body: vec![],
+    };
+    res.take(2 * 1024 * 1024 + 1)
+        .read_to_end(&mut reply.body)
+        .map_err(|_| ForgeError::Transport)?;
+    Ok(reply)
 }
 pub(super) fn json(
     http: &dyn HttpTransport,
