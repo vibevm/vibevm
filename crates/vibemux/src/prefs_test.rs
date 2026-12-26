@@ -1,7 +1,7 @@
 #![deny(unsafe_code)]
 use std::{path::Path, process::Command};
 
-pub fn set(repo: &Path, home: &Path, key: &str, value: &str, layer: &str) {
+pub fn cli(home: &Path) -> Command {
     let binary = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/debug")
         .join(format!("vibe{}", std::env::consts::EXE_SUFFIX));
@@ -22,8 +22,12 @@ pub fn set(repo: &Path, home: &Path, key: &str, value: &str, layer: &str) {
         ]);
         cmd
     };
-    let result = cli
-        .env("VIBE_SETTINGS", home)
+    cli.env("VIBE_SETTINGS", home);
+    cli
+}
+
+pub fn set(repo: &Path, home: &Path, key: &str, value: &str, layer: &str) {
+    let result = cli(home)
         .args(["prefs", "set", key, value, "--layer", layer, "--path"])
         .arg(repo)
         .output()

@@ -192,11 +192,19 @@ fn catalogue_kind_changes_launch_policy() {
         fs::create_dir(&path).unwrap();
         let dir = path.as_path();
         fs::File::create(dir.join("git.exe")).unwrap();
-        prefs(
-            dir,
-            "vibemux.launcher.kind_override",
-            &format!(r#"{{"system:path:git"="{kind}"}}"#),
-        );
+        let result = crate::prefs_test::cli(dir)
+            .args([
+                "app",
+                "--global",
+                "launcher",
+                "system:path:git",
+                "--kind",
+                &kind.to_ascii_lowercase(),
+            ])
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        assert!(dir.join("applications/launchers.toml").is_file());
         let mut v = open(dir);
         v.load_path(
             Display {
@@ -211,6 +219,20 @@ fn catalogue_kind_changes_launch_policy() {
         v.query = "git".into();
         let mut out = Pending::default();
         v.search_input(None, &[], UiLang::Ru, &mut out);
+        assert_eq!(
+            v.config.extra.kinds["system:path:git"],
+            kind.to_ascii_lowercase()
+        );
+        if kind == "TUI" {
+            // The product CLI emits lowercase; older catalogues may use uppercase.
+            let entries = v.catalog.as_ref().unwrap().all();
+            let entry = entries.iter().find(|r| r.key == "system:path:git").unwrap();
+            assert!(
+                command(entry, Action::NewWindow, Some(kind))
+                    .unwrap()
+                    .contains("remain-on-exit off")
+            );
+        }
         if kind == "command" {
             let layer = v
                 .search
