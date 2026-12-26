@@ -45,3 +45,177 @@ fn ssh_gate_checks_each_marker_without_spawning() {
     }
     assert_ne!(refusal(true), refusal(false));
 }
+
+mod header;
+#[cfg(test)]
+mod tests;
+use super::{
+    Buffer, Event, Rect, UiLang, clipboard,
+    files_bridge::{options, parent, regular},
+};
+use ratatui_crossterm::crossterm::event::{KeyCode, KeyEventKind};
+use std::{
+    io::Read,
+    path::{Path, PathBuf},
+};
+const LIMIT: u64 = 64 * 1024;
+
+enum Kind {
+    Audio,
+    Video,
+    Image,
+    Document,
+}
+impl Kind {
+    fn parse(ext: &str) -> Option<Self> {
+        match ext {
+            "mp3" | "wav" | "m4a" | "aac" | "ogg" | "oga" | "flac" | "opus" => Some(Self::Audio),
+            "mp4" | "m4v" | "mov" | "webm" => Some(Self::Video),
+            "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" => Some(Self::Image),
+            "pdf" => Some(Self::Document),
+            _ => None,
+        }
+    }
+}
+fn size(bytes: u64) -> String {
+    let mut value = bytes as f64;
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
+    for unit in ["KiB", "MiB", "GiB", "TiB", "PiB", "EiB"] {
+        value /= 1024.;
+        if value < 1024. {
+            return format!("{value:.1} {unit}");
+        }
+    }
+    format!("{bytes} B")
+}
+
+pub(super) struct Card {
+    path: PathBuf,
+    kind: Kind,
+    ext: String,
+    size: String,
+    detail: String,
+    status: String,
+}
+impl Card {
+    pub(super) fn load(path: &Path) -> anyhow::Result<Option<Self>> {
+        let ext = path
+            .extension()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_ascii_lowercase();
+        let Some(kind) = Kind::parse(&ext) else {
+            return Ok(None);
+        };
+        let path = std::path::absolute(path)?;
+        parent(&path)?;
+        regular(&path.symlink_metadata()?)?;
+        let file = options().read(true).open(&path)?;
+        let (len, _) = regular(&file.metadata()?)?;
+        let mut prefix = Vec::new();
+        file.take(LIMIT).read_to_end(&mut prefix)?;
+        let detail = header::detail(&ext, &prefix, len).unwrap_or_else(|| "—".into());
+        Ok(Some(Self {
+            path,
+            kind,
+            ext,
+            size: size(len),
+            detail,
+            status: String::new(),
+        }))
+    }
+    pub(super) fn input(&mut self, event: &Event, lang: UiLang, local_session: bool) -> bool {
+        let Event::Key(k) = event else { return false };
+        if k.kind != KeyEventKind::Press || !k.modifiers.is_empty() {
+            return false;
+        }
+        self.status = match k.code {
+            KeyCode::Esc => return true,
+            KeyCode::Char('c' | 'с') => {
+                if self
+                    .path
+                    .to_str()
+                    .is_some_and(|p| clipboard::write_with_lang(p, lang).is_ok())
+                {
+                    lang.tr("Path copied", "Путь скопирован")
+                } else {
+                    lang.tr("Copy failed", "Не удалось скопировать")
+                }
+            }
+            KeyCode::Enter if !local_session => refusal(lang == UiLang::Ru),
+            KeyCode::Enter => {
+                if self.path.symlink_metadata().is_ok_and(|m| m.is_file())
+                    && open_default(self.path.as_os_str()).is_ok()
+                {
+                    lang.tr("Opened", "Открыто")
+                } else {
+                    lang.tr("Cannot open file", "Не удалось открыть файл")
+                }
+            }
+            _ => return false,
+        }
+        .into();
+        false
+    }
+    pub(super) fn draw(&self, area: Rect, buf: &mut Buffer, lang: UiLang, local_session: bool) {
+        let area = area.intersection(buf.area);
+        if area.is_empty() {
+            return;
+        }
+        for y in area.top()..area.bottom() {
+            for x in area.left()..area.right() {
+                buf[(x, y)].reset();
+            }
+        }
+        let name = self
+            .path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .replace(char::is_control, "�");
+        let kind = match self.kind {
+            Kind::Audio => lang.tr("Audio", "Аудио"),
+            Kind::Video => lang.tr("Video", "Видео"),
+            Kind::Image => lang.tr("Image", "Изображение"),
+            Kind::Document => lang.tr("Document", "Документ"),
+        };
+        let label = match self.kind {
+            Kind::Image => lang.tr("Dimensions", "Разрешение"),
+            Kind::Document => lang.tr("Version", "Версия"),
+            _ => lang.tr("Duration", "Длительность"),
+        };
+        let mut rows = vec![
+            format!("{}: {name}", lang.tr("File", "Файл")),
+            format!(
+                "{}: {kind} · {}",
+                lang.tr("Type", "Тип"),
+                self.ext.to_ascii_uppercase()
+            ),
+            format!("{}: {}", lang.tr("Size", "Размер"), self.size),
+            format!("{label}: {}", self.detail),
+            lang.tr("C  Copy path", "С  Копировать путь").into(),
+        ];
+        if local_session {
+            rows.push(
+                lang.tr(
+                    "Enter  Open with default app",
+                    "Enter  Открыть в программе по умолчанию",
+                )
+                .into(),
+            );
+        }
+        rows.push(lang.tr("Esc  Close", "Esc  Закрыть").into());
+        rows.push(self.status.clone());
+        for (y, row) in (area.top()..area.bottom()).zip(rows) {
+            buf.set_stringn(
+                area.x,
+                y,
+                row,
+                area.width as usize,
+                ratatui_core::style::Style::default(),
+            );
+        }
+    }
+}

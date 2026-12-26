@@ -167,6 +167,7 @@ pub(crate) struct WorkspaceApp {
     edit_locations: EditLocationStack,
     history_sink: Arc<dyn HistorySink>,
     blame: file_edit_session::blame_view::Controller,
+    media: Option<media_card::Card>,
     file_edit: Option<file_edit_session::FileEditSession>,
     files: FileManagerWidget,
     embedded_files: FileManagerWidget,
@@ -328,6 +329,7 @@ impl WorkspaceApp {
             external_error: None,
             foreground: None,
             blame: Default::default(),
+            media: None,
             file_edit: None,
             editor_prefs: read_editor_prefs(&prefs),
             editor_nav: NavigationStack::new(64),
@@ -380,7 +382,6 @@ pub(crate) fn run(screen: Screen, selected: Option<String>, offline: bool) -> Re
 pub(crate) fn run_at(screen: Screen, root: PathBuf, offline: bool) -> Result<()> {
     run_with_root(screen, None, root, offline)
 }
-
 fn run_with_root(
     screen: Screen,
     selected: Option<String>,

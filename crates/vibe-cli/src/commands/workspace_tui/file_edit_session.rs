@@ -185,7 +185,7 @@ impl WorkspaceApp {
     }
 
     pub(super) fn file_edit_open(&self) -> bool {
-        self.file_edit.is_some()
+        self.media.is_some() || self.file_edit.is_some()
     }
     fn file_edit_is_dirty(&self) -> bool {
         self.file_edit.as_ref().is_some_and(|s| s.editor.is_dirty())
@@ -205,7 +205,11 @@ impl WorkspaceApp {
                 .set_notice("Save or discard changes before navigating");
             return false;
         }
-        match FileEditSession::open(path, origin, pos, self, md) {
+        let opened = media_card::Card::load(&path).and_then(|card| match card {
+            Some(card) => Ok((None, Some(card))),
+            None => FileEditSession::open(path, origin, pos, self, md).map(|s| (Some(s), None)),
+        });
+        match opened {
             Ok(s) => {
                 if let Some(old) = &mut self.file_edit {
                     if push {
@@ -213,7 +217,7 @@ impl WorkspaceApp {
                     }
                     old.detach(&mut self.editor_nav);
                 }
-                self.file_edit = Some(s);
+                (self.file_edit, self.media) = s;
                 true
             }
             Err(e) => {
@@ -287,7 +291,9 @@ impl WorkspaceApp {
                     return false;
                 }
             }
-            let s = self.file_edit.as_mut().unwrap();
+            let Some(s) = self.file_edit.as_mut() else {
+                return true;
+            };
             let pos = if direction == Outcome::NavigateLastEdit {
                 self.edit_locations = edits;
                 nav.push_anchored(here.location, here.anchor_id, here.fingerprint);
@@ -325,6 +331,13 @@ impl WorkspaceApp {
         moved
     }
     pub(super) fn edit_event(&mut self, e: &Event, busy: bool) {
+        if let Some(card) = &mut self.media {
+            if card.input(e, self.lang, media_card::local()) {
+                self.media = None;
+                self.back_to_pane();
+            }
+            return;
+        }
         let Some(s) = self.file_edit.as_mut() else {
             return;
         };
@@ -470,6 +483,9 @@ impl WorkspaceApp {
         self.apply_edit_action(A::Invoke(addr), None, self.worktree_job_running());
     }
     pub(super) fn draw_edit(&mut self, area: Rect, buf: &mut Buffer) {
+        if let Some(card) = &self.media {
+            return card.draw(area, buf, self.lang, media_card::local());
+        }
         self.poll_external_editor();
         let Some(s) = &mut self.file_edit else { return };
         let t = &self.theme;
