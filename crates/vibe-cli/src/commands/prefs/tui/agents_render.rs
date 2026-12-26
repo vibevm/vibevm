@@ -236,7 +236,20 @@ fn block(app: &PrefsApp, row: &pages::Row, sel: bool, w: usize) -> Vec<L> {
     if f == Reset {
         return grants(app, w, &row.label);
     }
-    let mut value = f.value(&app.agents.draft, l);
+    let a = &app.agents;
+    let mut value = match f {
+        Notice(name) => Value::Toggle(a.notices.events.iter().any(|e| e == name)),
+        Muted => Value::Text(a.notices.muted.join(", ")),
+        TargetWindows => Value::Toggle(a.windows()),
+        _ => f.value(&a.draft, l),
+    };
+    if f == Teams
+        && a.windows()
+        && let Value::Radio(i, opts) = &mut value
+    {
+        opts.truncate(2);
+        *i = (*i).min(1);
+    }
     if f == Shell && app.agents.draft.shell.is_empty() && !app.agents.default_shell.is_empty() {
         value = Value::Drop(format!(
             "{} · {}",
@@ -276,7 +289,7 @@ fn block(app: &PrefsApp, row: &pages::Row, sel: bool, w: usize) -> Vec<L> {
     let mut line = Line::styled(format!("{label:col$}"), style);
     if split {
         lines.push(line);
-        if f == Awake && val.width() > w {
+        if matches!(f, Awake | Teams | Outside) && val.width() > w {
             lines.extend(val.spans.into_iter().map(Line::from));
         } else {
             lines.push(val)
@@ -295,17 +308,26 @@ fn block(app: &PrefsApp, row: &pages::Row, sel: bool, w: usize) -> Vec<L> {
         ))
     }
     if f == Teams {
-        for note in [
-            l.tr(
-                "Experimental Anthropic feature.",
-                "Экспериментальная функция Anthropic.",
-            ),
-            l.tr(
-                "Native panes are omitted on Windows.",
-                "В Windows встроенные панели недоступны.",
-            ),
-        ] {
-            lines.push(Line::styled(format!("  {note}"), t.dim()));
+        let help=l.tr("vibevm enables this Claude feature via an environment variable at launch; Anthropic marks it experimental", "vibevm включает эту функцию Claude переменной окружения при запуске; у Anthropic она помечена как экспериментальная");
+        let mut line = String::new();
+        for word in help.split_whitespace() {
+            if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > w {
+                lines.push(Line::styled(std::mem::take(&mut line), t.dim()));
+            }
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+        }
+        lines.push(Line::styled(line, t.dim()));
+        if a.windows() {
+            lines.push(Line::styled(
+                l.tr(
+                    "on Windows — in one process",
+                    "на Windows — в одном процессе",
+                ),
+                t.dim(),
+            ));
         }
     }
     let note = match f {
@@ -337,7 +359,7 @@ fn body(app: &mut PrefsApp, page: usize, b: &mut Buffer, r: Rect) {
     let w = r.width.saturating_sub(4) as usize;
     let compact = w < 75 || r.height < 26;
     let inner = Rect::new(r.x + 2, r.y, w as u16, r.height);
-    let rows = pages::rows(page, l, &app.agents.draft);
+    let rows = app.agents.page_rows(page, l);
     let idx = app.agents.selected[page].min(rows.len().saturating_sub(1));
     let blocks: Vec<_> = rows
         .iter()
@@ -446,6 +468,7 @@ pub(super) fn draw(inner: Rect, b: &mut Buffer, app: &mut PrefsApp, page: usize)
     if inner.height < 4 || inner.width < 8 {
         return;
     }
+    app.load_controls();
     if matches!(page, 9 | 10) {
         super::agents_security::draw(app, page, b, inner);
         show(b, inner, inner.height - 1, layer(app), &app.theme);

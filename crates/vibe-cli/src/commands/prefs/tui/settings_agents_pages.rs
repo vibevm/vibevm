@@ -107,6 +107,9 @@ pub(super) enum Field {
     Teams,
     Notifications,
     Outside,
+    Notice(&'static str),
+    Muted,
+    TargetWindows,
     Bell,
     Shell,
     Args,
@@ -146,7 +149,36 @@ pub(super) struct Row {
     pub section: &'static str,
     pub label: String,
 }
-pub(super) fn rows(page: usize, l: UiLang, s: &Settings) -> Vec<Row> {
+pub(super) const TEAMS: [&str; 3] = ["off", "in-process", "native-panes-shim"];
+#[derive(Clone, PartialEq)]
+pub(super) struct Notices {
+    pub events: Vec<String>,
+    pub muted: Vec<String>,
+}
+impl Default for Notices {
+    fn default() -> Self {
+        Self {
+            events: ["asking", "failed", "review"].map(String::from).into(),
+            muted: vec![],
+        }
+    }
+}
+impl Notices {
+    pub fn toggle(&mut self, name: &str) {
+        if self.events.iter().any(|e| e == name) {
+            self.events.retain(|e| e != name);
+        } else {
+            self.events.push(name.into());
+        }
+    }
+}
+pub(super) fn rows(
+    page: usize,
+    l: UiLang,
+    s: &Settings,
+    windows: bool,
+    multiple: bool,
+) -> Vec<Row> {
     let mut v = vec![];
     macro_rules! row {(@title)=>{""};(@title $a:literal,$b:literal)=>{l.tr($a,$b)};($f:expr,$en:literal,$ru:literal $(,$e:literal,$r:literal)?)=>{v.push(Row{field:$f,label:l.tr($en,$ru).into(),section:row!(@title $($e,$r)?)})}}
     match page {
@@ -172,11 +204,28 @@ pub(super) fn rows(page: usize, l: UiLang, s: &Settings) -> Vec<Row> {
         }
         1 => {
             row!(Notifications, "Notifications", "Уведомления");
-            row!(Outside, "Outside the current set", "Вне текущей подборки");
+            if s.notifications {
+                row!(Outside, "Outside the current set", "Вне текущей подборки");
+                row!(Notice("asking"), "Agent needs input", "Агент ждёт ответа");
+                row!(Notice("review"), "Task complete", "Задача выполнена");
+                row!(Notice("shell-bell"), "Shell bell", "Звонок оболочки");
+                if multiple {
+                    row!(Muted, "Muted hosts", "Беззвучные хосты");
+                }
+            }
         }
         2 => {
-            row!(Shell, "Shell", "Оболочка", "SHELL", "ОБОЛОЧКА");
-            row!(Args, "Shell arguments", "Аргументы оболочки");
+            if !cfg!(windows) {
+                row!(Shell, "Shell", "Оболочка", "SHELL", "ОБОЛОЧКА");
+                row!(Args, "Shell arguments", "Аргументы оболочки");
+            }
+            if !cfg!(windows) && multiple {
+                row!(TargetWindows, "Windows target", "Целевой хост Windows");
+            }
+            if windows {
+                row!(Windows, "Windows shell", "Оболочка Windows");
+                row!(Powershell, "PowerShell version", "Версия PowerShell");
+            }
             row!(
                 Scroll,
                 "Scrollback lines",
@@ -291,10 +340,6 @@ pub(super) fn rows(page: usize, l: UiLang, s: &Settings) -> Vec<Row> {
         }
         _ => {
             row!(Shell, "Shell", "Оболочка", "LOCAL HOST", "ЛОКАЛЬНЫЙ ХОСТ");
-            #[cfg(windows)]
-            row!(Windows, "Windows shell", "Оболочка Windows");
-            #[cfg(windows)]
-            row!(Powershell, "PowerShell", "PowerShell");
         }
     }
     v
@@ -313,7 +358,12 @@ pub(super) fn persist_controls(
         [
             (
                 "agents.agent_teams_mode",
-                toml::Value::from(Settings::TEAMS[s.teams_mode]),
+                toml::Value::from(TEAMS[s.teams_mode]),
+            ),
+            ("agents.terminal.windows_shell", s.windows.clone().into()),
+            (
+                "agents.terminal.windows_powershell_version",
+                s.powershell.clone().into(),
             ),
             ("agents.attention.enabled", s.notifications.into()),
             (
@@ -326,6 +376,29 @@ pub(super) fn persist_controls(
     for ((_, before), (key, value)) in fields(old).into_iter().zip(fields(new)) {
         if before != value {
             save_setting(path, Layer::L1, Writer::InteractiveTui, key, value)?;
+        }
+    }
+    let a = &app.agents;
+    for (key, before, after) in [
+        (
+            "agents.attention.notify",
+            &a.saved_notices.events,
+            &a.notices.events,
+        ),
+        (
+            "agents.attention.muted_hosts",
+            &a.saved_notices.muted,
+            &a.notices.muted,
+        ),
+    ] {
+        if before != after {
+            save_setting(
+                path,
+                Layer::L1,
+                Writer::InteractiveTui,
+                key,
+                toml::Value::try_from(after)?,
+            )?;
         }
     }
     Ok(())
@@ -348,12 +421,18 @@ fn launch_and_attention_edit_canonical_settings() -> anyhow::Result<()> {
         if page == 0 {
             key(&mut app, K::End);
             let frame = text(&mut app, 120, 40);
-            assert!(frame.contains("Anthropic") && frame.contains("Windows"));
+            assert!(frame.contains("Anthropic") && frame.contains("Windows") == cfg!(windows));
+        }
+        if page == 1 {
+            key(&mut app, K::Down);
+            key(&mut app, K::Left);
+            key(&mut app, K::Down);
+            key(&mut app, K::Right);
+            key(&mut app, K::Home);
         }
         key(&mut app, K::Right);
         if page == 1 {
-            key(&mut app, K::Down);
-            key(&mut app, K::Right);
+            assert!(!text(&mut app, 120, 40).contains("Outside"));
         }
         key(&mut app, K::F(2));
         assert_eq!(app.agents.dirty, 0, "{:?}", app.flash);
@@ -368,6 +447,72 @@ fn launch_and_attention_edit_canonical_settings() -> anyhow::Result<()> {
         raw["agents"]["attention"]["call_outside_set"].as_str(),
         Some("never")
     );
+    assert_eq!(
+        raw["agents"]["attention"]["notify"].as_array().unwrap(),
+        &vec![toml::Value::from("failed"), toml::Value::from("review")]
+    );
     assert!(!raw.contains_key("agents_native"));
     Ok(())
+}
+
+pub(super) fn cycle(value: &mut String, options: &[&str], back: bool) {
+    let i = options.iter().position(|v| *v == value).unwrap_or(0);
+    *value = options[(i + if back { options.len() - 1 } else { 1 }) % options.len()].into();
+}
+impl super::agents_pages_state::AgentsPagesState {
+    pub(super) fn windows(&self) -> bool {
+        cfg!(windows) || self.target_windows
+    }
+    pub(super) fn page_rows(&self, page: usize, l: UiLang) -> Vec<Row> {
+        let multiple = !self.draft.ssh_hosts.is_empty()
+            || self.hosts.len() > 1
+            || !matches!(self.draft.launch_host.as_str(), "" | "local" | "here");
+        rows(page, l, &self.draft, self.windows(), multiple)
+    }
+}
+impl super::state::PrefsApp {
+    pub(super) fn load_controls(&mut self) {
+        use vibe_settings::{
+            agents::AgentSettings,
+            loader::{Layer, LayeredRaw, load_layer},
+        };
+        let a = &mut self.agents;
+        if a.controls_loaded || a.dirty != 0 {
+            return;
+        }
+        a.controls_loaded = true;
+        let path = self.paths.path(Layer::L1);
+        if !path.is_file() {
+            return;
+        }
+        let Ok(l1) = load_layer(path) else {
+            return;
+        };
+        let Ok(settings) = AgentSettings::resolve(&LayeredRaw {
+            l1,
+            ..Default::default()
+        }) else {
+            return;
+        };
+        let prefs = settings.preferences;
+        a.notices = Notices {
+            events: prefs.attention.notify,
+            muted: prefs.attention.muted_hosts,
+        };
+        a.saved_notices = a.notices.clone();
+        for s in [&mut a.draft, &mut a.saved] {
+            s.notifications = prefs.attention.enabled;
+            s.outside_set = Settings::OUTSIDE
+                .iter()
+                .position(|v| *v == prefs.attention.call_outside_set)
+                .unwrap_or(0);
+            s.teams_mode = TEAMS
+                .iter()
+                .position(|v| *v == prefs.agent_teams_mode)
+                .unwrap_or(0);
+            s.windows.clone_from(&prefs.terminal.windows_shell);
+            s.powershell
+                .clone_from(&prefs.terminal.windows_powershell_version);
+        }
+    }
 }

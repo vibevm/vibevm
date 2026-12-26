@@ -33,7 +33,11 @@ pub(crate) struct AgentsPagesState {
     pub(super) security: Option<super::agents_security::Snapshot>,
     pub(super) draft: Settings,
     pub(super) default_shell: String,
-    saved: Settings,
+    pub(super) saved: Settings,
+    pub(super) notices: pages::Notices,
+    pub(super) saved_notices: pages::Notices,
+    pub(super) target_windows: bool,
+    pub(super) controls_loaded: bool,
     pub(super) selected: [usize; 12],
     pub(super) offset: [usize; 12],
     pub(super) edit: Option<String>,
@@ -75,18 +79,19 @@ impl Field {
             Teams => Radio(
                 s.teams_mode,
                 vec![
-                    l.tr("off", "выкл."),
-                    l.tr("in-process", "в процессе"),
-                    l.tr("native-panes", "в панелях"),
+                    l.tr("Off", "Выключено"),
+                    l.tr("In one process", "В одном процессе"),
+                    l.tr("Separate agents in Roster", "Отдельными агентами в Составе"),
                 ],
             ),
             Notifications => Toggle(s.notifications),
+            Notice(_) | Muted | TargetWindows => Action,
             Outside => Radio(
-                s.outside_set,
+                [1, 0, 2][s.outside_set],
                 vec![
-                    l.tr("failures", "сбои"),
-                    l.tr("never", "никогда"),
-                    l.tr("always", "всегда"),
+                    l.tr("no", "нет"),
+                    l.tr("failures only", "только сбои"),
+                    l.tr("yes", "да"),
                 ],
             ),
             Launch(i) => Toggle(s.launch[i].1),
@@ -160,8 +165,8 @@ impl Field {
             Bright => Toggle(s.appearance.bright.unwrap_or(true)),
             Dim => Toggle(s.appearance.inactive_dim),
             Unc => Text(s.unc_hosts.clone()),
-            Windows => Text(s.windows.clone()),
-            Powershell => Text(s.powershell.clone()),
+            Windows => Drop(s.windows.clone()),
+            Powershell => Drop(s.powershell.clone()),
         }
     }
     fn change(self, s: &mut Settings, back: bool) {
@@ -169,7 +174,17 @@ impl Field {
             Launch(i) if s.launch[i].0 != "shell" => s.launch[i].1 ^= true,
             Teams => s.teams_mode = step(s.teams_mode, &[0, 1, 2], back),
             Notifications => s.notifications ^= true,
-            Outside => s.outside_set = step(s.outside_set, &[0, 1, 2], back),
+            Outside => s.outside_set = step(s.outside_set, &[1, 0, 2], back),
+            Windows => pages::cycle(
+                &mut s.windows,
+                &["powershell.exe", "cmd.exe", "bash.exe"],
+                back,
+            ),
+            Powershell => pages::cycle(
+                &mut s.powershell,
+                &["auto", "powershell.exe", "pwsh.exe"],
+                back,
+            ),
             Bell => s.bell ^= true,
             Wrap => s.wrap ^= true,
             Scroll => s.scrollback = step(s.scrollback, SCROLL, back),
@@ -218,12 +233,6 @@ impl Field {
                 }
             }
             Unc => s.unc_hosts = text,
-            Windows if matches!(text.as_str(), "powershell.exe" | "cmd.exe" | "bash.exe") => {
-                s.windows = text
-            }
-            Powershell if matches!(text.as_str(), "auto" | "powershell.exe" | "pwsh.exe") => {
-                s.powershell = text
-            }
             SleepMinutes => {
                 let Ok(n @ 1..=1440) = text.parse::<usize>() else {
                     return false;
@@ -258,11 +267,13 @@ impl AgentsPagesState {
             && self.edit.is_none()
             && self.adding_host.is_none()
         {
+            self.controls_loaded = false;
             self.saved = live.clone();
             self.discard();
         }
     }
     pub(super) fn discard(&mut self) {
+        self.notices = self.saved_notices.clone();
         self.draft = self.saved.clone();
         self.dirty = 0;
         self.edit = None;
@@ -277,6 +288,7 @@ impl AgentsPagesState {
     pub(super) fn save(&mut self) {
         if self.dirty > 0 {
             self.saved = self.draft.clone();
+            self.saved_notices = self.notices.clone();
             self.commit = true;
             self.dirty = 0;
         }
@@ -300,7 +312,7 @@ impl AgentsPagesState {
     fn recount(&mut self) {
         let mut seen = Vec::new();
         for i in (0..8).chain([11]) {
-            for row in pages::rows(i, UiLang::En, &self.draft) {
+            for row in pages::rows(i, UiLang::En, &self.draft, true, true) {
                 let f = row.field;
                 if !seen.contains(&f)
                     && f.value(&self.draft, UiLang::En) != f.value(&self.saved, UiLang::En)
@@ -316,6 +328,10 @@ impl AgentsPagesState {
                 .map(|x| &x.0)
                 .ne(self.saved.launch.iter().map(|x| &x.0)),
         ) + seen.len()
+            + usize::from(self.notices != self.saved_notices)
+            + usize::from(
+                !self.draft.notifications && self.draft.outside_set != self.saved.outside_set,
+            )
             + usize::from(self.draft.grants != self.saved.grants)
             + usize::from(self.draft.ssh_hosts != self.saved.ssh_hosts)
             + usize::from(self.draft.launch_host != self.saved.launch_host);
@@ -348,6 +364,7 @@ impl PrefsApp {
         if k.kind != KeyEventKind::Press {
             return Some(Control::Unchanged);
         }
+        self.load_controls();
         let a = &mut self.agents;
         if a.host_confirm.is_some() {
             super::agents_host_key::handle(self, k.code, |s| {
@@ -369,7 +386,7 @@ impl PrefsApp {
             }
             return Some(Control::Changed);
         }
-        let rows = pages::rows(page, self.lang, &a.draft);
+        let rows = a.page_rows(page, self.lang);
         let last = rows.len().saturating_sub(1);
         let i = a.selected[page].min(last);
         let f = rows.get(i).map_or(Reset, |r| r.field);
@@ -377,7 +394,16 @@ impl PrefsApp {
             match k.code {
                 K::Esc => a.edit = None,
                 K::Enter => {
-                    if f.assign(&mut a.draft, text.clone()) {
+                    if f == Muted {
+                        a.notices.muted = text
+                            .split(',')
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(String::from)
+                            .collect();
+                        a.edit = None;
+                        a.recount();
+                    } else if f.assign(&mut a.draft, text.clone()) {
                         a.edit = None;
                         self.flash = None;
                         a.recount()
@@ -452,7 +478,13 @@ impl PrefsApp {
             K::End => a.selected[page] = last,
             K::Char('x') if f != Reset => {
                 let defaults = Settings::default();
-                if let Launch(n) = f {
+                if let Notice(name) = f {
+                    if a.notices.events.iter().any(|e| e == name) != (name != "shell-bell") {
+                        a.notices.toggle(name);
+                    }
+                } else if f == Muted {
+                    a.notices.muted.clear();
+                } else if let Launch(n) = f {
                     if a.draft.launch[n].0 != "shell" {
                         a.draft.launch[n].1 = true
                     }
@@ -485,6 +517,13 @@ impl PrefsApp {
                     Launch(_) if k.code == K::Enter => {}
                     Reset if k.code == K::Enter && !a.draft.grants.is_empty() => {
                         a.reset_confirm = Some(DangerModalState::new())
+                    }
+                    Notice(name) => a.notices.toggle(name),
+                    Muted if enter => a.edit = Some(a.notices.muted.join(", ")),
+                    TargetWindows => a.target_windows ^= true,
+                    Teams if a.windows() => {
+                        a.draft.teams_mode =
+                            step(a.draft.teams_mode.min(1), &[0, 1], k.code == K::Left)
                     }
                     Shell if enter => a.edit = Some(a.draft.shell.clone()),
                     Scroll if enter => a.edit = Some(String::new()),

@@ -354,3 +354,124 @@ fn link_click_choices_are_localized() {
         }
     }
 }
+
+#[test]
+fn windows_target_constrains_shell_and_teams() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("settings.toml");
+    let mut a = fixture(2, En, Tier::T3);
+    a.bind_paths(
+        path.clone(),
+        tmp.path().join("repo"),
+        tmp.path().join("local"),
+    );
+    a.agents.draft.ssh_hosts.push("build".into());
+    if !cfg!(windows) {
+        key(&mut a, K::Right);
+        key(&mut a, K::Down);
+    } else {
+        key(&mut a, K::Home);
+    }
+    assert!(text(&mut a, 150, 46).contains("PowerShell version"));
+    key(&mut a, K::Enter);
+    assert!(a.agents.edit.is_none());
+    key(&mut a, K::Down);
+    key(&mut a, K::Right);
+    key(&mut a, K::F(2));
+    let raw = vibe_settings::loader::load_layer(&path)?;
+    let t = &raw["agents"]["terminal"];
+    assert_eq!(t["windows_shell"].as_str(), Some("cmd.exe"));
+    assert_eq!(
+        t["windows_powershell_version"].as_str(),
+        Some("powershell.exe")
+    );
+    let mut a = fixture(0, Ru, Tier::T3);
+    a.agents.target_windows = true;
+    key(&mut a, K::End);
+    let frame = text(&mut a, 160, 50);
+    assert!(
+        frame.contains("на Windows — в одном процессе") && !frame.contains("Отдельными агентами"),
+        "{frame}"
+    );
+    for expect in [1, 0] {
+        key(&mut a, K::Right);
+        assert_eq!(a.agents.draft.teams_mode, expect);
+    }
+    Ok(())
+}
+#[test]
+#[cfg(not(windows))]
+fn native_teams_round_trip() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("settings.toml");
+    for saved in [false, true] {
+        let mut a = fixture(0, En, Tier::T3);
+        a.bind_paths(
+            path.clone(),
+            tmp.path().join("repo"),
+            tmp.path().join("local"),
+        );
+        key(&mut a, K::End);
+        if !saved {
+            key(&mut a, K::Left);
+            key(&mut a, K::F(2));
+        }
+        assert_eq!(a.agents.draft.teams_mode, 2);
+        assert!(text(&mut a, 160, 50).contains("Separate agents in Roster"));
+    }
+    let raw = vibe_settings::loader::load_layer(&path)?;
+    assert_eq!(
+        raw["agents"]["agent_teams_mode"].as_str(),
+        Some("native-panes-shim")
+    );
+    Ok(())
+}
+
+#[test]
+fn attention_keeps_unrelated_events_and_collapses_dependents() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("settings.toml");
+    std::fs::write(
+        &path,
+        r#"[agents.attention]
+notify=["asking","failed","review","automation"]"#,
+    )?;
+    let mut a = fixture(1, Ru, Tier::T3);
+    a.bind_paths(
+        path.clone(),
+        tmp.path().join("repo"),
+        tmp.path().join("local"),
+    );
+    a.agents.draft.ssh_hosts.push("build".into());
+    assert_eq!(a.agents.page_rows(1, Ru).len(), 6);
+    assert!(text(&mut a, 150, 46).contains("только сбои"));
+    key(&mut a, K::End);
+    key(&mut a, K::Enter);
+    for c in "ssh:build".chars() {
+        key(&mut a, K::Char(c));
+    }
+    for k in [
+        K::Enter,
+        K::Up,
+        K::Right,
+        K::Up,
+        K::Right,
+        K::Home,
+        K::Right,
+        K::F(2),
+    ] {
+        key(&mut a, k);
+    }
+    assert_eq!(a.agents.page_rows(1, Ru).len(), 1);
+    let raw = vibe_settings::loader::load_layer(&path)?;
+    let t = &raw["agents"]["attention"];
+    assert_eq!(t["muted_hosts"][0].as_str(), Some("ssh:build"));
+    let events = t["notify"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(toml::Value::as_str)
+        .collect::<Vec<_>>();
+    assert_eq!(events, ["asking", "failed", "automation", "shell-bell"]);
+    Ok(())
+}
