@@ -24,8 +24,23 @@ impl Policy {
         };
         Self {
             enabled: get("enabled").and_then(Value::as_bool).unwrap_or(true),
-            notify: list("notify")
-                .unwrap_or_else(|| ["asking", "review", "failed"].map(String::from).into()),
+            notify: if let Some(flags) = get("notify").and_then(Value::as_table) {
+                [
+                    ("asking", true),
+                    ("review", true),
+                    ("failed", true),
+                    ("shell-bell", false),
+                ]
+                .into_iter()
+                .filter(|(key, default)| {
+                    flags.get(*key).and_then(Value::as_bool).unwrap_or(*default)
+                })
+                .map(|(key, _)| key.to_owned())
+                .collect()
+            } else {
+                list("notify")
+                    .unwrap_or_else(|| ["asking", "review", "failed"].map(String::from).into())
+            },
             hosts: list("muted_hosts").unwrap_or_default(),
             workspaces: list("muted_workspaces").unwrap_or_default(),
             outside: get("call_outside_set")
@@ -54,4 +69,14 @@ impl Policy {
                 || self.outside == "always"
                 || self.outside == "failures" && event == "failed")
     }
+}
+
+#[test]
+fn registered_notifications_and_legacy_array() {
+    let t =
+        toml::from_str("[attention.notify]\nasking=false\nreview=true\nshell-bell=true").unwrap();
+    let p = Policy::read(&t);
+    assert!(!p.notifies("asking") && p.notifies("review") && p.notifies("shell-bell"));
+    let p = Policy::read(&toml::from_str("attention.notify=[\"asking\"]").unwrap());
+    assert!(p.notifies("asking") && !p.notifies("review"));
 }

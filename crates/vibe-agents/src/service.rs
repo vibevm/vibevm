@@ -195,7 +195,10 @@ impl AgentsService {
                 .map_err(|_| io::Error::other("status service unavailable"))?
                 .transaction(|engine, n, now| n.ingest(engine, e, now))
         })?;
-        Ok(Self { server, live })
+        let service = Self { server, live };
+        let config = service.lock()?.router.config;
+        service.configure(config, BTreeMap::new())?;
+        Ok(service)
     }
     fn lock(&self) -> io::Result<std::sync::MutexGuard<'_, Live>> {
         self.live
@@ -223,6 +226,36 @@ impl AgentsService {
         if let Ok(mut l) = self.lock() {
             let context = l.contexts.get(id).copied().unwrap_or_default();
             l.router.terminal_bell(id, context, wall());
+        }
+    }
+    pub(crate) fn poll_bell(&self, id: &str, title: &str) {
+        let Ok(mut l) = self.lock() else { return };
+        let id = AgentId::from(id);
+        let context = l.contexts.get(&id).copied().unwrap_or_default();
+        let pending = l.engine.get(&id).is_some_and(|r| {
+            matches!(
+                r.attention_state,
+                AttentionState::Asking | AttentionState::Review | AttentionState::Failed
+            )
+        });
+        if let Some(text) = l
+            .router
+            .poll_bell(&id, title, context, pending, false, wall())
+            && !context.local_muted
+        {
+            let config = l.router.config;
+            let osc = config.osc.map(|protocol| {
+                let text = text.replace(";", ",");
+                match protocol {
+                    Osc::Nine => format!("\x1b]9;{text}\x1b\\"),
+                    Osc::SevenSevenSeven => format!("\x1b]777;notify;vibevm;{text}\x1b\\"),
+                }
+            });
+            l.deliveries.push(Delivery {
+                bell: config.bell.then_some(char::from(7)),
+                osc,
+                ..Default::default()
+            });
         }
     }
     pub fn tick(&self) -> io::Result<()> {
@@ -256,6 +289,13 @@ impl AgentsService {
                 .or_insert_with(|| DirectSync::new(host)),
             now,
         ))
+    }
+    pub(crate) fn window_title(&self) -> Option<String> {
+        if !self.lock().ok()?.router.config.title {
+            return None;
+        }
+        let (_, counts) = self.snapshot().ok()?;
+        self.lock().ok()?.router.window_title(&counts)
     }
     pub fn snapshot(&self) -> io::Result<(StatusSnapshot, BadgeSummary)> {
         let l = self.lock()?;

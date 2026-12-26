@@ -248,7 +248,9 @@ impl Bridge {
             if let Err(e) = service.tick() {
                 eprintln!("agent tick: {e}");
             }
-            let _ = service.deliveries();
+            for (id, item) in &self.live {
+                service.poll_bell(id, item.row["name"].as_str().unwrap_or("vibevm"));
+            }
         }
         self.flush_service_deliveries();
         if allow_tick {
@@ -371,7 +373,7 @@ impl Bridge {
                 Ok(json!({"ceiling":self.host.admission.limit.count}))
             }
             "service.health" => Ok(
-                json!({"running":true,"identity":worker_host::identity(),"severed":severed,"declined":self.declined,"pid":std::process::id(),"count":n,"ceiling":limit.count,"source":limit.source,"warning":limit.warning(n),"paused":self.host.admission.paused(),"pending":self.skipped_while_paused,"badge":self.awake.badge(p["en"]==true),"recovery":"healthy"}),
+                json!({"running":true,"identity":worker_host::identity(),"severed":severed,"declined":self.declined,"pid":std::process::id(),"count":n,"ceiling":limit.count,"source":limit.source,"warning":limit.warning(n),"paused":self.host.admission.paused(),"pending":self.skipped_while_paused,"badge":self.awake.badge(p["en"]==true),"recovery":"healthy","windowTitle":self.service.as_ref().and_then(|s|s.window_title())}),
             ),
             "service.shutdown" => {
                 if let Some(plan) = p.get("restart") {
