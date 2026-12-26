@@ -46,8 +46,10 @@ fn strict_workspace() {
 fn exact_migration_and_tamper() {
     let d = tempdir().unwrap();
     let key = d.path().to_str().unwrap();
-    let file = d.path().join("approvals.toml");
-    fs::write(&file, format!("[projects]\n{key:?}=[\"abc\"]")).unwrap();
+    let legacy = d.path().join("approvals.toml");
+    let file = d.path().join("settings.toml");
+    fs::write(&file, "# keep this\n[agents.repo]\nother=42 # unchanged\n").unwrap();
+    fs::write(&legacy, format!("[projects]\n{key:?}=[\"abc\"]")).unwrap();
     let s = ApprovalsStore::update(&file, |s| s.approve(key, "x\r\n")).unwrap();
     assert!(s.is_approved(key, "abc"));
     assert!(!s.is_approved(key, "abc "));
@@ -56,12 +58,15 @@ fn exact_migration_and_tamper() {
     assert_eq!(t.script_hash, digest(b"x\n"));
     let raw = fs::read_to_string(&file).unwrap();
     assert!(raw.contains(&digest(b"abc")));
+    assert!(!legacy.exists());
+    assert!(raw.contains("[agents.repo.hook_trust_approvals]"));
+    assert!(raw.contains("# keep this\n[agents.repo]\nother=42 # unchanged"));
     assert!(
         ApprovalsStore::load(&file)
             .unwrap()
             .is_approved(key, "x\r\n")
     );
-    let bad = raw.replace("schema = 2", "schema = 3");
+    let bad = raw.replace(&digest(b"abc"), &digest(b"xyz"));
     fs::write(&file, &bad).unwrap();
     assert!(s.save(&file).is_err());
     assert_eq!(fs::read_to_string(file).unwrap(), bad)
@@ -70,7 +75,7 @@ fn exact_migration_and_tamper() {
 fn concurrent_grants() {
     let d = tempdir().unwrap();
     let key = d.path().to_str().unwrap();
-    let file = &d.path().join("approvals.toml");
+    let file = &d.path().join("settings.toml");
     std::thread::scope(|s| {
         for i in 0..8 {
             s.spawn(move || {
@@ -202,4 +207,35 @@ fn aligned_checkouts() {
             .iter()
             .all(Result::is_ok)
     )
+}
+
+#[test]
+fn s5_migrates_once_to_explicit_host_and_preserves_scoped_grants() {
+    use vibe_wt::ops_inspect::{ApprovalsAction, run_approvals};
+    let d = tempdir().unwrap();
+    let mut env = WtEnv::empty();
+    env.xdg_config_home = Some(d.path().join("xdg"));
+    env.vibe_settings = Some(d.path().join("host"));
+    let legacy = env.vwt_config_dir().unwrap().join("approvals.toml");
+    let settings = d.path().join("host/settings.toml");
+    for file in [&legacy, &settings] {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+    }
+    let key = d.path().to_str().unwrap();
+    fs::write(&legacy, format!("[projects]\n{key:?}=['echo pinned']")).unwrap();
+    let list = || run_approvals(d.path(), &env, &ApprovalsAction::List { all: true });
+    fs::write(&settings, "[broken").unwrap();
+    assert!(list().is_err());
+    assert!(legacy.exists());
+    fs::write(&settings,"# keep\n[agents.repo.hook_trust_approvals.sample.setup]\nabc=123\n[other]\nkey='untouched' # comment\n").unwrap();
+    assert_eq!(list().unwrap().projects[key], ["echo pinned"]);
+    assert!(!legacy.exists());
+    let raw = fs::read_to_string(&settings).unwrap();
+    assert!(raw.contains("key='untouched' # comment"));
+    let doc: toml::Table = toml::from_str(&raw).unwrap();
+    let grants = &doc["agents"]["repo"]["hook_trust_approvals"];
+    assert_eq!(grants["sample"]["setup"]["abc"].as_integer(), Some(123));
+    assert!(raw.contains(&digest(b"echo pinned")));
+    list().unwrap();
+    assert_eq!(fs::read_to_string(&settings).unwrap(), raw);
 }

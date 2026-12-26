@@ -91,6 +91,8 @@ fn approval_migration() {
     let mut store = ApprovalsStore::load(&p).unwrap();
     assert!(!store.is_approved(key, raw));
     store.approve(key, raw).unwrap();
+    assert!(!p.exists());
+    let p = d.path().join("settings.toml");
     store.save(&p).unwrap();
     assert!(ApprovalsStore::load(&p).unwrap().is_approved(key, raw));
 }

@@ -54,13 +54,13 @@ pub enum ApprovalsAction {
 pub struct ApprovalsReport {
     /// Action performed (`list`, `add`, `revoke`, or `clear`).
     pub action: String,
-    /// Path to `approvals.toml`, if resolved from [`WtEnv`].
+    /// Path to host settings, if resolved from [`WtEnv`].
     pub approvals_path: Option<PathBuf>,
     /// Exact repo key -> approved raw templates.
     pub projects: BTreeMap<String, Vec<String>>,
 }
 
-/// Inspect, add, or clear machine-local hook approvals in `approvals.toml`.
+/// Inspect, add, or clear machine-local hook approvals in host settings.
 /// ```
 /// use std::process::Command;
 /// use vibe_wt::env::WtEnv;
@@ -133,7 +133,7 @@ pub fn run_approvals_with_io(
     err_out: &mut dyn std::io::Write,
 ) -> WtResult<ApprovalsReport> {
     let approvals_path = approvals_path(env)?;
-    let mut store = ApprovalsStore::load(&approvals_path)?;
+    let mut store = ApprovalsStore::manage(env)?;
 
     let (action, projects) = match action {
         ApprovalsAction::List { all: true } => ("list", store.projects),
@@ -141,8 +141,7 @@ pub fn run_approvals_with_io(
             ("list", report_project(&store, &project_key(cwd)?))
         }
         ApprovalsAction::Clear { all } => {
-            store =
-                ApprovalsStore::update(&approvals_path, |s| revoke(s, cwd, &[], *all).map(drop))?;
+            store = ApprovalsStore::update_host(env, |s| revoke(s, cwd, &[], *all).map(drop))?;
             ("clear", store.projects)
         }
         ApprovalsAction::Add { commands } => {
@@ -226,7 +225,7 @@ pub fn run_approvals_with_io(
                     }
                 }
             }
-            store = ApprovalsStore::update(&approvals_path, |s| {
+            store = ApprovalsStore::update_host(env, |s| {
                 if pair.snapshot
                     != crate::recipe::RecipePair::load(
                         repo.worktree_root.as_deref().unwrap_or(&repo.repo_root),
@@ -283,7 +282,7 @@ pub fn run_revoke_approvals(
     }
     let approvals_path = approvals_path(env)?;
     let mut key = None;
-    let store = ApprovalsStore::update(&approvals_path, |s| {
+    let store = ApprovalsStore::update_host(env, |s| {
         key = revoke(s, cwd, commands, all)?;
         Ok(())
     })?;
@@ -304,10 +303,11 @@ fn revoke(
     all: bool,
 ) -> WtResult<Option<String>> {
     if all {
-        store.projects.clear();
+        *store = ApprovalsStore::default();
         return Ok(None);
     }
     let key = project_key(cwd)?;
+    store.revoke_scoped(&key, commands)?;
     for domain in ApprovalsStore::project_domains(&key) {
         if let Some(entries) = store.projects.get_mut(&domain) {
             entries.retain(|cmd| !commands.is_empty() && !commands.contains(cmd));

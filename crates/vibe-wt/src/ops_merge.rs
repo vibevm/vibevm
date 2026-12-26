@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Safe local target-branch merge (`vwt merge`) with CAS advance and rollback.
 //!
 //! Pre-flight checks:
@@ -582,8 +583,5 @@ pub fn run_merge_with_purge(
 }
 
 fn load_approvals(env: &WtEnv) -> WtResult<ApprovalsStore> {
-    match env.approvals_path() {
-        Some(path) => ApprovalsStore::load(&path),
-        None => Ok(ApprovalsStore::default()),
-    }
+    ApprovalsStore::for_env(env)
 }

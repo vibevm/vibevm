@@ -328,30 +328,6 @@ impl Preferences {
     }
 }
 
-#[derive(Deserialize)]
-struct Approval {
-    #[serde(alias = "hash", alias = "sha256")]
-    content_hash: String,
-    #[serde(alias = "timestamp", alias = "approved_at_ms")]
-    approved_at: u64,
-}
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Grants {
-    One(Approval),
-    Many(Vec<Approval>),
-    ByHash(BTreeMap<String, u64>),
-}
-impl Grants {
-    fn allows(&self, hash: &str) -> bool {
-        let matches = |a: &Approval| a.approved_at > 0 && a.content_hash == hash;
-        match self {
-            Self::One(a) => matches(a),
-            Self::Many(list) => list.iter().any(matches),
-            Self::ByHash(map) => map.get(hash).is_some_and(|t| *t > 0),
-        }
-    }
-}
 /// Only host records may authorize execution. Project approvals into an ephemeral
 /// store for this selection, never into the persistent, unscoped legacy store.
 pub(super) fn approval_store(
@@ -361,29 +337,12 @@ pub(super) fn approval_store(
     scripts: &[String],
 ) -> WtResult<crate::config::ApprovalsStore> {
     use crate::config::ApprovalsStore;
-    let host = crate::repo_settings::Settings::load(env)?;
-    if let Some(value) = host.repo("hook_trust_approvals") {
-        let ledger: BTreeMap<String, BTreeMap<String, Grants>> = value
-            .clone()
-            .try_into()
-            .map_err(|_| invalid("invalid host hook ledger"))?;
-        let mut store = ApprovalsStore::default();
-        if let Some(grants) = ledger
-            .get(&digest(key.as_bytes()))
-            .or_else(|| ledger.get(key))
-            .and_then(|kinds| kinds.get(kind))
-        {
-            for script in scripts {
-                if grants.allows(&digest(script.as_bytes())) {
-                    store.approve(key, script)?;
-                }
-            }
+    let host = ApprovalsStore::for_env(env)?;
+    let mut store = ApprovalsStore::default();
+    for script in scripts {
+        if host.allows(key, kind, script) {
+            store.approve(key, script)?;
         }
-        return Ok(store);
     }
-    Ok(env
-        .approvals_path()
-        .map(|p| ApprovalsStore::load(&p))
-        .transpose()?
-        .unwrap_or_default())
+    Ok(store)
 }

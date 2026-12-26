@@ -525,10 +525,7 @@ pub(crate) fn register_repo_in_env(repo: &RepoContext, env: &WtEnv) -> WtResult<
 }
 
 pub(crate) fn load_approvals(env: &WtEnv) -> WtResult<ApprovalsStore> {
-    match env.approvals_path() {
-        Some(path) => ApprovalsStore::load(&path),
-        None => Ok(ApprovalsStore::default()),
-    }
+    ApprovalsStore::for_env(env)
 }
 
 pub(crate) fn choose_hydration_source(

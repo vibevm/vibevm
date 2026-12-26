@@ -414,12 +414,18 @@ fn e2e_hooks_approval_fail_closed_ephemeral_yes_and_inspect_commands() {
         "post-init|SCRUBBED"
     );
     assert!(!xdg.join("vwt/approvals.toml").exists());
+    assert!(!xdg.join(".vibe/settings.toml").exists());
 
     // 3. `vwt approvals add` persists approval -> subsequent non-TTY `vwt init` runs without `--yes`!
     fs::remove_file(&hook_marker).unwrap();
     let add = run_vwt(&repo1, &xdg, &["approvals", "add", "--json"], &[]);
     assert!(add.status.success());
-    assert!(xdg.join("vwt/approvals.toml").exists());
+    assert!(!xdg.join("vwt/approvals.toml").exists());
+    assert!(
+        fs::read_to_string(xdg.join(".vibe/settings.toml"))
+            .unwrap()
+            .contains("[agents.repo.hook_trust_approvals]")
+    );
     let approved_run = run_vwt(&repo1, &xdg, &["init"], &[]);
     assert!(
         approved_run.status.success(),

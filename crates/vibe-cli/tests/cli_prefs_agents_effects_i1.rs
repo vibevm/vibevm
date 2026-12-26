@@ -490,3 +490,51 @@ fn approval() {
         }
     });
 }
+
+#[test]
+fn live_hook_approval() {
+    use vibe_wt::{
+        config::{ApprovalsStore, HooksConfig},
+        hooks::{HookContext, HookPhase, HookPlan},
+        recipe::digest,
+    };
+    isolated("live_hook_approval", || {
+        let root = env::current_dir().unwrap();
+        git(&root, &["init", "-b", "main"]);
+        let repo = root.join(".git");
+        let key = repo.to_str().unwrap();
+        let id = digest(key.as_bytes());
+        let cmd = "echo approved > marker";
+        let mut hooks = HooksConfig::default();
+        hooks.pre_merge.push(cmd.into());
+        hooks.post_init.push(cmd.into());
+        let ctx = HookContext {
+            repo: "project".into(),
+            repo_root: root.clone(),
+            worktree_path: root.clone(),
+            branch: "main".into(),
+            target_branch: None,
+            slot: None,
+            port_offset: None,
+        };
+        for script in ["other", cmd] {
+            let hash = digest(script.as_bytes());
+            save(
+                "repo.hook_trust_approvals",
+                &format!("{{{id}={{pre_merge={{{hash}=123}}}}}}"),
+            );
+            let store =
+                ApprovalsStore::load(&WtEnv::from_process().approvals_path().unwrap()).unwrap();
+            let approve =
+                |phase| HookPlan::from_hooks(key, &hooks, &[phase]).approve(&store, false, false);
+            assert!(approve(HookPhase::PostInit).is_err());
+            let plan = approve(HookPhase::PreMerge);
+            if script == cmd {
+                plan.unwrap().run_phase(HookPhase::PreMerge, &ctx).unwrap();
+            } else {
+                assert!(plan.is_err());
+            }
+            assert_eq!(root.join("marker").exists(), script == cmd);
+        }
+    });
+}

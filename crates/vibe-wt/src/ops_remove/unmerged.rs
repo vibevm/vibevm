@@ -255,10 +255,7 @@ pub(crate) fn fallback_cd_target(
 }
 
 pub(crate) fn load_approvals(env: &WtEnv) -> WtResult<ApprovalsStore> {
-    match env.approvals_path() {
-        Some(path) => ApprovalsStore::load(&path),
-        None => Ok(ApprovalsStore::default()),
-    }
+    ApprovalsStore::for_env(env)
 }
 
 pub(crate) fn encode_backup_branch(branch: &str) -> String {

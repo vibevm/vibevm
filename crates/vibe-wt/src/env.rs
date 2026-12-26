@@ -379,7 +379,7 @@ impl WtEnv {
         self.vwt_config_dir().map(|dir| dir.join("config.toml"))
     }
 
-    /// Resolve the machine-local hook approvals file (`<vwt_config_dir>/approvals.toml`).
+    /// Resolve the machine-local hook approvals file (`host settings.toml`).
     ///
     /// ```
     /// use std::path::PathBuf;
@@ -389,7 +389,7 @@ impl WtEnv {
     /// env.xdg_config_home = Some(PathBuf::from("/cfg"));
     /// assert_eq!(
     ///     env.approvals_path(),
-    ///     Some(PathBuf::from("/cfg/vwt/approvals.toml"))
+    ///     Some(PathBuf::from("/cfg/vwt/settings.toml"))
     /// );
     /// ```
     #[must_use]
@@ -397,7 +397,10 @@ impl WtEnv {
         implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn approvals_path(&self) -> Option<PathBuf> {
-        self.vwt_config_dir().map(|dir| dir.join("approvals.toml"))
+        self.vibe_settings
+            .clone()
+            .or_else(|| self.vwt_config_dir())
+            .map(|dir| dir.join("settings.toml"))
     }
 
     /// Resolve the multi-repo registry file (`<vwt_config_dir>/repos.toml`).

@@ -1,5 +1,5 @@
 #![deny(unsafe_code)]
-//! Path template expansion (`sanitize_hash`) and machine-local `approvals.toml` store.
+//! Path template expansion (`sanitize_hash`) and machine-local host settings store.
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
@@ -136,7 +136,7 @@ pub fn expand_worktree_path(template: &str, vars: &TemplateVars<'_>) -> String {
         .replace("{slot}", &slot_str)
 }
 
-/// Machine-local hook approval store persisted to `approvals.toml` separately
+/// Machine-local hook approval store persisted to host settings separately
 /// from portable user config. Refuses any wildcard (`*`) repository key.
 ///
 /// ```
@@ -155,6 +155,8 @@ pub fn expand_worktree_path(template: &str, vars: &TemplateVars<'_>) -> String {
 pub struct ApprovalsStore {
     /// Exact repository key -> approved raw command templates.
     pub projects: BTreeMap<String, Vec<String>>,
+    #[serde(skip)]
+    pub(super) scoped: super::ledger::Scoped,
 }
 
 impl ApprovalsStore {

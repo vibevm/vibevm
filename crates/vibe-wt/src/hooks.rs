@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Compile-time TOCTOU-safe lifecycle hook approval and execution.
 //!
 //! Checked-in repository configuration (`.vwt.toml`) is an untrusted execution
@@ -273,7 +274,7 @@ impl HookPlan {
     ///
     /// - Templates already recorded in `store` for the exact `repo_key` pass immediately.
     /// - `yes = true` approves unapproved templates ephemerally for this single
-    ///   invocation and NEVER mutates `store` or writes `approvals.toml`.
+    ///   invocation and NEVER mutates `store` or writes host settings.
     /// - `is_tty = false` without `yes` fails closed immediately with
     ///   [`WtError::HookApprovalRequired`].
     /// - `is_tty = true` without `yes` prompts interactively on stderr/stdin.
@@ -332,7 +333,7 @@ impl HookPlan {
         F: FnMut(HookPhase, &str) -> bool,
     {
         for entry in &self.entries {
-            if store.is_approved(&self.repo_key, &entry.raw_template) {
+            if store.allows(&self.repo_key, entry.phase.as_str(), &entry.raw_template) {
                 continue;
             }
             if yes {
