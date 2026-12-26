@@ -10,6 +10,7 @@ use toml::Value;
 use toml_edit::{DocumentMut, Item, Table};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Writer {
+    LocalCli,
     InteractiveTui,
     PairedTui,
     Script,
@@ -31,8 +32,31 @@ pub fn save_setting(
     layer: Layer,
     writer: Writer,
     key: &str,
-    mut value: Value,
+    value: Value,
 ) -> Result<(), SaveError> {
+    writer.save(path, layer, key, value).map(drop)
+}
+
+impl Writer {
+    /// Return the normalized value from the same transaction that installed it.
+    pub fn save(
+        self,
+        path: &Path,
+        layer: Layer,
+        key: &str,
+        value: Value,
+    ) -> Result<Value, SaveError> {
+        save_value(path, layer, self, key, value)
+    }
+}
+
+fn save_value(
+    path: &Path,
+    layer: Layer,
+    writer: Writer,
+    key: &str,
+    mut value: Value,
+) -> Result<Value, SaveError> {
     let row = descriptor(key)
         .ok_or_else(|| SettingsIssue::new(layer, key, Problem::UnknownKey, "registered key"))?;
     if layer == Layer::L2 || !row.access.layers().contains(&layer) {
@@ -45,13 +69,36 @@ pub fn save_setting(
         .into());
     }
     if (row.access != Access::Shared || key == "agents.presets")
-        && !matches!(writer, Writer::InteractiveTui | Writer::PairedTui)
+        && !matches!(
+            writer,
+            Writer::LocalCli | Writer::InteractiveTui | Writer::PairedTui
+        )
     {
         return Err(SettingsIssue::new(
             layer,
             key,
             Problem::HumanOnly,
             format!("Human-only: setting {key} / Только для человека: настройка {key}"),
+        )
+        .into());
+    }
+    // Explicit edits must not silently clamp a range or replace a typo with a default.
+    if matches!(writer, Writer::LocalCli | Writer::Script)
+        && !row.rule.valid(&value)
+        && (matches!(row.rule, crate::schema::register::Rule::Number(..))
+            || matches!(
+                row.relative(),
+                "list_group_by"
+                    | "workspaces.inline_agent_detail"
+                    | "workspaces.project_order_by"
+                    | "hook_prompt_policy"
+            ))
+    {
+        return Err(SettingsIssue::new(
+            layer,
+            key,
+            Problem::InvalidValue,
+            format!("{:?}", row.rule),
         )
         .into());
     }
@@ -108,7 +155,7 @@ pub fn save_setting(
     let mut parts = key.split('.').peekable();
     while let Some(k) = parts.next() {
         if parts.peek().is_none() {
-            let source = toml::to_string(&toml::Table::from_iter([("x".into(), value)]))
+            let source = toml::to_string(&toml::Table::from_iter([("x".into(), value.clone())]))
                 .map_err(|_| SaveError::Document)?;
             let mut new = source
                 .parse::<DocumentMut>()
@@ -152,5 +199,5 @@ pub fn save_setting(
     *target = toml::from_str(&text).map_err(|_| SaveError::Document)?;
     AgentSettings::resolve_checked(&candidate)?;
     patch::install(path, &base, text)?;
-    Ok(())
+    Ok(value)
 }
