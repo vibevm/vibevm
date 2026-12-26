@@ -177,13 +177,7 @@ impl WorkspaceApp {
             } else {
                 name
             };
-            let page = if self.roster.pocket_active {
-                l.tr("Pocket", "Карман")
-            } else if self.roster.inbox_active {
-                l.tr("Inbox", "Входящие")
-            } else {
-                l.tr("Desk", "Пульт")
-            };
+            let page = self.roster.tab_labels(l)[self.roster.active_tab()];
             let sep = if ascii { " > " } else { " ▸ " };
             let mut x = (bar.x + 1).min(right);
             for (part, ink) in [
@@ -385,26 +379,13 @@ impl WorkspaceApp {
             x = end;
         }
         if agents && (compact_agents || bar.height >= 3) {
-            let b = self.roster.badges();
-            let n = b.unread_inbox_count.max(b.waiting_count);
-            let pocket = self.roster.pult.stage.pocket.search(None, None, "").count();
+            let counts = self.roster.tab_counts();
             let y = bar.y + if compact_agents { 1 } else { 2 };
             let shift = if ascii { "Shift+" } else { "⇧" };
-            let labels = [
-                l.tr("Desk", "Пульт"),
-                l.tr(
-                    "Inbox",
-                    if compact_agents {
-                        "Вход."
-                    } else {
-                        "Входящие"
-                    },
-                ),
-                l.tr("Tasks", "Задачи"),
-                l.tr("Pocket", "Карман"),
-                l.tr("History", "История"),
-                l.tr("Automations", "Автоматизации"),
-            ];
+            let mut labels = self.roster.tab_labels(l);
+            if compact_agents {
+                labels[1] = l.tr("Inbox", "Вход.");
+            }
             if !compact_agents {
                 x = bar.x.saturating_add(2).min(bar.right());
             }
@@ -412,18 +393,9 @@ impl WorkspaceApp {
                 if compact_agents && i != if self.roster.pocket_active { 3 } else { 1 } {
                     continue;
                 }
-                let active = i
-                    == if self.roster.pocket_active {
-                        3
-                    } else {
-                        usize::from(self.roster.inbox_active)
-                    };
+                let active = i == self.roster.active_tab();
                 let text = format!("{shift}{} {name}", i + 1);
-                let count = match i {
-                    1 => n,
-                    3 => pocket,
-                    _ => 0,
-                };
+                let count = counts[i];
                 let badge = if count > 0 {
                     format!(" {count}")
                 } else {
@@ -455,7 +427,7 @@ impl WorkspaceApp {
                         )
                         .0;
                 }
-                if i < 2 || i == 3 {
+                if end > x {
                     self.mouse.hits.push(
                         Rect::new(x, y, end - x, 1),
                         HitTarget::Key(KeyCode::Char(char::from(b'1' + i as u8)), M::SHIFT),

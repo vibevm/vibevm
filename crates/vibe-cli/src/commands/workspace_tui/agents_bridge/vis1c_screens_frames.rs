@@ -80,6 +80,7 @@ fn russian_frames() -> anyhow::Result<()> {
             app.offline = false;
             app.theme = Theme::new(palette, Tier::T3);
             app.roster.fixture = true;
+            app.roster.fixture_counts = Some([0, 3, 12, 7, 0, 5]);
             let mut b = Buffer::empty(area);
             b.set_style(area, app.theme.base());
             match name {
@@ -99,7 +100,7 @@ fn russian_frames() -> anyhow::Result<()> {
                     assert!(app.roster.tab == Tab::Automation);
                 }
                 "25-bot-home-chat" => {
-                    agents_pult::bot_chat::frames::seed(&mut app, Tier::T3, false)?
+                    agents_pult::bot_chat::frames::seed(&mut app, Tier::T3, true)?
                 }
                 "26-review-conversation" => {
                     agents_pult::conversation::frames::seed(&mut app, Tier::T3)?

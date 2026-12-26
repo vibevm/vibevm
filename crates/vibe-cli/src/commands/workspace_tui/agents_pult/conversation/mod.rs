@@ -275,7 +275,7 @@ pub(super) fn draw(s: &Pult, p: &mut Paint, a: Rect, body: Rect, rows: &[AgentSt
         2,
         l.tr(
             " Enter — open file · N — line · R — range · F — file note · Tab — chat / changes",
-            " Enter — открыть файл · Н — строка · R — диапазон · F — файл · Tab — беседа / изменения",
+            " Enter — открыть · Н — строка · R — диапазон · F — файл · Tab — беседа/изменения",
         ),
         t.dim(),
     );

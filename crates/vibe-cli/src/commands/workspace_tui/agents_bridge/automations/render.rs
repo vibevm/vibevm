@@ -20,45 +20,6 @@ fn put(
         );
     }
 }
-fn activate(b: &mut Buffer, a: Rect, t: &Theme, l: UiLang) {
-    if a.y < b.area.y + 3 {
-        return;
-    }
-    let shift = if t.tier() == Tier::T0 {
-        "Shift+"
-    } else {
-        "⇧"
-    };
-    let name = l.tr("Automations", "Автоматизации");
-    for (y, needle, replace, style) in [
-        (
-            a.y - 3,
-            l.tr("Desk", "Пульт").to_owned(),
-            name.to_owned(),
-            t.key_desc(),
-        ),
-        (
-            a.y - 1,
-            format!("{shift}1"),
-            format!("{shift}1 {}", l.tr("Desk", "Пульт")),
-            t.base().patch(t.agents_tab(false)),
-        ),
-        (
-            a.y - 1,
-            format!("{shift}6"),
-            format!("{shift}6 {name}"),
-            t.base().patch(t.agents_tab(true)),
-        ),
-    ] {
-        let line = (a.x..a.right())
-            .map(|x| b[(x, y)].symbol())
-            .collect::<String>();
-        if let Some(i) = line.find(&needle) {
-            let x = a.x + line[..i].chars().count() as u16;
-            b.set_stringn(x, y, replace, a.right().saturating_sub(x) as usize, style);
-        }
-    }
-}
 pub(in super::super) fn draw(
     a: Rect,
     b: &mut Buffer,
@@ -68,7 +29,6 @@ pub(in super::super) fn draw(
     paused: Option<(&str, Option<&str>, usize)>,
 ) {
     let mut a = a.intersection(b.area);
-    activate(b, a, t, l);
     if let Some((reason, since, skipped)) = paused
         && !a.is_empty()
     {
@@ -86,7 +46,7 @@ pub(in super::super) fn draw(
     }
     b.set_style(a, t.base());
     let rh = agents_ribbon_height(a.width, a.height, v.expanded);
-    let title = l.tr("Automations", "Автоматизации");
+    let title = l.tr("Automations", "Автоматика");
     draw_agents_ribbon(
         Rect { height: rh, ..a },
         &AgentsRibbonSpec {
@@ -122,7 +82,11 @@ pub(in super::super) fn draw(
     let left = Rect::new(a.x, a.y + rh, w, a.height - rh - 3);
     let band = |y| Rect::new(left.x, left.y + y, w, 1).intersection(left);
     let n = v.rows.len();
-    let status = l.tr("Automations", "Автоматизации");
+    let status = if paused.is_some() {
+        l.tr("‖ Automations paused", "‖ Автоматика на паузе")
+    } else {
+        l.tr("▶ Automations running", "▶ Автоматика работает")
+    };
     let counts = if l == UiLang::Ru {
         format!(
             "{n} правил · сегодня {} запусков, {} сбой",
@@ -137,7 +101,16 @@ pub(in super::super) fn draw(
         };
     }
     b.set_style(band(1), t.surface_band());
-    line!(0, 1, status, t.role_fg_bold(Role::Foam));
+    line!(
+        0,
+        1,
+        status,
+        t.role_fg_bold(if paused.is_some() {
+            Role::Warning
+        } else {
+            Role::Success
+        })
+    );
     line!(
         status.chars().count() as u16,
         1,
@@ -147,7 +120,7 @@ pub(in super::super) fn draw(
     b.set_style(band(3), t.surface_band());
     for (x, label) in [
         (2, l.tr("Rule", "Правило")),
-        (22, l.tr("When", "Когда")),
+        (23, l.tr("When", "Когда")),
         (42, l.tr("Next", "Следующий")),
         (56, l.tr("Last", "Последний")),
     ] {
@@ -179,8 +152,32 @@ pub(in super::super) fn draw(
                 Role::Gold
             })
         );
-        line!(4, y, &row.name, t.role_fg_bold(Role::Text));
-        line!(22, y, &row.when, t.key_desc());
+        put(
+            b,
+            Rect {
+                width: left.width.min(22),
+                ..left
+            },
+            4,
+            y,
+            &row.name,
+            t.role_fg_bold(Role::Text),
+            t,
+            l,
+        );
+        put(
+            b,
+            Rect {
+                width: left.width.min(41),
+                ..left
+            },
+            23,
+            y,
+            &row.when,
+            t.key_desc(),
+            t,
+            l,
+        );
         line!(42, y, &row.next, t.key_desc());
         line!(
             56,
@@ -285,7 +282,7 @@ pub(in super::super) fn draw(
     } else if !v.notice.is_empty() {
         &v.notice
     } else {
-        l.tr("Automations: ↑↓ rule · Enter run now · N new · Space toggle · K pause · R resume","Автоматизации: ↑↓ — правило · Enter — запустить сейчас · Т — новое · Пробел — вкл/выкл · Л — пауза · К — возобновить")
+        l.tr("Automations: ↑↓ rule · Enter run now · N new · Space toggle · K pause · R resume","Автоматика: ↑↓ — правило · Enter — запустить сейчас · Т — новое · Пробел — вкл/выкл · Л — пауза · К — возобновить")
     };
     footer(
         a,

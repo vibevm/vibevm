@@ -24,6 +24,8 @@ struct Row {
     gate: String,
     suffix: String,
     branch: String,
+    tree: String,
+    prompt: String,
 }
 #[derive(Default)]
 struct Tracker {
@@ -113,6 +115,8 @@ impl Row {
 #[derive(Default)]
 pub(super) struct ViewState {
     initialized: bool,
+    pub(super) program: Option<Tier1Agent>,
+    offline: Vec<String>,
     cache: forge::Cache,
     labels: Vec<String>,
     states: Vec<String>,
@@ -130,6 +134,11 @@ pub(super) struct ViewState {
     filter: usize,
     notice: String,
     detail: bool,
+}
+impl ViewState {
+    pub(super) fn count(&self) -> usize {
+        self.rows.iter().filter(|r| r.group() != 3).count()
+    }
 }
 fn load(e: &Engine) -> vibe_agents::orchestration::Result<(Vec<Row>, Vec<Value>)> {
     let a = Actor {
@@ -225,6 +234,9 @@ fn load(e: &Engine) -> vibe_agents::orchestration::Result<(Vec<Row>, Vec<Value>)
                     tracker,
                     run: run["id"].as_str().unwrap_or_default().into(),
                     suffix: t["suffix"].as_str().unwrap_or_default().into(),
+                    branch: t["branch"].as_str().unwrap_or_default().into(),
+                    tree: t["tree"].as_str().unwrap_or_default().into(),
+                    prompt: t["prompt"].as_str().unwrap_or_default().into(),
                     linked: task.dependencies.join(", "),
                     task,
                     gate,
@@ -373,10 +385,17 @@ pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEv
                         return Some(launch::jump(app, path));
                     }
                     let branch = row.branch.clone();
+                    let tree = row.tree.clone();
+                    let text = if row.prompt.is_empty() {
+                        text
+                    } else {
+                        format!("{}\n{text}", row.prompt)
+                    };
                     let provider = st.settings.providers().first().copied().unwrap_or_default();
                     app.open_new_agent(provider);
                     if let Some(d) = &mut app.roster.pult.new_dialog {
                         d.task = text;
+                        d.tree = tree;
                         d.branch = branch
                     }
                 }

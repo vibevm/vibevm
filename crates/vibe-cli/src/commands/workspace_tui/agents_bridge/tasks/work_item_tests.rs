@@ -68,7 +68,7 @@ fn bilingual_switches_and_launch() {
         draw(buf.area, &mut buf, &app.roster.tasks, &app.theme, lang);
         let text = buf.content.iter().map(|c| c.symbol()).collect::<String>();
         assert!(
-            text.contains(lang.tr("S source: github", "Ы источник: github")),
+            text.contains(lang.tr("Source: github", "Источник: github")),
             "{text}"
         );
         for (kind, reference) in [("issue", "task"), ("pr", "pr")] {

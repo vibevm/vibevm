@@ -47,6 +47,8 @@ pub(super) struct Roster {
     pub(super) last: Option<Instant>,
     #[cfg(test)]
     pub fixture: bool,
+    #[cfg(test)]
+    fixture_counts: Option<[usize; 6]>,
 }
 impl Roster {
     pub fn refresh(&mut self) {
@@ -145,6 +147,13 @@ impl Roster {
             && !self.pocket_active
             && self.pult.stage.page.is_none()
         {
+            self.tasks.program = self
+                .pult
+                .stage
+                .settings
+                .providers()
+                .first()
+                .map(|i| Tier1Agent::ALL[*i]);
             tasks::draw(area, buf, &self.tasks, theme, lang);
             return;
         }
@@ -219,6 +228,7 @@ impl Roster {
 }
 mod input;
 mod search;
+mod tabs;
 pub(super) fn format_agent_detail(raw: &str, lang: UiLang) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {

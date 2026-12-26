@@ -48,7 +48,9 @@ impl Paint<'_> {
         let mut labels = Vec::new();
         for r in &v.rows {
             let source = r.source.as_str();
-            if !sources.contains(&source) {
+            if !sources.contains(&source)
+                && !v.offline.iter().any(|o| o.eq_ignore_ascii_case(source))
+            {
                 sources.push(source)
             }
             for label in r.labels.split_whitespace() {
@@ -57,7 +59,19 @@ impl Paint<'_> {
                 }
             }
         }
-        for (i, s) in sources.iter().take(4).enumerate() {
+        let online = sources.len().min(4 - v.offline.len().min(3));
+        for (i, s) in v.offline.iter().take(4 - online).enumerate() {
+            let y = 2 + (online + i) as u16;
+            self.put(
+                a,
+                2,
+                y,
+                format!("○ {}", if s == "jira" { "Jira" } else { s }),
+                t.dim(),
+            );
+            self.put(a, 12, y, l.tr("offline", "нет связи"), t.dim());
+        }
+        for (i, s) in sources.iter().take(online).enumerate() {
             self.put(a, 2, 2 + i as u16, "●", t.role_fg(Role::Success));
             self.put(
                 a,
@@ -364,7 +378,7 @@ impl Paint<'_> {
             y += 1;
         }
     }
-    pub(super) fn detail(&mut self, a: Rect, r: &Row) {
+    pub(super) fn detail(&mut self, a: Rect, r: &Row, program: Option<Tier1Agent>) {
         let (t, l) = (self.t, self.l);
         let title = display_text(
             &format!(" #{} · {} ", r.task.item, r.source),
@@ -428,21 +442,33 @@ impl Paint<'_> {
                 l.tr("LAUNCH AGENT", "ЗАПУСТИТЬ АГЕНТА"),
                 t.role_fg_bold(Role::Iris),
             );
+            let missing = l.tr("not configured", "не задано");
+            let tree = if r.tree.is_empty() {
+                l.tr("new · automatic", "новое · автоматически").into()
+            } else {
+                format!("{} · {}", l.tr("new", "новое"), r.tree)
+            };
+            let prompt = if r.prompt.is_empty() {
+                r.caption()
+            } else {
+                r.prompt.clone()
+            };
+            let prompt = format!("«{}»", prompt.lines().next().unwrap_or(missing));
             for (i, (field, value)) in [
-                (l.tr("Program", "Программа"), l.tr("choose", "выбрать")),
+                (
+                    l.tr("Program", "Программа"),
+                    program.map(|a| a.slug()).unwrap_or(missing),
+                ),
                 (
                     l.tr("Branch", "Ветка"),
                     if r.branch.is_empty() {
-                        l.tr("current", "текущая")
+                        l.tr("automatic", "автоматически")
                     } else {
                         &r.branch
                     },
                 ),
-                (l.tr("Tree", "Дерево"), l.tr("choose", "выбрать")),
-                (
-                    l.tr("Prompt", "Промпт"),
-                    l.tr("Task description", "Описание задачи"),
-                ),
+                (l.tr("Tree", "Дерево"), tree.as_str()),
+                (l.tr("Prompt", "Промпт"), prompt.as_str()),
             ]
             .iter()
             .enumerate()

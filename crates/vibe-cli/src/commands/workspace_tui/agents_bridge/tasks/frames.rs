@@ -5,6 +5,9 @@ use Status::*;
 use agents_pult::consent_modal::Review;
 pub(in super::super) fn vis1c(l: UiLang) -> ViewState {
     let mut state = fixture(l);
+    state.offline.push("jira".into());
+    state.rows[0].tree = "wt5".into();
+    state.rows[0].prompt = l.tr("Investigate the failure", "Разбери ошибку").into();
     state.rows.push(
         forge::project(&serde_json::json!({
             "source":"github", "repo":"demo/client", "kind":"issue", "number":427,

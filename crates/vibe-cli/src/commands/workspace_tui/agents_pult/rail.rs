@@ -419,7 +419,24 @@ pub(super) fn draw(
         };
         let stripe = p.style(l.role);
         if l.header {
-            p.line(a, y + i, &l.text, stripe)
+            if live
+                && wide
+                && let Some((title, n)) =
+                    l.text.split_once(" ").and_then(|(_, v)| v.rsplit_once(" "))
+                && let Ok(n) = n.parse()
+            {
+                crate::commands::tree::tui::ui::editor_chrome::draw_section_header(
+                    Rect::new(a.x, a.y + (y + i) as u16, row_budget as u16 + 2, 1),
+                    title,
+                    n,
+                    l.role,
+                    !l.text.starts_with("▸") && !l.text.starts_with("+"),
+                    p.theme,
+                    p.buf,
+                );
+            } else {
+                p.line(a, y + i, &l.text, stripe)
+            }
         } else {
             let row_text = match &l.timed {
                 Some((lead, title, kind, tail)) => {

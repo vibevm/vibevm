@@ -6,7 +6,7 @@ use vibe_wt::forge::{ReqwestTransport, workflow::State, workspace};
 #[derive(Default)]
 pub(super) struct Cache {
     last: Option<Instant>,
-    pending: Option<std::thread::JoinHandle<Vec<Row>>>,
+    pending: Option<std::thread::JoinHandle<(Vec<Row>, Vec<String>)>>,
 }
 
 pub(super) struct Item {
@@ -119,7 +119,8 @@ pub(super) fn project(v: &Value) -> Option<Row> {
     })
 }
 
-fn cached(path: &Path, root: &Path) -> Vec<Row> {
+fn cached(path: &Path, root: &Path) -> (Vec<Row>, Vec<String>) {
+    let mut offline = Vec::new();
     let mut rows = BTreeMap::new();
     let file = path.join("forge-tasks.json");
     if file
@@ -128,6 +129,17 @@ fn cached(path: &Path, root: &Path) -> Vec<Row> {
         && let Ok(data) = std::fs::read(file)
         && let Ok(items) = serde_json::from_slice::<Vec<Value>>(&data)
     {
+        // Connector status records need no task: {source: jira, connected: false}.
+        for item in &items {
+            if item["connected"] == false
+                && let Some(source) = item["source"].as_str()
+            {
+                let source = source.to_ascii_lowercase();
+                if supported(&source) && !offline.contains(&source) {
+                    offline.push(source);
+                }
+            }
+        }
         for row in items.iter().filter_map(project) {
             rows.insert(row.task.id.clone(), row);
         }
@@ -151,7 +163,7 @@ fn cached(path: &Path, root: &Path) -> Vec<Row> {
             rows.entry(row.task.id.clone()).or_insert(row);
         }
     });
-    rows.into_values().collect()
+    (rows.into_values().collect(), offline)
 }
 
 impl ViewState {
@@ -175,8 +187,9 @@ impl ViewState {
             .as_ref()
             .is_some_and(|job| job.is_finished())
             && let Some(job) = self.cache.pending.take()
-            && let Ok(rows) = job.join()
+            && let Ok((rows, offline)) = job.join()
         {
+            self.offline = offline;
             self.replace(true, rows);
         }
         if self.cache.pending.is_some()

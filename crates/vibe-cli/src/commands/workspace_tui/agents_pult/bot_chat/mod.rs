@@ -269,11 +269,14 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, full: Rect, rows: &[AgentStatusR
             s.project(rows).waiting,
         );
         p.line(a, 1, "─".repeat(w.into()), t.dim());
-        p.line(
-            a,
-            2,
-            format!(" ▾ {:<24}  1", l.tr("BOTS", "БОТЫ")),
-            t.role_fg_bold(Role::Iris),
+        draw_section_header(
+            Rect::new(a.x, a.y + 2, w, 1),
+            l.tr("BOTS", "БОТЫ"),
+            1,
+            Role::Iris,
+            true,
+            t,
+            p.buf,
         );
         p.line(
             a,
@@ -435,10 +438,17 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, full: Rect, rows: &[AgentStatusR
         p.line(
             inner,
             h - 2,
-            l.tr(
-                " Enter — send to bot · Shift+Enter — new line · bot will wake",
-                " Enter — отправить боту · Shift+Enter — новая строка · бот проснётся",
-            ),
+            if home.sleeping {
+                l.tr(
+                    " Enter — send to bot · Shift+Enter — new line · bot will wake",
+                    " Enter — отправить боту · Shift+Enter — новая строка · бот проснётся",
+                )
+            } else {
+                l.tr(
+                    " Enter — send to bot · Shift+Enter — new line",
+                    " Enter — отправить боту · Shift+Enter — новая строка",
+                )
+            },
             t.dim(),
         );
     }

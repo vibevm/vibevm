@@ -51,6 +51,9 @@ pub(super) struct StateView {
     upcoming: String,
 }
 impl StateView {
+    pub(super) fn count(&self) -> usize {
+        self.rows.len()
+    }
     pub(super) fn load(&mut self, root: &std::path::Path, l: UiLang) {
         let mut rows = Vec::new();
         for (dir, user) in directories(root) {
