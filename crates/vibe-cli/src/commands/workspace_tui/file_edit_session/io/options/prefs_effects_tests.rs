@@ -2,7 +2,7 @@
 use super::*;
 use crate::commands::workspace_tui::prefs_effects_tests::World;
 
-use crate::commands::workspace_tui::{Screen, WorkspaceApp, file_manager, files_bridge::Origin};
+use crate::commands::workspace_tui::{Screen, WorkspaceApp, files_bridge::Origin};
 use ratatui_core::{buffer::Buffer, layout::Rect};
 use std::{fs, time::Instant};
 fn open(w: &World, name: &str, text: &str) -> WorkspaceApp {
@@ -130,56 +130,73 @@ fn paste() {
         }
     })
 }
+fn review(app: &mut WorkspaceApp, base: &str, buffer: &str) {
+    let session = app.file_edit.as_mut().unwrap();
+    session.compare = Some(session.review_pair(UiLang::En, base, buffer));
+    let start = Instant::now();
+    while !app.poll_external_editor() {
+        assert!(start.elapsed() < Duration::from_secs(5));
+        std::thread::yield_now();
+    }
+}
+
 // witness: SET-EDITOR-DIFF-SHOW-WHITESPACE
 #[test]
 fn whitespace() {
     World::run(|w| {
-        use crate::commands::tree::tui::ui::diff::{DiffDocument, DiffLimitState};
         for on in [true, false] {
             w.set("editor.diff_show_whitespace", on);
-            let prefs = Options::load(&w.0).diff_prefs();
-            let DiffLimitState::Ready(doc) =
-                DiffDocument::compare("a b", "ab", prefs.whitespace, false)
-            else {
-                panic!()
-            };
+            let mut app = open(&w, "a.rs", "abc");
+            let (base, buffer) = ("a \tb", "ab\t ");
+            review(&mut app, base, buffer);
+            let mut pair = app.file_edit.unwrap().compare.unwrap();
+            let doc = pair.view.get_mut().document().unwrap();
+            assert_eq!(doc.old[0].text, base);
+            assert_eq!(doc.new[0].text, buffer);
             assert_eq!(!doc.changes.is_empty(), on);
         }
     })
 }
+
+#[test]
+fn review_layout() {
+    World::run(|w| {
+        for (mode, expected) in [
+            ("inline", DiffViewMode::Unified),
+            ("side-by-side", DiffViewMode::SideBySide),
+        ] {
+            w.set("editor.diff_default_view", mode);
+            for wrap in [false, true] {
+                w.set("editor.diff_word_wrap", wrap);
+                let mut app = open(&w, "a.rs", "abc");
+                review(&mut app, "old", "new");
+                let mut pair = app.file_edit.unwrap().compare.unwrap();
+                let prefs = &pair.view.get_mut().prefs;
+                // SET-EDITOR-DIFF-DEFAULT-VIEW
+                assert_eq!(prefs.view_mode, expected);
+                // SET-EDITOR-DIFF-WORD-WRAP
+                assert_eq!(prefs.wrap, wrap);
+            }
+        }
+    });
+}
+
 // witness: SET-EDITOR-DIFF-COLLAPSE-UNCHANGED
 #[test]
 fn collapse() {
     World::run(|w| {
-        let rows =
-            [false, true].map(|on| {
+        let same = "same\n".repeat(30);
+        let [unset, expanded, collapsed] = [None, Some(false), Some(true)].map(|setting| {
+            if let Some(on) = setting {
                 w.set("editor.diff_collapse_unchanged", on);
-                let mut app = open(&w, "a.rs", "abc");
-                let side = |last: &str| file_manager::DiffSideSpec::Snapshot {
-                    label: "snapshot".into(),
-                    bytes: Arc::from(format!("{}{last}", "same\n".repeat(30)).into_bytes()),
-                };
-                app.file_edit.as_mut().unwrap().compare = Some(
-                    file_manager::PairViewer::start_pair(side("a"), side("b"), Default::default()),
-                );
-                let start = Instant::now();
-                while !app.poll_external_editor() {
-                    assert!(start.elapsed() < Duration::from_secs(5));
-                    std::thread::yield_now();
-                }
-                app.file_edit
-                    .as_mut()
-                    .unwrap()
-                    .compare
-                    .as_mut()
-                    .unwrap()
-                    .view
-                    .get_mut()
-                    .projection
-                    .rows
-                    .len()
-            });
-        assert!(rows[0] > rows[1]);
+            }
+            let mut app = open(&w, "a.rs", "abc");
+            review(&mut app, &format!("{same}a"), &format!("{same}b"));
+            let mut pair = app.file_edit.unwrap().compare.unwrap();
+            pair.view.get_mut().projection.rows.len()
+        });
+        assert_eq!(unset, expanded);
+        assert!(expanded > collapsed);
     })
 }
 // witness: SET-EDITOR-DIFF-FILE-ENCODING
