@@ -452,7 +452,7 @@ fn discard_without_tty_refuses_even_with_no_pending_changes() {
 fn uninstall_rejects_empty_oversized_and_duplicate_batches_before_discovery() {
     let user = UserScratch::new();
     let tmp = tempfile::tempdir().unwrap();
-    for (count, reason) in [(0, "1 to 512"), (513, "1 to 512"), (2, "duplicate")] {
+    for (count, reason) in [(513, "1 to 512"), (2, "duplicate")] {
         let mut cmd = user.vibe();
         cmd.args(["skill", "uninstall", "--dry-run", "--path"])
             .arg(tmp.path().join("missing"));
@@ -464,6 +464,20 @@ fn uninstall_rejects_empty_oversized_and_duplicate_batches_before_discovery() {
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(err.contains(reason), "{err}");
     }
+    let empty = tempfile::tempdir().unwrap();
+    fs::write(
+        empty.path().join("vibe.toml"),
+        "[package]\ngroup = \"org.example\"\nname = \"empty\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    let out = user
+        .vibe()
+        .args(["skill", "uninstall", "--dry-run", "--path"])
+        .arg(empty.path())
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("1 to 512"));
 }
 
 fn batch_project() -> tempfile::TempDir {
