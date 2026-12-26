@@ -3,11 +3,6 @@ mod clicks;
 use super::{hint_mode::Hit, *};
 pub(super) use clicks::click_mode;
 use vibe_agents::term::links::{safety, unc};
-impl Hit {
-    pub fn web(&self) -> bool {
-        self.raw.starts_with("https://") || self.raw.starts_with("http://")
-    }
-}
 const WEB_LABELS_RU: [&str; 5] = [
     "Enter Открыть в браузере",
     "В Взять в Карман",
@@ -113,6 +108,9 @@ impl Stage {
         }
     }
     pub(super) fn open_hit(&mut self, hit: Hit, confirmed: bool) {
+        self.open_modified(hit, confirmed, false);
+    }
+    pub(super) fn open_modified(&mut self, hit: Hit, confirmed: bool, modified: bool) {
         if !self.valid(&hit.target) {
             return;
         }
@@ -165,6 +163,9 @@ impl Stage {
             {
                 let top = t.grid().history.len().saturating_sub(s.display.scroll);
                 self.log_anchor = Some((hit.target.clone(), top));
+            }
+            if self.route_browser(&target, &hit, modified) {
+                return;
             }
             self.requests.push_back(Request::Navigate(target));
         }
@@ -257,7 +258,7 @@ impl Stage {
             K::Right => self.menu_link(),
             K::Enter => {
                 self.adjacent = k.modifiers.contains(M::ALT).then(|| h.target.clone());
-                self.open_hit(h, false);
+                self.open_modified(h, false, k.modifiers.contains(M::CONTROL));
             }
             K::Char(c) if self.link_popup => {
                 match c.to_lowercase().next().unwrap_or(c) {
@@ -315,6 +316,9 @@ use unicode_width::UnicodeWidthStr;
 impl Stage {
     pub fn draw_link_overlay(&self, b: &mut Buffer, area: Rect, t: &Theme) {
         let Some(h) = &self.link else { return };
+        if self.draw_browser(h, b, area, t) {
+            return;
+        }
         let pane = self
             .sizes
             .get(&h.target.0)

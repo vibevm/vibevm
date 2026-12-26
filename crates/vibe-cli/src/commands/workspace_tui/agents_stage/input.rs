@@ -4,6 +4,9 @@ use crate::commands::tree::tui::keymap_bridge::event_to_key;
 use ratatui_crossterm::crossterm::event::{MouseButton as B, MouseEvent, MouseEventKind as Mouse};
 impl Stage {
     pub fn key(&mut self, k: KeyEvent, km: &vibe_actions::Keymap, selected: Option<Id>) -> bool {
+        if self.browser_key(k) {
+            return true;
+        }
         if self.unc {
             self.link_key(k);
             return true;
@@ -374,7 +377,7 @@ impl Stage {
                     return false;
                 }
                 let mode = super::link_menu::click_mode(
-                    vibe_core::settings::settings_toml_path().as_deref(),
+                    &s.root,
                     m.kind == Mouse::Down(B::Middle),
                     ctrl && m.kind == Mouse::Down(B::Left),
                     self.settings.click,
@@ -395,7 +398,7 @@ impl Stage {
                 };
                 if mode == 1 {
                     self.adjacent = None;
-                    self.open_hit(hit, false);
+                    self.open_modified(hit, false, ctrl);
                 } else {
                     self.link = Some(hit);
                     self.menu_link();
