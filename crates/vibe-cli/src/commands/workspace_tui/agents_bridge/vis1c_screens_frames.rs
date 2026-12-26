@@ -25,38 +25,32 @@ fn browser(dir: &std::path::Path, app: &mut WorkspaceApp) -> anyhow::Result<()> 
         tab.inspector_on_stage = true;
         s.gate.driver = Some("ui-polish".into());
         let page = s.pages.entry(id).or_default();
-        for (role, name) in [
-            ("RootWebArea", "Корзина"),
-            (
-                "heading",
-                "Корзина                                              3 товара",
-            ),
-            (
-                "link",
-                "Кружка «vibe»                                        590 ₽",
-            ),
-            ("StaticText", "− 1 +"),
-            (
-                "link",
-                "Стикеры, набор                                       250 ₽",
-            ),
-            ("StaticText", "− 1 +"),
-            (
-                "link",
-                "Футболка, L                                        1 490 ₽",
-            ),
-            ("StaticText", "− 1 +"),
-            (
-                "heading",
-                "Итого                                              2 330 ₽",
-            ),
-            ("button", "Оформить заказ"),
+        for (role, name, trailing) in [
+            ("RootWebArea", "Корзина", ""),
+            ("heading", "Корзина", "3 товара"),
+            ("link", "Кружка «vibe»", "590 ₽"),
+            ("link", "Стикеры, набор", "250 ₽"),
+            ("link", "Футболка, L", "1 490 ₽"),
+            ("heading", "Итого", "2 330 ₽"),
+            ("button", "Оформить заказ", ""),
         ] {
             let mut node = json!({"role":{"value":role},"name":{"value":name}});
+            if !trailing.is_empty() {
+                node["trailing"] = json!(trailing);
+            }
+            if role == "link" {
+                node["thumbnail"] = json!(true);
+            }
             if role == "button" {
                 node["selector"] = json!("button.checkout");
+                node["overlapPx"] = json!(6);
             }
             page.nodes.push(node);
+            if role == "link" {
+                page.nodes.push(
+                    json!({"role":{"value":"StaticText"},"name":{"value":"- 1 +"},"caption":true}),
+                );
+            }
         }
         for error in [
             "GET /api/promo 404",
@@ -153,7 +147,13 @@ fn russian_frames() -> anyhow::Result<()> {
                     "Ctrl+L адрес",
                     "localhost:5173/cart",
                     "Корзина",
-                    "button.checkout",
+                    "▒▒░░▒▒   Кружка «vibe»",
+                    "░░▒▒░░   - 1 +",
+                    "▒▒░░▒▒   Стикеры, набор",
+                    "▒▒░░▒▒   Футболка, L",
+                    "┌┄┄┄",
+                    "└┄┄┄",
+                    "button.checkout  «Оформить заказ» · 24×1 · перекрыт на 6 px",
                     "Ц — цитировать ui-polish",
                     "Консоль 2 ошибки",
                     "Сеть 2",

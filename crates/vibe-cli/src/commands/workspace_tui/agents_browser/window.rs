@@ -292,26 +292,15 @@ impl Preview {
                 .join(" · ");
             put(1, bottom + 1, &recent, t.key_desc());
         }
-        if self.selected
-            && bottom >= 6
-            && let Some(pick) = &w.picked
-        {
+        let pick = w.picked.as_deref().filter(|_| self.selected && bottom >= 6);
+        let mut diagnostic = None;
+        if pick.is_some() {
             bottom -= 2;
-            put(1, bottom, pick, t.role_fg_bold(Role::Gold));
-            put(
-                1,
-                bottom + 1,
-                &format!(
-                    "{} {} · O — {} DevTools",
-                    l.tr("P — to Pocket · Q — quote", "В — в Карман · Ц — цитировать"),
-                    driver.unwrap_or_default(),
-                    l.tr("in", "в")
-                ),
-                t.key_desc(),
-            );
         }
+        let mut strip = bottom;
         if let Some(page) = page {
             let mut y = if bottom > 8 { 3 } else { 2 };
+            let mut gap = y > 2;
             w.max_scroll = page.nodes.len().saturating_sub(1);
             w.scroll = w.scroll.min(w.max_scroll);
             for node in page.nodes.iter().skip(w.scroll) {
@@ -327,40 +316,121 @@ impl Preview {
                 }
                 let selector = node["selector"].as_str().unwrap_or(role);
                 let detail = format!("{selector} «{name}»");
-                let picked = self.selected && w.picked.as_ref() == Some(&detail);
+                let picked = pick == Some(detail.as_str());
+                let thumbnail = node["thumbnail"] == true && r.width >= 24;
+                let caption = node["caption"] == true;
+                let indent = if thumbnail || (caption && r.width >= 24) {
+                    11
+                } else {
+                    1
+                };
+                if thumbnail {
+                    let style = t.surface_raised().patch(t.role_fg(Role::Iris));
+                    for (dy, pattern) in [(0, " ▒▒░░▒▒ "), (1, " ░░▒▒░░ ")]
+                    {
+                        if y + dy < bottom {
+                            put(1, y + dy, if ascii { " [====] " } else { pattern }, style);
+                        }
+                    }
+                }
+                if let Some(value) = node["trailing"].as_str() {
+                    let col = 61.min((r.width as usize).saturating_sub(value.width() + 1));
+                    if col > indent as usize + name.width() {
+                        put(col as u16, y, value, t.role_fg_bold(Role::Text));
+                    }
+                }
                 let (x, text, style) = match role {
                     "button" => {
-                        let text = format!("   {name}   ");
+                        let padding = 24usize.saturating_sub(name.width() + 3).clamp(3, 21);
+                        let text = format!("   {name}{}", " ".repeat(padding));
+                        let x = r
+                            .width
+                            .saturating_sub(text.width().min(u16::MAX as usize) as u16)
+                            / 2;
                         (
-                            r.width
-                                .saturating_sub(text.width().min(u16::MAX as usize) as u16)
-                                / 2,
+                            x,
                             text,
                             t.role_fg_bold(Role::Success)
                                 .add_modifier(Modifier::REVERSED),
                         )
                     }
-                    "link" => (
+                    "link" if !thumbnail => (
                         1,
                         name.into(),
                         t.role_fg(Role::Foam).add_modifier(Modifier::UNDERLINED),
                     ),
                     "heading" => (1, name.into(), t.role_fg_bold(Role::Text)),
-                    _ => (1, name.into(), t.text()),
+                    _ if caption => (indent, name.into(), t.key_desc()),
+                    _ => (indent, name.into(), t.text()),
                 };
+                let outline = picked
+                    && role == "button"
+                    && x > 0
+                    && y + 1 < bottom
+                    && (gap || y + 2 < bottom);
+                if outline && !gap {
+                    y += 1;
+                }
                 let hit = put(
                     x,
                     y,
                     &text,
-                    if picked {
+                    if picked && !outline {
                         t.role_fg_bold(Role::Gold).add_modifier(Modifier::REVERSED)
                     } else {
                         style
                     },
                 );
+                if outline {
+                    let border = t.role_fg(Role::Gold);
+                    let dash = if ascii { "-" } else { "┄" }.repeat(hit.width.into());
+                    let (tl, tr, bl, br, side) = if ascii {
+                        ("+", "+", "+", "+", "|")
+                    } else {
+                        ("┌", "┐", "└", "┘", "┊")
+                    };
+                    put(x - 1, y - 1, &format!("{tl}{dash}{tr}"), border);
+                    put(x - 1, y + 1, &format!("{bl}{dash}{br}"), border);
+                    put(x - 1, y, side, border);
+                    put(x + hit.width, y, side, border);
+                }
+                if picked {
+                    let label = if l == UiLang::En {
+                        format!("\"{name}\"")
+                    } else {
+                        format!("«{name}»")
+                    };
+                    let mut info = format!("  {label} · {}×{}", hit.width, hit.height);
+                    if let Some(px) = node["overlapPx"].as_u64() {
+                        info.push_str(&format!(
+                            " · {} {px} px",
+                            l.tr("overlapped by", "перекрыт на")
+                        ));
+                    }
+                    diagnostic = Some((selector, info));
+                }
                 w.hits.push((hit, detail));
-                y += if role == "heading" { 2 } else { 1 };
+                gap = role == "heading" || caption;
+                y += if gap || outline { 2 } else { 1 };
             }
+            strip = strip.min(y);
+        }
+        if let Some(pick) = pick {
+            let bottom = strip;
+            let (selector, info) = diagnostic.unwrap_or((pick, String::new()));
+            let label = put(2, bottom, selector, t.role_fg_bold(Role::Gold));
+            put(2 + label.width, bottom, &info, t.key_desc());
+            put(
+                2,
+                bottom + 1,
+                &format!(
+                    "{} {} · O — {} DevTools",
+                    l.tr("P — to Pocket · Q — quote", "В — в Карман · Ц — цитировать"),
+                    driver.unwrap_or_default(),
+                    l.tr("in", "в")
+                ),
+                t.key_desc(),
+            );
         }
         if a.bottom().saturating_add(3) == b.area.bottom() {
             let area = b.area;
