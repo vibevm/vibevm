@@ -86,7 +86,13 @@ pub(super) fn nested(cmd: &str, p: &Value) -> Result<Value> {
     }
     let enabled = cmd == "hooks on";
     let plan = json!({"action":cmd,"profile":state_dir()?,"before":before,"enabled":enabled});
-    let hash = confirm_plan(p, &plan)?;
+    // Bare toggles only change our own launch preference. Keep the explicit
+    // provider selection and --apply workflows bound to their exact plans.
+    let hash = if p["agents"].is_null() && apply.is_none() {
+        confirm_plan(&json!({"dry_run":true}), &plan)?
+    } else {
+        confirm_plan(p, &plan)?
+    };
     if !dry_run {
         for &agent in &agents {
             ensure!(

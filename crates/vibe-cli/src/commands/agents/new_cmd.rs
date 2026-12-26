@@ -444,13 +444,15 @@ pub(super) fn start(options: Options, json_mode: bool, root: Option<&Path>) -> R
         ensure!(forge.authenticated, "forge authentication required")
     }
     let command = render_cli_command(&launch);
+    let installed = runtime::installed(a)?;
+    let save = options.hooks_consent.filter(|_| !options.dry_run);
+    let mut decision = options.hooks_consent.or(runtime::hooks(a, save)?);
     if options.dry_run {
         return Ok(
-            json!({"command":command,"source":launch.source,"dryRun":true,"notices":launch.notices}),
+            json!({"command":command,"source":launch.source,"dryRun":true,
+            "notices":launch.notices,"consented":decision.unwrap_or(installed)}),
         );
     }
-    let installed = runtime::installed(a)?;
-    let mut decision = runtime::hooks(a, options.hooks_consent)?;
     if !installed
         && decision.is_none()
         && root.is_none()
@@ -472,7 +474,7 @@ pub(super) fn start(options: Options, json_mode: bool, root: Option<&Path>) -> R
     runtime::ensure_running()?;
     let target = checkout(&cwd, &r, a)?;
     let mut spec = launch.spec;
-    let view = view::prepare(a, &cwd, &mut spec.args, decision == Some(true) || installed)?;
+    let view = view::prepare(a, &cwd, &mut spec.args, decision.unwrap_or(installed))?;
     let prompt = match spec.prompt {
         PromptChannel::Argument { flag, text } => {
             flag.into_iter().chain([text]).collect::<Vec<_>>()
@@ -491,7 +493,7 @@ pub(super) fn start(options: Options, json_mode: bool, root: Option<&Path>) -> R
     });
     let row = runtime::request(
         "pty.open",
-        json!({"provider":a.slug(),"cwd":target,"args":spec.args,"env":env,"prompt":prompt,"consented":decision==Some(true) || installed,"installed":installed,"client":root.map(|_|"stage")}),
+        json!({"provider":a.slug(),"cwd":target,"args":spec.args,"env":env,"prompt":prompt,"consented":decision.unwrap_or(installed),"installed":installed,"client":root.map(|_|"stage")}),
     )?;
     ensure!(row["id"].is_string(), "{}", row["message"]);
     view::register(view, &row);

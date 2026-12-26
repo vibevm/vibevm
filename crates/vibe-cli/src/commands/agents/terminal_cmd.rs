@@ -40,11 +40,15 @@ pub fn launch(p: &Value, provider: &str, parent: Option<&Value>) -> Result<Value
         matches!(orientation, "horizontal" | "vertical"),
         "invalid split orientation"
     );
+    let mut request = json!({"provider":provider,"cwd":cwd,"name":p["name"],
+        "orientation":orientation,"split_from":parent.map(|r|&r["id"])});
+    if let Some(agent) = vibe_agents::Tier1Agent::from_app(provider) {
+        let installed = runtime::installed(agent)?;
+        request["installed"] = json!(installed);
+        request["consented"] = json!(runtime::hooks(agent, None)?.unwrap_or(installed));
+    }
     runtime::ensure_running()?;
-    let mut result = rpc(
-        "pty.open",
-        json!({"provider":provider,"cwd":cwd,"name":p["name"],"orientation":orientation,"split_from":parent.map(|r|&r["id"])}),
-    )?;
+    let mut result = rpc("pty.open", request)?;
     let id = result["id"]
         .as_str()
         .with_context(|| result["message"].to_string())?;
