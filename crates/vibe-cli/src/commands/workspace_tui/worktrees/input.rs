@@ -212,6 +212,14 @@ impl WorkspaceApp {
                 }
                 return self.inspection_only();
             }
+            if matches!(command, actions::WorktreeCommand::Remove)
+                && self
+                    .worktrees
+                    .sidebar
+                    .fast_remove(&self.worktrees.model, self.worktrees.cursor())
+            {
+                return self.remove_clean_leaf();
+            }
             self.open_lifecycle(command);
             return Control::Changed;
         }

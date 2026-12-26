@@ -25,6 +25,15 @@ pub trait CliTransport: Send + Sync {
 pub struct ProcessCli;
 impl CliTransport for ProcessCli {
     fn run(&self, program: &str, args: &[String]) -> Result<Vec<u8>, ForgeError> {
+        Self::run_bounded(program, args, Duration::from_secs(30))
+    }
+}
+impl ProcessCli {
+    pub(super) fn run_bounded(
+        program: &str,
+        args: &[String],
+        timeout: Duration,
+    ) -> Result<Vec<u8>, ForgeError> {
         if !matches!(program, "gh" | "glab" | "az" | "tea") {
             return Err(ForgeError::Unavailable);
         }
@@ -78,7 +87,7 @@ impl CliTransport for ProcessCli {
                 }
                 break;
             }
-            if start.elapsed() >= Duration::from_secs(30) {
+            if start.elapsed() >= timeout {
                 let _ = c.kill();
                 let _ = c.wait();
                 return Err(ForgeError::Transport);

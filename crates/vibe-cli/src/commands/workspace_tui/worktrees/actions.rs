@@ -245,7 +245,22 @@ impl WorkspaceApp {
         }
         let operation = match cmd {
             WorktreeCommand::Create => Operation::Create {
-                branch: String::new(),
+                branch: {
+                    let root = &node.key.path;
+                    let name = RepoContext::discover(root)
+                        .and_then(|repo| repo.git_checked(root, &["config", "--get", "user.name"]))
+                        .unwrap_or_default();
+                    let prefix = w
+                        .sidebar
+                        .git
+                        .branch_prefix(name.trim(), cfg!(windows))
+                        .unwrap_or_default();
+                    if prefix.is_empty() {
+                        String::new()
+                    } else {
+                        format!("{prefix}/")
+                    }
+                },
                 child: true,
                 no_stash: false,
             },

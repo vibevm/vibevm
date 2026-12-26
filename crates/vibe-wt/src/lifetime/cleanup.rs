@@ -69,6 +69,53 @@ pub enum Refusal {
     Busy,
 }
 impl Policy {
+    /// Apply the host-resolved agents.cleanup section without overriding repository holds.
+    pub fn from_settings(
+        t: &toml::Table,
+        repositories: BTreeMap<String, Override>,
+    ) -> Result<Self, Refusal> {
+        let flag = |k: &str| match t.get(k) {
+            None => Ok(false),
+            Some(v) => v.as_bool().ok_or(Refusal::UnsupportedPolicy),
+        };
+        let retention = |k: &str, default| {
+            let Some(v) = t.get(k) else {
+                return Ok((false, default));
+            };
+            let enabled = v
+                .get("enabled")
+                .and_then(|v| v.as_bool())
+                .ok_or(Refusal::UnsupportedPolicy)?;
+            let days = v
+                .get("after_days")
+                .and_then(|v| v.as_integer())
+                .filter(|n| (1..=3650).contains(n))
+                .ok_or(Refusal::UnsupportedPolicy)?;
+            Ok((enabled, days as u16))
+        };
+        let (inactive, inactive_days) = retention("inactive", 30)?;
+        let (unchanged, unchanged_days) = retention("unchanged", 1)?;
+        Ok(Self {
+            repositories,
+            global: Rules {
+                inactive,
+                inactive_days,
+                unchanged,
+                unchanged_days,
+                merged: flag("merged")?,
+                automation: flag("automation_runs")?,
+                workers: flag("orchestration_workers")?,
+                bots: flag("bot_workspaces")?,
+                keep_when: if flag("keep_ignored_files")? {
+                    KeepWhen::AnyLocalFiles
+                } else {
+                    KeepWhen::Uncommitted
+                },
+                ..Rules::default()
+            },
+        })
+    }
+
     pub fn parse(bytes: &[u8], archive_supported: bool) -> Result<(Self, Vec<Refusal>), Refusal> {
         let mut policy: Self =
             serde_json::from_slice(bytes).map_err(|_| Refusal::UnsupportedPolicy)?;

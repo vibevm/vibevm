@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 use super::{Theme, UiLang};
+mod ordering;
 use crate::commands::tree::tui::{
     theme::Role,
     ui::{editor_chrome::draw_agents_fkeys, system::panel::Panel},
@@ -48,7 +49,23 @@ impl Projects {
     fn load(&mut self, l: UiLang) {
         if self.rows.is_none() {
             match Catalog::load(&WtEnv::from_process()) {
-                Ok(c) => self.rows = Some(c.rows.into_iter().filter(|p| !p.hidden).collect()),
+                Ok(c) => {
+                    let mut rows: Vec<_> = c.rows.into_iter().filter(|p| !p.hidden).collect();
+                    if let Ok(root) = std::env::current_dir()
+                        && let Ok(loaded) = crate::commands::prefs::load(&root)
+                        && let Ok(s) =
+                            vibe_settings::agents::AgentSettings::resolve_checked(&loaded.raw)
+                    {
+                        self.cursor = ordering::arrange(&mut rows, &s.values, |p| {
+                            if p.host == "local" {
+                                p.root.symlink_metadata().ok()?.modified().ok()
+                            } else {
+                                None
+                            }
+                        });
+                    }
+                    self.rows = Some(rows);
+                }
                 Err(_) => {
                     self.rows = Some(vec![]);
                     self.details = Some(l.tr("Catalog unavailable", "Каталог недоступен").into())

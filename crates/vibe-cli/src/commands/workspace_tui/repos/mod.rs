@@ -267,7 +267,7 @@ impl ReposState {
 
     pub(super) fn poll(&mut self) -> bool {
         let mut arrived = self.poll_index();
-        arrived |= self.forge.poll();
+        arrived |= self.forge.poll(&self.root, self.offline);
         arrived |= self.preview.poll();
         arrived |= preparation::poll(self);
         while let Ok(result) = self.rx.try_recv() {

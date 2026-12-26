@@ -1,5 +1,9 @@
 #![deny(unsafe_code)]
 use super::*;
+#[cfg(test)]
+#[path = "effect_witnesses.rs"]
+mod effect_witnesses;
+mod settings;
 use crate::commands::tg_i18n::UiLang;
 use vibe_agents::AttentionState as State;
 use vibe_wt::cards::{Agent, Rank, representative};
@@ -9,6 +13,7 @@ enum Sort {
     #[default]
     Smart,
     Recent,
+    Created,
     Name,
     Project,
     Manual,
@@ -19,9 +24,15 @@ enum Group {
     None,
     Project,
     Status,
+    Host,
+    Attention,
 }
 #[derive(Default)]
 pub(super) struct Sidebar {
+    view: settings::ViewSettings,
+    pub(super) git: vibe_wt::forge::preferences::GitPreferences,
+    pub(super) cleanup_policy: Option<vibe_wt::lifetime::cleanup::Policy>,
+    facts: HashMap<PathBuf, settings::Facts>,
     sort: Sort,
     group: Group,
     tasks: HashMap<PathBuf, String>,
@@ -70,6 +81,36 @@ impl Sidebar {
             }
             vibe_wt::cards::Template::parse(&std::fs::read(path).ok()?)
         });
+        self.cleanup_policy = None;
+        self.git = Default::default();
+        self.view = Default::default();
+        if let Some(root) = model.nodes.iter().find(|n| n.primary).map(|n| &n.key.path)
+            && let Ok(loaded) = crate::commands::prefs::load(root)
+            && let Ok(resolved) = vibe_settings::agents::AgentSettings::resolve_checked(&loaded.raw)
+        {
+            self.configure(&resolved.values);
+            self.git = resolved
+                .values
+                .get("git")
+                .cloned()
+                .and_then(|v| v.try_into().ok())
+                .unwrap_or_default();
+            self.cleanup_policy = resolved
+                .values
+                .get("cleanup")
+                .and_then(|v| v.as_table())
+                .and_then(|t| {
+                    vibe_wt::lifetime::cleanup::Policy::from_settings(t, Default::default()).ok()
+                });
+            self.default_branch(if self.view.flag("hide_default_branch") {
+                vibe_wt::RepoContext::discover(root)
+                    .and_then(|r| r.default_branch_with_offline(true))
+                    .ok()
+                    .map(|d| d.branch)
+            } else {
+                None
+            });
+        }
         if let Ok(rows) = vibe_wt::ops_sleep::read_sleep_records_readonly(common) {
             self.sleeping = rows.into_iter().map(|r| r.worktree_path).collect();
         }
@@ -105,9 +146,11 @@ impl Sidebar {
         }
         match self.group {
             Group::Project => prefix.push_str(&format!("{} · ", self.project(n))),
-            Group::Status => (),
+            Group::Host => prefix.push_str("local · "),
+            Group::Attention | Group::Status => (),
             Group::None => (),
         }
+        let title = self.decorate(n, title);
         let custom = self.template.as_ref().and_then(|t| {
             t.render_text(
                 serde_json::json!({"title":title,"branch":n.branch,"project":self.project(n)}),
@@ -139,6 +182,8 @@ impl Sidebar {
     }
     pub(super) fn group_label(&self, l: UiLang) -> &str {
         match self.group {
+            Group::Host => l.tr("Host", "Хост"),
+            Group::Attention => l.tr("Attention", "Внимание"),
             Group::Status => l.tr("Status", "Статус"),
             Group::Project => l.tr("Project", "Проект"),
             Group::None => l.tr("None", "Нет"),
@@ -199,7 +244,8 @@ impl Sidebar {
         let mut ids = set.to_vec();
         ids.retain(|i| {
             let n = &m.nodes[*i];
-            (!self.hide_sleeping || !self.sleeping.contains(&n.key.path))
+            self.visible(n)
+                && (!self.hide_sleeping || !self.sleeping.contains(&n.key.path))
                 && (!self.cleanup || self.classify(n) != Picker::Hidden)
         });
         ids.sort_by_key(|i| {
@@ -230,6 +276,9 @@ impl Sidebar {
             });
         }
         match self.sort {
+            Sort::Created => rows.sort_by_key(|n| {
+                std::cmp::Reverse(self.created.get(&n.key.path).copied().unwrap_or_default())
+            }),
             Sort::Recent => rows.sort_by_key(|n| {
                 let a = self.marks.get(&n.key.path);
                 (
@@ -246,7 +295,13 @@ impl Sidebar {
             _ => (),
         }
         match self.group {
-            Group::None => (),
+            Group::None | Group::Host => (),
+            Group::Attention => rows.sort_by_key(|n| {
+                !self
+                    .marks
+                    .get(&n.key.path)
+                    .is_some_and(|a| a.rank >= Rank::WaitingPage)
+            }),
             Group::Project => rows.sort_by_key(|n| self.project(n)),
             Group::Status => rows.sort_by_key(|n| {
                 std::cmp::Reverse(
@@ -321,14 +376,14 @@ impl WorkspaceApp {
                 let msg = if code == K::Char('o') {
                     w.sidebar.sort = match w.sidebar.sort {
                         Sort::Smart => Sort::Recent,
-                        Sort::Recent => Sort::Name,
+                        Sort::Recent | Sort::Created => Sort::Name,
                         Sort::Name => Sort::Project,
                         Sort::Project => Sort::Manual,
                         Sort::Manual => Sort::Smart,
                     };
                     match w.sidebar.sort {
                         Sort::Smart => l.tr("Smart", "Умная сортировка"),
-                        Sort::Recent => l.tr("Recent", "По активности"),
+                        Sort::Recent | Sort::Created => l.tr("Recent", "По активности"),
                         Sort::Name => l.tr("Name", "По имени"),
                         Sort::Project => l.tr("Project", "По проекту"),
                         Sort::Manual => l.tr("Manual", "Ручной порядок"),
@@ -337,12 +392,14 @@ impl WorkspaceApp {
                     w.sidebar.group = match w.sidebar.group {
                         Group::None => Group::Project,
                         Group::Project => Group::Status,
-                        Group::Status => Group::None,
+                        Group::Status | Group::Host | Group::Attention => Group::None,
                     };
                     match w.sidebar.group {
                         Group::None => l.tr("Ungrouped", "Без групп"),
                         Group::Project => l.tr("By project", "Группы по проекту"),
-                        Group::Status => l.tr("By status", "Группы по статусу"),
+                        Group::Host | Group::Attention | Group::Status => {
+                            l.tr("By status", "Группы по статусу")
+                        }
                     }
                 };
                 w.sidebar.rank(

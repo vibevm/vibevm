@@ -13,6 +13,7 @@ mod github;
 pub mod gitlab;
 pub mod gitverse;
 pub mod markdown;
+pub mod preferences;
 pub mod trackers;
 mod transport;
 pub mod workflow;

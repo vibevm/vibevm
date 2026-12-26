@@ -39,6 +39,8 @@ pub(super) struct Strip {
     preview: Option<Preview>,
     checking: Option<(Snapshot, Preview, UiLang)>,
     notice: Option<String>,
+    next_poll: Option<std::time::Instant>,
+    preferences: vibe_wt::forge::preferences::GitPreferences,
 }
 fn next(s: &Snapshot, l: UiLang) -> String {
     let r = &s.review;
@@ -100,6 +102,15 @@ impl Strip {
         if self.rx.is_some() {
             return;
         }
+        self.next_poll = None;
+        self.preferences = crate::commands::prefs::load(root)
+            .ok()
+            .and_then(|loaded| {
+                vibe_settings::agents::AgentSettings::resolve_checked(&loaded.raw).ok()
+            })
+            .and_then(|mut s| s.values.remove("git"))
+            .and_then(|v| v.try_into().ok())
+            .unwrap_or_default();
         let (tx, rx) = mpsc::channel();
         self.rx = Some(rx);
         let root = root.to_owned();
@@ -114,7 +125,16 @@ impl Strip {
             });
         });
     }
-    pub(super) fn poll(&mut self) -> bool {
+    pub(super) fn poll(&mut self, root: &Path, offline: bool) -> bool {
+        if !offline
+            && !self.active()
+            && self
+                .next_poll
+                .is_some_and(|t| std::time::Instant::now() >= t)
+        {
+            self.refresh(root, false);
+            return true;
+        }
         let Some(rx) = &self.rx else { return false };
         let mut changed = false;
         loop {
@@ -140,6 +160,20 @@ impl Strip {
                 Err(mpsc::TryRecvError::Empty) => return changed,
                 Err(_) => {
                     self.rx = None;
+                    if !offline && let Some(s) = self.current.as_ref() {
+                        use vibe_wt::forge::ci::Check;
+                        let checks = &s.review.checks;
+                        let settled = checks.complete
+                            && !checks.checks.is_empty()
+                            && !matches!(
+                                checks.state(),
+                                Check::Unknown | Check::Queued | Check::Running
+                            );
+                        self.next_poll = self
+                            .preferences
+                            .next_poll(s.review.state, true, false, settled)
+                            .map(|d| std::time::Instant::now() + d);
+                    }
                     if let Some((_, _, l)) = self.checking.take() {
                         self.notice = Some(l.tr("Refresh failed", "Ошибка обновления").into());
                     }
