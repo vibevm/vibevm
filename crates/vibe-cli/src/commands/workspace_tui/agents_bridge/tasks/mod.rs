@@ -13,12 +13,76 @@ struct Row {
     task: Task,
     run: String,
     source: String,
+    tracker: Tracker,
     labels: String,
     linked: String,
     age: String,
     gate: String,
     suffix: String,
     branch: String,
+}
+#[derive(Default)]
+struct Tracker {
+    repo: String,
+    team: String,
+    pr: bool,
+    mine: bool,
+    review: bool,
+}
+fn tracker(t: &Value, run: &Value, task: &Task) -> (String, Tracker) {
+    let field = |key: &str| {
+        t["tracker"][key]
+            .as_str()
+            .or(t[key].as_str())
+            .or(run[key].as_str())
+            .unwrap_or_default()
+    };
+    let mut source = field("source").to_lowercase();
+    let mut info = Tracker {
+        repo: field("repo").into(),
+        team: field("team").into(),
+        pr: matches!(field("kind"), "pr" | "pull_request" | "merge_request"),
+        mine: t["mine"] == true,
+        review: t["review_requested"] == true,
+    };
+    if !matches!(source.as_str(), "github" | "gitlab" | "linear" | "jira") {
+        source.clear();
+        // Local orchestration tasks can carry a tracker link in the title or brief.
+        for word in task
+            .title
+            .split_whitespace()
+            .chain(task.brief.split_whitespace())
+        {
+            let Some(url) = word.strip_prefix("https://") else {
+                continue;
+            };
+            let parts = url.split("/").collect::<Vec<_>>();
+            match parts.as_slice() {
+                [host @ ("github.com" | "gitlab.com"), rest @ ..] => {
+                    let Some(i) = rest
+                        .iter()
+                        .position(|k| matches!(*k, "issues" | "pull" | "merge_requests"))
+                    else {
+                        continue;
+                    };
+                    source = host.trim_end_matches(".com").into();
+                    info.repo = rest[..i].join("/").trim_end_matches("/-").into();
+                    info.pr = rest[i] != "issues";
+                }
+                ["linear.app", _, "issue", id, ..] => {
+                    source = "linear".into();
+                    info.team = id.split("-").next().unwrap_or_default().into();
+                }
+                [host, "browse", id, ..] if host.ends_with(".atlassian.net") => {
+                    source = "jira".into();
+                    info.team = id.split("-").next().unwrap_or_default().into();
+                }
+                _ => continue,
+            }
+            break;
+        }
+    }
+    (source, info)
 }
 impl Row {
     fn group(&self) -> usize {
@@ -43,6 +107,9 @@ impl Row {
 pub(super) struct ViewState {
     initialized: bool,
     source: String,
+    preset: String,
+    repos: Vec<String>,
+    teams: Vec<String>,
     rows: Vec<Row>,
     mode: usize,
     cursor: usize,
@@ -62,34 +129,54 @@ impl ViewState {
         let Some(tasks) = settings.values.get("tasks") else {
             return;
         };
-        self.mode = match tasks
-            .get("default_view_preset")
-            .and_then(toml::Value::as_str)
+        let text = |key: &str| tasks.get(key).and_then(toml::Value::as_str);
+        self.preset = text("default_group_by")
+            .or_else(|| text("default_view_preset"))
+            .unwrap_or("all")
+            .into();
+        self.source = text("default_source")
+            .filter(|s| matches!(*s, "github" | "gitlab" | "linear" | "jira"))
+            .unwrap_or_default()
+            .into();
+        if let Some(filters) = tasks
+            .get("default_filters")
+            .or_else(|| tasks.get("default_filter_selections"))
         {
-            Some("source") => 1,
-            Some("run") => 2,
-            Some("all") => 3,
-            _ => 0,
-        };
-        if let Some(source) = tasks
-            .get("default_source")
-            .and_then(toml::Value::as_str)
-            .filter(|s| *s != "all")
-        {
-            self.source = source.into();
-        }
-        if let Some(filters) = tasks.get("default_filter_selections") {
-            self.closed = filters
-                .get("closed")
-                .and_then(toml::Value::as_bool)
-                .unwrap_or_default();
-            self.filter = match filters.get("status").and_then(toml::Value::as_str) {
-                Some("scheduled") => 1,
-                Some("in_progress") => 2,
-                Some("done") => 3,
-                _ => 0,
+            let list = |key: &str| {
+                filters
+                    .get(key)
+                    .and_then(toml::Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(toml::Value::as_str)
+                    .map(String::from)
+                    .collect::<Vec<_>>()
             };
+            self.repos = list("repositories");
+            self.repos.extend(list("repos"));
+            self.teams = list("teams");
         }
+    }
+    fn includes(&self, r: &Row) -> bool {
+        if r.source.is_empty() {
+            return matches!(self.preset.as_str(), "" | "all");
+        }
+        let t = &r.tracker;
+        let scope = if matches!(r.source.as_str(), "github" | "gitlab") {
+            self.repos.is_empty() || self.repos.contains(&t.repo)
+        } else {
+            self.teams.is_empty() || self.teams.contains(&t.team)
+        };
+        (self.source.is_empty() || self.source == r.source)
+            && scope
+            && match self.preset.as_str() {
+                "issues" => !t.pr,
+                "prs" => t.pr,
+                "review" => t.pr && t.review,
+                "my-issues" => !t.pr && t.mine,
+                "my-prs" => t.pr && t.mine,
+                _ => true,
+            }
     }
     fn visible(&self) -> Vec<&Row> {
         let q = self.query.to_lowercase();
@@ -98,7 +185,7 @@ impl ViewState {
             .iter()
             .filter(|r| {
                 (self.mode == 3
-                    || (self.source.is_empty() || self.source.eq_ignore_ascii_case(&r.source))
+                    || self.includes(r)
                         && (self.closed || r.group() != 3)
                         && (self.filter == 0 || self.filter == 1 + r.group()))
                     && format!(
@@ -205,8 +292,10 @@ fn load(e: &Engine) -> vibe_agents::orchestration::Result<(Vec<Row>, Vec<Value>)
                     .filter_map(|g| g["question"].as_str())
                     .collect::<Vec<_>>()
                     .join("; ");
+                let (source, tracker) = tracker(t, run, &task);
                 rows.push(Row {
-                    source: run["objective"].as_str().unwrap_or_default().into(),
+                    source,
+                    tracker,
                     run: run["id"].as_str().unwrap_or_default().into(),
                     suffix: t["suffix"].as_str().unwrap_or_default().into(),
                     linked: task.dependencies.join(", "),
