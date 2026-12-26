@@ -92,6 +92,14 @@ fn history_checkout_symlink_blocks_legacy_fallback() {
 
 pub(super) fn allowed(section: &str, key: &str, value: &V, local: bool) -> bool {
     match (section, key) {
+        ("attention", "notify") => value.as_table().is_some_and(|flags| {
+            flags.iter().all(|(k, v)| {
+                matches!(
+                    k.as_str(),
+                    "asking" | "review" | "shell-bell" | "shell_bell"
+                ) && v.is_bool()
+            })
+        }),
         ("attention", "enabled" | "muted_workspaces")
         | (
             "browser",
@@ -194,4 +202,64 @@ automations.event_triggers=[{event="ci.failed"}]
         t["automations"]["event_triggers"][0]["event"].as_str(),
         Some("ci.failed")
     );
+}
+
+pub(super) fn merge_notify(attention: &mut Table, value: &V) {
+    let mut flags = match attention.remove("notify") {
+        Some(V::Table(t)) => t,
+        Some(V::Array(events)) => ["asking", "review", "failed", "shell-bell"]
+            .into_iter()
+            .map(|k| {
+                (
+                    k.to_owned(),
+                    V::Boolean(events.iter().any(|e| e.as_str() == Some(k))),
+                )
+            })
+            .collect(),
+        _ => Table::new(),
+    };
+    for (name, flag) in value.as_table().unwrap() {
+        flags.insert(name.replace('_', "-"), flag.clone());
+    }
+    attention.insert("notify".into(), V::Table(flags));
+}
+
+#[test]
+fn layered_notifications_reach_service() {
+    if std::env::var_os("VIBE_TEST_LAYERED_NOTIFY").is_some() {
+        let flags = &super::global_agents().unwrap()["attention"]["notify"];
+        assert_eq!(flags["asking"].as_bool(), Some(false));
+        assert_eq!(flags["review"].as_bool(), Some(false));
+        assert_eq!(flags["shell-bell"].as_bool(), Some(true));
+        let service = crate::AgentsService::held("state".into(), []).unwrap();
+        service.bell(&"shell".into());
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        service.poll_bell("shell", "terminal");
+        assert_eq!(service.deliveries().unwrap().len(), 1);
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    for (file, flags) in [
+        ("host/settings.toml", "review=false\nasking=true"),
+        (".vibe/settings.toml", "shell_bell=true"),
+        (".vibe/settings.local.toml", "asking=false"),
+    ] {
+        let path = tmp.path().join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, format!("[agents.attention.notify]\n{flags}")).unwrap();
+    }
+    assert!(
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "sessions::history::checkout::layered_notifications_reach_service"
+            ])
+            .current_dir(tmp.path())
+            .env("VIBE_SETTINGS", tmp.path().join("host"))
+            .env("VIBE_TEST_LAYERED_NOTIFY", "1")
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(tmp.path().join("state/host.lock").exists());
 }

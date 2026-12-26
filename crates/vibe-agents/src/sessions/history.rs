@@ -183,7 +183,11 @@ fn resolve(mut host: toml::Table, cwd: Option<&Path>) -> toml::Table {
                         .or_insert_with(|| V::Table(Default::default()))
                         .as_table_mut()
                 {
-                    t.insert(key.clone(), value.clone());
+                    if section == "attention" && key == "notify" {
+                        checkout::merge_notify(t, value);
+                    } else {
+                        t.insert(key.clone(), value.clone());
+                    }
                 }
             }
         }

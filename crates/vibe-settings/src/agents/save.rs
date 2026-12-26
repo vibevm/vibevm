@@ -115,17 +115,24 @@ fn save_value(
         match row.relative() {
             "advanced.http_proxy_url" | "advanced.node_dist_mirror_url" => {
                 let url = s.trim();
-                let mirror = row.relative() == "advanced.node_dist_mirror_url";
-                if !url.is_empty() && !valid_url(url, mirror) {
+                *s = if valid_url(url, row.relative()) {
+                    url.trim_end_matches('/').to_owned()
+                } else {
+                    String::new()
+                };
+            }
+            "browser.home_page" => {
+                let url = s.trim();
+                if !url.is_empty() && !valid_url(url, row.relative()) {
                     return Err(SettingsIssue::new(
                         layer,
                         key,
                         Problem::InvalidValue,
-                        "valid URL up to 2048 characters",
+                        "HTTP or HTTPS URL up to 2048 characters",
                     )
                     .into());
                 }
-                *s = url.trim_end_matches('/').to_owned();
+                *s = url.to_owned();
             }
             "advanced.http_proxy_bypass_rules" => {
                 if s.chars().count() > 4096 {
@@ -290,23 +297,26 @@ fn install(
     Ok(())
 }
 
-fn valid_url(url: &str, mirror: bool) -> bool {
+fn valid_url(url: &str, key: &str) -> bool {
     let Some((scheme, rest)) = url.split_once("://") else {
         return false;
     };
     let scheme = scheme.to_ascii_lowercase();
+    let home = key == "browser.home_page";
     if url.chars().count() > 2048
-        || url.contains(['\\', '#'])
+        || url.contains('\\')
+        || (!home && rest.contains(['?', '#']))
         || url.chars().any(|c| c.is_control() || c.is_whitespace())
         || !matches!(
             scheme.as_str(),
             "http" | "https" | "socks" | "socks4" | "socks5"
         )
-        || (mirror && (scheme != "https" || rest.contains('?')))
+        || (key == "advanced.node_dist_mirror_url" && scheme != "https")
+        || (home && !matches!(scheme.as_str(), "http" | "https"))
     {
         return false;
     }
-    let authority = rest.split(['/', '?']).next().unwrap_or_default();
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
     if authority.contains('@') {
         return false;
     }
@@ -320,4 +330,48 @@ fn valid_url(url: &str, mirror: bool) -> bool {
         .split_once(':')
         .map_or((authority, None), |(h, p)| (h, Some(p)));
     !host.is_empty() && !host.contains(['[', ']']) && port.is_none_or(|p| p.parse::<u16>().is_ok())
+}
+
+#[test]
+fn url_save_policy() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("settings.toml");
+    let save = |key, url: &str| Writer::LocalCli.save(&path, Layer::L1, key, url.into());
+    let home = "agents.browser.home_page";
+    for url in [
+        "javascript:alert(1)",
+        "file:///etc/passwd",
+        "data:,x",
+        "https:///path",
+        &format!("https://a/{}", "x".repeat(2048)),
+    ] {
+        assert!(matches!(save(home, url), Err(SaveError::Invalid(_))));
+    }
+    for url in ["", "https://example.com", "HTTP://example.com/?a#b"] {
+        assert_eq!(save(home, url).unwrap().as_str(), Some(url));
+    }
+    for key in [
+        "agents.advanced.http_proxy_url",
+        "agents.advanced.node_dist_mirror_url",
+    ] {
+        for bad in [
+            "not-a-valid://[url",
+            "https://user@host",
+            "https://host?q",
+            "https://host#f",
+            &format!("https://a/{}", "x".repeat(2048)),
+        ] {
+            assert_eq!(save(key, bad).unwrap().as_str(), Some(""));
+        }
+        assert_eq!(
+            save(key, "https://example.com/").unwrap().as_str(),
+            Some("https://example.com")
+        );
+    }
+    assert_eq!(
+        save("agents.advanced.node_dist_mirror_url", "http://example.com")
+            .unwrap()
+            .as_str(),
+        Some("")
+    );
 }

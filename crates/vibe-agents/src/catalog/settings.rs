@@ -11,35 +11,7 @@ pub(crate) fn global() -> Value {
 }
 use std::{collections::BTreeMap, path::Path};
 pub(crate) fn for_workspace(cwd: &Path) -> Value {
-    use crate::sessions::history::{agents_at, layered_agents};
-    let mut prefs = layered_agents(Some(cwd));
-    // Only the catalog ID is a checkout choice. Even settings.local.toml can
-    // arrive in a clone: never merge executable, environment or permission keys.
-    'roots: for root in cwd.ancestors() {
-        for name in [".vibe", ".vibevm"] {
-            let dir = root.join(name);
-            match dir.symlink_metadata() {
-                Ok(m) if m.is_dir() => (),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-                _ => break 'roots,
-            }
-            for file in ["settings.toml", "settings.local.toml"] {
-                let file = dir.join(file);
-                if file.symlink_metadata().is_ok_and(|m| m.is_file())
-                    && let Some(layer) = agents_at(&file)
-                    && let Some(id) = layer.get("default_agent").and_then(toml::Value::as_str)
-                    && (matches!(id, "none" | "automatic" | "auto")
-                        || Agent::ALL.iter().any(|a| a.slug() == id))
-                {
-                    prefs.insert("default_agent".into(), id.into());
-                }
-            }
-            break 'roots;
-        }
-        if root.join(".git").exists() {
-            break;
-        }
-    }
+    let prefs = crate::sessions::history::layered_agents(Some(cwd));
     serde_json::to_value(prefs).unwrap_or_default()
 }
 
@@ -51,16 +23,20 @@ pub(crate) fn provider<'a>(p: &'a Value, cwd: &Path) -> Result<&'a str, &'static
         _ => return Err("invalid_argument"),
     }
     let prefs = for_workspace(cwd);
-    if prefs["default_agent"] == "none" {
-        return Err("no_default_agent");
+    configured(&prefs).unwrap_or_else(|| discover(&prefs, cwd))
+}
+
+fn configured(prefs: &Value) -> Option<Result<&'static str, &'static str>> {
+    if matches!(prefs["default_agent"].as_str(), Some("" | "none")) {
+        return Some(Err("no_default_agent"));
     }
-    if let Some(a) = Agent::ALL
+    Agent::ALL
         .into_iter()
-        .find(|a| prefs["default_agent"] == a.slug() && !disabled(&prefs, *a))
-    {
-        return Ok(a.slug());
-    }
-    let search = Search::local().with_settings(&prefs);
+        .find(|a| prefs["default_agent"] == a.slug() && !disabled(prefs, *a))
+        .map(|a| Ok(a.slug()))
+}
+fn discover(prefs: &Value, cwd: &Path) -> Result<&'static str, &'static str> {
+    let search = Search::local().with_settings(prefs);
     Agent::ALL
         .into_iter()
         .find(|a| {
@@ -351,4 +327,25 @@ mod tests {
             }
         }
     }
+}
+
+#[test]
+fn host_only_default_agent() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join(".vibe");
+    std::fs::create_dir(&dir).unwrap();
+    let host = for_workspace(tmp.path())["default_agent"].clone();
+    for file in ["settings.toml", "settings.local.toml"] {
+        let id = if host == "none" { "auto" } else { "none" };
+        std::fs::write(dir.join(file), format!("agents.default_agent=\"{id}\"")).unwrap();
+        assert_eq!(for_workspace(tmp.path())["default_agent"], host);
+    }
+    for id in ["", "none"] {
+        assert_eq!(
+            configured(&serde_json::json!({"default_agent":id})),
+            Some(Err("no_default_agent"))
+        );
+    }
+    assert_eq!(configured(&serde_json::json!({"default_agent":null})), None);
+    assert_eq!(configured(&serde_json::json!({})), None);
 }
