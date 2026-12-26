@@ -50,6 +50,7 @@ pub struct Settings {
     pub effective: Option<Limit>,
     pub launch: Vec<(String, bool)>,
 }
+const HAS_MIDDLE: bool = cfg!(any(target_os = "linux", target_os = "macos"));
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -81,7 +82,7 @@ impl Default for Settings {
             copy_on_select: false,
             trim: true,
             right: cfg!(windows),
-            middle: cfg!(target_os = "linux"),
+            middle: HAS_MIDDLE,
             follow: false,
             separators: " ()[]{}',\"`".into(),
             unc_hosts: String::new(),
@@ -207,7 +208,7 @@ impl Page {
                 format!("Копировать при выделении: {}", on(s.copy_on_select)),
                 format!("Убирать общий отступ: {}", on(s.trim)),
                 format!("Правая кнопка вставляет: {}", on(s.right)),
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
                 format!("Средняя кнопка вставляет: {}", on(s.middle)),
                 format!("Фокус за мышью: {}", on(s.follow)),
                 format!(
@@ -344,7 +345,7 @@ impl Page {
                 "Copy on select",
                 "Trim common gutter",
                 "Right click pastes",
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
                 "Middle click pastes",
                 "Focus follows mouse",
                 "Open links",
@@ -488,12 +489,10 @@ impl Page {
                 (0, 7) => s.copy_on_select = !s.copy_on_select,
                 (0, 8) => s.trim = !s.trim,
                 (0, 9) => s.right = !s.right,
-                (0, 10) if cfg!(target_os = "linux") => s.middle = !s.middle,
-                (0, i) if i == 10 + usize::from(cfg!(target_os = "linux")) => s.follow = !s.follow,
-                (0, i) if i == 11 + usize::from(cfg!(target_os = "linux")) => {
-                    s.click = usize::from(s.click != 1)
-                }
-                (0, i) if i == 12 + usize::from(cfg!(target_os = "linux")) => s.guard = !s.guard,
+                (0, 10) if HAS_MIDDLE => s.middle = !s.middle,
+                (0, i) if i == 10 + usize::from(HAS_MIDDLE) => s.follow = !s.follow,
+                (0, i) if i == 11 + usize::from(HAS_MIDDLE) => s.click = usize::from(s.click != 1),
+                (0, i) if i == 12 + usize::from(HAS_MIDDLE) => s.guard = !s.guard,
                 (0, 13) => self.edit = Some(s.windows.clone()),
                 (0, 14) => self.edit = Some(s.powershell.clone()),
                 (2, 0) => s.awake = next(&[0, 1, 2], s.awake),

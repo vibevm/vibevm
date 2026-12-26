@@ -285,6 +285,7 @@ impl Sidebar {
     ) {
         for f in self.facts.values_mut() {
             f.model = None;
+            f.origin = None;
             f.other_device = false;
         }
         for r in rows {

@@ -41,7 +41,7 @@ ssh_hosts=['example.test:22','other.test:2222','ssh://user@other.test:2222','[::
     let a = &raw["agents"];
     assert!(a.get("hibernation").is_none());
     assert_eq!(a["per_agent_availability"][0].as_str(), Some("claude"));
-    assert_eq!(a["newMenuOrder"][0].as_str(), Some("shell"));
+    assert!(a.get("newMenuOrder").is_none());
     assert_eq!(a["workspaces"]["sleep_minutes"].as_integer(), Some(7));
     let mut store = Hosts::open(&root.join("state"))?;
     assert_eq!(store.names().count(), 4);

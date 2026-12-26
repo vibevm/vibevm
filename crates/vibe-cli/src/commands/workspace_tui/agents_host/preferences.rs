@@ -15,7 +15,7 @@ pub(in super::super) struct Preferences {
 mod migration;
 use migration::registered;
 fn values(s: &Settings) -> Table {
-    let mut t = Table::from_iter([("newMenuOrder".into(), menu::order(s))]);
+    let mut t = Table::new();
     let power = ["off", "auto", "on"].get(s.awake).unwrap_or(&"off");
     t.insert("keep_awake".into(), V::String((*power).into()));
     for (k, v) in [
@@ -98,12 +98,6 @@ impl Preferences {
                 &layers[1].status().path,
                 &layers[2].status().path,
             )?;
-            if let Some(value) = [&raw.l3, &raw.l2, &raw.l1]
-                .into_iter()
-                .find_map(|layer| layer.get("agents")?.get("middleClickPaste")?.as_bool())
-            {
-                stage.settings.middle = value;
-            }
             menu::load(&mut stage.settings, &raw, &layers);
             projection =
                 vibe_settings::agents::AgentSettings::resolve(&raw).map_err(anyhow::Error::msg)?;
@@ -128,6 +122,7 @@ impl Preferences {
             ("copyOnSelect", &mut s.copy_on_select),
             ("trimGutter", &mut s.trim),
             ("rightClickPaste", &mut s.right),
+            ("middleClickPaste", &mut s.middle),
             ("focusFollowsMouse", &mut s.follow),
             ("cursorBlink", &mut s.appearance.blink),
         ] {

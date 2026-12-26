@@ -1,14 +1,6 @@
 #![deny(unsafe_code)]
 use super::*;
 
-pub(super) fn order(s: &Settings) -> V {
-    V::Array(
-        s.launch
-            .iter()
-            .map(|(id, _)| V::String(id.clone()))
-            .collect(),
-    )
-}
 pub(super) fn disabled(s: &Settings) -> V {
     V::Array(
         s.launch
@@ -75,32 +67,31 @@ pub(super) fn load(
     }
 }
 #[test]
-fn portable_launch_menu_reorders_and_hides_after_restart() -> Result<()> {
+fn only_launch_visibility_survives_restart() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let root = tmp.path();
     let path = root.join("settings.toml");
     std::fs::write(&path, "[agents_native]\nlaunch=[['shell',true]]\n")?;
     let mut stage = crate::commands::workspace_tui::agents_stage::Stage::default();
     let mut prefs = Preferences::open_stage(&mut stage, root, false, Some(root), root)?;
-    assert_eq!(stage.settings.launch[0].0, "shell");
+    assert_eq!(
+        stage.settings.middle,
+        cfg!(any(target_os = "linux", target_os = "macos"))
+    );
+    let hidden = stage.settings.launch[2].0.clone();
     stage.settings.launch.swap(1, 3);
     stage.settings.launch[2].1 = false;
     prefs.save(&stage.settings)?;
     let raw = vibe_settings::loader::load_layer(&path)?;
-    assert_eq!(
-        raw["agents"]["newMenuOrder"][1].as_str(),
-        Some(Tier1Agent::ALL[2].slug())
-    );
+    assert!(raw["agents"].get("newMenuOrder").is_none());
     assert_eq!(
         raw["agents"]["per_agent_availability"][0].as_str(),
-        Some(Tier1Agent::ALL[1].slug())
+        Some(hidden.as_str())
     );
     assert!(!raw.contains_key("agents_native"));
     let mut fresh = crate::commands::workspace_tui::agents_stage::Stage::default();
     Preferences::open_stage(&mut fresh, root, false, Some(root), root)?;
-    let providers = fresh.settings.providers();
-    assert_eq!(providers[0], 2);
-    assert!(!providers.contains(&1));
+    assert!(fresh.settings.launch.contains(&(hidden, false)));
     Ok(())
 }
 

@@ -109,7 +109,6 @@ fn convert(raw: &mut Table) -> Result<Vec<String>> {
         let mut settings = Settings::default();
         settings.launch = launch.try_into()?;
         settings.normalize();
-        put(agents, "newMenuOrder", menu::order(&settings))?;
         put(agents, "per_agent_availability", menu::disabled(&settings))?;
     }
     for (from, to) in [
