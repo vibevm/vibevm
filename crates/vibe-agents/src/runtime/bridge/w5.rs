@@ -63,18 +63,21 @@ impl State {
         self.accounts
             .home(&self.dir, self.accounts.active("claude"))
     }
-    pub(super) fn codex_home(
-        &self,
-        prefs: &Value,
-        env: &mut BTreeMap<String, String>,
-    ) -> Result<(), Code> {
-        let id = if self.accounts.pools.contains_key("codex") {
+    fn codex_target<'a>(&'a self, prefs: &'a Value) -> &'a str {
+        if self.accounts.pools.contains_key("codex") {
             self.accounts.active("codex")
         } else {
             prefs["accounts"]["active_codex"]
                 .as_str()
                 .unwrap_or("system")
-        };
+        }
+    }
+    pub(super) fn codex_home(
+        &self,
+        prefs: &Value,
+        env: &mut BTreeMap<String, String>,
+    ) -> Result<(), Code> {
+        let id = self.codex_target(prefs);
         crate::accounts::codex_home::apply(&self.dir, id, env)
     }
     fn track(&mut self, s: &Saved, l: Lease) {
@@ -128,6 +131,12 @@ impl State {
         let method = r.method.as_str();
         let ms = now as i64;
         match method {
+            "accounts.reset_grant" if p["provider"] == "codex" => {
+                let prefs = crate::catalog::settings::global();
+                let target = self.codex_target(&prefs);
+                self.codex_home(&prefs, &mut BTreeMap::new())?;
+                crate::accounts::reset_ledger::grant(&self.dir, target, &prefs["accounts"], p)
+            }
             "sessions.create" => {
                 let kind = match text(p, "kind")? {
                     "in_terminal" => Kind::Terminal,
@@ -356,4 +365,18 @@ impl Bridge {
         }
         Ok(v)
     }
+}
+
+#[test]
+fn codex_grant_survives_restart() {
+    let tmp = tempfile::tempdir().unwrap();
+    let call = |key: &str, n: u32| {
+        let mut state = State::open(tmp.path()).unwrap();
+        let req=serde_json::from_value(json!({"id":"a","authToken":"owner","method":"accounts.reset_grant","params":{"provider":"codex","confirmed":true,"remaining":n,"idempotency_key":key}})).unwrap();
+        state.call(&req, 0).unwrap()
+    };
+    let first = call("first", 1);
+    assert_eq!(first["decision"], "spend");
+    assert_eq!(call("first", 0), first);
+    assert_eq!(call("second", 1)["decision"], "denied");
 }
