@@ -1,0 +1,279 @@
+#![deny(unsafe_code)]
+use serde_json::json;
+use vibe_agents::{
+    browser::{cdp::*, gate::*, *},
+    desktop_auto as d,
+};
+fn agent() -> Agent {
+    Agent {
+        name: "a".into(),
+        tree: "wt".into(),
+        turn: 1,
+    }
+}
+#[test]
+fn dev_addresses() {
+    for (input, url) in [
+        ("my_service:3000/path", "http://my_service:3000/path"),
+        ("localhost:443", "https://localhost"),
+        ("[::1]:8080", "http://[::1]:8080"),
+        ("intranet/path", "https://intranet/path"),
+    ] {
+        assert_eq!(normalize(input, true).unwrap(), url)
+    }
+    for invalid in [
+        "",
+        "javascript:alert(1)",
+        "file:///etc",
+        "my_app.local/x",
+        "-bad.example",
+    ] {
+        assert!(normalize(invalid, true).is_err())
+    }
+    assert!(normalize("my_service:3000", false).is_err());
+    assert!(normalize("2.5", true).unwrap().contains("search?q="))
+}
+#[test]
+fn popup_chain() {
+    let mut tabs = Tabs::default();
+    let mut id = tabs.open("localhost", None, 0).unwrap().unwrap();
+    for _ in 0..4 {
+        id = tabs.open("localhost", Some(id), 0).unwrap().unwrap()
+    }
+    assert_eq!(tabs.open("localhost", Some(id), 1999), Ok(None));
+    assert!(tabs.open("localhost", Some(id), 2000).unwrap().is_some());
+    tabs.close(id).unwrap();
+    assert_eq!(tabs.close(id), Err(Error::TabNotFound))
+}
+#[test]
+fn keyboard_scope() {
+    let mut tabs = Tabs::default();
+    tabs.open("localhost", None, 0).unwrap();
+    let t = tabs.page(1).unwrap();
+    t.muted = true;
+    t.key("F7", true, false);
+    t.find.as_mut().unwrap().search("x", "x x");
+    t.key("F3", true, false);
+    assert_eq!(t.find.as_ref().unwrap().current, 1);
+    t.key("Esc", true, false);
+    assert_eq!(t.key("Esc", true, false), Route::Page);
+    t.entered = true;
+    assert_eq!(t.key("F8", true, false), Route::Page);
+    for k in ["Ctrl+]", "Shift+F12", "Ctrl+W"] {
+        t.key(k, true, true);
+    }
+    assert!(!t.inspector_on_stage && !t.suspended(false));
+    t.key("Ctrl+Z", true, false);
+    assert!(t.inspector_on_stage && t.muted)
+}
+#[test]
+fn permissions() {
+    let mut g = Gate::default();
+    let a = agent();
+    let c = || Caller::Automation(&a);
+    assert!(
+        g.admit(Caller::Viewer, "wt", Class::Interact, "goto", None)
+            .is_ok()
+    );
+    assert_eq!(
+        g.admit(c(), "wt", Class::Observe, "get", None),
+        Err(Error::Disabled)
+    );
+    g.enable(true);
+    assert_eq!(
+        g.admit(c(), "other", Class::Observe, "get", None),
+        Err(Error::TabNotFound)
+    );
+    g.entered = true;
+    assert_eq!(
+        g.admit(c(), "wt", Class::Interact, "click", None),
+        Err(Error::Waiting)
+    );
+    g.entered = false;
+    g.admit(c(), "wt", Class::Interact, "click", Some(Approval::Yes))
+        .unwrap();
+    g.admit(c(), "wt", Class::Interact, "goto", None).unwrap();
+    assert_eq!(
+        g.admit(
+            c(),
+            "wt",
+            Class::Secrets,
+            "cookie-import",
+            Some(Approval::Always)
+        ),
+        Err(Error::Ask)
+    );
+    g.interrupt(&a);
+    assert_eq!(
+        g.admit(c(), "wt", Class::Observe, "get", None),
+        Err(Error::Cancelled)
+    )
+}
+fn connected() -> Gate {
+    let mut g = Gate::default();
+    g.enable(true);
+    let url = g
+        .issue(
+            agent(),
+            "wt",
+            "p",
+            "https://example.com?token=private",
+            "title?token=private",
+        )
+        .unwrap();
+    let (host, token) = url[5..].split_once('/').unwrap();
+    assert_eq!(token.len(), 64);
+    let path = format!("/{token}");
+    let headers = [("Host", host)];
+    let p = g.proxy("p").unwrap();
+    #[cfg(target_os = "linux")]
+    {
+        let _client = std::net::TcpStream::connect(host).unwrap();
+        let _accepted = p.accept().unwrap();
+    }
+    assert_eq!(p.request(&headers, &path, true, true), Http::Upgrade(1));
+    assert_eq!(p.request(&headers, "/wrong", true, true), Http::NotFound);
+    assert_eq!(
+        p.request(&[("Host", host), ("origin", "")], &path, true, true),
+        Http::Forbidden
+    );
+    let Http::Json(v) = p.request(&headers, &format!("{path}/json"), false, true) else {
+        panic!()
+    };
+    assert!(!v.to_string().contains("private"));
+    g
+}
+#[test]
+fn proxy_lifetime() {
+    let mut g = connected();
+    assert!(matches!(
+        g.command("p", 1, br#"{"method":"Target.getTargets"}"#, None),
+        Ok(Dispatch::Reply(_))
+    ));
+    g.enable(false);
+    assert!(g.proxy("p").is_err())
+}
+#[test]
+fn recursive_cookie_screen() {
+    let mut g = connected();
+    let wrap =
+        |m: &str| json!({"method":"Target.sendMessageToTarget","params":{"message":m}}).to_string();
+    let bad = wrap(r#"{"method":"Page.enable","method":"Network.clearBrowserCookies"}"#);
+    assert_eq!(g.command("p", 1, bad.as_bytes(), None), Err(Error::Denied));
+    let read = wrap(r#"{"method":"Network.getCookies"}"#);
+    assert_eq!(g.command("p", 1, read.as_bytes(), None), Err(Error::Ask));
+    let clear = |origin: &str| {
+        json!({"method":"Storage.clearDataForOrigin","params":{"origin":origin}}).to_string()
+    };
+    assert_eq!(
+        g.command("p", 1, clear("file:///").as_bytes(), None),
+        Err(Error::Denied)
+    );
+    let Dispatch::Forward(v) = g
+        .command(
+            "p",
+            1,
+            clear("https://Example.com:443/x").as_bytes(),
+            Some(Approval::Yes),
+        )
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(v["params"]["origin"], "https://example.com")
+}
+#[test]
+fn masks_descendants() {
+    let tree = json!({"nodes":[{"nodeId":"1","backendDOMNodeId":1,"value":{"value":"••"}},{"nodeId":"2","parentId":"1","name":{"value":"secret","sources":[{"value":"secret"}]}},{"nodeId":"3","backendDOMNodeId":3,"value":{"value":"•"}}]});
+    let out = snapshot::mask(
+        tree,
+        "child",
+        || Ok(()),
+        |s, id| {
+            assert_eq!(s, "child");
+            if id == 1 {
+                Err(Error::Retry)
+            } else {
+                Ok(vec!["type".into(), "text".into()])
+            }
+        },
+    )
+    .unwrap();
+    assert!(!out.to_string().contains("secret"));
+    assert_eq!(out["nodes"][0]["value"]["value"], "••••••••");
+    assert_eq!(out["nodes"][2]["value"]["value"], "•")
+}
+#[test]
+fn system_keys() {
+    use d::Os::*;
+    for (os, key) in [
+        (Mac, "Cm\u{200b}d+Shift+Q"),
+        (Windows, "Control+Shift+Esc"),
+        (Linux, "Alt+Ctrl+F12"),
+        (Linux, "XF86PowerOff"),
+        (Linux, "U1234"),
+    ] {
+        assert!(d::shortcut(os, key).unwrap().is_some())
+    }
+    assert_eq!(d::shortcut(Linux, "Ctrl++"), Ok(None));
+    assert_eq!(d::shortcut(Mac, "cmd+v"), Err(d::Error::Blocked))
+}
+#[test]
+fn queue_recovery() {
+    let mut q = d::Queue::default();
+    let a = q.enqueue("a");
+    let b = q.enqueue("b");
+    q.enqueue("a");
+    assert_eq!(q.start(0), Some(a));
+    q.key("a", "Esc");
+    assert_eq!(q.start(1), None);
+    q.key("a", "F8");
+    assert_eq!(q.start(2), Some(b));
+    assert_eq!(q.tick(60002), Err(d::Error::Timeout));
+    assert_eq!(q.start(60003), None);
+    assert_eq!(q.generation(), 1)
+}
+#[test]
+fn computer_policy() {
+    use d::*;
+    let mut p = Policy::default();
+    assert_eq!(p.discover(|| panic!()), Err(Error::Disabled));
+    p.interactive_enable(true);
+    assert!(p.blocked("/usr/bin/firefox"));
+    assert!(p.configure_hidden("Keychain Access", false, true).is_err());
+    let r = Request {
+        agent: "a",
+        app: "editor",
+        turn: 1,
+        action: Action::Input,
+        activate: true,
+        allow_system_shortcut: false,
+    };
+    p.physical_input(0);
+    let probe = Target::default;
+    assert_eq!(
+        p.authorize(&r, 1999, Consent::default(), probe),
+        Err(Error::Waiting)
+    );
+    assert_eq!(
+        p.authorize(&r, 2000, Consent::default(), probe),
+        Err(Error::BackgroundUnavailable)
+    );
+    assert_eq!(
+        p.authorize(
+            &r,
+            2000,
+            Consent {
+                foreground: true,
+                control: true,
+                ..Default::default()
+            },
+            probe
+        ),
+        Ok(Mode::Foreground)
+    );
+    assert_eq!(
+        p.authorize(&r, 2001, Consent::default(), probe),
+        Err(Error::BackgroundUnavailable)
+    )
+}

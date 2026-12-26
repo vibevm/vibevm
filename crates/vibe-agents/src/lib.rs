@@ -23,8 +23,10 @@ pub use service::AgentsService;
 
 pub mod accounts;
 pub mod backends;
+pub mod browser;
 pub mod catalog;
 pub mod daemon;
+pub mod desktop_auto;
 pub mod sessions;
 pub mod sets;
 

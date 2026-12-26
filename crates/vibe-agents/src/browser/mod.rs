@@ -1,0 +1,220 @@
+#![deny(unsafe_code)]
+//! Workspace-local tab state. The automation cursor is not a client stage.
+mod address;
+pub mod cdp;
+pub mod gate;
+pub mod snapshot;
+pub use address::*;
+use std::collections::{BTreeMap, VecDeque};
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Error {
+    TabNotFound,
+    InvalidAddress,
+    Disabled,
+    Denied,
+    Waiting,
+    Ask,
+    Cancelled,
+    Withheld,
+    InvalidCommand,
+    Retry,
+    StaleRef,
+}
+#[derive(Default)]
+pub struct Inhibitors {
+    pub grabbing: bool,
+    pub unsaved: bool,
+    pub interception: bool,
+    pub recording: bool,
+}
+#[derive(Default)]
+pub struct Tab {
+    root: u64,
+    entries: Vec<String>,
+    cursor: usize,
+    pub muted: bool,
+    pub inhibitors: Inhibitors,
+    pub inspector: bool,
+    pub inspector_on_stage: bool,
+    pub find: Option<Find>,
+    pub address: Option<AddressBar>,
+    pub entered: bool,
+    pub new: bool,
+}
+#[derive(Default)]
+pub struct Find {
+    pub query: String,
+    pub focused: bool,
+    pub matches: Vec<usize>,
+    pub current: usize,
+}
+impl Find {
+    pub fn search(&mut self, query: &str, text: &str) {
+        self.query = query.into();
+        self.current = 0;
+        self.matches = if query.is_empty() {
+            vec![]
+        } else {
+            text.match_indices(query).map(|(i, _)| i).collect()
+        };
+    }
+    fn step(&mut self, prev: bool) {
+        let n = self.matches.len();
+        if n > 0 {
+            self.current = (self.current + if prev { n - 1 } else { 1 }) % n
+        }
+    }
+}
+#[derive(Debug, PartialEq, Eq)]
+pub enum Route {
+    Page,
+    Desk,
+    Handled,
+    Reload,
+    Scroll(bool),
+    CopyDom,
+    Interrupt,
+    Boundary(bool),
+}
+impl Tab {
+    pub fn url(&self) -> &str {
+        &self.entries[self.cursor]
+    }
+    pub fn suspended(&self, visible: bool) -> bool {
+        let i = &self.inhibitors;
+        !(visible || self.inspector || i.grabbing || i.unsaved || i.interception || i.recording)
+    }
+    pub fn navigate(&mut self, input: &str, typed: bool) -> Result<(), Error> {
+        let url = normalize(input, typed)?;
+        self.entries.truncate(self.cursor + 1);
+        self.entries.push(url);
+        self.cursor = self.entries.len() - 1;
+        self.find = None;
+        self.address = None;
+        Ok(())
+    }
+    pub fn key(&mut self, key: &str, focused: bool, tools_focus: bool) -> Route {
+        if !focused {
+            return Route::Desk;
+        }
+        if self.entered {
+            if key != "Ctrl+]" {
+                return Route::Page;
+            }
+            self.entered = false;
+            return Route::Handled;
+        }
+        if key == "F8" {
+            return Route::Interrupt;
+        }
+        if let Some(bar) = &mut self.address {
+            match key {
+                "Shift+Delete" => {
+                    bar.remove();
+                }
+                "Esc" => self.address = None,
+                "Up" | "Down" => bar.step(key == "Up"),
+                "Enter" => {
+                    let input = bar.selected().to_owned();
+                    let _ = self.navigate(&input, true);
+                }
+                _ => return Route::Desk,
+            }
+            return Route::Handled;
+        }
+        let find_focus = self.find.as_ref().is_some_and(|f| f.focused);
+        match key {
+            "Ctrl+L" => self.address = Some(AddressBar::new(self.url(), &self.entries)),
+            "F7" | "Ctrl+F" => self.find.get_or_insert_default().focused = true,
+            "Esc" if find_focus => self.find = None,
+            "Esc" => return Route::Page,
+            "F3" | "Ctrl+G" | "Shift+F3" | "Ctrl+Shift+G" if self.find.is_some() => {
+                self.find.as_mut().unwrap().step(key.contains("Shift"))
+            }
+            "Up" | "Enter" | "Shift+Enter" if find_focus => {
+                self.find.as_mut().unwrap().step(key != "Enter")
+            }
+            "Shift+F12" => {
+                self.inspector_on_stage = !self.inspector_on_stage;
+                self.inspector = self.inspector_on_stage
+            }
+            "Ctrl+W" if tools_focus => self.inspector_on_stage = false,
+            "Ctrl+Z" if self.inspector => self.inspector_on_stage = true,
+            "Backspace" => self.cursor = self.cursor.saturating_sub(1),
+            "Shift+Backspace" => self.cursor = (self.cursor + 1).min(self.entries.len() - 1),
+            "Ctrl+R" => return Route::Reload,
+            "Home" | "End" => return Route::Boundary(key == "End"),
+            "PgUp" | "PgDn" => return Route::Scroll(key == "PgDn"),
+            "Ctrl+C" => return Route::CopyDom,
+            _ => return Route::Desk,
+        }
+        Route::Handled
+    }
+}
+#[derive(Default)]
+pub struct Tabs {
+    pages: BTreeMap<u64, Tab>,
+    next: u64,
+    current: Option<u64>,
+    popups: BTreeMap<u64, VecDeque<u64>>,
+}
+impl Tabs {
+    pub fn open(
+        &mut self,
+        url: &str,
+        opener: Option<u64>,
+        now_ms: u64,
+    ) -> Result<Option<u64>, Error> {
+        let url = normalize(url, false)?;
+        let id = self.next + 1;
+        let root = if let Some(parent) = opener {
+            let root = self.pages.get(&parent).ok_or(Error::TabNotFound)?.root;
+            let q = self.popups.entry(root).or_default();
+            q.retain(|t| now_ms.saturating_sub(*t) < 2000);
+            if q.len() >= 4 {
+                return Ok(None);
+            }
+            q.push_back(now_ms);
+            root
+        } else {
+            id
+        };
+        self.next = id;
+        self.pages.insert(
+            id,
+            Tab {
+                entries: vec![url],
+                root,
+                new: true,
+                ..Default::default()
+            },
+        );
+        self.current = Some(id);
+        Ok(Some(id))
+    }
+    pub fn list(&self) -> impl Iterator<Item = (&u64, &Tab)> {
+        self.pages.iter()
+    }
+    pub fn current(&self) -> Option<u64> {
+        self.current
+    }
+    pub fn page(&mut self, id: u64) -> Result<&mut Tab, Error> {
+        self.pages.get_mut(&id).ok_or(Error::TabNotFound)
+    }
+    pub fn switch(&mut self, id: u64) -> Result<(), Error> {
+        self.page(id)?;
+        self.current = Some(id);
+        Ok(())
+    }
+    pub fn close(&mut self, id: u64) -> Result<(), Error> {
+        let tab = self.pages.remove(&id).ok_or(Error::TabNotFound)?;
+        if self.current == Some(id) {
+            self.current = self.pages.keys().next_back().copied()
+        }
+        if !self.pages.values().any(|t| t.root == tab.root) {
+            self.popups.remove(&tab.root);
+        }
+        Ok(())
+    }
+}
