@@ -1,6 +1,8 @@
 #![deny(unsafe_code)]
 //! Workspace-local tab state. The automation cursor is not a client stage.
 mod address;
+mod navigation;
+pub use navigation::LoadState;
 pub mod cdp;
 pub mod gate;
 pub mod session;
@@ -12,6 +14,7 @@ use std::collections::{BTreeMap, VecDeque};
 pub enum Error {
     TabNotFound,
     InvalidAddress,
+    HistoryBoundary,
     Disabled,
     Denied,
     Waiting,
@@ -32,8 +35,12 @@ pub struct Inhibitors {
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Tab {
     root: u64,
+    #[serde(default)]
     entries: Vec<String>,
+    #[serde(default)]
     cursor: usize,
+    #[serde(default)]
+    pub load: LoadState,
     pub muted: bool,
     pub inhibitors: Inhibitors,
     pub inspector: bool,
@@ -136,7 +143,9 @@ impl Tab {
             .map_or_else(|| self.url().to_owned(), |route| route.url)
     }
     pub fn url(&self) -> &str {
-        &self.entries[self.cursor]
+        self.entries
+            .get(self.cursor)
+            .map_or("about:blank", String::as_str)
     }
     pub fn suspended(&self, visible: bool) -> bool {
         let i = &self.inhibitors;
@@ -163,12 +172,14 @@ impl Tab {
                 .as_str()
                 .unwrap_or_default(),
         )?;
-        self.entries.truncate(self.cursor + 1);
+        self.push_url(url);
+        Ok(())
+    }
+    fn push_url(&mut self, url: String) {
+        self.entries.truncate(self.cursor.saturating_add(1));
         self.entries.push(url);
         self.cursor = self.entries.len() - 1;
-        self.find = None;
-        self.address = None;
-        Ok(())
+        self.begin_load();
     }
     pub fn key(&mut self, key: &str, focused: bool, tools_focus: bool) -> Route {
         if !focused {
@@ -217,8 +228,9 @@ impl Tab {
             }
             "Ctrl+W" if tools_focus => self.inspector_on_stage = false,
             "Ctrl+Z" if self.inspector => self.inspector_on_stage = true,
-            "Backspace" => self.cursor = self.cursor.saturating_sub(1),
-            "Shift+Backspace" => self.cursor = (self.cursor + 1).min(self.entries.len() - 1),
+            "Backspace" | "Shift+Backspace" => {
+                let _ = self.traverse(None, key == "Shift+Backspace");
+            }
             "Ctrl+R" => return Route::Reload,
             "Home" | "End" => return Route::Boundary(key == "End"),
             "PgUp" | "PgDn" => return Route::Scroll(key == "PgDn"),
@@ -249,7 +261,14 @@ impl Tabs {
         opener: Option<u64>,
         now_ms: u64,
     ) -> Result<Option<u64>, Error> {
-        let url = normalize(url, false)?;
+        self.insert(normalize(url, false)?, opener, now_ms)
+    }
+    fn insert(
+        &mut self,
+        url: String,
+        opener: Option<u64>,
+        now_ms: u64,
+    ) -> Result<Option<u64>, Error> {
         let id = self.next + 1;
         let root = if let Some(parent) = opener {
             let root = self.pages.get(&parent).ok_or(Error::TabNotFound)?.root;
@@ -268,6 +287,7 @@ impl Tabs {
             id,
             Tab {
                 entries: vec![url],
+                load: LoadState::Loading,
                 root,
                 new: true,
                 ..Default::default()

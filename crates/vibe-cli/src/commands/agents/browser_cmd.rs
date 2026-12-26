@@ -22,6 +22,22 @@ pub enum Command {
         #[arg(long)]
         tab: Option<u64>,
     },
+    Back {
+        #[arg(long)]
+        tab: Option<u64>,
+    },
+    Forward {
+        #[arg(long)]
+        tab: Option<u64>,
+    },
+    Reload {
+        #[arg(long)]
+        tab: Option<u64>,
+    },
+    Stop {
+        #[arg(long)]
+        tab: Option<u64>,
+    },
     Snapshot {
         #[arg(long)]
         tab: Option<u64>,
@@ -114,6 +130,10 @@ fn execute(
         Tabs => ("tabs", Class::Observe, None),
         Open { .. } => ("open", Class::Interact, None),
         Navigate { tab, .. } => ("navigate", Class::Interact, *tab),
+        Back { tab } => ("back", Class::Interact, *tab),
+        Forward { tab } => ("forward", Class::Interact, *tab),
+        Reload { tab } => ("reload", Class::Interact, *tab),
+        Stop { tab } => ("stop", Class::Interact, *tab),
         Close { tab } => ("close", Class::Interact, *tab),
         Devtools { tab } => ("devtools", Class::Interact, *tab),
         Snapshot { tab } => ("snapshot", Class::Observe, *tab),
@@ -145,35 +165,42 @@ fn execute(
         s.controlling = agent.cloned();
     }
     let current = s.tabs.current();
-    let url =
-        |input: String| -> Result<String, Error> { vibe_agents::browser::normalize(&input, false) };
+    let root = std::path::Path::new(tree);
     match cmd {
         Tabs => {
             return Ok(
-                json!({"current":current,"tabs":s.tabs.list().map(|(id,t)|json!({"id":id,"url":t.url(),"devtools":t.inspector})).collect::<Vec<_>>()}),
+                json!({"current":current,"tabs":s.tabs.list().map(|(id,t)|json!({"id":id,"url":t.url(),"devtools":t.inspector,"load":t.load})).collect::<Vec<_>>()}),
             );
         }
         Open { url: input } => {
-            let url = url(input)?;
-            let id = s.tabs.open(&url, None, 0)?.ok_or(Error::Denied)?;
+            let id = s.tabs.open_in(root, &input)?;
             if let Some(old) = current {
                 s.tabs.switch(old)?;
             }
             s.pages.insert(id, Default::default());
-            return Ok(json!({"id":id,"url":url,"focused":false}));
+            return Ok(json!({"id":id,"url":s.tabs.page(id)?.url(),"focused":false}));
         }
         _ => (),
     }
     let id = tab.or(current).ok_or(Error::TabNotFound)?;
     let t = s.tabs.page(id)?;
-    let page = s.pages.entry(id).or_default();
     match cmd {
-        Navigate { url: input, .. } => {
-            t.navigate(&url(input)?, false)?;
-            *page = Default::default();
-            Ok(json!({"id":id,"url":t.url()}))
+        Navigate { .. } | Back { .. } | Forward { .. } | Reload { .. } | Stop { .. } => {
+            match cmd {
+                Navigate { url, .. } => t.navigate_in(root, &url)?,
+                Back { .. } => t.back(root)?,
+                Forward { .. } => t.forward(root)?,
+                Reload { .. } => t.reload(root)?,
+                Stop { .. } => t.stop(),
+                _ => unreachable!(),
+            }
+            if kind != "stop" {
+                s.pages.insert(id, Default::default());
+            }
+            Ok(json!({"id":id,"url":t.url(),"load":t.load}))
         }
         Snapshot { .. } => {
+            let page = s.pages.entry(id).or_default();
             let mut result = snapshot::mask(
                 json!({"nodes":page.nodes}),
                 "",
@@ -185,6 +212,7 @@ fn execute(
             Ok(result)
         }
         Console { .. } | Network { .. } => {
+            let page = s.pages.entry(id).or_default();
             let mut result =
                 json!({"id":id,"entries":if kind=="console"{&page.console}else{&page.network}});
             redact(&mut result);
@@ -255,11 +283,15 @@ fn invoke(cmd: Command, hosts: Vec<String>) -> Result<Value> {
     } else {
         None
     };
+    let is_policy = matches!(cmd, Command::Policy { .. });
     let result = session::transaction_at(&super::state_dir()?, &host, tree, |settings, s| {
         execute(cmd, tree, agent.as_ref(), settings, s)
     })?;
     Ok(match result {
-        Ok(result) => {
+        Ok(mut result) => {
+            if !is_policy {
+                redact(&mut result);
+            }
             let mut response = json!({"ok":true,"host":"local","result":result});
             if agent.is_none()
                 && let Some(cmd) = chromium
@@ -273,6 +305,7 @@ fn invoke(cmd: Command, hosts: Vec<String>) -> Result<Value> {
                 Error::Disabled => "browser_disabled",
                 Error::Ask => "approval_required",
                 Error::TabNotFound => "browser_tab_not_found",
+                Error::HistoryBoundary => "history_boundary",
                 Error::InvalidAddress => "invalid_address",
                 Error::Waiting => "waiting",
                 Error::Withheld => "withheld",

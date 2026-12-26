@@ -226,3 +226,75 @@ fn browser_open_reports_environment_binary() {
     let v: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(v["chromium_binary_path"], exe.to_string_lossy().as_ref());
 }
+
+#[test]
+fn history_and_load_commands_are_tab_local() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| call(dir.path(), args, true);
+    run(&["open", "a.test"]);
+    run(&["open", "other.test"]);
+    assert_eq!(
+        call(dir.path(), &["back"], false)["code"],
+        "history_boundary"
+    );
+    run(&["navigate", "b.test"]);
+    run(&["goto", "c.test"]);
+    assert_eq!(run(&["back"])["url"], "https://b.test");
+    assert_eq!(run(&["forward"])["url"], "https://c.test");
+    run(&["back"]);
+    run(&["navigate", "d.test"]);
+    assert_eq!(run(&["reload"])["load"], "reloading");
+    assert_eq!(run(&["stop"])["load"], "stopped");
+    let before = run(&["tabs"]);
+    assert_eq!(before["tabs"][0]["url"], "https://d.test");
+    assert_eq!(before["tabs"][1]["url"], "https://other.test");
+    assert_eq!(
+        call(dir.path(), &["forward"], false)["code"],
+        "history_boundary"
+    );
+    assert_eq!(
+        call(dir.path(), &["back", "--tab", "2"], false)["code"],
+        "history_boundary"
+    );
+    assert_eq!(before, run(&["tabs"]));
+}
+
+#[test]
+fn files_require_canonical_worktree_descendants() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("work");
+    std::fs::create_dir(&root).unwrap();
+    let url = |p: &Path| {
+        format!(
+            "file:///{}",
+            p.to_str()
+                .unwrap()
+                .replace(std::path::MAIN_SEPARATOR, "/")
+                .trim_start_matches('/')
+        )
+    };
+    let inside = root.join("page");
+    let outside = dir.path().join("outside");
+    std::fs::write(&inside, "ok").unwrap();
+    std::fs::write(&outside, "private").unwrap();
+    call(&root, &["open", &url(&inside)], true);
+    call(&root, &["goto", &url(&inside)], true);
+    for p in [
+        &root,
+        &outside,
+        &root.join("../outside"),
+        &root.join("%2e%2e/outside"),
+    ] {
+        assert_eq!(
+            call(&root, &["navigate", &url(p)], false)["code"],
+            "invalid_address"
+        );
+    }
+    #[cfg(unix)]
+    {
+        let link = root.join("link");
+        std::os::unix::fs::symlink(outside, &link).unwrap();
+        call(&root, &["open", &url(&link)], false);
+    }
+    assert_eq!(call(&root, &["snapshot"], true)["url"], url(&inside));
+}

@@ -339,3 +339,55 @@ fn private_chromium_path_and_environment_precedence() {
         exe
     );
 }
+
+#[test]
+fn history_survives_legacy_session_and_boundaries() {
+    let mut s = Session::default();
+    let root = Path::new(".");
+    let id = s.tabs.open_in(root, "a.test").unwrap();
+    let mut legacy = serde_json::to_value(s).unwrap();
+    legacy["tabs"]["pages"]["1"]
+        .as_object_mut()
+        .unwrap()
+        .remove("load");
+    let mut s: Session = serde_json::from_value(legacy).unwrap();
+    let t = s.tabs.page(id).unwrap();
+    assert_eq!(t.load, super::LoadState::Idle);
+    assert_eq!(t.back(root), Err(super::Error::HistoryBoundary));
+    t.navigate_in(root, "b.test").unwrap();
+    t.navigate_in(root, "c.test").unwrap();
+    t.back(root).unwrap();
+    assert_eq!(t.url(), "https://b.test");
+    t.forward(root).unwrap();
+    assert_eq!(t.url(), "https://c.test");
+    t.back(root).unwrap();
+    t.navigate_in(root, "d.test").unwrap();
+    t.reload(root).unwrap();
+    assert_eq!(t.load, super::LoadState::Reloading);
+    t.stop();
+    let before = serde_json::to_value(&*t).unwrap();
+    assert_eq!(t.forward(root), Err(super::Error::HistoryBoundary));
+    assert_eq!(before, serde_json::to_value(&*t).unwrap());
+    assert_eq!(t.url(), "https://d.test");
+}
+
+#[cfg(unix)]
+#[test]
+fn history_rechecks_file_after_symlink_swap() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("work");
+    fs::create_dir(&root).unwrap();
+    let page = root.join("a b");
+    fs::write(&page, "ok").unwrap();
+    let mut tabs = Tabs::default();
+    let id = tabs
+        .open_in(&root, &format!("file://{}/a%20b", root.display()))
+        .unwrap();
+    let t = tabs.page(id).unwrap();
+    fs::remove_file(&page).unwrap();
+    std::os::unix::fs::symlink(dir.path(), &page).unwrap();
+    assert_eq!(t.reload(&root), Err(super::Error::InvalidAddress));
+    t.navigate_in(&root, "a.test").unwrap();
+    assert_eq!(t.back(&root), Err(super::Error::InvalidAddress));
+    assert_eq!(t.url(), "https://a.test");
+}
