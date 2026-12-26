@@ -11,8 +11,7 @@ fn text(value: serde_json::Value) -> String {
 
 // Keep fully qualified keys: tmux mouse and vibemux.mouse are distinct rows.
 pub(super) static LOCAL: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
-    let mut schema = vibe_settings::schema::Schema::new();
-    vibe_settings::vibemux::register(&mut schema).expect("valid settings registry");
+    let schema = vibe_settings::vibemux::descriptors();
     schema
         .keys()
         .map(|key| {

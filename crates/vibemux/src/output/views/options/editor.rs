@@ -30,14 +30,14 @@ impl Editor {
     }
     // Older relays do not return an option table for the annotated request.
     pub(super) fn seed(&mut self, opts: &vibe_mux::model::OptionStore) {
-        for (k, _) in vibe_mux::model::options::list_all() {
+        for (k, _) in vibe_mux::model::options::catalog() {
             self.values
                 .entry(k.into())
                 .or_insert_with(|| opts.value(k).into());
         }
     }
-    pub(in crate::output::views) fn restore(&mut self) {
-        self.filter = "restore.program".into();
+    pub(in crate::output::views) fn inspect(&mut self, key: &str) {
+        self.filter = key.into();
         self.index = 0;
         self.filtering = false;
         self.edit = None;

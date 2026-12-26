@@ -27,6 +27,7 @@ pub(crate) struct Pointer {
     pending: Option<(PaneId, bool, i32)>,
     pub released: Option<(PaneId, R)>,
     last: Option<wm::Size>,
+    pub(super) hide_hud: bool,
     hud: Option<(Instant, wm::Size)>,
     pub area: R,
 }
@@ -237,7 +238,7 @@ impl Pointer {
         if let Some(old) = self.last.replace(size)
             && old != size
         {
-            self.hud = Some((Instant::now(), old));
+            self.hud = (!self.hide_hud).then(|| (Instant::now(), old));
             self.border = None;
             self.snap = None;
             self.pending = None;
@@ -344,6 +345,23 @@ impl Views {
             return;
         }
         if !self.draft().mouse {
+            return;
+        }
+        if !self.modal() && matches!(kind, 4 | 8 | 16) {
+            let modifier = match self
+                .settings
+                .as_ref()
+                .unwrap()
+                .controls
+                .value(settings::Setting::SelectionModifier)
+            {
+                "Alt" => 8,
+                "Ctrl" => 16,
+                _ => 4,
+            };
+            if kind == modifier {
+                out.script = Some("copy-mode".into());
+            }
             return;
         }
         if self.modal() {

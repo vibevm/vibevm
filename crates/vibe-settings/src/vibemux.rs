@@ -10,10 +10,36 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use toml::{Table, Value};
 
+pub mod keys {
+    pub const AGENTS_LAUNCH_SHOW: &str = "agents.launch.show";
+    pub const THEME: &str = "vibemux.theme";
+    pub const MOUSE: &str = "vibemux.mouse";
+    pub const SLIM: &str = "vibemux.slim";
+    pub const BROADCAST: &str = "vibemux.broadcast";
+    pub const DIRECT_KEYS: &str = "vibemux.direct_keys";
+    pub const TMUX_SHIM: &str = "vibemux.tmux_shim";
+    pub const RESTORE_ALLOW_LIST: &str = "vibemux.restore.allow_list";
+    pub const RESTORE_PROGRAM: &str = "vibemux.restore.program";
+    pub const LEADER: &str = "vibemux.leader";
+    pub const RIBBON_MODE: &str = "vibemux.ribbon_mode";
+    pub const DOCK_VISIBILITY: &str = "vibemux.dock_visibility";
+    pub const REDUCED_MOTION: &str = "vibemux.reduced_motion";
+    pub const TRUSTED_REPOS: &str = "vibemux.trusted_repos";
+    pub const GRIDS: &str = "vibemux.grids";
+}
+
+pub fn descriptors() -> &'static Schema {
+    static SCHEMA: std::sync::LazyLock<Schema> = std::sync::LazyLock::new(|| {
+        let mut schema = Schema::new();
+        register(&mut schema).expect("valid preference schema");
+        schema
+    });
+    &SCHEMA
+}
 pub fn register(schema: &mut Schema) -> Result<(), SchemaError> {
     schema.register(
         KeyMeta::new(
-            "agents.launch.show",
+            keys::AGENTS_LAUNCH_SHOW,
             KeyType::Enum,
             Scope::Machine,
             "Launcher visibility: terminal or all",
@@ -22,85 +48,85 @@ pub fn register(schema: &mut Schema) -> Result<(), SchemaError> {
     )?;
     for (name, kind, default, description) in [
         (
-            "theme",
+            keys::THEME,
             KeyType::Enum,
             Value::from("system"),
             "Appearance: system, dark or light",
         ),
         (
-            "mouse",
+            keys::MOUSE,
             KeyType::Bool,
             Value::from(true),
             "Enable mouse input",
         ),
         (
-            "slim",
+            keys::SLIM,
             KeyType::Bool,
             Value::from(true),
             "Use compact chrome",
         ),
         (
-            "broadcast",
+            keys::BROADCAST,
             KeyType::Bool,
             Value::from(false),
             "Send keys to all panes",
         ),
         (
-            "direct_keys",
+            keys::DIRECT_KEYS,
             KeyType::Bool,
             Value::from(false),
             "Enable direct shortcuts",
         ),
         (
-            "tmux_shim",
+            keys::TMUX_SHIM,
             KeyType::Bool,
             Value::from(true),
             "Enable tmux shim",
         ),
         (
-            "restore.allow_list",
+            keys::RESTORE_ALLOW_LIST,
             KeyType::Array,
             Value::Array(vec![]),
             "Allowed restore commands",
         ),
         (
-            "restore.program",
+            keys::RESTORE_PROGRAM,
             KeyType::String,
             Value::from(""),
             "Restore command",
         ),
         (
-            "leader",
+            keys::LEADER,
             KeyType::Enum,
             Value::from("ctrl-b"),
             "Leader key: ctrl-b or f12",
         ),
         (
-            "ribbon_mode",
+            keys::RIBBON_MODE,
             KeyType::Enum,
             Value::from("auto-hide"),
             "Ribbon: auto-hide, tabs-only or expanded",
         ),
         (
-            "dock_visibility",
+            keys::DOCK_VISIBILITY,
             KeyType::Enum,
             Value::from("always"),
             "Dock: always, auto-hide or off",
         ),
         (
-            "reduced_motion",
+            keys::REDUCED_MOTION,
             KeyType::Bool,
             Value::Boolean(false),
             "Reduce UI motion",
         ),
         (
-            "trusted_repos",
+            keys::TRUSTED_REPOS,
             KeyType::Array,
             Value::Array(vec![]),
             "Trusted repository identities (user machine only)",
         ),
         (
-            "grids",
+            keys::GRIDS,
             KeyType::Table,
             Value::Table(Table::new()),
             "Named layouts with optional startup commands",
@@ -108,15 +134,17 @@ pub fn register(schema: &mut Schema) -> Result<(), SchemaError> {
     ] {
         let scope = if matches!(
             name,
-            "trusted_repos" | "restore.allow_list" | "restore.program" | "tmux_shim"
+            keys::TRUSTED_REPOS
+                | keys::RESTORE_ALLOW_LIST
+                | keys::RESTORE_PROGRAM
+                | keys::TMUX_SHIM
         ) {
             Scope::Machine
         } else {
             Scope::User
         };
-        let meta = KeyMeta::new(format!("vibemux.{name}"), kind, scope, description)?
-            .with_default(default);
-        schema.register(if name == "grids" {
+        let meta = KeyMeta::new(name, kind, scope, description)?.with_default(default);
+        schema.register(if name == keys::GRIDS {
             meta.restricted()
         } else {
             meta
@@ -187,16 +215,19 @@ pub fn executable(name: &str) -> bool {
         })
 }
 
+pub fn choices(key: &str) -> &'static [&'static str] {
+    match key {
+        keys::AGENTS_LAUNCH_SHOW => &["terminal", "all"],
+        keys::THEME => &["system", "dark", "light"],
+        keys::LEADER => &["ctrl-b", "f12"],
+        keys::RIBBON_MODE => &["auto-hide", "tabs-only", "expanded"],
+        keys::DOCK_VISIBILITY => &["always", "auto-hide", "off"],
+        _ => &[],
+    }
+}
 pub fn validate_choice(key: &str, value: &Value) -> Result<(), String> {
-    let allowed: &[&str] = match key {
-        "agents.launch.show" => &["terminal", "all"],
-        "vibemux.theme" => &["system", "dark", "light"],
-        "vibemux.leader" => &["ctrl-b", "f12"],
-        "vibemux.ribbon_mode" => &["auto-hide", "tabs-only", "expanded"],
-        "vibemux.dock_visibility" => &["always", "auto-hide", "off"],
-        _ => return Ok(()),
-    };
-    if value.as_str().is_some_and(|v| allowed.contains(&v)) {
+    let allowed = choices(key);
+    if allowed.is_empty() || value.as_str().is_some_and(|v| allowed.contains(&v)) {
         Ok(())
     } else {
         Err(format!(

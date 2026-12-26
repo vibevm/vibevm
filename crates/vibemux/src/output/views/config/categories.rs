@@ -2,19 +2,27 @@
 use super::*;
 
 pub(super) fn default_value(key: &str) -> &'static str {
-    vibe_mux::model::options::list_all()
+    vibe_mux::model::options::catalog()
         .find(|(k, _)| *k == key)
         .map_or("C-b", |(_, v)| v)
 }
 impl Config {
     pub(super) fn populate(&self, page: &mut settings::Settings) {
         for item in settings::SETTINGS.iter().filter(|d| d.id.control()) {
-            let key = item.key;
+            if item.scope == "client" {
+                continue;
+            }
+            let key = item.tmux_option.unwrap_or(item.key);
             let value = self
                 .options
                 .value(key)
                 .unwrap_or_else(|| default_value(key));
-            page.controls.values.insert(key, value.into());
+            let value = if item.id == HandOver {
+                if value == "latest" { "on" } else { "off" }
+            } else {
+                value
+            };
+            page.controls.values.insert(item.key, value.into());
         }
     }
     pub(super) fn prefix(&self, page: &mut settings::Settings) -> Option<String> {
@@ -125,7 +133,23 @@ fn config_category_follows_real_prefix_assignments() {
         ] {
             assert!(text(&b).contains(expected), "{}", text(&b));
         }
-        fs::write(&path, "# active\nset-option -g prefix F12\n").unwrap();
+        use vibe_mux::server::{Client, ClientHost, ClientHostFactory, Server};
+        struct Host;
+        impl ClientHostFactory for Host {
+            fn create(&mut self, _: ClientId) -> Box<dyn ClientHost> {
+                unreachable!()
+            }
+        }
+        let server = Server::start_with_config(
+            &tmp.path().join("ipc"),
+            vec![],
+            Box::new(Host),
+            Some(path.clone()),
+        )
+        .unwrap();
+        let mut ctl = Client::connect(&server.endpoint).unwrap();
+        ctl.execute("set-option -s buffer-limit 75; set-option -g prefix F12")
+            .unwrap();
         v.config.conf = Some(path);
         v.settings_page(d, None, &mut b);
         assert!(text(&b).contains("vibemux.conf:2"), "{}", text(&b));

@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 use super::*;
+use vibe_settings::vibemux::keys;
 
 pub(crate) struct Descriptor {
     pub id: Setting,
@@ -22,6 +23,12 @@ impl Descriptor {
     }
 }
 impl Setting {
+    pub(crate) fn inspector_link(self) -> bool {
+        matches!(
+            self,
+            Restore | LaunchShow | DirectKeys | Shim | AllowList | TrustedRepos
+        )
+    }
     pub(crate) fn descriptor(self) -> &'static Descriptor {
         SETTINGS.iter().find(|r| r.id == self).unwrap()
     }
@@ -30,7 +37,7 @@ impl Setting {
 pub(crate) const SETTINGS: &[Descriptor] = &[
     Descriptor {
         id: Leader,
-        key: "vibemux.leader",
+        key: keys::LEADER,
         tmux_option: Some("prefix"),
         scope: "-g",
         quick: true,
@@ -45,7 +52,7 @@ pub(crate) const SETTINGS: &[Descriptor] = &[
     },
     Descriptor {
         id: Ribbon,
-        key: "vibemux.ribbon_mode",
+        key: keys::RIBBON_MODE,
         tmux_option: None,
         scope: "user",
         quick: true,
@@ -60,7 +67,7 @@ pub(crate) const SETTINGS: &[Descriptor] = &[
     },
     Descriptor {
         id: Dock,
-        key: "vibemux.dock_visibility",
+        key: keys::DOCK_VISIBILITY,
         tmux_option: None,
         scope: "user",
         quick: true,
@@ -75,7 +82,7 @@ pub(crate) const SETTINGS: &[Descriptor] = &[
     },
     Descriptor {
         id: Motion,
-        key: "vibemux.reduced_motion",
+        key: keys::REDUCED_MOTION,
         tmux_option: None,
         scope: "user",
         quick: true,
@@ -90,7 +97,7 @@ pub(crate) const SETTINGS: &[Descriptor] = &[
     },
     Descriptor {
         id: Theme,
-        key: "vibemux.theme",
+        key: keys::THEME,
         tmux_option: None,
         scope: "user",
         quick: true,
@@ -105,7 +112,7 @@ pub(crate) const SETTINGS: &[Descriptor] = &[
     },
     Descriptor {
         id: Mouse,
-        key: "vibemux.mouse",
+        key: keys::MOUSE,
         tmux_option: Some("mouse"),
         scope: "-g",
         quick: true,
@@ -120,7 +127,7 @@ pub(crate) const SETTINGS: &[Descriptor] = &[
     },
     Descriptor {
         id: Slim,
-        key: "vibemux.slim",
+        key: keys::SLIM,
         tmux_option: None,
         scope: "user",
         quick: true,
@@ -135,7 +142,7 @@ pub(crate) const SETTINGS: &[Descriptor] = &[
     },
     Descriptor {
         id: Broadcast,
-        key: "vibemux.broadcast",
+        key: keys::BROADCAST,
         tmux_option: None,
         scope: "user",
         quick: true,
@@ -150,7 +157,7 @@ pub(crate) const SETTINGS: &[Descriptor] = &[
     },
     Descriptor {
         id: Grids,
-        key: "vibemux.grids",
+        key: keys::GRIDS,
         tmux_option: None,
         scope: "user",
         quick: true,
@@ -165,7 +172,7 @@ pub(crate) const SETTINGS: &[Descriptor] = &[
     },
     Descriptor {
         id: Restore,
-        key: "vibemux.restore.program",
+        key: keys::RESTORE_PROGRAM,
         tmux_option: None,
         scope: "user",
         quick: false,
@@ -266,6 +273,189 @@ pub(crate) const SETTINGS: &[Descriptor] = &[
         help: ("Source of the prefix key.", "Источник клавиши входа."),
     },
     Descriptor {
+        id: DefaultGrid,
+        key: "default-grid",
+        tmux_option: None,
+        scope: "client",
+        quick: false,
+        command: 17,
+        category: 2,
+        row: 1,
+        label: ("Default grid", "Сетка по умолчанию"),
+        help: (
+            "Choose a layout for new grid desktops in this client.",
+            "Выберите сетку для новых столов в этом клиенте.",
+        ),
+    },
+    Descriptor {
+        id: DesktopMode,
+        key: "desktop-mode",
+        tmux_option: None,
+        scope: "client",
+        quick: false,
+        command: 18,
+        category: 3,
+        row: 2,
+        label: ("Default desktop mode", "Режим стола по умолчанию"),
+        help: (
+            "Start new desktops in tiling or grid mode.",
+            "Создавайте столы в плиточном режиме или с сеткой.",
+        ),
+    },
+    Descriptor {
+        id: ConfirmClose,
+        key: "confirm-close",
+        tmux_option: None,
+        scope: "client",
+        quick: false,
+        command: 19,
+        category: 3,
+        row: 3,
+        label: ("Confirm close", "Подтверждать закрытие"),
+        help: (
+            "Repeat the close action to confirm.",
+            "Повторите действие для подтверждения закрытия.",
+        ),
+    },
+    Descriptor {
+        id: FollowMouse,
+        key: "focus-follows-mouse",
+        tmux_option: Some("focus-follows-mouse"),
+        scope: "-g",
+        quick: false,
+        command: 20,
+        category: 5,
+        row: 5,
+        label: ("Focus follows mouse", "Фокус следует за мышью"),
+        help: (
+            "Focus the pane under the pointer.",
+            "Переводите фокус на панель под указателем.",
+        ),
+    },
+    Descriptor {
+        id: SelectionModifier,
+        key: "selection-modifier",
+        tmux_option: None,
+        scope: "client",
+        quick: false,
+        command: 21,
+        category: 5,
+        row: 6,
+        label: (
+            "Plain text selection modifier",
+            "Модификатор выделения текста",
+        ),
+        help: (
+            "Hold the modifier and click to enter copy mode.",
+            "Удерживайте модификатор при щелчке для режима копирования.",
+        ),
+    },
+    Descriptor {
+        id: HandOver,
+        key: "hand-over",
+        tmux_option: Some("window-size"),
+        scope: "-w",
+        quick: false,
+        command: 22,
+        category: 7,
+        row: 1,
+        label: ("2-second hand-over", "Передача через 2 секунды"),
+        help: (
+            "Toggle window-size between latest and manual.",
+            "Переключите window-size между latest и manual.",
+        ),
+    },
+    Descriptor {
+        id: ResizeHud,
+        key: "resize-hud",
+        tmux_option: None,
+        scope: "client",
+        quick: false,
+        command: 23,
+        category: 7,
+        row: 2,
+        label: ("Resize HUD", "Индикатор размера"),
+        help: (
+            "Show dimensions while resizing this client.",
+            "Показывайте размеры при изменении окна клиента.",
+        ),
+    },
+    Descriptor {
+        id: LaunchShow,
+        key: keys::AGENTS_LAUNCH_SHOW,
+        tmux_option: None,
+        scope: "user",
+        quick: false,
+        command: 24,
+        category: 0,
+        row: 7,
+        label: ("Launcher visibility", "Видимость приложений"),
+        help: (
+            "Open in All tmux options.",
+            "Открыть во всех параметрах tmux.",
+        ),
+    },
+    Descriptor {
+        id: DirectKeys,
+        key: keys::DIRECT_KEYS,
+        tmux_option: None,
+        scope: "user",
+        quick: false,
+        command: 25,
+        category: 0,
+        row: 8,
+        label: ("Direct keys", "Прямые клавиши"),
+        help: (
+            "Open in All tmux options.",
+            "Открыть во всех параметрах tmux.",
+        ),
+    },
+    Descriptor {
+        id: Shim,
+        key: keys::TMUX_SHIM,
+        tmux_option: None,
+        scope: "user",
+        quick: false,
+        command: 26,
+        category: 6,
+        row: 9,
+        label: ("Child PATH shim", "Подмена tmux в PATH"),
+        help: (
+            "Open in All tmux options.",
+            "Открыть во всех параметрах tmux.",
+        ),
+    },
+    Descriptor {
+        id: AllowList,
+        key: keys::RESTORE_ALLOW_LIST,
+        tmux_option: None,
+        scope: "user",
+        quick: false,
+        command: 27,
+        category: 11,
+        row: 10,
+        label: ("Restore allow list", "Разрешённые команды"),
+        help: (
+            "Open in All tmux options.",
+            "Открыть во всех параметрах tmux.",
+        ),
+    },
+    Descriptor {
+        id: TrustedRepos,
+        key: keys::TRUSTED_REPOS,
+        tmux_option: None,
+        scope: "user",
+        quick: false,
+        command: 28,
+        category: 2,
+        row: 11,
+        label: ("Trusted repositories", "Доверенные репозитории"),
+        help: (
+            "Open in All tmux options.",
+            "Открыть во всех параметрах tmux.",
+        ),
+    },
+    Descriptor {
         id: All,
         key: "vibemux.options",
         tmux_option: None,
@@ -281,3 +471,10 @@ pub(crate) const SETTINGS: &[Descriptor] = &[
         ),
     },
 ];
+
+#[test]
+fn every_schema_key_has_one_settings_entry() {
+    for key in vibe_settings::vibemux::descriptors().keys() {
+        assert_eq!(SETTINGS.iter().filter(|d| d.key == key).count(), 1, "{key}");
+    }
+}

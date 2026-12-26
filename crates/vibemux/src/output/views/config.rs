@@ -39,6 +39,7 @@ pub(crate) struct Config {
     pub extra: super::options::Extra,
     pub options: super::options::Editor,
     pub error: bool,
+    pub(super) close_request: Option<(String, std::time::Instant)>,
     mouse_error: bool,
     pub last_mouse: Option<bool>,
     pub pending_mouse: Option<bool>,
@@ -229,6 +230,11 @@ impl Views {
     }
     fn save(&mut self, field: settings::Setting) -> Result<(), String> {
         let draft = self.draft();
+        let key = field
+            .descriptor()
+            .key
+            .strip_prefix("vibemux.")
+            .unwrap_or_default();
         let prefs = self.preferences.as_mut().unwrap();
         use serde_json::json;
         // A disk edit need not cause a server option change (or a new frame).
@@ -240,52 +246,18 @@ impl Views {
                 self.config.pending_mouse = Some(draft.mouse);
                 return Ok(());
             }
-            Mouse => prefs.set_local(&["mouse"], json!(draft.mouse))?,
-            Slim => prefs.set_local(&["slim"], json!(draft.slim))?,
-            Broadcast => prefs.set_local(&["broadcast"], json!(draft.broadcast))?,
-            Theme => prefs.set_local(
-                &["theme"],
-                json!(match draft.theme {
-                    settings::Appearance::System => "system",
-                    settings::Appearance::Dark => "dark",
-                    settings::Appearance::Light => "light",
-                }),
-            )?,
-            Motion => prefs.set_local(&["reduced_motion"], json!(draft.reduce_motion))?,
-            Leader => prefs.set_local(
-                &["leader"],
-                json!(if draft.leader == LeaderKey::F12 {
-                    Leader::F12
-                } else {
-                    Leader::CtrlB
-                }),
-            )?,
-            Ribbon => prefs.set_local(
-                &["ribbon_mode"],
-                json!(match draft.ribbon {
-                    RibbonMode::Expanded => Mode::Expanded,
-                    RibbonMode::TabsOnly => Mode::TabsOnly,
-                    _ => Mode::AutoHide,
-                }),
-            )?,
-            Dock => prefs.set_local(
-                &["dock_visibility"],
-                json!(match draft.dock {
-                    DockMode::Always => Dock::Always,
-                    DockMode::Hide => Dock::AutoHide,
-                    DockMode::Off => Dock::Off,
-                }),
-            )?,
+            Mouse => prefs.set_local(&[key], json!(draft.mouse))?,
+            Slim => prefs.set_local(&[key], json!(draft.slim))?,
+            Broadcast => prefs.set_local(&[key], json!(draft.broadcast))?,
+            Motion => prefs.set_local(&[key], json!(draft.reduce_motion))?,
+            Leader | Ribbon | Dock | Theme => {
+                prefs.set_local(&[key], json!(draft.choice(field)))?
+            }
             _ => return Ok(()),
         }
         self.persist_preferences()?;
         if field == Theme {
-            self.config.extra.theme = match draft.theme {
-                settings::Appearance::System => "system",
-                settings::Appearance::Light => "light",
-                settings::Appearance::Dark => "dark",
-            }
-            .into();
+            self.config.extra.theme = draft.choice(Theme).into();
         }
         if field == Mouse {
             self.config.pending_mouse = Some(draft.mouse);
@@ -401,6 +373,15 @@ impl Views {
         let quick = self.page == "quick";
         let page = self.settings.as_mut().unwrap();
         self.config.populate(page);
+        if let Some(prefs) = self.preferences.as_ref()
+            && (page.selected == DefaultGrid || page.selected == Grids)
+        {
+            page.controls.grids = grids::Gallery::load_in(prefs, d.lang)
+                .grids
+                .into_iter()
+                .map(|g| g.spec.id)
+                .collect();
+        }
         // Preserve the original cross-category shortcuts until sidebar navigation.
         let options = settings::SETTINGS;
         let i = options.iter().position(|v| v.id == page.selected).unwrap();
@@ -424,8 +405,8 @@ impl Views {
                     K::Up => page.selected = options[(i + options.len() - 1) % options.len()].id,
                     K::Char('a') if quick => self.page = "settings",
                     K::Char('h') if quick => self.page = "search",
-                    K::Enter | K::Right if page.selected == Restore => {
-                        self.config.options.restore();
+                    K::Enter | K::Right | K::Char(' ') if page.selected.inspector_link() => {
+                        self.config.options.inspect(page.selected.descriptor().key);
                         self.page = "options";
                     }
                     K::Enter | K::Char(' ') | K::Right => {
@@ -445,11 +426,14 @@ impl Views {
             .program
             .clone()
             .unwrap_or_default();
+        self.pointer.hide_hud = page.controls.value(ResizeHud) == "off";
         if self.page == "quick" {
             self.config.hits = page.ribbon(d.lang, b.area, b);
         } else if self.page == "settings" {
             let item = page.selected.descriptor();
-            let saved = if item.id == ConfigFile {
+            let saved = if item.scope == "client" {
+                Some("runtime".into())
+            } else if item.id == ConfigFile {
                 self.config.prefix(page)
             } else {
                 self.preferences.as_ref().and_then(|prefs| {

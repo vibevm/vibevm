@@ -45,6 +45,24 @@ mod editor;
 pub(crate) use editor::Editor;
 impl Views {
     pub(crate) fn appearance(&self, b: &mut Buffer, d: Display) {
+        if self
+            .config
+            .close_request
+            .as_ref()
+            .is_some_and(|(_, time)| time.elapsed().as_secs() < 3)
+            && d.height > 0
+        {
+            b.set_stringn(
+                0,
+                d.height - 1,
+                d.lang.tr(
+                    "Repeat to confirm close",
+                    "Повторите для подтверждения закрытия",
+                ),
+                d.width as usize,
+                vibe_tui_kit::UiTokens::for_tier(d.tier).ribbon,
+            );
+        }
         use ratatui_core::style::Color;
         if d.tier != vibe_tui_kit::UiTier::T3 {
             return;
@@ -309,6 +327,39 @@ impl Views {
                 if mouse { "on" } else { "off" }
             ));
             return;
+        }
+        if let Some(page) = &self.settings
+            && let Some(script) = out.script.as_mut()
+        {
+            use settings::Setting::*;
+            let op = script.split_whitespace().next().unwrap_or_default();
+            if matches!(op, "kill-pane" | "kill-window")
+                && page.controls.value(ConfirmClose) == "on"
+            {
+                if !self
+                    .config
+                    .close_request
+                    .take()
+                    .is_some_and(|(prev, t)| prev == *script && t.elapsed().as_secs() < 3)
+                {
+                    self.config.close_request =
+                        Some((out.script.take().unwrap(), std::time::Instant::now()));
+                    return;
+                }
+            } else if op == "new-window"
+                && page.controls.value(DesktopMode) == "grid"
+                && let Some(prefs) = &self.preferences
+            {
+                let gallery = grids::Gallery::load(prefs);
+                if let Some(spec) = gallery
+                    .grids
+                    .iter()
+                    .find(|g| g.spec.id == page.controls.value(DefaultGrid))
+                    .and_then(|g| g.spec.to_vmx1())
+                {
+                    script.push_str(&format!(" ; select-layout {}", super::launch::quote(&spec)));
+                }
+            }
         }
         if !self.config.extra.tmux_shim {
             return;

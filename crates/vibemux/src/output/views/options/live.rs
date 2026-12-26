@@ -102,6 +102,8 @@ mod live {
             let mut b = Buffer::empty(Rect::new(0, 0, d.width, d.height));
             for (category, row, key, new, flag) in [
                 (7, 0, "window-size", "manual", "-gw"),
+                (7, 1, "window-size", "manual", "-gw"),
+                (5, 1, "focus-follows-mouse", "on", "-g"),
                 (3, 0, "base-index", "2", "-g"),
                 (3, 1, "pane-border-status", "bottom", "-gw"),
                 (6, 0, "allow-passthrough", "on", "-gw"),
@@ -125,7 +127,7 @@ mod live {
                     press(K::Down);
                 }
                 let mut script = press(K::Enter);
-                if flag == "-g" {
+                if flag == "-g" && key != "focus-follows-mouse" {
                     for _ in 0..10 {
                         press(K::Backspace);
                     }
@@ -180,6 +182,114 @@ mod live {
                     default
                 );
             }
+        }
+    }
+    #[test]
+    fn client_controls_change_new_desktops_and_pointer_behavior() {
+        for lang in [UiLang::En, UiLang::Ru] {
+            let tmp = tempfile::tempdir().unwrap();
+            let server = Server::start_with_config(
+                &tmp.path().join("ipc"),
+                vec![],
+                Box::new(Capture::default()),
+                Some(tmp.path().join("vibemux.conf")),
+            )
+            .unwrap();
+            let mut ctl = Client::connect(&server.endpoint).unwrap();
+            ctl.execute("new-session -s desk").unwrap();
+            let d = Display { lang, ..display() };
+            let mut v = Views::default();
+            v.load_path(d, None);
+            let mut b = Buffer::empty(Rect::new(0, 0, d.width, d.height));
+            for (category, row, label, value) in [
+                (
+                    2,
+                    1,
+                    lang.tr("Default grid", "Сетка по умолчанию"),
+                    "main-vertical",
+                ),
+                (
+                    3,
+                    2,
+                    lang.tr("Default desktop mode", "Режим стола по умолчанию"),
+                    "grid",
+                ),
+                (
+                    3,
+                    3,
+                    lang.tr("Confirm close", "Подтверждать закрытие"),
+                    "on",
+                ),
+                (
+                    5,
+                    2,
+                    lang.tr(
+                        "Plain text selection modifier",
+                        "Модификатор выделения текста",
+                    ),
+                    "Alt",
+                ),
+                (7, 2, lang.tr("Resize HUD", "Индикатор размера"), "off"),
+            ] {
+                v.open(Some("settings"));
+                let mut press = |k| {
+                    let mut out = Pending::default();
+                    v.settings_surface(d, Some(KeyEvent::from(k)), Some(k), &mut b, &mut out);
+                    if let Some(script) = out.script {
+                        ctl.execute(&script).unwrap();
+                    }
+                };
+                press(K::Tab);
+                for _ in 0..category {
+                    press(K::Down);
+                }
+                press(K::Right);
+                for _ in 0..row {
+                    press(K::Down);
+                }
+                press(K::Enter);
+                let line = (0..d.width)
+                    .map(|x| b[(x, 9 + row * 2)].symbol())
+                    .collect::<String>();
+                assert!(
+                    line.contains(label) && line.trim_end().ends_with(value),
+                    "{line}"
+                );
+            }
+            v.close();
+            assert!(v.pointer.hide_hud);
+            let mut out = Pending::default();
+            v.action(A::NewWindow, &mut out);
+            v.child_path(&mut out);
+            let cmd = out.script.take().unwrap();
+            assert!(cmd.contains("select-layout"));
+            ctl.execute(&cmd).unwrap();
+            v.action(A::KillPane, &mut out);
+            v.child_path(&mut out);
+            assert!(out.script.is_none());
+            v.action(A::KillPane, &mut out);
+            v.child_path(&mut out);
+            assert_eq!(out.script.take().as_deref(), Some("kill-pane"));
+            let projection = wm::project(
+                &wm::ArrangementIntention::new(wm::DesktopIntention::Tiled(
+                    wm::split::SplitNode::Leaf(1),
+                )),
+                wm::Size {
+                    cols: d.width,
+                    rows: d.height,
+                },
+                Default::default(),
+                1,
+                wm::DEFAULT_MIN_TILE,
+            );
+            v.pointer_event(
+                (8, 1, 1),
+                &projection,
+                &mut crate::shell::host::ShellState::default(),
+                &mut out,
+                d,
+            );
+            assert_eq!(out.script.as_deref(), Some("copy-mode"));
         }
     }
     #[test]

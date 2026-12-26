@@ -54,6 +54,18 @@ pub enum Setting {
     History,
     WindowSize,
     ConfigFile,
+    DefaultGrid,
+    DesktopMode,
+    ConfirmClose,
+    FollowMouse,
+    SelectionModifier,
+    HandOver,
+    ResizeHud,
+    LaunchShow,
+    DirectKeys,
+    Shim,
+    AllowList,
+    TrustedRepos,
 }
 use super::sessions::Canvas;
 use Setting::*;
@@ -86,6 +98,33 @@ pub struct Settings {
 }
 
 impl Preview {
+    pub(crate) fn choice(&self, setting: Setting) -> &'static str {
+        match setting {
+            Leader => {
+                if self.leader == LeaderKey::F12 {
+                    "f12"
+                } else {
+                    "ctrl-b"
+                }
+            }
+            Ribbon => match self.ribbon {
+                RibbonMode::TabsOnly => "tabs-only",
+                RibbonMode::Expanded => "expanded",
+                _ => "auto-hide",
+            },
+            Dock => match self.dock {
+                DockMode::Hide => "auto-hide",
+                DockMode::Off => "off",
+                DockMode::Always => "always",
+            },
+            Theme => match self.theme {
+                Appearance::Dark => "dark",
+                Appearance::Light => "light",
+                Appearance::System => "system",
+            },
+            _ => unreachable!(),
+        }
+    }
     fn leader(&self) -> &'static str {
         if self.leader == LeaderKey::CtrlB {
             "Ctrl+B"
@@ -136,8 +175,7 @@ impl Preview {
             Mouse => self.mouse,
             Slim => self.slim,
             Broadcast => self.broadcast,
-            All | Grids | Restore | BaseIndex | Border | Passthrough | History | WindowSize
-            | ConfigFile => return "Enter",
+            _ => return "Enter",
         };
         if on {
             l.tr("On", "Вкл.")
@@ -167,7 +205,9 @@ impl Settings {
             return None;
         }
         let Some(setting) = self.confirm_reset else {
-            if key.code == K::Delete && !matches!(self.selected, All | Grids | Restore | ConfigFile)
+            if key.code == K::Delete
+                && !self.selected.inspector_link()
+                && !matches!(self.selected, All | Grids | ConfigFile)
             {
                 self.confirm_reset = Some(self.selected);
                 self.confirm_yes = false;
@@ -189,20 +229,57 @@ impl Settings {
         None
     }
     fn reset(&mut self, setting: Setting) {
+        let Some(value) = vibe_settings::vibemux::descriptors()
+            .get(setting.descriptor().key)
+            .and_then(|meta| meta.default.as_ref())
+        else {
+            if setting.control() && setting != ConfigFile {
+                self.controls.reset(setting);
+            }
+            return;
+        };
+        let flag = || value.as_bool().expect("boolean setting");
+        match setting {
+            Motion => self.draft.reduce_motion = flag(),
+            Mouse => self.draft.mouse = flag(),
+            Slim => self.draft.slim = flag(),
+            Broadcast => self.draft.broadcast = flag(),
+            Leader | Ribbon | Dock | Theme => self.choose_value(setting, value.as_str().unwrap()),
+            _ => (),
+        }
+    }
+    fn choose_value(&mut self, setting: Setting, value: &str) {
         match setting {
             Leader => {
-                self.draft.leader = LeaderKey::CtrlB;
                 self.received = false;
+                self.draft.leader = if value == "f12" {
+                    LeaderKey::F12
+                } else {
+                    LeaderKey::CtrlB
+                };
             }
-            Ribbon => self.draft.ribbon = RibbonMode::AutoHide,
-            Dock => self.draft.dock = DockMode::Always,
-            Motion => self.draft.reduce_motion = false,
-            Theme => self.draft.theme = Appearance::System,
-            Mouse => self.draft.mouse = true,
-            Slim => self.draft.slim = true,
-            Broadcast => self.draft.broadcast = false,
-            All | Grids | Restore | ConfigFile => (),
-            _ => self.controls.reset(setting),
+            Ribbon => {
+                self.draft.ribbon = match value {
+                    "tabs-only" => RibbonMode::TabsOnly,
+                    "expanded" => RibbonMode::Expanded,
+                    _ => RibbonMode::AutoHide,
+                }
+            }
+            Dock => {
+                self.draft.dock = match value {
+                    "auto-hide" => DockMode::Hide,
+                    "off" => DockMode::Off,
+                    _ => DockMode::Always,
+                }
+            }
+            Theme => {
+                self.draft.theme = match value {
+                    "dark" => Appearance::Dark,
+                    "light" => Appearance::Light,
+                    _ => Appearance::System,
+                }
+            }
+            _ => unreachable!(),
         }
     }
     #[rustfmt::skip]
@@ -224,7 +301,7 @@ impl Settings {
         }
         c.text(x+2, y+1, &format!("{} {}", if ascii { "!" } else { "⚠" }, l.tr("Reset setting?", "Сбросить настройку?")), RED, CARD, true);
         let (current,default)=if setting.control(){
-            let default=vibe_mux::model::options::list_all().find(|(k,_)|*k==setting.descriptor().key).map_or("",|(_,v)|v);
+            let default=setting.control_default();
             (self.controls.value(setting),default)
         }else{(self.draft.label(setting,l),defaults.draft.label(setting,l))};
         c.text(x+2, y+3, &format!("{name}: {current} -> {default}"), TXT, CARD, true);
@@ -257,35 +334,13 @@ impl Settings {
     pub fn activate(&mut self, option: Setting) -> SettingsIntent {
         let d = &mut self.draft;
         match option {
-            Ribbon => {
-                d.ribbon = match d.ribbon {
-                    RibbonMode::AutoHide => RibbonMode::TabsOnly,
-                    RibbonMode::TabsOnly => RibbonMode::Expanded,
-                    _ => RibbonMode::AutoHide,
-                }
-            }
-            Dock => {
-                d.dock = match d.dock {
-                    DockMode::Always => DockMode::Hide,
-                    DockMode::Hide => DockMode::Off,
-                    DockMode::Off => DockMode::Always,
-                }
-            }
-            Leader => {
-                self.received = false;
-                d.leader = match d.leader {
-                    LeaderKey::CtrlB => LeaderKey::F12,
-                    LeaderKey::F12 => LeaderKey::CtrlB,
-                }
+            Leader | Ribbon | Dock | Theme => {
+                let choices = vibe_settings::vibemux::choices(option.descriptor().key);
+                let current = d.choice(option);
+                let pos = choices.iter().position(|v| *v == current).unwrap();
+                self.choose_value(option, choices[(pos + 1) % choices.len()]);
             }
             Motion => d.reduce_motion = !d.reduce_motion,
-            Theme => {
-                d.theme = match d.theme {
-                    Appearance::Dark => Appearance::Light,
-                    Appearance::Light => Appearance::System,
-                    Appearance::System => Appearance::Dark,
-                }
-            }
             Mouse => d.mouse = !d.mouse,
             Slim => d.slim = !d.slim,
             Broadcast => d.broadcast = !d.broadcast,
@@ -293,7 +348,7 @@ impl Settings {
             All | Restore => return SettingsIntent::OpenPage,
             _ => self.controls.activate(option),
         }
-        SettingsIntent::Preview(option, *d)
+        SettingsIntent::Preview(option, self.draft)
     }
 
     pub fn command(&mut self, target: RibbonTarget) -> Option<SettingsIntent> {
@@ -411,7 +466,7 @@ impl Settings {
                     c.text(81,4,l.tr("⚙ All settings…","⚙ Все настройки…"),ACC,CARD,true);
                     (81,4,c.badge(99,4,","))
                 }
-                BaseIndex|Border|History|Passthrough|WindowSize|ConfigFile=>continue,
+                BaseIndex|Border|History|Passthrough|WindowSize|ConfigFile|DefaultGrid|DesktopMode|ConfirmClose|FollowMouse|SelectionModifier|HandOver|ResizeHud|LaunchShow|DirectKeys|Shim|AllowList|TrustedRepos=>continue,
                 Dock | Restore => (81,1,c.text(81,1,&format!("{label}: {}",d.label(key,l)),TXT,CARD,false)),
             };
             hit(RibbonTarget::Command(item.command),x,y,end);
