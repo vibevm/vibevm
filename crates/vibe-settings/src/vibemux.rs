@@ -13,9 +13,9 @@ use toml::{Table, Value};
 pub fn register(schema: &mut Schema) -> Result<(), SchemaError> {
     schema.register(
         KeyMeta::new(
-            "launch.show",
+            "agents.launch.show",
             KeyType::Enum,
-            Scope::User,
+            Scope::Machine,
             "Launcher visibility: terminal or all",
         )?
         .with_default(Value::from("terminal")),
@@ -164,6 +164,48 @@ pub struct Preferences {
     extra: Table,
 }
 
+pub fn executable(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with("-")
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_+-".contains(&c))
+        && std::env::var_os("PATH").is_some_and(|path| {
+            std::env::split_paths(&path).any(|dir| {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    dir.join(name)
+                        .metadata()
+                        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+                }
+                #[cfg(windows)]
+                {
+                    dir.join(name).with_extension("exe").is_file()
+                }
+            })
+        })
+}
+
+pub fn validate_choice(key: &str, value: &Value) -> Result<(), String> {
+    let allowed: &[&str] = match key {
+        "agents.launch.show" => &["terminal", "all"],
+        "vibemux.theme" => &["system", "dark", "light"],
+        "vibemux.leader" => &["ctrl-b", "f12"],
+        "vibemux.ribbon_mode" => &["auto-hide", "tabs-only", "expanded"],
+        "vibemux.dock_visibility" => &["always", "auto-hide", "off"],
+        _ => return Ok(()),
+    };
+    if value.as_str().is_some_and(|v| allowed.contains(&v)) {
+        Ok(())
+    } else {
+        Err(format!(
+            "invalid {key} {value:?}: expected {}",
+            allowed.join(", ")
+        ))
+    }
+}
+
 pub fn parse(source: &str) -> Result<Table, String> {
     toml::from_str(source).map_err(|e| e.to_string())
 }
@@ -188,10 +230,10 @@ pub fn resolve(mut raw: LayeredRaw, repo: &str) -> Result<Preferences, String> {
     }
     let prefs = resolve_with_trust(raw, &schema, Table::new(), Table::new(), trusted);
     if !matches!(
-        prefs.get("launch.show").and_then(Value::as_str),
+        prefs.get("agents.launch.show").and_then(Value::as_str),
         Some("terminal" | "all")
     ) {
-        return Err("expected terminal or all for launch.show".into());
+        return Err("expected terminal or all for agents.launch.show".into());
     }
     let theme = prefs.get("vibemux.theme");
     if !matches!(
@@ -241,7 +283,7 @@ mod tests {
                 Some(matches!(k, "mouse" | "slim" | "tmux_shim"))
             );
         }
-        raw.l1 = parse("launch.show='all'").unwrap();
+        raw.l1 = parse("agents.launch.show='all'").unwrap();
         raw.l2 = parse("vibemux.restore.program='sh'\nvibemux.restore.allow_list=['sh']").unwrap();
         let p = resolve(raw.clone(), "").unwrap();
         assert_eq!(p.extra["restore"]["program"].as_str(), Some(""));
@@ -251,7 +293,7 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
-        raw.l1 = parse("launch.show='other'").unwrap();
+        raw.l1 = parse("agents.launch.show='other'").unwrap();
         assert!(resolve(raw, "").is_err());
     }
     #[test]

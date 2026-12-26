@@ -129,22 +129,7 @@ pub(super) fn bare(name: &str) -> bool {
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || b"_+-".contains(&c))
 }
-fn executable(name: &str) -> bool {
-    bare(name)
-        && env::split_paths(&env::var_os("PATH").unwrap_or_default()).any(|dir| {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                dir.join(name)
-                    .metadata()
-                    .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-            }
-            #[cfg(windows)]
-            {
-                dir.join(name).with_extension("exe").is_file()
-            }
-        })
-}
+use vibe_settings::vibemux::executable;
 pub(super) fn save_local(key: &[&str], value: serde_json::Value) -> io::Result<()> {
     let path = settings_path().ok_or(io::ErrorKind::InvalidInput)?;
     let source = match std::fs::read_to_string(&path) {

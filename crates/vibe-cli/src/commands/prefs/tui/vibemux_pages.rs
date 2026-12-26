@@ -367,6 +367,11 @@ impl VibemuxPagesState {
         }
         let changed = self.saved.program != self.draft.program;
         if changed {
+            anyhow::ensure!(
+                self.draft.program.is_empty()
+                    || vibe_settings::vibemux::executable(&self.draft.program),
+                "Expected executable on PATH"
+            );
             let mux = table
                 .entry("vibemux")
                 .or_insert_with(|| toml::Value::Table(Default::default()))
@@ -410,7 +415,9 @@ impl VibemuxPagesState {
         {
             match key.code {
                 K::Esc => self.editing = None,
-                K::Enter => self.draft.program = self.editing.take().unwrap(),
+                K::Enter if text.is_empty() || vibe_settings::vibemux::executable(text) => {
+                    self.draft.program = self.editing.take().unwrap()
+                }
                 K::Backspace => {
                     text.pop();
                 }

@@ -150,10 +150,26 @@ pub(super) fn load(repo_root: &Path) -> Result<Loaded> {
     let l1 = load_or_warn(&paths.l1, Layer::L1, &mut warnings);
     let l2 = load_or_warn(&paths.l2, Layer::L2, &mut warnings);
     let l3 = load_or_warn(&paths.l3, Layer::L3, &mut warnings);
+    let schema = app_schema();
+    for (layer, table) in [(Layer::L1, &l1), (Layer::L2, &l2), (Layer::L3, &l3)] {
+        if let Some(mux) = table.get("vibemux").and_then(toml::Value::as_table) {
+            for (key, value) in mux {
+                let name = format!("vibemux.{key}");
+                if let Err(message) = vibe_settings::vibemux::validate_choice(&name, value) {
+                    warnings.push(format!("{layer}: {message}"));
+                }
+                if layer != Layer::L1
+                    && matches!(key.as_str(), "restore" | "trusted_repos" | "tmux_shim")
+                {
+                    warnings.push(format!("{layer}: {name} requires L1"));
+                }
+            }
+        }
+    }
     Ok(Loaded {
         paths,
         raw: LayeredRaw { l1, l2, l3 },
-        schema: app_schema(),
+        schema,
         warnings,
     })
 }
@@ -165,7 +181,9 @@ pub(super) fn load(repo_root: &Path) -> Result<Loaded> {
 /// origin `default`) and validates in `check`; no surface keeps a second
 /// handwritten key list.
 fn app_schema() -> Schema {
-    crate::commands::tree::tui::settings::build_schema()
+    let mut schema = crate::commands::tree::tui::settings::build_schema();
+    vibe_settings::vibemux::register(&mut schema).expect("unique vibemux keys");
+    schema
 }
 
 /// Load one layer, mapping a parse/I/O failure to an empty table + a warning
@@ -276,8 +294,8 @@ mod tests {
         let schema = app_schema();
         assert_eq!(
             schema.len(),
-            57,
-            "tree, editor, diff, worktree and UI preferences"
+            72,
+            "tree, editor, diff, worktree, mux and UI preferences"
         );
         let palette = schema.get("vibe.tree.palette").expect("palette declared");
         assert_eq!(
@@ -323,7 +341,7 @@ mod tests {
         let paths: Vec<&str> = keys.iter().map(|k| k.path.as_str()).collect();
         assert_eq!(
             paths.len(),
-            55,
+            70,
             "all keys except tier and last-project have defaults: {paths:?}"
         );
         assert!(paths.contains(&"vibe.diff.external-tool"));

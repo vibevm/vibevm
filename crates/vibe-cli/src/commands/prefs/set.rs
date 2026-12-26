@@ -70,6 +70,7 @@ pub(super) fn write(
             .unwrap_or(if language { "L1" } else { "L3" }),
     )?;
     let value = parse_value(&args.value)?;
+    vibe_settings::vibemux::validate_choice(&args.key, &value).map_err(anyhow::Error::msg)?;
     let value = if language {
         toml::Value::String(
             value

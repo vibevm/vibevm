@@ -72,15 +72,10 @@ impl Views {
             "theme" if matches!(text, "system" | "dark" | "light") => json!(text),
             "theme" => return Err("Invalid vibemux.theme: expected system, dark or light".into()),
             "launch.show" if matches!(text, "terminal" | "all") => json!(text),
-            "restore.program"
-                if !text.starts_with('-')
-                    && text
-                        .bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || b"_+-".contains(&c)) =>
-            {
+            "restore.program" if text.is_empty() || vibe_settings::vibemux::executable(text) => {
                 json!(text)
             }
-            "restore.program" => return Err("Invalid program".into()),
+            "restore.program" => return Err("Invalid program: expected executable on PATH".into()),
             "restore.allow_list" => {
                 json!(serde_json::from_str::<Vec<String>>(text).map_err(|e| e.to_string())?)
             }
