@@ -197,7 +197,7 @@ mod tests {
                     key: format!("agents.browser.{key}"),
                     value: value.into(),
                     layer: None,
-                    path: ".".into(),
+                    path: "worktree".into(),
                 })),
             },
             true,
