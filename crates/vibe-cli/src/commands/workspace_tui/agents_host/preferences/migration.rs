@@ -6,6 +6,7 @@ use vibe_settings::persist::patch;
 
 pub(super) fn registered(s: &Settings) -> Table {
     Table::from_iter([
+        ("agents.per_agent_availability".into(), menu::disabled(s)),
         ("agents.wordSeparators".into(), s.separators.clone().into()),
         (
             "agents.shell_args".into(),
@@ -101,13 +102,15 @@ fn convert(raw: &mut Table) -> Result<Vec<String>> {
             put(agents, "workspaces.sleep_minutes", minutes.into())?;
         }
     }
+    if let Some(hidden) = agents.remove("newMenuHidden") {
+        put(agents, "per_agent_availability", hidden)?;
+    }
     if let Some(launch) = old.remove("launch") {
         let mut settings = Settings::default();
         settings.launch = launch.try_into()?;
         settings.normalize();
-        for (k, v) in menu::values(&settings) {
-            put(agents, &k, v)?;
-        }
+        put(agents, "newMenuOrder", menu::order(&settings))?;
+        put(agents, "per_agent_availability", menu::disabled(&settings))?;
     }
     for (from, to) in [
         ("bell", "bell"),
@@ -158,7 +161,7 @@ impl Settings {
         if !raw.contains_key("agents_native")
             && raw
                 .get("agents")
-                .and_then(|v| v.get("hibernation"))
+                .and_then(|v| v.get("hibernation").or_else(|| v.get("newMenuHidden")))
                 .is_none()
         {
             return Ok(());

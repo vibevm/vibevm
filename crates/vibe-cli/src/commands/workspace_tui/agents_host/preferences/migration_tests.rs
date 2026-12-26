@@ -40,7 +40,7 @@ ssh_hosts=['example.test:22','other.test:2222','ssh://user@other.test:2222','[::
     assert!(!raw.contains_key("agents_native"));
     let a = &raw["agents"];
     assert!(a.get("hibernation").is_none());
-    assert_eq!(a["newMenuHidden"][0].as_str(), Some("claude"));
+    assert_eq!(a["per_agent_availability"][0].as_str(), Some("claude"));
     assert_eq!(a["newMenuOrder"][0].as_str(), Some("shell"));
     assert_eq!(a["workspaces"]["sleep_minutes"].as_integer(), Some(7));
     let mut store = Hosts::open(&root.join("state"))?;
@@ -146,6 +146,49 @@ fn history_environment_not_scrollback() -> Result<()> {
             #[cfg(not(windows))]
             assert_eq!(req["args"], json!(["-l"]));
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn legacy_hidden_is_consumed_once_and_canonical_wins() -> Result<()> {
+    use std::io::Write;
+    for canonical in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("settings.toml");
+        let mut fixture = std::fs::File::create(&path)?;
+        writeln!(
+            fixture,
+            r#"[agents]
+newMenuHidden=["claude"]"#
+        )?;
+        if canonical {
+            writeln!(fixture, "per_agent_availability=[]")?;
+        }
+        drop(fixture);
+        let (stage, _) = open(dir.path())?;
+        let saved = std::fs::read(&path)?;
+        let raw = vibe_settings::loader::load_layer(&path)?;
+        assert!(raw["agents"].get("newMenuHidden").is_none());
+        assert_eq!(
+            raw["agents"]["per_agent_availability"]
+                .as_array()
+                .unwrap()
+                .is_empty(),
+            canonical
+        );
+        assert_eq!(
+            stage
+                .settings
+                .launch
+                .iter()
+                .find(|(id, _)| id == "claude")
+                .unwrap()
+                .1,
+            canonical
+        );
+        open(dir.path())?;
+        assert_eq!(saved, std::fs::read(path)?);
     }
     Ok(())
 }

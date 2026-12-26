@@ -15,7 +15,7 @@ pub(in super::super) struct Preferences {
 mod migration;
 use migration::registered;
 fn values(s: &Settings) -> Table {
-    let mut t = menu::values(s);
+    let mut t = Table::from_iter([("newMenuOrder".into(), menu::order(s))]);
     let power = ["off", "auto", "on"].get(s.awake).unwrap_or(&"off");
     t.insert("keep_awake".into(), V::String((*power).into()));
     for (k, v) in [
@@ -209,14 +209,8 @@ impl Preferences {
         }
         self.delivery = next;
         if let Some(layer) = self.layers.first_mut() {
-            // Migrate both halves together, even on a reorder-only legacy edit.
-            let menu_changed = ["newMenuOrder", "newMenuHidden"]
-                .iter()
-                .any(|key| current.get(*key) != self.before.get(*key));
             for (k, v) in &current {
-                if self.before.get(k) != Some(v)
-                    || (menu_changed && matches!(k.as_str(), "newMenuOrder" | "newMenuHidden"))
-                {
+                if self.before.get(k) != Some(v) {
                     layer.set(k, v.clone())?;
                 }
             }

@@ -1,18 +1,22 @@
 #![deny(unsafe_code)]
 use super::*;
 
-pub(super) fn values(s: &Settings) -> Table {
-    let mut t = Table::new();
-    for (key, hidden) in [("newMenuOrder", false), ("newMenuHidden", true)] {
-        let ids = s
-            .launch
+pub(super) fn order(s: &Settings) -> V {
+    V::Array(
+        s.launch
             .iter()
-            .filter(|(_, on)| !hidden || !on)
             .map(|(id, _)| V::String(id.clone()))
-            .collect();
-        t.insert(key.into(), V::Array(ids));
-    }
-    t
+            .collect(),
+    )
+}
+pub(super) fn disabled(s: &Settings) -> V {
+    V::Array(
+        s.launch
+            .iter()
+            .filter(|(_, on)| !on)
+            .map(|(id, _)| V::String(id.clone()))
+            .collect(),
+    )
 }
 pub(super) fn load(
     s: &mut Settings,
@@ -58,8 +62,13 @@ pub(super) fn load(
             .collect();
     }
     s.normalize();
-    if present("newMenuHidden") {
-        let hidden: BTreeSet<_> = ids("newMenuHidden").collect();
+    if let Some(ids) = raw
+        .l1
+        .get("agents")
+        .and_then(|a| a.get("per_agent_availability"))
+        .and_then(V::as_array)
+    {
+        let hidden: BTreeSet<_> = ids.iter().filter_map(V::as_str).collect();
         for (id, on) in &mut s.launch {
             *on = id == "shell" || !hidden.contains(id.as_str());
         }
@@ -83,7 +92,7 @@ fn portable_launch_menu_reorders_and_hides_after_restart() -> Result<()> {
         Some(Tier1Agent::ALL[2].slug())
     );
     assert_eq!(
-        raw["agents"]["newMenuHidden"][0].as_str(),
+        raw["agents"]["per_agent_availability"][0].as_str(),
         Some(Tier1Agent::ALL[1].slug())
     );
     assert!(!raw.contains_key("agents_native"));
@@ -165,4 +174,24 @@ fn opacity_empty_shell_and_fractional_speed_roundtrip() -> Result<()> {
         assert_eq!(stage.settings.speed, expected);
     }
     Ok(())
+}
+
+#[test]
+fn availability_from_cli_filters_providers() {
+    use crate::commands::workspace_tui::{agents_stage::Stage, prefs_effects_tests::World};
+    World::run(|w| {
+        let global = vibe_core::settings::settings_dir().unwrap();
+        for hidden in [0, 1] {
+            w.set(
+                "per_agent_availability",
+                format!(r#"["{}"]"#, Tier1Agent::ALL[hidden].slug()),
+            );
+            let mut stage = Stage::default();
+            Preferences::open_stage(&mut stage, &w.0, false, Some(&global), &w.0).unwrap();
+            // SET-AGENTS-PER-AGENT-AVAILABILITY
+            let providers = stage.settings.providers();
+            assert!(!providers.contains(&hidden));
+            assert!(providers.contains(&(1 - hidden)));
+        }
+    });
 }
