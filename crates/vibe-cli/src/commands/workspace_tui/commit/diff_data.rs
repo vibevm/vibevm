@@ -84,11 +84,7 @@ pub(super) fn load(
                             )?;
                         }
                         summary = dv::ComparisonSummary::pointers(&a, &b);
-                        let source = if summary.is_some() {
-                            dv::DiffLimitState::Empty(String::new())
-                        } else {
-                            dv::compare_blobs(&a, &b, prefs.whitespace, show)
-                        };
+                        let source = dv::compare_blobs(&a, &b, prefs.whitespace, show);
                         if !link && matches!(source, dv::DiffLimitState::Ready(_)) {
                             bytes = (a, b);
                             if pair != DiffPair::HeadDisk
@@ -440,3 +436,26 @@ fn project_and_local_diff_wrap_override_user() -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod prefs_effects_tests;
+
+#[test]
+fn lfs_text_pointer_diff() {
+    use crate::commands::tree::tui::theme::{PaletteName, Tier};
+    let version = "version https://git-lfs.github.com/spec/v1";
+    let data = format!("{version}\noid sha256:{}\nsize 100\n", "a".repeat(64));
+    let b = data.as_bytes();
+    let source = dv::compare_blobs(b"", b, dv::WhitespaceMode::None, false);
+    assert!(matches!(source, dv::DiffLimitState::Ready(_)));
+    let mut view = dv::DiffViewState::new(source, Default::default(), None);
+    view.summary = dv::ComparisonSummary::pointers(b"", b);
+    let mut buf =
+        ratatui_core::buffer::Buffer::empty(ratatui_core::layout::Rect::new(0, 0, 110, 15));
+    view.draw(
+        buf.area,
+        true,
+        UiLang::En,
+        &crate::commands::tree::tui::theme::Theme::new(PaletteName::MisanthropicDark, Tier::T3),
+        &mut buf,
+    );
+    let text = buf.content.iter().map(|c| c.symbol()).collect::<String>();
+    assert!(text.contains(version) && text.contains("Git LFS"), "{text}");
+}

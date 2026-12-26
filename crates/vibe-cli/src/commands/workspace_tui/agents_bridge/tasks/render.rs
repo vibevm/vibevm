@@ -59,8 +59,16 @@ impl Paint<'_> {
                 }
             }
         }
-        let online = sources.len().min(4 - v.offline.len().min(3));
-        for (i, s) in v.offline.iter().take(4 - online).enumerate() {
+        let offline: Vec<_> = v
+            .offline
+            .iter()
+            .filter(|s| {
+                !forge::optional_tracker(s)
+                    || v.rows.iter().any(|r| r.source.eq_ignore_ascii_case(s))
+            })
+            .collect();
+        let online = sources.len().min(4 - offline.len().min(3));
+        for (i, s) in offline.into_iter().take(4 - online).enumerate() {
             let y = 2 + (online + i) as u16;
             self.put(
                 a,
@@ -521,4 +529,27 @@ impl Paint<'_> {
             self.put(a, 0, 21 + i as u16, s, t.key_desc())
         }
     }
+}
+
+#[test]
+fn unconfigured_trackers_are_hidden() {
+    use crate::commands::tree::tui::theme::PaletteName;
+    let mut v = ViewState::default();
+    v.offline = vec!["jira".into(), "Linear".into(), "github".into()];
+    let a = Rect::new(0, 0, 35, 30);
+    let mut b = Buffer::empty(a);
+    let t = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+    Paint {
+        b: &mut b,
+        t: &t,
+        l: UiLang::En,
+    }
+    .rail(a, &v);
+    let text = b
+        .content
+        .iter()
+        .map(|c| c.symbol())
+        .collect::<String>()
+        .to_lowercase();
+    assert!(text.contains("github") && !text.contains("jira") && !text.contains("linear"));
 }

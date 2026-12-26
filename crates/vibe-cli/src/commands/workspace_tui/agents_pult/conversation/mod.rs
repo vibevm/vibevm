@@ -131,20 +131,16 @@ pub(super) fn key(s: &mut Pult, k: KeyEvent, rows: &[AgentStatusRecord]) -> bool
                 }
             }
         }
-        K::Enter | K::Char('n' | 'N' | 'н' | 'Н' | 'F' | 'f' | 'R' | 'r') => {
-            if let Some(file) = v.files.get(v.index) {
-                v.request = Some(if k.code == K::Enter {
-                    Action::Open(file.path.clone())
-                } else {
-                    match k.code {
-                        K::Char('f' | 'F') => Action::Note(file.path.clone(), 0),
-                        K::Char('r' | 'R') => Action::Range(file.path.clone(), file.line),
-                        _ => Action::Note(file.path.clone(), file.line),
-                    }
-                })
-            }
+        code => {
+            let Some(action) = v
+                .files
+                .get(v.index)
+                .and_then(|file| review_action(code, file))
+            else {
+                return false;
+            };
+            v.request = Some(action);
         }
-        _ => return false,
     }
     v.consume(&mut s.stage, &id);
     true
@@ -526,4 +522,33 @@ fn changes(p: &mut Paint, a: Rect, v: &ViewState) {
         format!("PR      {}", v.status),
         p.style(Role::Subtext),
     )
+}
+
+fn review_action(code: K, file: &Change) -> Option<Action> {
+    Some(match code {
+        K::Enter => Action::Open(file.path.clone()),
+        K::Char('f' | 'F' | 'ф' | 'Ф') => Action::Note(file.path.clone(), 0),
+        K::Char('r' | 'R' | 'р' | 'Р') => Action::Range(file.path.clone(), file.line),
+        K::Char('n' | 'N' | 'н' | 'Н') => Action::Note(file.path.clone(), file.line),
+        _ => return None,
+    })
+}
+#[test]
+fn review_keys() {
+    let file = Change {
+        line: 7,
+        ..Default::default()
+    };
+    for c in "rRрР".chars() {
+        assert!(matches!(
+            review_action(K::Char(c), &file),
+            Some(Action::Range(_, 7))
+        ));
+    }
+    for c in "fFфФ".chars() {
+        assert!(matches!(
+            review_action(K::Char(c), &file),
+            Some(Action::Note(_, 0))
+        ));
+    }
 }

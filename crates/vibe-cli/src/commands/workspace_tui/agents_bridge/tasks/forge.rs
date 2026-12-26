@@ -129,13 +129,23 @@ fn cached(path: &Path, root: &Path) -> (Vec<Row>, Vec<String>) {
         && let Ok(data) = std::fs::read(file)
         && let Ok(items) = serde_json::from_slice::<Vec<Value>>(&data)
     {
-        // Connector status records need no task: {source: jira, connected: false}.
+        // A disconnected optional tracker alone is not evidence of configuration.
         for item in &items {
             if item["connected"] == false
                 && let Some(source) = item["source"].as_str()
             {
                 let source = source.to_ascii_lowercase();
-                if supported(&source) && !offline.contains(&source) {
+                if supported(&source)
+                    && (!optional_tracker(&source)
+                        || item["configured"] == true
+                        || items.iter().any(|r| {
+                            r["source"]
+                                .as_str()
+                                .is_some_and(|s| s.eq_ignore_ascii_case(&source))
+                                && project(r).is_some()
+                        }))
+                    && !offline.contains(&source)
+                {
                     offline.push(source);
                 }
             }
@@ -209,4 +219,8 @@ impl ViewState {
             .spawn(move || cached(&path, &root))
             .ok();
     }
+}
+
+pub(super) fn optional_tracker(source: &str) -> bool {
+    source.eq_ignore_ascii_case("jira") || source.eq_ignore_ascii_case("linear")
 }

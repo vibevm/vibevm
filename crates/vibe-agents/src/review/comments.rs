@@ -74,8 +74,20 @@ impl Comment {
             label
         }
     }
-    /// Keep the original coordinates if the entire selection cannot be located safely.
+    /// Relocate intact selections; keep stale coordinates within the current file.
     pub fn refresh<T: Eq>(&mut self, before: &[T], after: &[T]) {
+        self.relocate(before, after);
+        let eof = u32::try_from(after.len()).unwrap_or(u32::MAX);
+        self.line_number = self.line_number.min(eof);
+        if self.line_number == 0 {
+            self.start_line = None;
+            self.selected_text = None;
+            self.outdated = false;
+        } else if let Some(start) = &mut self.start_line {
+            *start = (*start).clamp(1, self.line_number);
+        }
+    }
+    fn relocate<T: Eq>(&mut self, before: &[T], after: &[T]) {
         if self.line_number == 0 || self.outdated {
             return;
         }
@@ -189,7 +201,7 @@ pub fn remap<T: Eq>(line: u32, before: &[T], after: &[T]) -> u32 {
     if n > before.len() - suffix && n <= before.len() {
         (after.len() - (before.len() - n)) as u32
     } else {
-        line.min(after.len().max(1) as u32)
+        line.min(after.len() as u32)
     }
 }
 #[derive(Default)]
@@ -244,4 +256,20 @@ impl Drafts {
         self.active = None;
         self.failed = None
     }
+}
+
+#[test]
+fn shrinking_ranges_stay_valid() {
+    let mut c:Comment=serde_json::from_value(serde_json::json!({"id":"a","worktreeId":"w","filePath":"x","body":"note","side":"modified","createdAt":1,"lineNumber":4,"startLine":3,"selectedText":"text"})).unwrap();
+    c.refresh(b"abcd", b"ab");
+    assert_eq!(
+        (c.start_line, c.line_number, c.outdated),
+        (Some(2), 2, true)
+    );
+    c.refresh(b"ab", b"a");
+    assert_eq!(c.line_number, 1);
+    c.refresh(b"a", b"");
+    assert_eq!(c.line_number, 0);
+    assert!(c.valid());
+    assert_eq!(remap(3, b"abc", b""), 0);
 }

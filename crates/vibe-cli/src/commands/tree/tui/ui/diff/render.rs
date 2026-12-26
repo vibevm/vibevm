@@ -25,14 +25,27 @@ impl DiffViewState {
         theme: &Theme,
         buf: &mut Buffer,
     ) {
-        let area = inner.intersection(buf.area);
+        let mut area = inner.intersection(buf.area);
+        let pointer_text = matches!(self.summary, Some(ComparisonSummary::Lfs(_)))
+            && matches!(self.source, DiffLimitState::Ready(_));
+        if pointer_text && area.height > 1 {
+            buf.set_stringn(
+                area.x,
+                area.y,
+                lang.tr("Git LFS · text pointer", "Git LFS · текстовый указатель"),
+                area.width as usize,
+                theme.text(),
+            );
+            area.y += 1;
+            area.height -= 1;
+        }
         self.set_viewport(area);
         self.update_blame_notice(lang);
         if area.is_empty() {
             return;
         }
         let pal = DiffPalette(theme);
-        if let Some(summary) = &self.summary {
+        if !pointer_text && let Some(summary) = &self.summary {
             if let ComparisonSummary::Lfs(sides) = summary {
                 let mut y = area.y;
                 for (side, pointer) in [lang.tr("Old", "Было"), lang.tr("New", "Стало")]
