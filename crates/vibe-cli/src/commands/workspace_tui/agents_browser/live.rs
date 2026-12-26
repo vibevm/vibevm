@@ -104,6 +104,13 @@ impl Preview {
             self.inspector = s.tabs.page(next).ok()?.inspector_on_stage;
             return None;
         }
+        if let Some(next) = key.strip_prefix("tab:").and_then(|v| v.parse().ok())
+            && !s.tabs.page(id).ok()?.entered
+        {
+            s.tabs.switch(next).ok()?;
+            self.selected = false;
+            return None;
+        }
         let text = page_text(s, id);
         let tab = s.tabs.page(id).ok()?;
         let edit = key.chars().count() == 1 || key == "Backspace";
@@ -163,124 +170,11 @@ impl Preview {
         };
         let id = s.tabs.current();
         if self.live.displayed != id {
+            self.window.scroll = 0;
             self.live.displayed = id;
             self.selected = false;
         }
-        let clean = |v: &str| super::super::agents_bridge::display_text(v, ascii, l);
-        let status = if let Some(name) = &s.gate.waiting {
-            format!("{name} {}", l.tr("waiting", "ждёт"))
-        } else if let Some(name) = &s.gate.driver {
-            super::driver_title(l, name)
-        } else {
-            String::new()
-        };
-        let r = Panel::paint_chrome(
-            a,
-            ChromePanelSpec {
-                left_title: Line::styled(
-                    l.tr(" Browser ", " Браузер "),
-                    t.role_fg_bold(Role::Text),
-                ),
-                right_title: Some(Line::styled(clean(&status), t.role_fg(Role::Iris))),
-                bottom_right: None,
-                border_style: t.role_fg(Role::Iris),
-                bg: t.base(),
-                rounded: true,
-                focused: true,
-                inset_x: 1,
-            },
-            t,
-            b,
-        )
-        .inner;
-        if r.height < 4 || r.width == 0 {
-            return;
-        }
-        let prefs = vibe_agents::browser::preferences();
-        let tabs = s
-            .tabs
-            .list()
-            .map(|(i, tab)| {
-                format!(
-                    "{}{} {}",
-                    if Some(*i) == id { "*" } else { "" },
-                    i,
-                    tab.label(&tree, &prefs)
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("  ");
-        let mut line = |y: u16, v: &str, role| {
-            b.set_stringn(r.x, r.y + y, clean(v), r.width as usize, t.role_fg(role));
-        };
-        line(0, &tabs, Role::Text);
-        if let Some((a, class, kind)) = &s.pending {
-            line(
-                r.height - 1,
-                &format!(
-                    "{} {class:?} {kind} · {}",
-                    a.name,
-                    l.tr("1 Yes · 2 Always · 3 No", "1 Да · 2 Всегда · 3 Нет")
-                ),
-                Role::Gold,
-            );
-        }
-        let Some((id, tab)) = s.tabs.list().find(|(i, _)| Some(**i) == id) else {
-            line(1, l.tr("No tabs", "Нет вкладок"), Role::Muted);
-            return;
-        };
-        line(
-            1,
-            tab.address.as_ref().map_or(tab.url(), |a| a.selected()),
-            Role::Foam,
-        );
-        let text = page_text(&s, *id);
-        if !text.is_empty() {
-            self.button = Rect::new(r.x, r.y + 2, r.width, 1);
-            line(
-                2,
-                &text,
-                if self.selected {
-                    Role::Gold
-                } else {
-                    Role::Text
-                },
-            );
-        }
-        self.inspector = tab.inspector_on_stage;
-        if self.inspector {
-            let page = s.pages.get(id);
-            line(
-                r.height - 2,
-                &format!(
-                    "DevTools · {} {} · {} {}",
-                    l.tr("Console", "Консоль"),
-                    page.map_or(0, |p| p.console.len()),
-                    l.tr("Network", "Сеть"),
-                    page.map_or(0, |p| p.network.len())
-                ),
-                Role::Iris,
-            );
-        }
-        if s.pending.is_none()
-            && let Some(f) = &tab.find
-        {
-            line(
-                r.height - 1,
-                &format!(
-                    "{}: {} · {}/{}",
-                    l.tr("Find", "Найти"),
-                    f.query,
-                    if f.matches.is_empty() {
-                        0
-                    } else {
-                        f.current + 1
-                    },
-                    f.matches.len()
-                ),
-                Role::Gold,
-            );
-        }
+        self.render_session(&s, &tree, b, t, l, a, ascii);
     }
 }
 #[cfg(test)]

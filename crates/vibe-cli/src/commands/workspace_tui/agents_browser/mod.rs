@@ -14,11 +14,14 @@ use ratatui_core::{
 };
 #[cfg(test)]
 mod capture;
+mod events;
 mod footer;
 mod live;
+mod window;
 #[derive(Default)]
 pub(super) struct Preview {
     fixture: bool,
+    window: window::Window,
     live: live::Pane,
     selected: bool,
     button: Rect,
@@ -32,7 +35,27 @@ pub(super) enum Intent {
 }
 impl Preview {
     pub fn click(&mut self, x: u16, y: u16) {
-        self.selected = self.button.contains((x, y).into())
+        if self.fixture {
+            self.selected = self.button.contains((x, y).into());
+            return;
+        }
+        if let Some((_, key)) = self
+            .window
+            .controls
+            .iter()
+            .find(|(rect, _)| rect.contains((x, y).into()))
+            .cloned()
+        {
+            self.handle(&key);
+            return;
+        }
+        self.window.picked = self
+            .window
+            .hits
+            .iter()
+            .find(|(rect, _)| rect.contains((x, y).into()))
+            .map(|(_, detail)| detail.clone());
+        self.selected = self.window.picked.is_some();
     }
     pub fn key(&mut self, key: &str) -> Option<Intent> {
         if !self.fixture {

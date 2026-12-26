@@ -472,3 +472,23 @@ pub(super) fn chrome(s: &mut Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRe
     keys(p.buf, t, l, line(1));
     Rect::new(a.x, a.y + rh, a.width, a.height - rh - 3)
 }
+
+pub(super) fn browser(s: &mut Pult, p: &mut Paint, a: Rect, rows: &[AgentStatusRecord]) -> bool {
+    if s.browser_active() && a.width >= 60 && a.height >= 18 && s.stage.layout.current().is_some() {
+        let body = chrome(s, p, a, rows);
+        let w = if a.width >= 92 { 32 } else { 0 };
+        if w > 0 {
+            rail::draw(s, p, Rect { width: w, ..body }, rows, true, true);
+        }
+        s.browser.draw(
+            p.buf,
+            p.theme,
+            p.lang,
+            Rect::new(body.x + w, body.y, body.width - w, body.height),
+            p.ascii,
+        );
+        overlays::confirmations(s, a, p.buf, p.theme, p.lang, rows);
+        return true;
+    }
+    false
+}

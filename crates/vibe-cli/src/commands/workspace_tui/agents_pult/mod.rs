@@ -45,6 +45,7 @@ pub struct CardInfo {
 pub struct Pult {
     pub(super) bot: Option<bot_chat::Chat>,
     pub stage: super::agents_stage::Stage,
+    pub(super) browser: super::agents_browser::Preview,
     pub sets: SetStore,
     pub crew: crew::Crew,
     pub conversations: BTreeMap<SetMember, conversation::ViewState>,
@@ -253,6 +254,9 @@ impl Pult {
 
         if self.bot.is_some() {
             bot_chat::draw(self, &mut p, a, rows);
+            return;
+        }
+        if desk::browser(self, &mut p, a, rows) {
             return;
         }
         let live = desk::active(self, a);
@@ -578,6 +582,10 @@ mod vis1a_ext_frames;
 
 #[cfg(test)]
 mod vis1b_pult_frames;
+#[cfg(test)]
+pub(super) fn seed_browser(app: &mut super::WorkspaceApp) {
+    vis1b_pult_frames::populate(app, false, false);
+}
 
 #[cfg(test)]
 pub(super) fn export_ansi(b: &Buffer) -> String {

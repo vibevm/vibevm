@@ -90,6 +90,9 @@ impl WorkspaceApp {
         if p.other_modal() {
             return None;
         }
+        if p.browser_active() && p.browser_event(event) {
+            return Some(Control::Changed);
+        }
         let selected = p.selected().cloned();
         let stage = &mut p.stage;
         stage.ru = matches!(self.lang, super::super::UiLang::Ru);
