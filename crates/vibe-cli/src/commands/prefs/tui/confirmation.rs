@@ -23,7 +23,7 @@ impl PrefsApp {
         let result = load_all(path(L1), path(L2), path(L3))
             .map_err(|e| e.to_string())
             .and_then(|raw| {
-                vibe_settings::vibemux::resolve(
+                vibemux_pages::Draft::load(
                     raw,
                     path(L2)
                         .parent()
@@ -33,10 +33,7 @@ impl PrefsApp {
                 )
             });
         match result {
-            Ok(prefs) => self.vibemux.sync(&vibemux_pages::Draft {
-                prefs,
-                ..self.vibemux.draft.clone()
-            }),
+            Ok(draft) => self.vibemux.sync(&draft),
             Err(e) => self.flash = Some(e),
         }
     }

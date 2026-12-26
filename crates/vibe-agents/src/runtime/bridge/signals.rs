@@ -45,6 +45,12 @@ impl Bridge {
                 match event {
                     Event::Osc52(w) => signals.write = Some((at, w)),
                     Event::Bell => {
+                        entry.row["bellSerial"] = json!(
+                            entry.row["bellSerial"]
+                                .as_u64()
+                                .unwrap_or_default()
+                                .wrapping_add(1)
+                        );
                         if let Some(service) = &self.service {
                             service.bell(&agent);
                         }

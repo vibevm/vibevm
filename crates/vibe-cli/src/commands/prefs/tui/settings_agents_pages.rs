@@ -152,9 +152,7 @@ pub(super) fn rows(page: usize, l: UiLang, s: &Settings) -> Vec<Row> {
                 })
             }
         }
-        1 => {
-            row!(Blink, "Blink cursor", "Мигание курсора");
-        }
+        1 => {}
         2 => {
             row!(Shell, "Shell", "Оболочка", "SHELL", "ОБОЛОЧКА");
             row!(Args, "Shell arguments", "Аргументы оболочки");

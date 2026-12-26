@@ -461,12 +461,19 @@ impl Stage {
                     self.layout.focus(slot)
                 }
                 let pos = (y as usize, x as usize);
-                self.sessions.get_mut(&id).unwrap().display.selection =
-                    Some(copy::Selection(pos, pos))
+                let d = &mut self.sessions.get_mut(&id).unwrap().display;
+                d.click(&t.grid().viewport(scroll), pos, &self.settings.separators);
             }
             Mouse::Drag(B::Left) | Mouse::Up(B::Left) => {
-                if let Some(sel) = &mut self.sessions.get_mut(&id).unwrap().display.selection {
-                    sel.1 = (y as usize, x as usize);
+                let d = &mut self.sessions.get_mut(&id).unwrap().display;
+                if matches!(m.kind, Mouse::Drag(_)) {
+                    d.word_selected = false;
+                    d.last_click = None;
+                }
+                if let Some(sel) = &mut d.selection {
+                    if !d.word_selected {
+                        sel.1 = (y as usize, x as usize);
+                    }
                     if m.kind == Mouse::Up(B::Left)
                         && let Some(text) = sel.text(&t.grid().viewport(scroll), false, false)
                     {

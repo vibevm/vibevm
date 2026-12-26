@@ -44,6 +44,35 @@ impl Bridge {
             return Ok(row);
         }
         if method == "terminal.park" {
+            // Never stop a session on the strength of a stale automatic idle decision.
+            if let Some(since) = p.get("idleSince") {
+                let queue = self.deliver_rpc("delivery.queue.list", p)?;
+                let (snapshot, _) = self
+                    .service
+                    .as_ref()
+                    .ok_or("status_busy")?
+                    .snapshot()
+                    .map_err(|_| "status_busy")?;
+                let current = snapshot.rows.iter().any(|r| {
+                    r.owner.id.0 == id
+                        && r.owner.local
+                        && !r.ended
+                        && !r.restored_unconfirmed
+                        && r.base_state == crate::BaseState::Done
+                        && r.received_ms == *since
+                        && r.resume_retired != Some(true)
+                        && r.owner
+                            .session_id
+                            .as_ref()
+                            .is_some_and(|s| p["verifiedLocator"] == s.0)
+                });
+                if !current
+                    || queue["pendingTurn"] != false
+                    || !queue["queue"].as_array().is_some_and(Vec::is_empty)
+                {
+                    return Err("not_resumable");
+                }
+            }
             return self.park(id, p);
         }
         if method == "pty.wake" {
@@ -156,7 +185,7 @@ impl Bridge {
                 let frame = t.frame();
                 let used = serde_json::to_vec(&frame).map_or(usize::MAX, |v| v.len());
                 let history = t.recent_history(1_000_000usize.saturating_sub(used));
-                let mut out = json!({"lineCount":lines,"image":t.image(),"frame":frame,"history":history,"wrapped":g.rows.iter().map(|r|r.wrapped).collect::<Vec<_>>(),"cols":g.cols,"rows":g.rows.len(),"process":process,"cropped":e.size.banner(client,false).is_some()});
+                let mut out = json!({"bellSerial":e.row["bellSerial"],"lineCount":lines,"image":t.image(),"frame":frame,"history":history,"wrapped":g.rows.iter().map(|r|r.wrapped).collect::<Vec<_>>(),"cols":g.cols,"rows":g.rows.len(),"process":process,"cropped":e.size.banner(client,false).is_some()});
                 if let Some(id) = e.signals.take_pocket_offloaded() {
                     out["entry_id"] = json!(id);
                     out["pocket"] = json!(true);
@@ -263,7 +292,17 @@ impl Bridge {
         }
         let shell = matches!(
             provider,
-            "shell" | "sh" | "bash" | "zsh" | "fish" | "pwsh" | "cmd"
+            "shell"
+                | "sh"
+                | "bash"
+                | "zsh"
+                | "fish"
+                | "pwsh"
+                | "cmd"
+                | "powershell.exe"
+                | "pwsh.exe"
+                | "cmd.exe"
+                | "bash.exe"
         );
         if !shell && !crate::Tier1Agent::ALL.iter().any(|a| a.slug() == provider) {
             return Err("unknown_provider");
@@ -281,6 +320,14 @@ impl Bridge {
             return Err("invalid_name");
         }
         let mut args = prepared.args;
+        if shell && let Some(values) = p.get("args") {
+            let extra: Vec<String> =
+                serde_json::from_value(values.clone()).map_err(|_| "invalid_argument")?;
+            if extra.iter().any(|arg| arg.contains('\0')) {
+                return Err("invalid_argument");
+            }
+            args.extend(extra);
+        }
         let mut env = BTreeMap::new();
         if let Some(agent) = crate::Tier1Agent::from_app(provider)
             && !shell

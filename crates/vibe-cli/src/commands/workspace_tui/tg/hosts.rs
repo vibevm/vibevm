@@ -17,19 +17,69 @@ type Probe = Receiver<(Attempt, Result<Key, &'static str>)>;
 #[derive(Default)]
 pub(super) struct View {
     store: Option<Hosts>,
+    extra: Vec<String>,
     selected: usize,
     edit: Option<String>,
     probe: Option<Probe>,
     prompt: Option<(String, String)>,
     error: bool,
 }
+fn discover(store: &mut Hosts, path: &std::path::Path) -> anyhow::Result<Vec<String>> {
+    let raw = vibe_settings::loader::load_layer(path)?;
+    let mut extra = Vec::new();
+    if let Some(hosts) = raw
+        .get("agents_native")
+        .and_then(|n| n.get("ssh_hosts"))
+        .and_then(toml::Value::as_array)
+    {
+        for address in hosts.iter().filter_map(toml::Value::as_str) {
+            // The SSH catalog probes port 22 only. Keep explicit nonstandard ports visible without redirecting them.
+            let name = address.strip_suffix(":22").unwrap_or(address);
+            if name.contains(':') {
+                if !name.chars().any(char::is_control) {
+                    extra.push(name.to_owned());
+                }
+                continue;
+            }
+            if !store.names().any(|n| n == name) {
+                store.edit("add", name).map_err(anyhow::Error::msg)?;
+            }
+        }
+    }
+    Ok(extra)
+}
+#[test]
+fn saved_hosts_are_discovered() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut store = Hosts::open(tmp.path())?;
+    let path = tmp.path().join("settings.toml");
+    assert_eq!(store.names().count(), 0);
+    std::fs::write(
+        &path,
+        "[agents_native]\nssh_hosts=['example.test:22','other.test:2222']\n",
+    )?;
+    assert_eq!(discover(&mut store, &path)?, ["other.test:2222"]);
+    assert_eq!(store.names().collect::<Vec<_>>(), ["example.test"]);
+    Ok(())
+}
 impl View {
+    fn discover(&mut self) {
+        if let Some(store) = &mut self.store
+            && let Some(root) = vibe_core::settings::settings_dir()
+        {
+            match discover(store, &root.join("settings.toml")) {
+                Ok(extra) => self.extra = extra,
+                Err(_) => self.error = true,
+            }
+        }
+    }
     pub fn refresh(&mut self) {
         if self.captures() {
             return;
         }
         if let Some(store) = &mut self.store {
             self.error = store.reload().is_err();
+            self.discover();
             return;
         }
         let dir = std::env::var_os("VIBE_AGENTS_STATE_DIR")
@@ -42,6 +92,7 @@ impl View {
             });
         self.store = dir.and_then(|d| Hosts::open(&d).ok());
         self.error = self.store.is_none();
+        self.discover();
     }
     pub fn captures(&self) -> bool {
         self.edit.is_some() || self.prompt.is_some() || self.probe.is_some()
@@ -210,6 +261,9 @@ impl View {
                 format!("{}: {input}_", l.tr("Hostname", "Имя хоста")),
                 theme.text(),
             ));
+        }
+        for address in &self.extra {
+            lines.push(Line::from(address.clone()));
         }
         if let Some((host, fp)) = &self.prompt {
             let mut strip = vec![Line::styled(

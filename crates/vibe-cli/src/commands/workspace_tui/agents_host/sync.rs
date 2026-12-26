@@ -147,6 +147,7 @@ impl Host {
             let st = &mut app.roster.pult.stage;
             st.sync(&app.roster.snapshot.rows);
             self.saved.restore(st, &live);
+            effects::park_idle(st, &app.roster.snapshot.rows, &live, &self.last_human);
             if visible {
                 let choice = st.consent_choice.take().filter(|(target, _, _)| {
                     st.valid(target)
@@ -237,15 +238,20 @@ impl Host {
                             .into_iter()
                             .collect();
                     s.display.cropped = v["cropped"] == true;
+                    s.display
+                        .apply_settings(&st.settings, v["bellSerial"].as_u64().unwrap_or_default());
+                    let capacity = st.settings.history_capacity();
                     let mut term = vibe_agents::term::Terminal::new(
                         v["cols"].as_u64().unwrap_or(80) as usize,
                         v["rows"].as_u64().unwrap_or(24) as usize,
-                        st.settings.scrollback,
+                        capacity,
                     );
                     term.set_light_theme(app.theme.is_light());
                     term.replay(frame.as_bytes());
-                    if let Ok(rows) = serde_json::from_value(v["history"].clone()) {
-                        term.restore_history(rows, st.settings.scrollback);
+                    if capacity > 0
+                        && let Ok(rows) = serde_json::from_value(v["history"].clone())
+                    {
+                        term.restore_history(rows, capacity);
                     }
                     if let Ok(flags) = serde_json::from_value::<Vec<bool>>(v["wrapped"].clone()) {
                         term.restore_wraps(&flags);

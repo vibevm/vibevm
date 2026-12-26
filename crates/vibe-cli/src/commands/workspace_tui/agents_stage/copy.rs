@@ -5,6 +5,34 @@ pub const MAX: usize = 16 * 1024 * 1024;
 #[derive(Clone, Copy, Debug)]
 pub struct Selection(pub (usize, usize), pub (usize, usize));
 impl Selection {
+    pub fn word(g: &Grid, (y, x): (usize, usize), separators: &str) -> Self {
+        let point = Self((y, x), (y, x));
+        let Some(row) = g.rows.get(y) else {
+            return point;
+        };
+        let separators = if separators.is_empty() {
+            " ()[]{}',\"`"
+        } else {
+            separators
+        };
+        let word = |i: usize| {
+            row.cells.get(i).is_some_and(|c| {
+                c.continuation
+                    || (!c.text.is_empty() && !c.text.contains(|ch| separators.contains(ch)))
+            })
+        };
+        if !word(x) {
+            return point;
+        }
+        let (mut start, mut end) = (x, x);
+        while start > 0 && word(start - 1) {
+            start -= 1;
+        }
+        while word(end + 1) {
+            end += 1;
+        }
+        Self((y, start), (y, end))
+    }
     pub fn contains(self, y: usize, x: usize) -> bool {
         (self.0.min(self.1)..=self.0.max(self.1)).contains(&(y, x))
     }

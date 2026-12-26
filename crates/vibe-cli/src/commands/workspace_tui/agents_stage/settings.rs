@@ -85,6 +85,9 @@ impl Default for Settings {
     }
 }
 impl Settings {
+    pub fn history_capacity(&self) -> usize {
+        if self.history { self.scrollback } else { 0 }
+    }
     pub fn normalize(&mut self) {
         let mut seen = std::collections::BTreeSet::new();
         self.launch.retain_mut(|(name, on)| {

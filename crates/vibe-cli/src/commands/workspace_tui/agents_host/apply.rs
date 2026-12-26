@@ -119,14 +119,13 @@ impl Host {
                     .map(|s| &s.cwd)
                     .filter(|p| p.is_dir())
                     .unwrap_or(&app.root);
-                let shell = match st.settings.shell.as_str() {
-                    "" | "default" => "shell",
-                    other => other,
-                };
                 ensure_running()?;
                 let v = request(
                     "pty.open",
-                    json!({"provider":shell,"client":self.client,"cwd":cwd}),
+                    effects::shell(&st.settings, &self.client, cwd, cfg!(windows), || {
+                        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+                            .any(|p| p.is_absolute() && p.join("pwsh.exe").is_file())
+                    }),
                 )?;
                 ensure!(v["refused"] != true, "{}", v["message"]);
                 if let Some(id) = Self::register(app, &v) {

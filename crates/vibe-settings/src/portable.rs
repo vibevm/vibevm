@@ -108,7 +108,15 @@ pub fn valid(key: &str, v: &Value) -> bool {
                     c == ' ' || c.is_ascii_punctuation() && !matches!(c, '/' | '\\' | '$' | '`')
                 })
         }),
-        "newMenuOrder" | "newMenuHidden" | "quickCommands" => v.as_array().is_some_and(|a| {
+        "newMenuOrder" | "newMenuHidden" => v.as_array().is_some_and(|a| {
+            a.len() <= 128
+                && a.iter().all(|x| {
+                    x.as_str().is_some_and(|id| {
+                        !id.is_empty() && id.len() <= 80 && !id.chars().any(char::is_control)
+                    })
+                })
+        }),
+        "quickCommands" => v.as_array().is_some_and(|a| {
             a.len() <= 32
                 && a.iter().all(|x| {
                     matches!(

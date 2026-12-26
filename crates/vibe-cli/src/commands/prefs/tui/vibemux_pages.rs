@@ -43,7 +43,7 @@ pub(crate) fn pages(l: UiLang) -> Vec<PageDecl> {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Draft {
     pub prefs: Preferences,
-    /// Session preview values, matching standalone settings; not persisted by Preferences.
+    /// Embedded controls stored alongside the typed L1 preferences.
     pub theme: usize,
     pub mouse: bool,
     pub slim: bool,
@@ -59,6 +59,73 @@ impl Default for Draft {
             broadcast: false,
         }
     }
+}
+const THEMES: [&str; 3] = ["dark", "light", "system"];
+impl Draft {
+    pub(super) fn load(raw: LayeredRaw, repo: &str) -> Result<Self, String> {
+        let mut d = Self::default();
+        if let Some(t) = raw.l1.get("vibemux") {
+            if let Some(theme) = t.get("theme").and_then(toml::Value::as_str)
+                && let Some(i) = THEMES.iter().position(|v| *v == theme)
+            {
+                d.theme = i;
+            }
+            for (key, value) in [
+                ("mouse", &mut d.mouse),
+                ("slim", &mut d.slim),
+                ("broadcast", &mut d.broadcast),
+            ] {
+                if let Some(v) = t.get(key).and_then(toml::Value::as_bool) {
+                    *value = v;
+                }
+            }
+        }
+        d.prefs = vibemux::resolve(raw, repo)?;
+        Ok(d)
+    }
+    fn values(&self) -> anyhow::Result<toml::Value> {
+        let mut t = toml::Value::try_from(&self.prefs)?;
+        let table = t.as_table_mut().expect("preferences table");
+        table.insert("theme".into(), THEMES[self.theme].into());
+        for (k, v) in [
+            ("mouse", self.mouse),
+            ("slim", self.slim),
+            ("broadcast", self.broadcast),
+        ] {
+            table.insert(k.into(), v.into());
+        }
+        Ok(t)
+    }
+}
+#[test]
+fn embedded_controls_survive_reopen() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("settings.toml");
+    let mut state = VibemuxPagesState::default();
+    for field in [Theme, Mouse, Slim, Broadcast] {
+        field.step(&mut state.draft, false);
+    }
+    assert_eq!(state.dirty(), 4);
+    state.persist(&path)?;
+    state.saved();
+    let mut fresh = VibemuxPagesState::default();
+    let raw = vibe_settings::loader::load_all(
+        &path,
+        &tmp.path().join("project"),
+        &tmp.path().join("local"),
+    )?;
+    fresh.sync(&Draft::load(raw, "").unwrap());
+    assert_eq!(
+        (
+            fresh.draft.theme,
+            fresh.draft.mouse,
+            fresh.draft.slim,
+            fresh.draft.broadcast
+        ),
+        (0, false, false, true)
+    );
+    assert_eq!(fresh.dirty(), 0);
+    Ok(())
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Field {
@@ -234,10 +301,19 @@ impl VibemuxPagesState {
             persist::write_layer,
         };
         let mut table = load_layer(path)?;
-        let before = toml::Value::try_from(&self.saved.prefs)?;
-        let after = toml::Value::try_from(&self.draft.prefs)?;
+        let before = self.saved.values()?;
+        let after = self.draft.values()?;
         // Never promote project grids or trust metadata into the user layer.
-        for key in ["leader", "ribbon_mode", "dock_visibility", "reduced_motion"] {
+        for key in [
+            "leader",
+            "ribbon_mode",
+            "dock_visibility",
+            "reduced_motion",
+            "theme",
+            "mouse",
+            "slim",
+            "broadcast",
+        ] {
             if before.get(key) != after.get(key) {
                 let section = table
                     .entry("vibemux")

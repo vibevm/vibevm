@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 use super::*;
+mod menu;
 use crate::commands::workspace_tui::agents_stage::settings::Settings;
 use toml::{Table, Value as V};
 use vibe_settings::portable::LayerFile;
@@ -30,14 +31,10 @@ fn native(s: &Settings) -> Table {
         "ssh_hosts".into(),
         V::try_from(&s.ssh_hosts).expect("host list"),
     );
-    t.insert(
-        "launch".into(),
-        V::try_from(&s.launch).expect("launch pairs"),
-    );
     t
 }
 fn values(s: &Settings) -> Table {
-    let mut t = Table::new();
+    let mut t = menu::values(s);
     t.insert(
         "keepAwake".into(),
         V::String(
@@ -174,10 +171,8 @@ impl Preferences {
                 if let Some(hosts) = native.get("ssh_hosts") {
                     s.ssh_hosts = hosts.clone().try_into()?;
                 }
-                if let Some(launch) = native.get("launch") {
-                    s.launch = launch.clone().try_into()?;
-                }
             }
+            menu::load(&mut stage.settings, &raw, &layers);
             projection =
                 vibe_settings::agents::AgentSettings::resolve(&raw).map_err(anyhow::Error::msg)?;
         }
@@ -204,6 +199,7 @@ impl Preferences {
                 *v = b;
             }
         }
+        s.sleep = 0;
         for (k, v) in [
             ("scrollback", &mut s.scrollback),
             ("scrollSpeed", &mut s.speed),
@@ -268,8 +264,14 @@ impl Preferences {
         }
         self.delivery = next;
         if let Some(layer) = self.layers.first_mut() {
+            // Migrate both halves together, even on a reorder-only legacy edit.
+            let menu_changed = ["newMenuOrder", "newMenuHidden"]
+                .iter()
+                .any(|key| current.get(*key) != self.before.get(*key));
             for (k, v) in &current {
-                if self.before.get(k) != Some(v) {
+                if self.before.get(k) != Some(v)
+                    || (menu_changed && matches!(k.as_str(), "newMenuOrder" | "newMenuHidden"))
+                {
                     layer.set(k, v.clone())?;
                 }
             }

@@ -31,6 +31,7 @@ use vibe_agents::{
         presets::{Origin as WireOrigin, Preset as WirePreset},
     },
 };
+mod effects;
 mod preferences;
 mod reopen;
 pub(super) struct Host {

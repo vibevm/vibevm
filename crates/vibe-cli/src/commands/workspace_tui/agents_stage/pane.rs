@@ -38,6 +38,11 @@ pub enum Notice {
 }
 #[derive(Default)]
 pub struct Display {
+    pub clip: bool,
+    pub bell_serial: u64,
+    pub bell_until: Option<std::time::Instant>,
+    pub last_click: Option<(usize, usize, std::time::Instant)>,
+    pub word_selected: bool,
     pub cropped: bool,
     pub notice: Notice,
     pub images: Vec<(u16, i32, u32, u32)>,
@@ -50,6 +55,27 @@ use crate::commands::tree::tui::snapshot::{
     TERMINAL_DIM, TERMINAL_IMAGE, TERMINAL_NOTICE, terminal_ink,
 };
 impl Display {
+    pub fn click(&mut self, g: &vibe_agents::term::Grid, pos: (usize, usize), separators: &str) {
+        self.word_selected = self
+            .last_click
+            .take()
+            .is_some_and(|(y, x, at)| (y, x) == pos && at.elapsed().as_millis() <= 400);
+        self.selection = Some(if self.word_selected {
+            Selection::word(g, pos, separators)
+        } else {
+            self.last_click = Some((pos.0, pos.1, std::time::Instant::now()));
+            Selection(pos, pos)
+        });
+    }
+    pub fn apply_settings(&mut self, settings: &super::settings::Settings, serial: u64) {
+        self.clip = !settings.wrap;
+        if !settings.bell {
+            self.bell_until = None;
+        } else if serial != self.bell_serial && serial != 0 {
+            self.bell_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(2));
+        }
+        self.bell_serial = serial;
+    }
     pub fn draw(
         &self,
         t: &Terminal,
@@ -63,7 +89,12 @@ impl Display {
         let mut r = r.intersection(buf.area);
         let g = t.grid();
         buf.set_style(r, Style::reset());
-        let banner = if self.cropped {
+        let banner = if self
+            .bell_until
+            .is_some_and(|until| until > std::time::Instant::now())
+        {
+            Some(if ru { "! Звонок" } else { "! Bell" })
+        } else if self.cropped {
             Some(if ru {
                 "Размер задаёт другое окно · взять"
             } else {
@@ -102,6 +133,7 @@ impl Display {
             r.height -= 1;
         }
         let skip = g.history.len().saturating_sub(self.scroll);
+        let mut continuation = false;
         for (y, row) in g
             .history
             .iter()
@@ -110,6 +142,11 @@ impl Display {
             .take(r.height as usize)
             .enumerate()
         {
+            let hide = self.clip && continuation;
+            continuation = row.wrapped;
+            if hide {
+                continue;
+            }
             for (x, c) in row.cells.iter().take(r.width as usize).enumerate() {
                 if c.continuation {
                     continue;
@@ -356,4 +393,69 @@ fn t0_monochrome_drops_cell_colors_and_keeps_emphasis() {
     assert_eq!(b[(1, 1)].modifier, Modifier::UNDERLINED);
     assert_eq!(b[(2, 1)].modifier, Modifier::REVERSED);
     assert_eq!(b[(3, 1)].modifier, Modifier::empty());
+}
+
+#[cfg(test)]
+mod effects {
+    use super::super::settings::Settings;
+    use super::*;
+    #[test]
+    fn live_double_click_uses_current_separators() {
+        let mut s = Settings::default();
+        let mut d = Display::default();
+        let mut t = Terminal::new(30, 4, 0);
+        t.feed(b"foo.bar baz");
+        for want in ["foo.bar", "bar"] {
+            for _ in 0..2 {
+                d.click(t.grid(), (0, 5), &s.separators);
+            }
+            assert_eq!(
+                d.selection.unwrap().text(t.grid(), false, false).unwrap(),
+                want
+            );
+            s.separators.push('.');
+        }
+    }
+    #[test]
+    fn pane_history_capacity_tracks_setting() {
+        let mut s = Settings::default();
+        s.scrollback = 2;
+        for expected in [2, 0] {
+            let mut t = Terminal::new(20, 3, s.history_capacity());
+            t.feed(b"a\r\nb\r\nc\r\nd\r\ne\r\nf");
+            assert_eq!(t.grid().history.len(), expected);
+            s.history = false;
+        }
+    }
+    #[test]
+    fn wrap_or_clip_soft_continuation() {
+        let mut s = Settings::default();
+        let mut d = Display::default();
+        let mut t = Terminal::new(20, 4, 0);
+        t.feed(b"01234567890123456789x");
+        let r = Rect::new(0, 0, 20, 4);
+        for want in ["x", " "] {
+            let mut b = Buffer::empty(r);
+            d.apply_settings(&s, 0);
+            d.draw(&t, &mut b, r, &s.appearance, false, false, false);
+            assert_eq!(b[(0, 1)].symbol(), want);
+            s.wrap = false;
+        }
+    }
+    #[test]
+    fn bell_event_is_suppressed_or_shown() {
+        let mut t = Terminal::new(20, 4, 0);
+        let mut s = Settings::default();
+        let mut d = Display::default();
+        for serial in 1..=2 {
+            t.feed(b"\x07");
+            assert!(
+                t.events()
+                    .any(|e| matches!(e, vibe_agents::term::Event::Bell))
+            );
+            d.apply_settings(&s, serial);
+            assert_eq!(d.bell_until.is_some(), s.bell);
+            s.bell = true;
+        }
+    }
 }
