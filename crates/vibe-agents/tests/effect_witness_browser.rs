@@ -56,6 +56,8 @@ fn typed() {
     tabs.open("about:blank", None, 0).unwrap();
     let tab = tabs.page(1).unwrap();
     for (engine, url) in [
+        ("kagi", "https://kagi.com/search?q=%61"),
+        ("google", "https://www.google.com/search?q=%61"),
         ("bing", "https://www.bing.com/search?q=%61"),
         ("duckduckgo", "https://duckduckgo.com/?q=%61"),
     ] {
@@ -74,13 +76,25 @@ fn label() {
     let mut tabs = Tabs::default();
     tabs.open("localhost:8080", None, 0).unwrap();
     let tab = tabs.page(1).unwrap();
+    let enabled = prefs("localhost_worktree_labels=true");
+    assert_eq!(
+        tab.loopback_route("tree", &enabled)
+            .unwrap()
+            .upstream
+            .to_string(),
+        "127.0.0.1:8080"
+    );
+    assert_eq!(
+        tab.label("tree", &prefs("localhost_worktree_labels=false")),
+        tab.url()
+    );
     for flag in [false, true] {
         assert_eq!(
             tab.label(
                 "project/tree",
                 &prefs(&format!("localhost_worktree_labels={flag}"))
             )
-            .starts_with("[tree] "),
+            .starts_with("http://tree.vibe.localhost:8080"),
             flag
         );
     }
@@ -130,5 +144,28 @@ fn desktop_export() {
             dir.display()
         ));
         check_file(policy.export(&v, state.path(), b"masked", 0).unwrap(), dir);
+    }
+}
+
+#[test]
+fn route_is_http_loopback_only() {
+    let enabled = prefs("localhost_worktree_labels=true");
+    let mut tabs = Tabs::default();
+    tabs.open("http://[::1]:1234/path?q=1#test", None, 0)
+        .unwrap();
+    let tab = tabs.page(1).unwrap();
+    let route = tab.loopback_route("project/Feature A", &enabled).unwrap();
+    assert_eq!(
+        route.url,
+        "http://feature-a.vibe.localhost:1234/path?q=1#test"
+    );
+    assert_eq!(route.upstream.to_string(), "[::1]:1234");
+    for url in [
+        "http://localhost.example.org",
+        "https://localhost:1234",
+        "http://localhost@external.example",
+    ] {
+        tab.navigate_with(url, false, &enabled).unwrap();
+        assert!(tab.loopback_route("tree", &enabled).is_none());
     }
 }

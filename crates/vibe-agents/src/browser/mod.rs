@@ -81,35 +81,59 @@ pub enum Route {
 pub fn preferences() -> serde_json::Value {
     crate::catalog::settings::global()
 }
+/// A virtual HTTP origin and its original loopback upstream. Never resolve a
+/// worktree-derived name to obtain the upstream or mutate navigation history.
+#[derive(Debug, PartialEq, Eq)]
+pub struct LoopbackRoute {
+    pub url: String,
+    pub upstream: std::net::SocketAddr,
+}
 impl Tab {
-    pub fn label(&self, tree: &str, prefs: &serde_json::Value) -> String {
-        let url = self.url();
-        let host = url
-            .split_once("://")
-            .map(|(_, s)| {
-                s.split(['/', '?', '#'])
-                    .next()
-                    .unwrap_or_default()
-                    .rsplit('@')
-                    .next()
-                    .unwrap_or_default()
-            })
-            .unwrap_or_default();
-        let local = host.split(':').next().is_some_and(|h| {
-            h == "localhost"
-                || h.ends_with(".localhost")
-                || h.parse::<std::net::Ipv4Addr>()
-                    .is_ok_and(|ip| ip.is_loopback())
-        }) || host == "[::1]"
-            || host.starts_with("[::1]:");
-        if local
-            && prefs["browser"]["localhost_worktree_labels"] == true
-            && let Some(name) = std::path::Path::new(tree).file_name()
-        {
-            format!("[{}] {url}", name.to_string_lossy())
-        } else {
-            url.into()
+    pub fn loopback_route(&self, tree: &str, prefs: &serde_json::Value) -> Option<LoopbackRoute> {
+        if prefs["browser"]["localhost_worktree_labels"] != true {
+            return None;
         }
+        let rest = self.url().strip_prefix("http://")?;
+        let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+        let authority = &rest[..end];
+        let (host, port) = match authority.rsplit_once(':') {
+            Some((host, port)) if !authority.ends_with(']') => (host, port.parse::<u16>().ok()?),
+            _ => (authority, 80),
+        };
+        let ip: std::net::IpAddr = match host {
+            "localhost" => std::net::Ipv4Addr::LOCALHOST.into(),
+            "[::1]" => std::net::Ipv6Addr::LOCALHOST.into(),
+            _ => host.parse().ok()?,
+        };
+        if !ip.is_loopback() || port == 0 {
+            return None;
+        }
+        let name = std::path::Path::new(tree).file_name()?.to_str()?;
+        let mut slug = name
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("-")
+            .to_ascii_lowercase();
+        slug.truncate(63);
+        let slug = slug.trim_end_matches('-');
+        if slug.is_empty() {
+            return None;
+        }
+        let suffix = &rest[end..];
+        let port_label = if port == 80 {
+            String::new()
+        } else {
+            format!(":{port}")
+        };
+        Some(LoopbackRoute {
+            url: format!("http://{slug}.vibe.localhost{port_label}{suffix}"),
+            upstream: (ip, port).into(),
+        })
+    }
+    pub fn label(&self, tree: &str, prefs: &serde_json::Value) -> String {
+        self.loopback_route(tree, prefs)
+            .map_or_else(|| self.url().to_owned(), |route| route.url)
     }
     pub fn url(&self) -> &str {
         &self.entries[self.cursor]

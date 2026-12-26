@@ -45,7 +45,7 @@ fn search(input: &str, engine: &str) -> String {
     let base = match engine.to_ascii_lowercase().as_str() {
         "duckduckgo" => "https://duckduckgo.com/?q=",
         "bing" => "https://www.bing.com/search?q=",
-        "brave" => "https://search.brave.com/search?q=",
+        "kagi" => "https://kagi.com/search?q=",
         _ => "https://www.google.com/search?q=",
     };
     format!("{base}{q}")
