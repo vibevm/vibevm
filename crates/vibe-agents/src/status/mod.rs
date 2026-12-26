@@ -107,6 +107,8 @@ impl StatusEngine {
         }
         let row = AgentStatusRecord {
             owner,
+            transcript_path: None,
+            launch_cwd: None,
             turn_id: None,
             lead: LeadStatus::new(Done),
             base_state: Done,
@@ -134,7 +136,16 @@ impl StatusEngine {
         self.slots.insert(row.owner.id.clone(), Slot::new(row));
         true
     }
-    pub fn ingest_hook(&mut self, mut e: HookInputEvent, now: u64) -> bool {
+    pub fn ingest_hook(&mut self, e: HookInputEvent, now: u64) -> bool {
+        self.ingest_with_paths(e, now, None, None)
+    }
+    pub(crate) fn ingest_with_paths(
+        &mut self,
+        mut e: HookInputEvent,
+        now: u64,
+        transcript_path: Option<String>,
+        launch_cwd: Option<String>,
+    ) -> bool {
         let id = e.id.clone();
         let Some(s) = self.slots.get_mut(&id) else {
             return false;
@@ -182,6 +193,17 @@ impl StatusEngine {
             && old.turn_id == e.turn_id
         {
             return false;
+        }
+        // Paths belong to the root session, not a particular turn or signal source.
+        if o.session_id.is_some() && o.session_id != e.session_id {
+            s.row.transcript_path = None;
+            s.row.launch_cwd = None;
+        }
+        if transcript_path.is_some() {
+            s.row.transcript_path = transcript_path;
+        }
+        if launch_cwd.is_some() && (e.edge == SessionStart || s.row.launch_cwd.is_none()) {
+            s.row.launch_cwd = launch_cwd;
         }
         s.row.owner.session_id = e.session_id.clone();
         if s.row.owner.pid.is_none() {

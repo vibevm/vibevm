@@ -15,6 +15,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 use tempfile::TempDir;
+mod live;
 
 fn temp_root() -> (TempDir, std::path::PathBuf) {
     let tmp = TempDir::new().unwrap();

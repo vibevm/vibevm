@@ -54,6 +54,10 @@ pub(super) fn message(s: &str) -> String {
     }
     cap(result.trim(), 8000)
 }
+fn path_field(v: &Value, keys: &[&str]) -> Option<String> {
+    let raw = text(v, keys)?;
+    (!raw.chars().any(char::is_control)).then(|| cap(raw.trim(), 4096))
+}
 fn safe(s: &str) -> String {
     let lower = s.to_ascii_lowercase();
     if [
@@ -261,7 +265,22 @@ impl Normalizer {
             edge,
             lead,
         };
-        if engine.ingest_hook(input, now) {
+        let (transcript, cwd) = if provider_session
+            && !child
+            && (p != Claude
+                || name == "SessionStart"
+                    && matches!(v["source"].as_str(), Some("startup" | "resume")))
+        {
+            let keys: &[&str] = if p == Pi {
+                &["session_file"]
+            } else {
+                &["transcript_path", "transcriptPath"]
+            };
+            (path_field(v, keys), path_field(v, &["launch_cwd", "cwd"]))
+        } else {
+            (None, None)
+        };
+        if engine.ingest_with_paths(input, now, transcript, cwd) {
             self.memory.insert(id, (e.launch_token, mem));
             true
         } else {

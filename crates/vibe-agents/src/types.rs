@@ -189,6 +189,10 @@ pub struct QuarantineRecord {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentStatusRecord {
     pub owner: PaneOwner,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transcript_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch_cwd: Option<String>,
     pub turn_id: Option<TurnId>,
     pub lead: LeadStatus,
     pub base_state: BaseState,
