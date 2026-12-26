@@ -116,16 +116,28 @@ fn paste() {
         for (on, text) in [(true, "selectionabc"), (false, "abc")] {
             w.set("middleClickPaste", on);
             let mut app = open(&w, "a.rs", "abc");
-            if let Some(event) = app
-                .file_edit
-                .as_ref()
-                .unwrap()
-                .review_view
-                .options
-                .paste(|| Some("selection".into()))
-            {
-                app.edit_event(&event, false);
-            }
+            use crate::commands::workspace_tui::clipboard::ClipboardMode;
+            use ratatui_crossterm::crossterm::event::{
+                KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+            };
+            // World captures child stdout, so the desktop selection is never read.
+            assert_ne!(ClipboardMode::current(), ClipboardMode::Local);
+            let area = Rect::new(0, 0, 120, 28);
+            app.draw_edit(area, &mut Buffer::empty(area));
+            let session = app.file_edit.as_mut().unwrap();
+            session.review_view.options.selection = Some("selection".into());
+            let Source(ed) = &session.editor else {
+                panic!("expected source editor")
+            };
+            let rect = ed.last_body_rect;
+            assert!(!rect.is_empty());
+            let event = Event::Mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Middle),
+                column: rect.x,
+                row: rect.y,
+                modifiers: KeyModifiers::NONE,
+            });
+            app.edit_event(&event, false);
             assert_eq!(app.file_edit.unwrap().editor.stats_rope().to_string(), text);
         }
     })

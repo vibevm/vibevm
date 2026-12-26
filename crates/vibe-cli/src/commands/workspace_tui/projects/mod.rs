@@ -1,6 +1,8 @@
 #![deny(unsafe_code)]
 use super::{Theme, UiLang};
 mod ordering;
+#[cfg(test)]
+mod prefs_effects_tests;
 use super::worktrees::signals;
 use crate::commands::tree::tui::{
     theme::Role,
