@@ -58,7 +58,7 @@ fn path_field(v: &Value, keys: &[&str]) -> Option<String> {
     let raw = text(v, keys)?;
     (!raw.chars().any(char::is_control)).then(|| cap(raw.trim(), 4096))
 }
-fn safe(s: &str) -> String {
+pub(super) fn safe(s: &str) -> String {
     let lower = s.to_ascii_lowercase();
     if [
         "token",
@@ -92,6 +92,7 @@ pub fn preview(tool: &str, input: &Value) -> Option<String> {
                 .iter()
                 .find_map(|p| s.strip_prefix(p))
         })?,
+        "Agent" | "Task" | "agent" => input["description"].as_str()?,
         "skill" | "Skill" => input["skill"].as_str()?,
         _ if input["questions"].is_array() => {
             let questions = input["questions"]
@@ -195,17 +196,27 @@ impl Normalizer {
         let Some(name) = text(v, &["hook_event_name", "event", "type"]) else {
             return false;
         };
-        let sid = text(
-            v,
-            &[
-                "session_id",
-                "sessionID",
-                "conversation_id",
-                "conversationId",
-                "thread_id",
-            ],
-        )
-        .and_then(session);
+        let sid = match [
+            "session_id",
+            "sessionID",
+            "conversation_id",
+            "conversationId",
+            "thread_id",
+        ]
+        .iter()
+        .find_map(|key| v.get(key))
+        {
+            None => None,
+            Some(raw) => {
+                let Some(id) = raw.as_str().and_then(session) else {
+                    return false;
+                };
+                if p == Claude && id.0.starts_with("ses_") {
+                    return false;
+                }
+                Some(id)
+            }
+        };
         let mut mem = self
             .memory
             .get(&id)

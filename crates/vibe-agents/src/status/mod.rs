@@ -68,6 +68,7 @@ impl Slot {
 pub struct StatusEngine {
     slots: BTreeMap<AgentId, Slot>,
     events: Vec<StatusEvent>,
+    stream: crate::state_api::events::Events,
     pub cancel_debounce_ms: u64,
 }
 impl Default for StatusEngine {
@@ -75,11 +76,16 @@ impl Default for StatusEngine {
         Self {
             slots: BTreeMap::new(),
             events: vec![],
+            stream: Default::default(),
             cancel_debounce_ms: 500,
         }
     }
 }
 impl StatusEngine {
+    /// Hook stream is independent of the attention router's semantic event drain.
+    pub fn hook_events(&mut self) -> &mut crate::state_api::events::Events {
+        &mut self.stream
+    }
     pub fn snapshot(&self) -> StatusSnapshot {
         StatusSnapshot {
             rows: self
@@ -211,7 +217,7 @@ impl StatusEngine {
         }
         s.row.owner.provider = Some(e.provider);
         if matches!(e.edge, Quit | SessionEnd) {
-            return self.exit(
+            let accepted = self.exit(
                 &id,
                 ExitContext {
                     code: Some(0),
@@ -220,6 +226,10 @@ impl StatusEngine {
                 },
                 now,
             );
+            if accepted {
+                self.stream.emit_status(&self.slots[&id].row);
+            }
+            return accepted;
         }
         if e.edge == TurnStart
             && (e.turn_id.is_none() || e.turn_id != old.turn_id || old.base_state == Done)
@@ -261,6 +271,7 @@ impl StatusEngine {
         s.hook = Some((e, now));
         s.reconcile(now);
         self.publish(old, now);
+        self.stream.emit_status(&self.slots[&id].row);
         true
     }
     /// Caller binds terminal stream to the launch token, not just the pane key.
@@ -389,6 +400,7 @@ impl StatusEngine {
         lead.details.outcome = Some(TurnOutcome::Success);
         s.select(lead, CorrelatedNotify, now);
         self.publish(old, now);
+        self.stream.emit_status(&self.slots[id].row);
         true
     }
     pub fn record_cancel_intent(&mut self, id: &AgentId, now: u64) {

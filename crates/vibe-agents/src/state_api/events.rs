@@ -67,12 +67,50 @@ struct Sub {
     omitted: Option<Value>,
     dropped: u64,
 }
+/// Explicit allowlist: owners and quarantine records contain launch secrets.
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum Mutation<'a> {
+    StatusMutation {
+        sequence: u64,
+        id: &'a crate::AgentId,
+        provider: Option<crate::Tier1Agent>,
+        session_id: &'a Option<crate::SessionId>,
+        turn_id: &'a Option<crate::TurnId>,
+        transcript_path: Option<&'a str>,
+        launch_cwd: Option<&'a str>,
+        state: crate::BaseState,
+        attention_state: crate::AttentionState,
+        lead: &'a crate::LeadStatus,
+        ended: bool,
+    },
+}
 #[derive(Default)]
 pub struct Events {
+    status_sequence: u64,
     streams: Map<(String, String), Sub>,
     pub version: u64,
 }
 impl Events {
+    pub(crate) fn emit_status(&mut self, row: &crate::AgentStatusRecord) {
+        self.status_sequence += 1;
+        if self.streams.is_empty() {
+            return;
+        }
+        self.emit(&json!(Mutation::StatusMutation {
+            sequence: self.status_sequence,
+            id: &row.owner.id,
+            provider: row.owner.provider,
+            session_id: &row.owner.session_id,
+            turn_id: &row.turn_id,
+            transcript_path: row.transcript_path.as_deref(),
+            launch_cwd: row.launch_cwd.as_deref(),
+            state: row.base_state,
+            attention_state: row.attention_state,
+            lead: &row.lead,
+            ended: row.ended,
+        }));
+    }
     pub fn subscribe(
         &mut self,
         conn: &str,

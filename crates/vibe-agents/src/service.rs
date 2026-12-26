@@ -205,6 +205,13 @@ impl AgentsService {
             .lock()
             .map_err(|_| io::Error::other("status service unavailable"))
     }
+    /// Subscribe or dequeue under the same lock as ingress. Do not block or reenter.
+    pub fn with_hook_events<T>(
+        &self,
+        f: impl FnOnce(&mut state_api::events::Events) -> T,
+    ) -> io::Result<T> {
+        Ok(f(self.lock()?.engine.hook_events()))
+    }
     pub fn open(&mut self) -> io::Result<()> {
         self.server.open()
     }
