@@ -1,8 +1,8 @@
 #![deny(unsafe_code)]
 pub(super) fn label(id: &str) -> (String, String) {
     let pair = match id {
-        "SET-AGENTS-KEEP-COMPUTER-AWAKE" => ("Prevent sleep", "Не давать уснуть"),
-        "SET-AGENTS-KEEP-SCREEN-ON" => ("Keep display on", "Не выключать экран"),
+        "SET-AGENTS-KEEP-COMPUTER-AWAKE" => ("Prevent sleep", "Не давать компьютеру уснуть"),
+        "SET-AGENTS-KEEP-SCREEN-ON" => ("Keep display on", "Не гасить экран"),
         "SET-TERMINAL-FOCUS-FOLLOWS-MOUSE" => ("Focus follows mouse", "Фокус следует за мышью"),
         "SET-TERMINAL-BOLD-BRIGHT-COLORS" => ("Bold as bright", "Яркие цвета для жирного текста"),
         "SET-TERMINAL-INACTIVE-PANE-OPACITY" => {

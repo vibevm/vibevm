@@ -60,13 +60,14 @@ fn live_register() {
             Platform::Windows,
             Platform::Other,
         ] {
+            row.insert(format!("visible_{platform:?}"), d.visible(platform).into());
             if let Some(value) = d.default_for(platform) {
                 assert!(d.rule.valid(&value), "{} {value}", d.id);
                 row.insert(format!("default_{platform:?}"), value);
             }
         }
         match d.rule {
-            Number(a, b, _) | OptionalNumber(a, b) => {
+            Stepped(a, b, _, _) | Number(a, b, _) | OptionalNumber(a, b) => {
                 assert!(
                     a <= b && d.rule.valid(&a.into()) && d.rule.valid(&b.into()),
                     "{}",
@@ -75,7 +76,11 @@ fn live_register() {
                 for n in [a.checked_sub(1), b.checked_add(1)].into_iter().flatten() {
                     assert!(!d.rule.valid(&n.into()), "{}", d.id);
                 }
-                row.insert("step".into(), 1.into());
+                let step = match d.rule {
+                    Stepped(_, _, step, _) => step,
+                    _ => 1,
+                };
+                row.insert("step".into(), step.into());
                 row.insert("min".into(), a.into());
                 row.insert("max".into(), b.into());
             }

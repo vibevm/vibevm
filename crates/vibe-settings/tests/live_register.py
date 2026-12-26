@@ -141,7 +141,7 @@ register = modules / 'vibe-settings' / 'SETTINGS-REGISTER.jsonl'
 if not register.exists() and 'VIBE_SETTINGS_REGISTER_PATH' in os.environ:
     register = Path(os.environ['VIBE_SETTINGS_REGISTER_PATH'])
 contracts = read(register, fields=('id', 'type', 'values', 'default', 'scope',
-                                   'where_edited', 'person_only', 'class', 'rebindable'))
+                                   'platform', 'where_edited', 'person_only', 'class', 'rebindable'))
 check('REGISTER', 'coverage', set(contracts), set(inventory))
 # R14 includes descriptions of derived defaults and non-TOML settings. Check
 # those losslessly, then independently compare executable TOML contracts.
@@ -153,7 +153,21 @@ for key, spec in contracts.items():
     for field in ('default', 'values'):
         check(key, field, spec[field], json.loads(row[field + '_json']))
     compare(key, {k: spec[k] for k in ('scope', 'person_only', 'class')})
-    if spec['type'] == 'shortcut':
+    if row["access"] != "External":
+        expected = "Host" if spec["scope"] == "host" else "Personal" if spec["person_only"] else "Shared"
+        check(key, "access", expected, row["access"])
+    platforms = {"linux": "Linux", "windows": "Windows", "macos": "Mac"}
+    for name, platform in platforms.items():
+        if spec["platform"] in platforms:
+            visible = spec["class"] in ("mvp", "vibevm-wide") and name == spec["platform"]
+            check(key, "visible_" + platform, visible, row.get("visible_" + platform))
+        if row["rule"] in ("LinuxPaste", "WindowsPaste"):
+            check(key, "default_" + platform, (name == "windows") == (row["rule"] == "WindowsPaste"), row.get("default_" + platform))
+    if key == "SET-AGENTS-KEEP-COMPUTER-AWAKE":
+        compare(key, dict(label_en="Prevent sleep", label_ru="Не давать компьютеру уснуть"))
+    if key == "SET-AGENTS-KEEP-SCREEN-ON":
+        compare(key, dict(label_en="Keep display on", label_ru="Не гасить экран"))
+    if spec["type"] == "shortcut":
         writable = spec['rebindable'] and spec['class'] in ('mvp', 'vibevm-wide')
         check(key, 'writable shortcut', writable, row['access'] != 'External')
         check(key, 'binding', 'Chord', row['rule'])
@@ -179,9 +193,9 @@ for key, spec in contracts.items():
             compare(key, {'min': 1, 'max': 4096})
         elif domain.startswith('integer 100 to desktop'):
             compare(key, {'min': 100, 'max': rows['SET-TERMINAL-SCROLLBACK-ROWS']['default_Linux']})
-        step = re.search(r'in steps of ([\d.]+)', domain)
+        step = re.search(r'in steps of ([\d.]+)|\(step ([\d.]+)\)', domain)
         if step:
-            compare(key, {'step': float(step[1])})
+            compare(key, {'step': float(step[1] or step[2])})
     if kind == 'enum':
         if isinstance(domain, list):
             compare(key, {'choices': [v for v in domain if v is not None]})

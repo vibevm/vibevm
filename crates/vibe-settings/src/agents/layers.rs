@@ -156,9 +156,10 @@ pub(super) fn normalize(row: &Descriptor, v: &Value) -> Value {
             "chat.idle_stop_minutes" | "orchestration.worker_nesting_limit" | "vibe.ui.language",
             _,
         ) if !row.rule.valid(v) => row.default_for(Platform::current()).unwrap(),
-        ("git.worktree_create_timeout" | "scrollback", Rule::Number(min, max, _))
-            if v.is_integer() =>
-        {
+        ("git.worktree_create_timeout", Rule::Number(min, max, default)) => {
+            v.as_integer().unwrap_or(default).clamp(min, max).into()
+        }
+        ("scrollback", Rule::Number(min, max, _)) if v.is_integer() => {
             v.as_integer().unwrap().clamp(min, max).into()
         }
         (
@@ -358,4 +359,21 @@ impl AgentSettings {
         result.values = values;
         Ok(result)
     }
+}
+#[test]
+fn timeout_fallback_and_delay_steps() {
+    let timeout = descriptor("agents.git.worktree_create_timeout").unwrap();
+    for (value, expected) in [
+        (Value::from("300000"), 180000),
+        (Value::from(1), 180000),
+        (Value::from(300000), 300000),
+        (Value::from(2000000), 1800000),
+    ] {
+        assert_eq!(normalize(timeout, &value), Value::from(expected));
+    }
+    let delay = descriptor("agents.editor.auto_save_delay").unwrap();
+    for n in [250, 500, 1000, 10000] {
+        assert!(delay.rule.valid(&Value::from(n)));
+    }
+    assert!(!delay.rule.valid(&Value::from(251)));
 }

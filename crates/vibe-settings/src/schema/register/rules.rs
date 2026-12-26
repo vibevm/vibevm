@@ -38,6 +38,7 @@ pub enum Rule {
     WorkspaceScope,
     Tabs,
     Formatter,
+    Stepped(i64, i64, i64, i64),
     Number(i64, i64, i64),
     Choice(&'static [&'static str]),
     // TOML represents null by absence, never by a sentinel scalar.
@@ -77,7 +78,7 @@ impl Rule {
             // Legacy form controls have no decimal widget. Use text input,
             // not integer input; the rule validates the TOML decimal.
             Decimal(..) | Contrast => KeyType::String,
-            CacheTtl | Processes | Number(..) | OptionalNumber(..) => KeyType::Int,
+            CacheTtl | Processes | Stepped(..) | Number(..) | OptionalNumber(..) => KeyType::Int,
             Choice(_) | OptionalChoice(_) => KeyType::Enum,
             Tabs | OptionalStrings | ForgeAccounts | Strings | Records | Events | Card
             | Indicators | Launchers => KeyType::Array,
@@ -96,7 +97,7 @@ impl Rule {
             CacheTtl => 300000.into(),
             IdleSuspend => "60000".into(),
             Literal(s) => s.into(),
-            Number(_, _, d) => d.into(),
+            Stepped(_, _, _, d) | Number(_, _, d) => d.into(),
             Choice(c) => c[0].into(),
             Text | Hours => "".into(),
             Tabs | ForgeAccounts | Strings | Records => list(&[]),
@@ -148,6 +149,11 @@ impl Rule {
             CleanupOverride => v.is_table() || v.as_str() == Some("off"),
             Secret | Unavailable => false,
             OptionalFlag | Flag(_) | LinuxPaste | WindowsPaste | Reuse => v.is_bool(),
+            Stepped(a, b, step, _) => {
+                range(a, b)
+                    && v.as_integer()
+                        .is_some_and(|n| n.abs_diff(a) % step as u64 == 0)
+            }
             OptionalNumber(a, b) | Number(a, b, _) => range(a, b),
             OptionalChoice(c) | Choice(c) => v.as_str().is_some_and(|s| c.contains(&s)),
             Literal(_) | OptionalText | Text => v.is_str(),

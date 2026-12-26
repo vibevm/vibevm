@@ -126,6 +126,8 @@ impl Descriptor {
             return platform == Platform::Mac;
         }
         match self.id {
+            "SET-CLI-TERMINAL-MEMORY-LIMITS" => platform == Platform::Linux,
+            "SET-GENERAL-TRUSTED-UNC-SHARES" => platform == Platform::Windows,
             "SET-SSH-CONNECTION-REUSE" => matches!(platform, Platform::Linux | Platform::Mac),
             "SET-GENERAL-CONFIRM-REMOVE-PHONE" => false,
             _ => true,

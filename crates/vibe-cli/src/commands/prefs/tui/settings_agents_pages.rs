@@ -317,8 +317,14 @@ pub(super) fn rows(
             "ОКНА"
         ),
         6 => {
-            row!(Awake, "Prevent sleep", "Не давать уснуть", "SLEEP", "СОН");
-            row!(Screen, "Keep display awake", "Не выключать экран");
+            row!(
+                Awake,
+                "Prevent sleep",
+                "Не давать компьютеру уснуть",
+                "SLEEP",
+                "СОН"
+            );
+            row!(Screen, "Keep display on", "Не гасить экран");
             row!(Sleep, "Park idle agents", "Усыплять простаивающих агентов");
             row!(
                 SleepMinutes,
