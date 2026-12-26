@@ -205,7 +205,11 @@ impl Peer {
                 if let Some(size) = resize {
                     frame!(self.client.resize(dimensions(size)));
                 }
-                self.mail()?.lock().unwrap().key = key;
+                if matches!(key.as_slice(), b"\x1b[I" | b"\x1b[O") || key.starts_with(b"\x1b[<") {
+                    frame!(self.client.input(&key));
+                } else {
+                    self.mail()?.lock().unwrap().key = key;
+                }
             }
             Request::Detach => {
                 return Ok(Reply {
@@ -226,16 +230,26 @@ impl Peer {
             frame!(self.client.input(bytes));
         }
         if let Some(script) = effects.script {
-            if script == "show-options"
+            if matches!(script.as_str(), "show-options" | "show-options -H")
                 || script.starts_with("set-option -g ")
                 || script.starts_with("set-option -gu ")
             {
-                let result = if script == "show-options" {
+                if script == "show-options -H" {
+                    self.mail()?.lock().unwrap().metadata = true;
+                }
+                let result = if matches!(script.as_str(), "show-options" | "show-options -H") {
                     Ok(String::new())
                 } else {
                     self.client.execute(&script)
                 };
-                let text = match result.and_then(|_| self.client.execute("show-options")) {
+                let text = match result.and_then(|_| {
+                    self.client
+                        .execute(if !self.mail()?.lock().unwrap().metadata {
+                            "show-options"
+                        } else {
+                            "show-options -H"
+                        })
+                }) {
                     Ok(text) => text,
                     Err(e) => format!("Error: {e}"),
                 };
@@ -310,7 +324,13 @@ pub(super) fn serve(path: &Path, config: Option<&String>) -> io::Result<()> {
         .open(path.with_extension("vmx-lock"))?;
     lock.try_lock().map_err(io::Error::other)?;
     let factory = Factory::default();
-    let server = Server::start(root, vec![], Box::new(factory.clone()))?;
+    let server = Server::start_relay(
+        root,
+        vec![],
+        Box::new(factory.clone()),
+        vibe_mux::model::options::config_path(),
+        Some(path.into()),
+    )?;
     if let Some(file) = config {
         let mut c = Client::connect(&server.endpoint)?;
         for line in fs::read_to_string(file)?

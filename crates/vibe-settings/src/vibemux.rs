@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Multiplexer preferences and the editable user layer.
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-040#schema");
 use crate::{
@@ -11,6 +12,60 @@ use toml::{Table, Value};
 
 pub fn register(schema: &mut Schema) -> Result<(), SchemaError> {
     for (name, kind, default, description) in [
+        (
+            "launch_show",
+            KeyType::Enum,
+            Value::from("terminal"),
+            "Launcher visibility: terminal or all",
+        ),
+        (
+            "theme",
+            KeyType::Enum,
+            Value::from("system"),
+            "Appearance: system, dark or light",
+        ),
+        (
+            "mouse",
+            KeyType::Bool,
+            Value::from(true),
+            "Enable mouse input",
+        ),
+        (
+            "slim",
+            KeyType::Bool,
+            Value::from(true),
+            "Use compact chrome",
+        ),
+        (
+            "broadcast",
+            KeyType::Bool,
+            Value::from(false),
+            "Send keys to all panes",
+        ),
+        (
+            "direct_keys",
+            KeyType::Bool,
+            Value::from(false),
+            "Enable direct shortcuts",
+        ),
+        (
+            "tmux_shim",
+            KeyType::Bool,
+            Value::from(true),
+            "Enable tmux shim",
+        ),
+        (
+            "restore.allow_list",
+            KeyType::Array,
+            Value::Array(vec![]),
+            "Allowed restore commands",
+        ),
+        (
+            "restore.program",
+            KeyType::String,
+            Value::from(""),
+            "Restore command",
+        ),
         (
             "leader",
             KeyType::Enum,
@@ -48,7 +103,10 @@ pub fn register(schema: &mut Schema) -> Result<(), SchemaError> {
             "Named layouts with optional startup commands",
         ),
     ] {
-        let scope = if name == "trusted_repos" {
+        let scope = if matches!(
+            name,
+            "trusted_repos" | "restore.allow_list" | "restore.program" | "tmux_shim"
+        ) {
             Scope::Machine
         } else {
             Scope::User
@@ -108,7 +166,7 @@ pub fn parse(source: &str) -> Result<Table, String> {
 }
 
 /// The identity must come from the caller, never the shared document.
-pub fn resolve(raw: LayeredRaw, repo: &str) -> Result<Preferences, String> {
+pub fn resolve(mut raw: LayeredRaw, repo: &str) -> Result<Preferences, String> {
     let mut schema = Schema::new();
     register(&mut schema).map_err(|e| e.to_string())?;
     let trusted = !repo.is_empty()
@@ -118,7 +176,20 @@ pub fn resolve(raw: LayeredRaw, repo: &str) -> Result<Preferences, String> {
             .and_then(|v| v.get("trusted_repos"))
             .and_then(Value::as_array)
             .is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(repo)));
+    // A project must not supply its own startup command and approval list.
+    for layer in [&mut raw.l2, &mut raw.l3] {
+        if let Some(table) = layer.get_mut("vibemux").and_then(Value::as_table_mut) {
+            table.remove("restore");
+            table.remove("tmux_shim");
+        }
+    }
     let prefs = resolve_with_trust(raw, &schema, Table::new(), Table::new(), trusted);
+    if !matches!(
+        prefs.get("vibemux.launch_show").and_then(Value::as_str),
+        Some("terminal" | "all")
+    ) {
+        return Err("expected terminal or all for vibemux.launch_show".into());
+    }
     prefs
         .get("vibemux")
         .ok_or("missing vibemux settings")?
@@ -146,6 +217,32 @@ mod tests {
         assert!(!p.reduced_motion && p.grids.is_empty() && p.trusted_repos.is_empty());
         raw.l1 = parse("vibemux.leader='bad'").unwrap();
         assert!(resolve(raw, "repo").is_err());
+    }
+    #[test]
+    fn standalone_defaults_and_launch_filter() {
+        let mut raw = LayeredRaw::new();
+        let p = resolve(raw.clone(), "").unwrap();
+        assert_eq!(p.extra["launch_show"].as_str(), Some("terminal"));
+        assert_eq!(p.extra["theme"].as_str(), Some("system"));
+        for k in ["mouse", "slim", "tmux_shim", "broadcast", "direct_keys"] {
+            assert_eq!(
+                p.extra[k].as_bool(),
+                Some(matches!(k, "mouse" | "slim" | "tmux_shim"))
+            );
+        }
+        raw.l1 = parse("vibemux.launch_show='all'").unwrap();
+        raw.l2 = parse("vibemux.restore.program='sh'\nvibemux.restore.allow_list=['sh']").unwrap();
+        let p = resolve(raw.clone(), "").unwrap();
+        assert_eq!(p.extra["launch_show"].as_str(), Some("all"));
+        assert_eq!(p.extra["restore"]["program"].as_str(), Some(""));
+        assert!(
+            p.extra["restore"]["allow_list"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        raw.l1 = parse("vibemux.launch_show='other'").unwrap();
+        assert!(resolve(raw, "").is_err());
     }
     #[test]
     fn grids_merge_only_with_independent_trust() {

@@ -36,6 +36,8 @@ use crate::bus::parser::Command;
 use dispatch::{Cli, Level, Reply, Target};
 pub(super) struct Actor {
     config: Option<std::path::PathBuf>,
+    mouse_preference: Option<bool>,
+    sources: config::Sources,
     runtime: runtime::Runtime,
     ended: BTreeMap<ClientId, ClientEnd>,
     cli: Cli,
@@ -61,15 +63,23 @@ impl Actor {
     pub fn new(
         path: &Path,
         specs: Vec<PtyCommandSpec>,
-        factory: Box<dyn ClientHostFactory>,
+        mut factory: Box<dyn ClientHostFactory>,
         config: Option<std::path::PathBuf>,
     ) -> io::Result<Self> {
         let mut state = MuxState::default();
-        let options = config
+        let (mut options, sources) = config
             .as_deref()
             .map(config::load)
             .transpose()?
             .unwrap_or_default();
+        let mouse_preference = factory.mouse_preference();
+        if let Some(on) = mouse_preference {
+            options
+                .entry(String::new())
+                .or_default()
+                .entry("mouse".into())
+                .or_insert_with(|| if on { "on" } else { "off" }.into());
+        }
         if let Some(global) = options.get("") {
             for (k, v) in global {
                 state.options.update(k, Some(v), false);
@@ -91,7 +101,14 @@ impl Actor {
             });
             session.active_window = Some(wid);
             let intention = ArrangementIntention::new(DesktopIntention::Tiled(SplitNode::Leaf(n)));
-            let window = Window::new(n.to_string(), intention, pid, &session.options);
+            let mut window_opts = session.options.clone();
+            if let Some(size) = options
+                .get(&wid.to_string())
+                .and_then(|o| o.get("window-size"))
+            {
+                window_opts.update("window-size", Some(size), false);
+            }
+            let window = Window::new(n.to_string(), intention, pid, &window_opts);
             let mut pane = Pane::new(wid);
             pane.cwd = spec.cwd.clone();
             let child = Child::spawn(
@@ -111,6 +128,8 @@ impl Actor {
         cli.options = options;
         let actor = Self {
             config,
+            sources,
+            mouse_preference,
             runtime: Default::default(),
             ended: BTreeMap::new(),
             cli,
@@ -163,11 +182,22 @@ impl Actor {
         self.state.detach(id);
         self.zones.remove(&id);
         self.prefixes.remove(&id);
+        self.runtime.writes.retain(|(client, _), _| *client != id);
         self.runtime.escape.remove(&id);
         let host = self.hosts.remove(&id);
         let _ = catch_unwind(AssertUnwindSafe(|| drop(host)));
     }
     fn handle(&mut self, id: ClientId, req: Request) -> Result<Frame, String> {
+        let mouse = self.factory.mouse_preference();
+        if mouse != self.mouse_preference {
+            let command = match mouse {
+                Some(true) => "set-option -g mouse on",
+                Some(false) => "set-option -g mouse off",
+                None => "set-option -gu mouse",
+            };
+            self.execute(ClientId(0), command)?;
+            self.mouse_preference = mouse;
+        }
         if let Some(end) = self.ended.get(&id)
             && !matches!(req, Request::Attach { .. } | Request::Execute { .. })
         {
@@ -266,6 +296,32 @@ impl Actor {
         } else if action == Action::Enter {
             self.tick(false)?;
         }
+        if input.starts_with(b"\x1b[<") {
+            let fields = std::str::from_utf8(&input[3..])
+                .ok()
+                .and_then(|v| v.strip_suffix('M'))
+                .unwrap_or_default()
+                .split(';')
+                .collect::<Vec<_>>();
+            let term = self.children[&pid].pty.screen();
+            let term = term.lock().map_err(|_| "terminal lock")?;
+            input = match fields.as_slice() {
+                [kind, x, y] => term
+                    .mouse(
+                        match *kind {
+                            "1" => 32,
+                            "2" => 0,
+                            _ => kind.parse().unwrap_or(0),
+                        },
+                        x.parse().unwrap_or(0),
+                        y.parse().unwrap_or(0),
+                        *kind == "2",
+                    )
+                    .unwrap_or_default()
+                    .into_bytes(),
+                _ => Vec::new(),
+            };
+        }
         self.send_input(Target(sid, wid, pid), &input)?;
         let child = &self.children[&pid];
         let sizing = self.state.windows[&wid].sizing();
@@ -314,6 +370,14 @@ impl Actor {
             })
             .collect();
         let result = catch_unwind(AssertUnwindSafe(|| {
+            let pane = self.state.windows[&wid].active_pane;
+            if !self.state.clients[&id].capabilities.read_only {
+                host.clipboard(
+                    pane,
+                    self.state.options.value("set-clipboard") != "off",
+                    self.runtime.writes.remove(&(id, pane)),
+                );
+            }
             if input.is_empty() {
                 host.render(model, surfaces)
             } else {

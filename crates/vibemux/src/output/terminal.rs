@@ -29,7 +29,13 @@ impl Raw {
             )
             .is_ok();
         let guard = Self(enhanced);
-        execute!(io::stdout(), EnterAlternateScreen, EnableMouseCapture, Hide)?;
+        execute!(
+            io::stdout(),
+            EnterAlternateScreen,
+            EnableMouseCapture,
+            event::EnableFocusChange,
+            Hide
+        )?;
         Ok(guard)
     }
 }
@@ -37,6 +43,7 @@ impl Drop for Raw {
     fn drop(&mut self) {
         let _ = execute!(
             io::stdout(),
+            event::DisableFocusChange,
             DisableMouseCapture,
             Show,
             LeaveAlternateScreen
@@ -224,7 +231,7 @@ fn buffered_key(input: &mut impl io::BufRead) -> io::Result<Vec<u8>> {
         0xe0..=0xef => 2,
         0xf0..=0xf4 => 3,
         27 => match input.fill_buf()? {
-            [b'[', b'A'..=b'D' | b'H' | b'F', ..] => 2,
+            [b'[', b'A'..=b'D' | b'H' | b'F' | b'I' | b'O', ..] => 2,
             [b'[', b'1', b';', b'2', b'A'..=b'D', ..] => 5,
             [b'[', b'3' | b'5' | b'6', b'~', ..] => 3,
             _ => 0,
@@ -337,6 +344,8 @@ pub(super) fn drive(mut link: Link, opening: &str, fresh: bool) -> io::Result<()
                         bytes(k)
                     }
                 }
+                Event::FocusGained => key = b"\x1b[I".to_vec(),
+                Event::FocusLost => key = b"\x1b[O".to_vec(),
                 Event::Mouse(mouse) => match mouse.kind {
                     MouseEventKind::Down(button)
                     | MouseEventKind::Drag(button)
@@ -482,4 +491,11 @@ fn shifted_arrows_round_trip() {
         assert_eq!(decode(&buffered_key(&mut input).unwrap()), event);
         assert_eq!(input, b"x");
     }
+}
+
+#[test]
+fn focus_sequences_stay_atomic() {
+    let mut pipe = &b"\x1b[I\x1b[O"[..];
+    assert_eq!(buffered_key(&mut pipe).unwrap(), b"\x1b[I");
+    assert_eq!(buffered_key(&mut pipe).unwrap(), b"\x1b[O");
 }

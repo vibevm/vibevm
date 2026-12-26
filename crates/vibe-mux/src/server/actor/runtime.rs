@@ -3,6 +3,7 @@ use super::*;
 use crate::term::Event;
 #[derive(Default)]
 pub(super) struct Runtime {
+    pub(super) writes: BTreeMap<(ClientId, PaneId), String>,
     drain: Option<Instant>,
     seen_session: bool,
     seen_client: bool,
@@ -13,6 +14,7 @@ pub(super) struct Runtime {
 }
 impl Runtime {
     pub(super) fn forget(&mut self, p: PaneId) {
+        self.writes.retain(|(_, pane), _| *pane != p);
         self.output.remove(&p);
         self.silent.remove(&p);
         self.escape.retain(|_, (_, t)| t.2 != p);
@@ -119,8 +121,19 @@ impl Actor {
                 for event in events {
                     match event {
                         Event::Osc52(write)
-                            if self.state.options.value("set-clipboard") == "on" =>
+                            if self.state.options.value("set-clipboard") != "off" =>
                         {
+                            runtime::Runtime::publish(
+                                &mut self.runtime.writes,
+                                &self.state.clients,
+                                &self.state.sessions,
+                                w,
+                                p,
+                                &write.text,
+                            );
+                            if self.state.options.value("set-clipboard") != "on" {
+                                continue;
+                            }
                             // Child-controlled writes replace one per-pane slot, never grow the shelf without bound.
                             let name = format!("osc52-{p}");
                             self.cli.buffers.retain(|n| n != &name);
@@ -188,7 +201,10 @@ impl Actor {
         let Target(_, w, p) = t;
         if !input.is_empty() {
             if let Some((_, old)) = self.runtime.escape.remove(&id) {
-                if old.2 == p {
+                if old.2 == p
+                    && !matches!(input.as_slice(), b"\x1b[I" | b"\x1b[O")
+                    && !input.starts_with(b"\x1b[<")
+                {
                     input.insert(0, 27)
                 } else if self
                     .state

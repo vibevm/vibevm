@@ -134,6 +134,7 @@ impl Actor {
     pub fn add_window(&mut self, t: Target, index: u32, c: &Command) {
         let Target(s, w, p) = t;
         let mut opts = self.state.sessions[&s].options.clone();
+        opts.update("window-size", self.effective(t, "window-size"), false);
         if let Some(old) = self.state.sessions[&s].active_window {
             opts.default_size = self.state.windows[&old].sizing().size()
         }
@@ -207,17 +208,14 @@ impl Actor {
                 return Err("invalid or duplicate session".into());
             }
             let mut opts = self.state.options.clone();
-            if let Some(size) = self
-                .cli
-                .options
-                .get(&s.to_string())
-                .and_then(|o| o.get("default-size"))
-            {
-                opts.update("default-size", Some(size), false);
+            if let Some(local) = self.cli.options.get(&s.to_string()) {
+                for (k, v) in local {
+                    opts.update(k, Some(v), false);
+                }
             }
             (
                 s,
-                self.state.options.base_index(),
+                opts.base_index(),
                 dimensions_for(c, opts.default_size)?,
                 name,
             )

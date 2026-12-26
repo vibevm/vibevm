@@ -75,17 +75,21 @@ impl OptionStore {
                 };
             }
             "base-index" => {
-                self.base_index_explicit = value.is_some();
-                self.base_index = value.and_then(|s| s.parse().ok()).unwrap_or(0)
+                if let Some(i) = value.and_then(|v| v.parse().ok()) {
+                    self.set_base_index(i)
+                } else {
+                    self.base_index_explicit = false;
+                    self.base_index = 0;
+                }
             }
             "pane-border-status" => {
-                self.pane_border_status_explicit = value.is_some();
-                self.pane_border_status = match value {
+                self.set_pane_border_status(match value {
                     Some("top") => PaneBorderStatus::Top,
                     Some("bottom") => PaneBorderStatus::Bottom,
                     None if ui => PaneBorderStatus::Top,
                     _ => PaneBorderStatus::Off,
-                }
+                });
+                self.pane_border_status_explicit = value.is_some();
             }
             "allow-passthrough" => {
                 self.allow_passthrough = match value {
@@ -114,6 +118,9 @@ impl OptionStore {
     }
     pub fn value(&self, key: &str) -> &str {
         let key = config::canonical(key);
+        if key.starts_with('@') {
+            return self.user(key).unwrap_or_default();
+        }
         if key == "pane-border-status" {
             return match self.pane_border_status {
                 PaneBorderStatus::Top => "top",
@@ -188,9 +195,6 @@ impl OptionStore {
             self.value("switch-mode-match-style"),
         ))
     }
-    pub fn repeat_allowed(&self, elapsed: Duration) -> bool {
-        elapsed < self.repeat_time
-    }
     pub fn session(&self, ui: bool) -> Self {
         let mut options = self.clone();
         if ui && !options.base_index_explicit {
@@ -216,7 +220,7 @@ impl OptionStore {
         self.pane_border_status_explicit = true;
     }
     pub(super) fn attach_ui(&mut self) {
-        if !self.pane_border_status_explicit {
+        if !self.pane_border_status_explicit() {
             self.pane_border_status = PaneBorderStatus::Top;
         }
     }

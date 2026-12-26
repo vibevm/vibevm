@@ -31,7 +31,7 @@ impl Actor {
                 self.option(Target(s, w, p), "history-limit")
                     .parse()
                     .unwrap(),
-                self.state.options.value("set-clipboard") == "on",
+                self.state.options.value("set-clipboard") != "off",
             );
         }
     }
@@ -77,12 +77,7 @@ impl Actor {
         if k.starts_with("status-format") && config::default_value(k).is_none() {
             return Err("invalid status row".into());
         }
-        let window = config::window(k)
-            || c.has('w')
-            || matches!(
-                k,
-                "remain-on-exit" | "pane-border-status" | "window-size" | "allow-passthrough"
-            );
+        let window = config::window(k) || c.has('w');
         let target = if config::server(k) || c.has('g') {
             None
         } else {
@@ -107,14 +102,7 @@ impl Actor {
                 s.to_string()
             }
         });
-        let defaults = [
-            ("base-index", "0"),
-            ("remain-on-exit", "off"),
-            ("pane-border-status", "off"),
-            ("window-size", "latest"),
-            ("allow-passthrough", "off"),
-            ("prefix", "C-b"),
-        ];
+        let defaults = [("prefix", "C-b")];
         if c.spec.name == "show-options" {
             let mut values = BTreeMap::new();
             for (n, v) in config::list_all() {
@@ -153,6 +141,41 @@ impl Actor {
             }
             for (n, v) in values {
                 if key.is_none() || k == n {
+                    // Optional tab-separated provenance; ordinary tmux output is unchanged.
+                    if c.has('H') {
+                        let scopes = target
+                            .map(|Target(s, w, p)| {
+                                vec![p.to_string(), w.to_string(), s.to_string(), String::new()]
+                            })
+                            .unwrap_or_else(|| vec![String::new()]);
+                        let origin = scopes
+                            .into_iter()
+                            .find(|scope| {
+                                self.cli
+                                    .options
+                                    .get(scope)
+                                    .is_some_and(|o| o.contains_key(&n))
+                            })
+                            .unwrap_or_default();
+                        let flag = if origin.starts_with('%') {
+                            "-p"
+                        } else if config::server(&n) {
+                            "-s"
+                        } else if config::window(&n) {
+                            "-w"
+                        } else {
+                            "-g"
+                        };
+                        let source = self
+                            .sources
+                            .get(&(origin, n.clone()))
+                            .zip(self.config.as_ref())
+                            .map_or_else(
+                                || "default".into(),
+                                |(line, path)| format!("{}:{line}", path.display()),
+                            );
+                        text.push_str(&format!("{flag}\t{source}\t"));
+                    }
                     if !c.has('v') {
                         text.push_str(&n);
                         text.push(' ');
@@ -196,24 +219,17 @@ impl Actor {
             };
             if let Some(path) = &self.config {
                 config::persist(path, &scope, k, value).map_err(|e| e.to_string())?;
+                self.sources = config::load(path).map_err(|e| e.to_string())?.1;
             }
         }
         if c.has('u') {
             local.remove(k);
         } else {
             let v = val.ok_or("value")?;
-            let valid = match k {
-                "remain-on-exit" => matches!(v.as_str(), "on" | "off"),
-                "base-index" => v.parse::<u32>().is_ok(),
-                "allow-passthrough" => matches!(v.as_str(), "off" | "on" | "all"),
-                "pane-border-status" => matches!(v.as_str(), "off" | "top" | "bottom"),
-                "window-size" => matches!(v.as_str(), "latest" | "manual" | "largest" | "smallest"),
-                _ => true,
-            };
-            if !valid {
-                return Err("invalid option value".into());
-            }
             local.insert(k.into(), v.clone());
+        }
+        if k == "set-clipboard" {
+            self.runtime.writes.clear();
         }
         if target.is_none() {
             self.state

@@ -24,6 +24,16 @@ fn socket(name: Option<String>, path: Option<String>) -> io::Result<PathBuf> {
     if let Some(path) = path {
         return std::path::absolute(path);
     }
+    if name.is_none()
+        && let Ok(service) = env::var("TMUX")
+        && let Some((rest, session)) = service.rsplit_once(',')
+        && let Some((socket, pid)) = rest.rsplit_once(',')
+        && session.parse::<u64>().is_ok()
+        && pid.parse::<u32>().is_ok()
+        && Path::new(socket).is_absolute()
+    {
+        return Ok(socket.into());
+    }
     let name = name.unwrap_or_else(|| "default".into());
     if name.is_empty()
         || !name
@@ -95,6 +105,23 @@ fn connect(path: &Path, start: bool, config: Option<String>) -> io::Result<Link>
     }
 }
 
+pub(super) fn settings_path() -> Option<PathBuf> {
+    env::var_os("VIBEMUX_SETTINGS")
+        .map(PathBuf::from)
+        .or_else(|| {
+            env::var_os("VIBE_SETTINGS")
+                .filter(|p| !p.is_empty())
+                .map(PathBuf::from)
+                .or_else(|| {
+                    env::var_os("HOME")
+                        .or_else(|| env::var_os("USERPROFILE"))
+                        .map(|p| PathBuf::from(p).join(".vibe"))
+                })
+                .map(|p| p.join("settings.toml"))
+        })
+        .filter(|p| p.is_absolute())
+}
+
 pub fn run(args: Vec<String>) -> io::Result<()> {
     if args.first().is_some_and(|s| s == "--serve") {
         return relay::serve(
@@ -112,6 +139,23 @@ pub fn run(args: Vec<String>) -> io::Result<()> {
             return Err(io::Error::other(format!("unknown option {opt}")));
         }
         n += if opt.len() == 2 { 2 } else { 1 };
+    }
+    if let [verb, key, program] = &args[n..]
+        && verb == "set"
+        && key == "restore.program"
+    {
+        let path = settings_path().ok_or(io::ErrorKind::InvalidInput)?;
+        let source = match std::fs::read_to_string(&path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+            result => result?,
+        };
+        let mut settings = crate::services::settings::VibemuxSettings::load(&source, "", "", "")
+            .map_err(io::Error::other)?;
+        settings
+            .set_local(&["restore", "program"], serde_json::json!(program))
+            .map_err(io::Error::other)?;
+        std::fs::create_dir_all(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+        return settings.save(&path).map_err(io::Error::other);
     }
     let smart = n == args.len();
     let mut words: Vec<_> = args.iter().map(|s| quote(s)).collect();

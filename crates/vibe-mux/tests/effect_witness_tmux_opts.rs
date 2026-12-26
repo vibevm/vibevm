@@ -284,9 +284,8 @@ fn silence() {
 #[test]
 fn repeat() {
     assert_eq!(
-        effects("repeat-time", "20", "200", |f| f
-            .opts()
-            .repeat_allowed(Duration::from_millis(100))),
+        effects("repeat-time", "20", "200", |f| f.opts().repeat_time
+            > Duration::from_millis(100)),
         [false, true]
     );
 }
@@ -461,5 +460,5 @@ fn scoped_restart_unset_and_preservation() {
     assert_eq!(o.pane_border_status(), PaneBorderStatus::Top);
     assert_eq!(o.copy_motion("k"), None);
     assert!(std::fs::read_to_string(path).unwrap().starts_with(keep));
-    assert_eq!(list_all().count(), 27);
+    assert_eq!(list_all().count(), 31);
 }

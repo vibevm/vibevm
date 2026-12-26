@@ -159,3 +159,25 @@ impl Actor {
         Ok(text)
     }
 }
+
+impl runtime::Runtime {
+    // One bounded, non-replayable write per attached viewer and pane.
+    pub(super) fn publish(
+        writes: &mut BTreeMap<(ClientId, PaneId), String>,
+        clients: &BTreeMap<ClientId, crate::model::Client>,
+        sessions: &BTreeMap<SessionId, crate::model::Session>,
+        w: WindowId,
+        p: PaneId,
+        text: &str,
+    ) {
+        if let Ok(sequence) = crate::clipboard::text::osc52(text, false) {
+            for (&id, client) in clients {
+                if !client.capabilities.read_only
+                    && sessions[&client.session].active_window == Some(w)
+                {
+                    writes.entry((id, p)).or_insert_with(|| sequence.clone());
+                }
+            }
+        }
+    }
+}

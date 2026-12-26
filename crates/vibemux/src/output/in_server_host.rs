@@ -25,57 +25,11 @@ pub(crate) struct Pending {
     pub detach: bool,
     pub refresh: bool,
 }
-#[derive(Default)]
-pub(super) struct Mail {
-    pub key: Vec<u8>,
-    pub blocked: bool,
-    pub read_only: bool,
-    pub opening: Option<String>,
-    pub color: bool,
-    pub russian: bool,
-    pub frame: String,
-    pub effects: Pending,
-    pub name: String,
-    pub options: Option<String>,
-    pub counts: (usize, usize),
-}
-pub(super) type Mailbox = Arc<Mutex<Mail>>;
-#[derive(Clone, Default)]
-pub(super) struct Factory(
-    Arc<Mutex<BTreeMap<u64, Weak<Mutex<Mail>>>>>,
-    Arc<Mutex<super::views::History>>,
-);
-impl Factory {
-    pub fn lookup(&self, id: u64) -> io::Result<Mailbox> {
-        self.0
-            .lock()
-            .unwrap()
-            .get(&id)
-            .and_then(Weak::upgrade)
-            .ok_or_else(|| io::Error::other("display unavailable"))
-    }
-}
-impl ClientHostFactory for Factory {
-    fn create(&mut self, client: ClientId) -> Box<dyn ClientHost> {
-        let mailbox = Mailbox::default();
-        let mut map = self.0.lock().unwrap();
-        map.retain(|_, m| m.strong_count() != 0);
-        map.insert(client.0, Arc::downgrade(&mailbox));
-        Box::new(Host {
-            client,
-            history: self.1.clone(),
-            mailbox,
-            shell: ShellHost::default(),
-            input: InputRouter::new(LeaderKey::CtrlB),
-            input_lang: None,
-            compositor: Compositor::new(UiTier::T0),
-            views: Views::default(),
-            previous: None,
-            started: false,
-        })
-    }
-}
+#[path = "host_mail.rs"]
+mod host_mail;
+pub(super) use host_mail::{Factory, Mailbox};
 struct Host {
+    clipboard: host_mail::Clipboard,
     history: Arc<Mutex<super::views::History>>,
     client: ClientId,
     mailbox: Mailbox,
@@ -88,6 +42,20 @@ struct Host {
     started: bool,
 }
 impl ClientHost for Host {
+    fn clipboard(
+        &mut self,
+        pane: vibe_mux::protocol::PaneId,
+        enabled: bool,
+        write: Option<String>,
+    ) {
+        self.clipboard.receive(pane, enabled, write);
+    }
+    fn event(&mut self, input: &[u8], model: Arc<ModelSnapshot>, surfaces: Surfaces) -> Effects {
+        if input.starts_with(b"\x1b[<") {
+            self.mailbox.lock().unwrap().key = input.to_vec();
+        }
+        self.render(model, surfaces)
+    }
     fn render(&mut self, model: Arc<ModelSnapshot>, surfaces: Surfaces) -> Effects {
         let mut m = self.mailbox.lock().unwrap();
         if m.opening.is_some() {
@@ -123,7 +91,9 @@ impl ClientHost for Host {
         if std::mem::take(&mut m.blocked) {
             self.views.local.blocked();
         }
-        let key = std::mem::take(&mut m.key);
+        let mut key = std::mem::take(&mut m.key);
+        self.clipboard
+            .confirm(&mut key, &mut m.frame, &mut self.previous);
         let opening = m.opening.take();
         let mut pending = Pending::default();
         let before = self.shell.restart_count();
@@ -153,6 +123,7 @@ impl ClientHost for Host {
             m.frame.push_str(&String::from_utf8_lossy(&bytes));
             self.previous = Some(scene);
         }
+        self.clipboard.prompt(&mut m.frame);
         let s = &model.sessions[&client.session];
         m.counts = (
             s.links.len(),
@@ -487,7 +458,11 @@ pub(super) fn dispatch(
                 Rect::new(0, 0, canvas.width, canvas.height),
                 d.tier,
                 d.lang,
-                &m.panes[&pane].title,
+                if m.panes[&pane].title.is_empty() {
+                    &window.name
+                } else {
+                    &m.panes[&pane].title
+                },
                 projection.summary.tiny_hidden_count,
             ));
         }

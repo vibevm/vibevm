@@ -37,6 +37,10 @@ const OPTIONS: &[(&str, &str)] = &[
     ("main-pane-width", "80"),
     ("main-pane-height", "24"),
     ("pane-border-status", "off"),
+    ("allow-passthrough", "off"),
+    ("base-index", "0"),
+    ("window-size", "latest"),
+    ("remain-on-exit", "off"),
 ];
 pub fn list_all() -> impl Iterator<Item = (&'static str, &'static str)> {
     OPTIONS.iter().copied()
@@ -75,7 +79,10 @@ pub(crate) fn server(k: &str) -> bool {
 pub(crate) fn window(k: &str) -> bool {
     matches!(
         k,
-        "mode-keys"
+        "allow-passthrough"
+            | "window-size"
+            | "remain-on-exit"
+            | "mode-keys"
             | "synchronize-panes"
             | "monitor-silence"
             | "monitor-activity"
@@ -92,6 +99,9 @@ pub(crate) fn valid(k: &str, v: &str) -> bool {
         return false;
     }
     match k {
+        "base-index" => v.parse::<u32>().is_ok(),
+        "allow-passthrough" => matches!(v, "off" | "on" | "all"),
+        "window-size" => matches!(v, "latest" | "largest" | "smallest" | "manual"),
         "status" => matches!(v, "on" | "off" | "2" | "3" | "4" | "5"),
         "status-position" => matches!(v, "top" | "bottom"),
         "pane-border-status" => matches!(v, "top" | "bottom" | "off"),
@@ -159,21 +169,29 @@ fn assignment(line: &str) -> Option<(String, String, Option<String>)> {
     };
     Some((scope.into(), key.into(), val))
 }
-pub(crate) fn load(path: &Path) -> io::Result<Overrides> {
+pub(crate) type Sources = BTreeMap<(String, String), usize>;
+pub(crate) fn load(path: &Path) -> io::Result<(Overrides, Sources)> {
+    let mut sources = Sources::new();
     let mut all = Overrides::new();
-    for (scope, key, value) in read(path)?.lines().filter_map(assignment) {
+    for (index, line) in read(path)?.lines().enumerate() {
+        let Some((scope, key, value)) = assignment(line) else {
+            continue;
+        };
+        let source = (scope.clone(), key.clone());
         let map = all.entry(scope).or_default();
         match value {
             Some(v) if valid(&key, &v) => {
+                sources.insert(source, index + 1);
                 map.insert(key, v);
             }
             None => {
+                sources.remove(&source);
                 map.remove(&key);
             }
             _ => (),
         }
     }
-    Ok(all)
+    Ok((all, sources))
 }
 pub(crate) fn persist(path: &Path, scope: &str, key: &str, value: Option<&str>) -> io::Result<()> {
     let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;

@@ -130,7 +130,23 @@ impl Actor {
         let name = c.spec.name;
         let mut out = String::new();
         match name {
-            "set-buffer" => self.store(c, c.args.first().ok_or("text")?.clone()),
+            "set-buffer" => {
+                let text = c.args.first().ok_or("text")?;
+                if c.has('w')
+                    && self.state.options.value("set-clipboard") != "off"
+                    && let Ok(Target(_, w, p)) = self.resolve(id, None, Level::Pane)
+                {
+                    runtime::Runtime::publish(
+                        &mut self.runtime.writes,
+                        &self.state.clients,
+                        &self.state.sessions,
+                        w,
+                        p,
+                        text,
+                    );
+                }
+                self.store(c, text.clone());
+            }
             "list-buffers" => {
                 for n in self.cli.buffers.iter().rev() {
                     let data = &self.state.paste_buffers[n];
