@@ -136,8 +136,15 @@ pub(super) fn save_local(key: &[&str], value: serde_json::Value) -> io::Result<(
         Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
         result => result?,
     };
-    let mut settings = crate::services::settings::VibemuxSettings::load(&source, "", "", "")
-        .map_err(io::Error::other)?;
+    use crate::services::settings::VibemuxSettings;
+    if key == ["mouse"]
+        && VibemuxSettings::load_for_dir(&source, &env::current_dir()?)
+            .and_then(|mut prefs| prefs.save_repository_mouse(value.as_bool()))
+            .map_err(io::Error::other)?
+    {
+        return Ok(());
+    }
+    let mut settings = VibemuxSettings::load_user(&source).map_err(io::Error::other)?;
     settings.set_local(key, value).map_err(io::Error::other)?;
     std::fs::create_dir_all(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
     settings.save(&path).map_err(io::Error::other)

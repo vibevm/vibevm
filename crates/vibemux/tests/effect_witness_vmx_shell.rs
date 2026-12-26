@@ -252,6 +252,32 @@ mod live {
         }
     }
     #[test]
+    fn settings_mouse_toggle_overrides_shared_layer() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir(root.join(".git")).unwrap();
+        super::prefs_test::set(root, &root.join("user"), "vibemux.mouse", "false", "L2");
+        let shared = root.join(".vibe/settings.toml");
+        let before = std::fs::read(&shared).unwrap();
+        let mut d = Display::start(root);
+        assert_eq!(d.run("show-options -gv mouse").trim(), "off");
+        d.prefix(b"T");
+        d.tick(b"a");
+        for _ in 0..5 {
+            d.tick(b"\x1b[B");
+        }
+        d.tick(b"\r");
+        d.tick(b"");
+        assert_eq!(d.run("show-options -gv mouse").trim(), "on");
+        drop(d);
+        assert_eq!(
+            Display::start(root).run("show-options -gv mouse").trim(),
+            "on"
+        );
+        assert_eq!(std::fs::read(shared).unwrap(), before);
+        assert!(!root.join("user/settings.toml").exists());
+    }
+    #[test]
     fn personal_grid_starts_without_repository() {
         for slot in [false, true] {
             let tmp = tempfile::tempdir().unwrap();

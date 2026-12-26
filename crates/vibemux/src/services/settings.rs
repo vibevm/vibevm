@@ -1,5 +1,5 @@
 #![deny(unsafe_code)]
-//! Edit only L1. Never serialize the composed view back into a trusted layer.
+//! Edit L1, except for repository mouse overrides which belong in L3. Never serialize the composed view back into a trusted layer.
 use std::path::Path;
 pub use vibe_settings::vibemux::{DockVisibility, Grid, Leader, Preferences, RibbonMode};
 use vibe_settings::{
@@ -74,6 +74,44 @@ impl VibemuxSettings {
             &read("settings.local.toml")?,
             repo,
         )
+    }
+    /// Keep a repository override local to this checkout. Never write shared L2.
+    pub(crate) fn save_repository_mouse(&mut self, value: Option<bool>) -> Result<bool, String> {
+        use vibe_settings::{loader::Layer, persist::write_layer};
+        let mouse = |layer| {
+            self.raw
+                .layer(layer)
+                .get("vibemux")?
+                .get("mouse")?
+                .as_bool()
+        };
+        if self.repo.is_empty() || (mouse(Layer::L2).is_none() && mouse(Layer::L3).is_none()) {
+            return Ok(false);
+        }
+        let path = Path::new(&self.repo).join(".vibe/settings.local.toml");
+        if vibe_settings::loader::load_layer(&path).map_err(|e| e.to_string())? != self.raw.l3 {
+            return Err("repository settings changed".into());
+        }
+        if mouse(Layer::L3) == value {
+            return Ok(true);
+        }
+        let mut raw = self.raw.clone();
+        let table = raw
+            .l3
+            .entry("vibemux")
+            .or_insert_with(|| parse("").unwrap().into())
+            .as_table_mut()
+            .ok_or("invalid vibemux table")?;
+        if let Some(on) = value {
+            table.insert("mouse".into(), on.into());
+        } else {
+            table.remove("mouse");
+        }
+        let effective = resolve(raw.clone(), &self.repo)?;
+        write_layer(&path, &raw.l3, Layer::L3).map_err(|e| e.to_string())?;
+        self.raw = raw;
+        self.effective = effective;
+        Ok(true)
     }
     pub fn load_user(user: &str) -> Result<Self, String> {
         Self::load(user, "", "", "")

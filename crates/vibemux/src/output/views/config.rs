@@ -188,6 +188,10 @@ impl Views {
         let prefs = self.preferences.as_mut().unwrap();
         use serde_json::json;
         match field {
+            Mouse if prefs.save_repository_mouse(Some(draft.mouse))? => {
+                self.config.pending_mouse = Some(draft.mouse);
+                return Ok(());
+            }
             Mouse => prefs.set_local(&["mouse"], json!(draft.mouse))?,
             Slim => prefs.set_local(&["slim"], json!(draft.slim))?,
             Broadcast => prefs.set_local(&["broadcast"], json!(draft.broadcast))?,

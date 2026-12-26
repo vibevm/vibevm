@@ -67,7 +67,7 @@ impl Actor {
         config: Option<std::path::PathBuf>,
     ) -> io::Result<Self> {
         let mut state = MuxState::default();
-        let (mut options, sources) = config
+        let (mut options, sources, scoped_mouse) = config
             .as_deref()
             .map(config::load)
             .transpose()?
@@ -76,11 +76,12 @@ impl Actor {
             .mouse_preference()
             .or_else(|| factory.shared_mouse().then_some(true));
         let stale = mouse_preference.is_some_and(|on| {
-            options.iter().any(|(scope, values)| {
-                values
-                    .get("mouse")
-                    .is_some_and(|v| !scope.is_empty() || v != if on { "on" } else { "off" })
-            })
+            scoped_mouse
+                || options.iter().any(|(scope, values)| {
+                    values
+                        .get("mouse")
+                        .is_some_and(|v| !scope.is_empty() || v != if on { "on" } else { "off" })
+                })
         });
         if let Some(on) = mouse_preference {
             for scoped in options.values_mut() {

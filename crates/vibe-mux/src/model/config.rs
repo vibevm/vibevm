@@ -147,7 +147,7 @@ fn read(path: &Path) -> io::Result<String> {
     }
 }
 // Only interpret known option assignments. Never execute arbitrary startup commands.
-fn assignment(line: &str) -> Option<(String, String, Option<String>)> {
+fn assignment(line: &str) -> Option<(String, String, Option<String>, bool)> {
     let parsed = parser::parse(line).ok()?;
     let [cmd] = parsed.commands.as_slice() else {
         return None;
@@ -168,16 +168,19 @@ fn assignment(line: &str) -> Option<(String, String, Option<String>)> {
     } else {
         Some(cmd.args.get(1)?.clone())
     };
-    Some((scope.into(), key.into(), val))
+    let scoped = !scope.is_empty() || cmd.has('p') || cmd.has('w') || cmd.has('s');
+    Some((scope.into(), key.into(), val, scoped))
 }
 pub(crate) type Sources = BTreeMap<(String, String), usize>;
-pub(crate) fn load(path: &Path) -> io::Result<(Overrides, Sources)> {
+pub(crate) fn load(path: &Path) -> io::Result<(Overrides, Sources, bool)> {
+    let mut scoped_mouse = false;
     let mut sources = Sources::new();
     let mut all = Overrides::new();
     for (index, line) in read(path)?.lines().enumerate() {
-        let Some((scope, key, value)) = assignment(line) else {
+        let Some((scope, key, value, scoped)) = assignment(line) else {
             continue;
         };
+        scoped_mouse |= scoped && key == "mouse";
         let source = (scope.clone(), key.clone());
         let map = all.entry(scope).or_default();
         match value {
@@ -192,7 +195,7 @@ pub(crate) fn load(path: &Path) -> io::Result<(Overrides, Sources)> {
             _ => (),
         }
     }
-    Ok((all, sources))
+    Ok((all, sources, scoped_mouse))
 }
 pub(crate) fn persist(path: &Path, scope: &str, key: &str, value: Option<&str>) -> io::Result<()> {
     let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
@@ -206,7 +209,9 @@ pub(crate) fn persist(path: &Path, scope: &str, key: &str, value: Option<&str>) 
     let old = read(path)?;
     let mut body = String::new();
     for line in old.split_inclusive('\n') {
-        if !assignment(line).is_some_and(|(s, k, _)| s == scope && k == key) {
+        if !assignment(line).is_some_and(|(s, k, _, _)| {
+            k == key && (s == scope || (key == "mouse" && scope.is_empty()))
+        }) {
             body.push_str(line)
         }
     }

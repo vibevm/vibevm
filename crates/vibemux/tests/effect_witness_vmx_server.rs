@@ -35,8 +35,11 @@ fn cli(root: &Path) -> Command {
 }
 impl Live {
     fn start(root: &Path) -> Self {
+        Self::with_cli(root, cli(root))
+    }
+    fn with_cli(root: &Path, mut command: Command) -> Self {
         let socket = root.join("run/custom,server.sock");
-        let child = cli(root).arg("--serve").arg(&socket).spawn().unwrap();
+        let child = command.arg("--serve").arg(&socket).spawn().unwrap();
         let mut stream = None;
         wait(|| {
             stream = UnixStream::connect(&socket).ok();
@@ -274,6 +277,68 @@ fn scoped_restart() {
     }
     assert!(rows.contains("-s\tdefault\tfocus-events off"));
     assert_eq!(s.run("list-windows -F '#{window_index}'").trim(), "7");
+}
+#[test]
+fn repository_mouse_survives_ipc_and_restart() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let home = root.join("user");
+    fs::create_dir(root.join(".git")).unwrap();
+    prefs_test::set(root, &home, "vibemux.mouse", "false", "L2");
+    let shared = prefs(root);
+    let start = || {
+        let mut cmd = cli(root);
+        cmd.env("VIBE_SETTINGS", &home);
+        Live::with_cli(root, cmd)
+    };
+    let mut s = start();
+    s.run("new-session cat");
+    assert_eq!(s.run("show-options -gv mouse").trim(), "off");
+    s.run("set-option -g mouse on");
+    assert_eq!(s.run("show-options -gv mouse").trim(), "on");
+    drop(s);
+    let mut fresh = start();
+    fresh.run("new-session cat");
+    assert_eq!(fresh.run("show-options -gv mouse").trim(), "on");
+    let local = root.join(".vibe/settings.local.toml");
+    assert_eq!(
+        vibe_settings::loader::load_layer(&local).unwrap()["vibemux"]["mouse"].as_bool(),
+        Some(true)
+    );
+    fresh.run("set-option -g mouse off");
+    assert_eq!(fresh.run("show-options -gv mouse").trim(), "off");
+    assert_eq!(
+        vibe_settings::loader::load_layer(&local).unwrap()["vibemux"]["mouse"].as_bool(),
+        Some(false)
+    );
+    assert_eq!(prefs(root), shared);
+    assert!(!home.join("settings.toml").exists());
+}
+#[test]
+fn startup_cleans_scoped_mouse_mirrors() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let conf = root.join(".config/vibemux/vibemux.conf");
+    fs::create_dir_all(conf.parent().unwrap()).unwrap();
+    fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/scoped-mouse.conf"
+        ),
+        &conf,
+    )
+    .unwrap();
+    let mut s = Live::start(root);
+    s.run("new-session cat");
+    assert_eq!(s.run("show-options -gv mouse").trim(), "on");
+    let text = fs::read_to_string(conf).unwrap();
+    assert_eq!(
+        text.lines()
+            .filter(|l| l.contains("mouse"))
+            .collect::<Vec<_>>(),
+        ["set-option -g mouse 'on'"]
+    );
+    assert!(text.contains("set -s focus-events on"));
 }
 #[test]
 fn missing_mouse_resets_stale_mirror() {
