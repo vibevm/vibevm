@@ -74,7 +74,13 @@ impl Bridge {
             let mut index = crate::sessions::history::Index::open(&path, true)
                 .map_err(|_| "storage")?
                 .ok_or("storage")?;
-            return match crate::chat::preferences::Chat::load()
+            let root = r.params["workspace"]
+                .as_str()
+                .map(Path::new)
+                .filter(|p| p.is_absolute());
+            let cwd = std::env::current_dir().ok();
+            let root = root.or(cwd.as_deref()).unwrap_or_else(|| Path::new("."));
+            return match crate::chat::preferences::Chat::for_workspace(root)
                 .delete_history(&mut index, id, r.params["confirmed"] == true)
                 .map_err(|_| "storage")?
             {

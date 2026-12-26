@@ -309,7 +309,7 @@ fn valid_url(url: &str, key: &str) -> bool {
         || url.chars().any(|c| c.is_control() || c.is_whitespace())
         || !matches!(
             scheme.as_str(),
-            "http" | "https" | "socks" | "socks4" | "socks5"
+            "http" | "https" | "socks" | "socks4" | "socks4a" | "socks5" | "socks5h"
         )
         || (key == "advanced.node_dist_mirror_url" && scheme != "https")
         || (home && !matches!(scheme.as_str(), "http" | "https"))
@@ -349,6 +349,15 @@ fn url_save_policy() {
     }
     for url in ["", "https://example.com", "HTTP://example.com/?a#b"] {
         assert_eq!(save(home, url).unwrap().as_str(), Some(url));
+    }
+    for url in ["socks4a://proxy.test:1080", "socks5h://proxy.test:1080"] {
+        assert_eq!(
+            save("agents.advanced.http_proxy_url", url)
+                .unwrap()
+                .as_str(),
+            Some(url)
+        );
+        assert!(save(home, url).is_err());
     }
     for key in [
         "agents.advanced.http_proxy_url",

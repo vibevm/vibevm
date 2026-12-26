@@ -116,7 +116,8 @@ impl Registry {
         Ok(())
     }
     pub fn restore(path: &Path, live: impl Fn(&str, &str) -> bool) -> io::Result<Self> {
-        super::preferences::Chat::load().restore(path, live)
+        let root = path.parent().unwrap_or_else(|| Path::new("."));
+        super::preferences::Chat::for_workspace(root).restore(path, live)
     }
     pub(super) fn restore_live(path: &Path, live: impl Fn(&str, &str) -> bool) -> io::Result<Self> {
         let entries: BTreeMap<String, Pane> = serde_json::from_reader(std::fs::File::open(path)?)?;

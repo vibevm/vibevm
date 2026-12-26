@@ -95,6 +95,10 @@ impl Prompt {
         self.0.retain(|p| !matches!(p,Piece::Image(v) if v==id))
     }
     pub fn render(&self, send: bool) -> String {
+        let cwd = std::env::current_dir().unwrap_or_default();
+        self.render_for_workspace(send, &cwd)
+    }
+    pub fn render_for_workspace(&self, send: bool, root: &Path) -> String {
         let mut n = 0;
         let rendered = self
             .0
@@ -115,8 +119,46 @@ impl Prompt {
         if send {
             rendered
         } else {
-            super::preferences::Chat::load()
+            super::preferences::Chat::for_workspace(root)
                 .compose(&rendered, &format!("{} · {n} ▧", rendered.chars().count()))
         }
     }
+}
+
+#[test]
+fn checkout_overrides_host_chat_render_and_restore() {
+    const CHILD: &str = "VIBE_CHAT_CHECKOUT_CHILD";
+    if let Some(root) = std::env::var_os(CHILD) {
+        let root = Path::new(&root);
+        let mut prompt = Prompt::default();
+        prompt.text("hello");
+        assert_eq!(prompt.render(false), "hello");
+        assert_eq!(prompt.render_for_workspace(false, root), "hello\n5 · 0 ▧");
+        assert!(super::view_bridge::Registry::restore(&root.join("missing"), |_, _| true).is_ok());
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("project");
+    let dir = root.join(".vibe");
+    std::fs::create_dir_all(&dir).unwrap();
+    let base = "[agents.chat]\ncomposer_details=false\nresume_on_restart=true";
+    std::fs::write(tmp.path().join("settings.toml"), base).unwrap();
+    std::fs::write(dir.join("settings.toml"), base).unwrap();
+    std::fs::write(
+        dir.join("settings.local.toml"),
+        "[agents.chat]\ncomposer_details=true\nresume_on_restart=false",
+    )
+    .unwrap();
+    let name = std::thread::current().name().unwrap().to_owned();
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &name])
+        .current_dir(tmp.path())
+        .env("VIBE_SETTINGS", tmp.path())
+        .env(CHILD, root)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"),
+        "{out:?}"
+    );
 }

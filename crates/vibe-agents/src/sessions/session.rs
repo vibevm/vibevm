@@ -148,7 +148,8 @@ impl Journal {
         mut spec: LaunchSpec,
     ) -> Result<(Lease, Box<dyn ProcessHandle>)> {
         if s.kind == Kind::Chat && matches!(s.provider.as_str(), "claude" | "codex") {
-            crate::chat::preferences::Chat::load().launch_args(&s.provider, &mut spec.args);
+            crate::chat::preferences::Chat::for_workspace(&spec.cwd)
+                .launch_args(&s.provider, &mut spec.args);
         }
         if spec.host_target.0 == "local"
             && let Some(dir) = super::history::host_dir()
