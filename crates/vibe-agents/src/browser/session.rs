@@ -242,14 +242,50 @@ fn first_read_scrubs_without_replacing_clean_files() {
 
 /// Resolve the executable before constructing a headless browser command. An invalid override never falls back to PATH.
 pub fn chromium(path: &Path) -> io::Result<Option<std::process::Command>> {
-    let root = policy::load(path)?;
-    let Some(value) = root
-        .get("agents")
-        .and_then(|v| v.get("browser")?.get("chromium_binary_path"))
-    else {
-        return Ok(None);
+    chromium_at(
+        path,
+        &std::env::current_dir()?,
+        std::env::var_os("VIBE_BROWSER_CHROMIUM_BINARY_PATH"),
+    )
+}
+fn chromium_at(
+    path: &Path,
+    cwd: &Path,
+    override_path: Option<std::ffi::OsString>,
+) -> io::Result<Option<std::process::Command>> {
+    // Executables are host-owned. A shared checkout must not choose a program.
+    let configured = |file: &Path| -> io::Result<Option<std::path::PathBuf>> {
+        let root = policy::load(file)?;
+        root.get("agents")
+            .and_then(|a| a.get("browser")?.get("chromium_binary_path"))
+            .map(|v| {
+                v.as_str()
+                    .map(std::path::PathBuf::from)
+                    .ok_or_else(|| io::ErrorKind::InvalidInput.into())
+            })
+            .transpose()
     };
-    let binary = Path::new(value.as_str().ok_or(io::ErrorKind::InvalidInput)?);
+    let mut resolved = override_path.map(std::path::PathBuf::from);
+    if resolved.is_none() {
+        for root in cwd.ancestors() {
+            let local = root.join(".vibe/settings.local.toml");
+            if local.try_exists()? || root.join(".git").exists() || root.join("vibe.toml").exists()
+            {
+                if local.is_symlink() || root.join(".vibe").is_symlink() {
+                    return Err(io::ErrorKind::InvalidInput.into());
+                }
+                resolved = configured(&local)?;
+                break;
+            }
+        }
+    }
+    let binary = match resolved {
+        Some(p) => p,
+        None => match configured(path)? {
+            Some(p) => p,
+            None => return Ok(None),
+        },
+    };
     if !binary.is_absolute() || !binary.is_file() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -270,4 +306,36 @@ pub fn chromium(path: &Path) -> io::Result<Option<std::process::Command>> {
     let mut cmd = std::process::Command::new(binary);
     cmd.arg("--headless");
     Ok(Some(cmd))
+}
+
+#[test]
+fn private_chromium_path_and_environment_precedence() {
+    let d = tempfile::tempdir().unwrap();
+    let local = d.path().join(".vibe");
+    fs::create_dir(&local).unwrap();
+    let host = d.path().join("settings.toml");
+    let exe = std::env::current_exe().unwrap();
+    fs::write(&host, r#"agents.browser.chromium_binary_path="relative""#).unwrap();
+    let file = local.join("settings.local.toml");
+    fs::write(
+        &file,
+        format!("agents.browser.chromium_binary_path={:?}", exe),
+    )
+    .unwrap();
+    assert_eq!(
+        chromium_at(&host, d.path(), None)
+            .unwrap()
+            .unwrap()
+            .get_program(),
+        exe
+    );
+    assert!(chromium_at(&host, d.path(), Some("invalid".into())).is_err());
+    fs::write(&file, "invalid").unwrap();
+    assert_eq!(
+        chromium_at(&host, d.path(), Some(exe.clone().into()))
+            .unwrap()
+            .unwrap()
+            .get_program(),
+        exe
+    );
 }

@@ -201,3 +201,28 @@ fn first_browser_start_rewrites_old_logs_once() {
     assert!(log.trim().is_empty());
     assert_eq!(fs::read(path).unwrap(), before);
 }
+
+#[test]
+fn browser_open_reports_environment_binary() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let exe = std::env::current_exe().unwrap();
+    std::fs::write(
+        root.join("settings.toml"),
+        r#"agents.browser.chromium_binary_path="invalid""#,
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_vibe"))
+        .current_dir(root)
+        .env("VIBE_SETTINGS", root)
+        .env("VIBE_AGENTS_STATE_DIR", root.join("state"))
+        .env_remove("VIBE_SESSION_TOOL_TOKEN")
+        .env_remove("VIBE_LAUNCH_TOKEN")
+        .env("VIBE_BROWSER_CHROMIUM_BINARY_PATH", &exe)
+        .args(["agents", "browser", "open", "localhost:8080", "--json"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let v: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(v["chromium_binary_path"], exe.to_string_lossy().as_ref());
+}

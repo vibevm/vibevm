@@ -250,14 +250,24 @@ fn invoke(cmd: Command, hosts: Vec<String>) -> Result<Value> {
     };
     let host = vibe_core::settings::settings_toml_path()
         .ok_or_else(|| anyhow::anyhow!("missing settings directory"))?;
-    if matches!(cmd, Command::Open { .. }) {
-        session::chromium(&host).map_err(|_| anyhow::anyhow!("invalid Chromium executable"))?;
-    }
+    let chromium = if matches!(cmd, Command::Open { .. }) {
+        session::chromium(&host).map_err(|_| anyhow::anyhow!("invalid Chromium executable"))?
+    } else {
+        None
+    };
     let result = session::transaction_at(&super::state_dir()?, &host, tree, |settings, s| {
         execute(cmd, tree, agent.as_ref(), settings, s)
     })?;
     Ok(match result {
-        Ok(result) => json!({"ok":true,"host":"local","result":result}),
+        Ok(result) => {
+            let mut response = json!({"ok":true,"host":"local","result":result});
+            if agent.is_none()
+                && let Some(cmd) = chromium
+            {
+                response["chromium_binary_path"] = json!(cmd.get_program().to_string_lossy());
+            }
+            response
+        }
         Err(e) => {
             let code = match e {
                 Error::Disabled => "browser_disabled",
