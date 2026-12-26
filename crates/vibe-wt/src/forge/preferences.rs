@@ -157,6 +157,7 @@ impl GitPreferences {
         let settings = crate::repo_settings::Settings::load(env)?;
         let mut table = toml::Table::new();
         for k in [
+            "github_cli_timeout",
             "worktree_create_timeout",
             "bypass_concurrency_queue",
             "skip_background_ref_pack",
@@ -414,12 +415,18 @@ impl GitPreferences {
         };
         Some(Duration::from_secs(seconds * factor))
     }
-    pub fn changes(&self, changes: &[&str], staged: &[&str]) -> Vec<String> {
-        let mut groups = [("changes", changes), ("staged", staged)];
-        if matches!(
+    pub fn source_control_tree(&self) -> bool {
+        self.source_control_view_mode == "tree"
+    }
+    pub fn staged_first(&self) -> bool {
+        matches!(
             self.source_control_group_order.first().map(String::as_str),
             Some("staged" | "staged-first")
-        ) {
+        )
+    }
+    pub fn changes(&self, changes: &[&str], staged: &[&str]) -> Vec<String> {
+        let mut groups = [("changes", changes), ("staged", staged)];
+        if self.staged_first() {
             groups.reverse()
         }
         let mut rows = vec![];
@@ -428,7 +435,7 @@ impl GitPreferences {
                 continue;
             }
             rows.push(group.to_owned());
-            if self.source_control_view_mode != "tree" {
+            if !self.source_control_tree() {
                 rows.extend(files.iter().map(|p| p.to_string()));
                 continue;
             }

@@ -453,7 +453,8 @@ impl WorkspaceApp {
             {
                 A::Invoke(addr)
             } else {
-                s.blame_key(e).unwrap_or_else(|| s.shell.handle(e))
+                s.blame_key(e)
+                    .unwrap_or_else(|| s.shell.handle(e, self.user_keymap.effective_keymap()))
             }
         } else {
             A::Pass

@@ -542,3 +542,39 @@ fn g1c_visual_labels_preserve_token_text_and_clean_context() {
     state.diff = None;
     assert!(render(&state, UiLang::Ru, 60, 24, "Ctrl+S").contains("Различия · Tab: сменить слот"));
 }
+
+#[test]
+fn source_control_preferences_govern_commit_rows() {
+    super::super::prefs_effects_tests::World::run(|w| {
+        let root = &w.0;
+        git(root, &["init", "-qb", "main"]);
+        git(root, &["config", "user.name", "Test"]);
+        git(root, &["config", "user.email", "test@example.invalid"]);
+        fs::create_dir(root.join("src")).unwrap();
+        fs::write(root.join("src/auth.rs"), "base\n").unwrap();
+        git(root, &["add", "src/auth.rs"]);
+        git(root, &["commit", "-qm", "initial"]);
+        fs::write(root.join("src/auth.rs"), "stage\n").unwrap();
+        git(root, &["add", "src/auth.rs"]);
+        fs::write(root.join("src/auth.rs"), "disk\n").unwrap();
+        let (mut state, _rx) = tests_w3b::harness(root);
+        for (mode, order, first) in [
+            ("list", "changes-first", "unstaged"),
+            ("tree", "staged-first", "staged"),
+        ] {
+            w.set("git.source_control_view_mode", mode);
+            w.set("git.source_control_group_order", order);
+            state.activate(root.into());
+            let rows = state.rows();
+            assert_eq!(rows[0].key, first);
+            assert_eq!(
+                rows.iter().any(|r| r.depth == 1 && r.label == "src"),
+                mode == "tree"
+            );
+            assert_eq!(
+                rows.iter().any(|r| r.label == "src/auth.rs"),
+                mode == "list"
+            );
+        }
+    });
+}

@@ -82,7 +82,7 @@ impl EditorShell {
             }
         }
     }
-    pub fn handle(&mut self, event: &Event) -> A {
+    pub fn handle(&mut self, event: &Event, map: &vibe_actions::Keymap) -> A {
         if self.active_modal.is_some() {
             return self.modal(event);
         }
@@ -147,13 +147,31 @@ impl EditorShell {
                 let r = self.ruler.key(*k, &TreeSettings::new());
                 self.ruler_result(r)
             }
-            Event::Key(k) => self.handle_key(*k),
+            Event::Key(k) => Self::handle_key(*k, map),
             Event::Mouse(m) => self.handle_mouse(*m),
             _ if self.focus == Ruler => A::Keep,
             _ => A::Pass,
         }
     }
-    fn handle_key(&self, k: KeyEvent) -> A {
+    fn handle_key(k: KeyEvent, map: &vibe_actions::Keymap) -> A {
+        if !k.modifiers.intersects(M::SUPER | M::META | M::HYPER)
+            && let Some(mut key) =
+                crate::commands::tree::tui::keymap_bridge::event_to_key(&Event::Key(k))
+        {
+            if let vibe_actions::KeyCode::Char(c) = &mut key.code {
+                if k.modifiers.contains(M::SHIFT) {
+                    c.make_ascii_uppercase();
+                } else if !k.modifiers.is_empty() {
+                    c.make_ascii_lowercase();
+                }
+            }
+            if let vibe_actions::Match::Found(addr, _) =
+                map.resolve(&[key], |a| a.group() == "vibe.editor.shell")
+                && addr.name() == "toggle.wrap"
+            {
+                return A::Command("toggle.wrap");
+            }
+        }
         match (k.modifiers, k.code) {
             (M::NONE, K::F(5)) => A::Command("goto.open"),
             (M::ALT, K::PageDown) => A::Command("goto.next"),
@@ -166,7 +184,6 @@ impl EditorShell {
             }
             (M::ALT, K::Char('u' | 'U')) => A::Command("toggle.fit"),
             (M::ALT, K::Char('8')) | (M::SHIFT, K::F(8)) => A::Command("toggle.marks"),
-            (M::ALT, K::Char('z' | 'Z')) | (M::SHIFT, K::F(5)) => A::Command("toggle.wrap"),
             _ => A::Pass,
         }
     }
@@ -297,7 +314,11 @@ impl EditorShell {
                 };
                 A::Keep
             }
-            "ribbon.pin" => self.handle(&Event::Key(KeyEvent::new(K::F(9), M::SHIFT))),
+            // An explicit ribbon command is not a user shortcut.
+            "ribbon.pin" => self.handle(
+                &Event::Key(KeyEvent::new(K::F(9), M::SHIFT)),
+                &vibe_actions::Keymap::new(),
+            ),
             "keytips.mode" => {
                 use KeyTipsMode::*;
                 A::Pref(
@@ -327,4 +348,34 @@ impl EditorShell {
             _ => return None,
         })
     }
+}
+
+#[test]
+fn wrap_dispatch_follows_live_overlay() {
+    use vibe_actions::{KeymapOverlay, RawBindingEntry};
+    let bundle = WorkspaceActionBundle::build();
+    let raw = std::collections::BTreeMap::from([(
+        ActionAddr::new("vibe.editor.shell", "toggle.wrap")
+            .unwrap()
+            .to_string(),
+        RawBindingEntry {
+            line: 1,
+            keys: vec!["Ctrl+Alt+W".into()],
+        },
+    )]);
+    let (overlay, issues) = KeymapOverlay::from_raw_bindings(&raw, &bundle.registry);
+    assert!(issues.is_empty(), "{issues:?}");
+    let live = overlay.apply(&bundle.keymap, &bundle.registry);
+    let wraps = |k, map| matches!(EditorShell::handle_key(k, map), A::Command("toggle.wrap"));
+    for key in [
+        KeyEvent::new(K::Char('z'), M::ALT),
+        KeyEvent::new(K::Char('Z'), M::ALT),
+        KeyEvent::new(K::F(5), M::SHIFT),
+    ] {
+        assert!(wraps(key, &bundle.keymap));
+        assert!(!wraps(key, &live));
+    }
+    let rebound = KeyEvent::new(K::Char('w'), M::CONTROL | M::ALT);
+    assert!(!wraps(rebound, &bundle.keymap));
+    assert!(wraps(rebound, &live));
 }

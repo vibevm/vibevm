@@ -45,7 +45,11 @@ impl CommitScreenState {
             }
         }
         if self.staging() {
-            for (key, category) in [("staged", 2), ("unstaged", 3)] {
+            let mut groups = [("unstaged", 3), ("staged", 2)];
+            if self.staged_first {
+                groups.reverse();
+            }
+            for (key, category) in groups {
                 let paths = s.stage_paths(category == 2, false);
                 if !paths.is_empty() {
                     self.group_rows(&mut rows, key, "", None, paths, category);
