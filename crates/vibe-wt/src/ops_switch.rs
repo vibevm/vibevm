@@ -575,18 +575,18 @@ pub fn run_switch_observed(
         c.finish(&repo, opts.defer_family_publish, &mut report)?;
     }
     if report.created {
-        crate::lifetime::record_policy_on_create(
+        crate::lifetime::record_policy_with_origin(
             &repo.git_common_dir,
             &report.target_path,
             env,
             opts.until.as_deref(),
             review_number,
+            target::creation_origin(),
         )?;
         crate::ops_sleep::clear_sleep_record(&repo.git_common_dir, &report.target_path)?;
     }
     Ok(report)
 }
-
 struct SwitchResolution {
     target_path: PathBuf,
     branch: Option<String>,

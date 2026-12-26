@@ -293,3 +293,82 @@ pub(super) fn project(
         protected_paths: Default::default(),
     })
 }
+
+// Only the creating process can supply provenance; never infer it from a branch.
+pub(super) fn creation_origin() -> Option<crate::lifetime::WorktreeOrigin> {
+    use crate::lifetime::WorktreeOrigin::*;
+    match std::env::var("VIBE_WORKTREE_ORIGIN").ok()?.as_str() {
+        "automation-run" | "automation" => Some(AutomationRun),
+        "bot-workspace" | "bot" => Some(BotWorkspace),
+        "orchestration-worker" | "orchestration" => Some(OrchestrationWorker),
+        _ => None,
+    }
+}
+
+#[test]
+fn cleanup_origin_on_switch_creation() {
+    use crate::lifetime::{WorktreeOrigin, cleanup_origin};
+    use std::process::Command;
+    // Isolate the process environment from parallel switch tests.
+    if std::env::var_os("VIBE_TEST_SWITCH_ORIGIN_CHILD").is_none() {
+        for origin in ["automation-run", "bot-workspace", "orchestration-worker"] {
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args(["cleanup_origin_on_switch_creation", "--nocapture"])
+                .env("VIBE_TEST_SWITCH_ORIGIN_CHILD", "1")
+                .env("VIBE_WORKTREE_ORIGIN", origin)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success()
+                    && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+                "{output:?}"
+            );
+        }
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("repo");
+    for args in [
+        vec!["init", "-b", "main", "repo"],
+        vec![
+            "-C",
+            "repo",
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.org",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "initial",
+        ],
+    ] {
+        assert!(
+            Command::new("git")
+                .current_dir(dir.path())
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    let opts = SwitchOptions {
+        target: "topic".into(),
+        path: Some(dir.path().join("fresh")),
+        require_new_branch: true,
+        no_init: true,
+        ..Default::default()
+    };
+    let report = run_switch(&root, &WtEnv::empty(), &opts).unwrap();
+    let expected: WorktreeOrigin = serde_json::from_value(serde_json::Value::String(
+        std::env::var("VIBE_WORKTREE_ORIGIN").unwrap(),
+    ))
+    .unwrap();
+    assert!(report.created);
+    assert_eq!(
+        cleanup_origin(&root.join(".git"), &report.target_path).unwrap(),
+        Some(expected)
+    );
+}
