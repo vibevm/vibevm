@@ -333,6 +333,9 @@ pub fn plan(
     let consented = if hooks { consented } else { None };
     let mut launch = plan_with_catalog(check, &Catalog::new(check, r.policy), cwd, r, consented)?;
     let spec = &mut launch.spec;
+    if check.agent == Codex {
+        crate::accounts::codex_home::configured(&settings, &mut spec.env)?;
+    }
     super::settings::isolate(check.agent, &settings, &mut spec.env);
     if super::settings::update_policy(
         check.agent,

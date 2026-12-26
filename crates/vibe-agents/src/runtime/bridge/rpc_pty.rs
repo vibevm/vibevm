@@ -390,6 +390,15 @@ impl Bridge {
             None
         };
         env.extend(prepared.env);
+        if provider == "codex" {
+            env.remove("CODEX_HOME");
+            let prefs = crate::catalog::settings::for_workspace(cwd);
+            if let Some(state) = &self.w5 {
+                state.codex_home(&prefs, &mut env)?;
+            } else {
+                crate::accounts::codex_home::configured(&prefs, &mut env)?;
+            }
+        }
         self.rpc.tokens.launched(&token)?;
         let service = self.host.service_identity.clone();
         let signals = signals::Signals::default();

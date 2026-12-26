@@ -63,6 +63,20 @@ impl State {
         self.accounts
             .home(&self.dir, self.accounts.active("claude"))
     }
+    pub(super) fn codex_home(
+        &self,
+        prefs: &Value,
+        env: &mut BTreeMap<String, String>,
+    ) -> Result<(), Code> {
+        let id = if self.accounts.pools.contains_key("codex") {
+            self.accounts.active("codex")
+        } else {
+            prefs["accounts"]["active_codex"]
+                .as_str()
+                .unwrap_or("system")
+        };
+        crate::accounts::codex_home::apply(&self.dir, id, env)
+    }
     fn track(&mut self, s: &Saved, l: Lease) {
         self.attached.insert(
             l.id.clone(),

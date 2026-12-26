@@ -507,3 +507,36 @@ fn persistent_dismiss() {
         .contains("文件")
     )
 }
+
+#[test]
+fn codex_managed_plan() {
+    if std::env::var_os("VIBE_TEST_CODEX_HOME").is_none() {
+        let host = tempfile::tempdir().unwrap();
+        std::fs::write(
+            host.path().join("settings.toml"),
+            "agents.accounts.active_codex='work'",
+        )
+        .unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "catalog::tests::codex_managed_plan",
+                "--nocapture",
+            ])
+            .env("VIBE_TEST_CODEX_HOME", "1")
+            .env("VIBE_SETTINGS", host.path())
+            .env("VIBE_AGENTS_STATE_DIR", host.path())
+            .current_dir(host.path())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+            "{output:?}"
+        );
+        return;
+    }
+    let env = build(Codex, &Request::default()).spec.env;
+    let home = std::path::Path::new(&env["CODEX_HOME"]);
+    assert!(home.ends_with("accounts/codex/work") && home.is_dir());
+    assert!(env.contains_key("CODEX_APP_SERVER_SOCKET"));
+}

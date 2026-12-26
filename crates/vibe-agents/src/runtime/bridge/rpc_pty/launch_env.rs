@@ -15,7 +15,8 @@ pub(super) fn validated(
             .map_err(|_| "invalid_argument")?;
         if env.iter().any(|(k, v)| {
             configured.get(k) != Some(v)
-                && !(provider == "codex" && k == "CODEX_APP_SERVER_SOCKET")
+                && !(provider == "codex"
+                    && matches!(k.as_str(), "CODEX_APP_SERVER_SOCKET" | "CODEX_HOME"))
                 && !matches!(
                     k.as_str(),
                     "DISABLE_AUTOUPDATER"
@@ -27,6 +28,7 @@ pub(super) fn validated(
             return Err("invalid_argument");
         }
     }
+    env.remove("CODEX_HOME");
     env.remove("CODEX_APP_SERVER_SOCKET");
     env.append(&mut configured);
     settings::isolate(agent, prefs, &mut env);
