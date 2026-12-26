@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 use vibe_agents::orchestration::{Actor, Engine, Status, Task};
 mod forge;
+mod launch;
 mod render;
 mod selection;
 pub(super) use screen::draw;
@@ -359,7 +360,7 @@ pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEv
                 return Some(Control::Changed);
             };
             let t = &row.task;
-            let title = format!("#{} {}", t.item, t.title);
+            let title = row.caption();
             let text = format!("{title}\n{}", t.brief);
             match k.code {
                 K::Enter
@@ -367,6 +368,9 @@ pub(super) fn input(app: &mut WorkspaceApp, k: KeyEvent) -> Option<Control<AppEv
                         && row.suffix.is_empty()
                         && row.gate.is_empty() =>
                 {
+                    if let Some(path) = row.attached(&app.root) {
+                        return Some(launch::jump(app, path));
+                    }
                     let branch = row.branch.clone();
                     let provider = st.settings.providers().first().copied().unwrap_or_default();
                     app.open_new_agent(provider);

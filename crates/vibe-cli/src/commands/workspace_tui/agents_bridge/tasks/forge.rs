@@ -90,6 +90,7 @@ pub(super) fn project(v: &Value) -> Option<Row> {
         .collect::<Vec<_>>()
         .join(" ");
     Some(Row {
+        branch: launch::seed(kind, &key, &title),
         task: Task {
             id: format!("forge:{source}:{repo}:{kind}:{key}"),
             item,
