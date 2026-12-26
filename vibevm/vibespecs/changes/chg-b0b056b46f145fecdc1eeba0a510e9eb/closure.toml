@@ -1,0 +1,429 @@
+schema = 1
+change = "chg-b0b056b46f145fecdc1eeba0a510e9eb"
+delta_identity = "sha256:b306352e891f5b4d273517778767f47c3003fe898f1241b7193e241295797d07"
+
+[[operation]]
+id = "op-001"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A03-launch-seam#W1-LAUNCH-SEC"
+base = "sha256:e734ce0b750cbc0f287d9b80ccc439fc411f84a847602d28b1f85c56ccecd77d"
+result = "sha256:642353755bb0c114c06da0069bfb6ec77ea777697e9861fb029138e44b69eb1c"
+
+[[operation]]
+id = "op-002"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A07-catalog-and-launch#W1-DLG-SEC"
+base = "sha256:831d47662a169cb3e1d934234e1ceee5254c87e80bfcab73e35b8905ec2c3c23"
+result = "sha256:0ac5e018441bc0ba86aac03517c3cae3578426e1e5c7290753b505a126e4c015"
+
+[[operation]]
+id = "op-003"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A09-inbox-and-search#W1-FEED"
+base = "sha256:2727d1926ea838d7e0fe392bab363b6a1b8a4aaf98da2a05c8a8811975e3d436"
+result = "sha256:f910b709433b45c6f66847a55b067bebde5a9b3442a711ec28469984e7f3ea53"
+
+[[operation]]
+id = "op-004"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A11-portable-settings#W2-PLD-05"
+base = "sha256:91f9fb61ff489384b4a1dd2627e6b014628d07ceac70e3a71b93d1c15462737e"
+result = "sha256:e0689f78eb8cad2e3f6da16c12c050a6136079b5d8f9d19057856721462f1ee1"
+
+[[operation]]
+id = "op-005"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A13-daemon-pty#W2-DMN-SEC"
+base = "sha256:84f74292ca50fcf24b399a964b2ad1adb5341c5a1a93a7cc94d3302c64675b24"
+result = "sha256:ebba2eb8d5e76a468390f5dccf5e1305db459f8065deb0c5a92dd88f0e1e119c"
+
+[[operation]]
+id = "op-006"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A13-daemon-pty#W2-ADM-SEC"
+base = "sha256:112566d64b9a199c388aac4d9dc10aab93ca9cb9dbc1394d3a60e81fd96914c2"
+result = "sha256:e09562f643eaa2a33d6f10921f76e4eeb5e9652388809328d2ae49bd3d48519b"
+
+[[operation]]
+id = "op-007"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A14-runtime#W2-PARK-SEC"
+base = "sha256:0d6f7f659d633c17200ab4d74c644d2996424d7939bedf82ce493a5b5dcdb35a"
+result = "sha256:af1e162664d33580051a4f5704746abd47658b9d44f1802060737fb0cf23ee0f"
+
+[[operation]]
+id = "op-008"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A14-runtime#W2-PWR-SEC"
+base = "sha256:59aa7067f358e258a4653f9eeab3a6a46fa75ae29daa5fd78613a7e7a7228f4c"
+result = "sha256:b737bf0342d32e75c0bb00dc36a316d97a578022b4d972ca12ceae9123b9e18d"
+
+[[operation]]
+id = "op-009"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A15-stage-panes#W2-NTM-SEC"
+base = "sha256:13fff431096a31fc68fbf3c7ce53257567b43a013691da851565da7bcb6c6aba"
+result = "sha256:c1658d46a167b413d382342b0a3a873d87e09d4e77ae2511420826c78272e245"
+
+[[operation]]
+id = "op-010"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A16-pane-interaction#W2-PANE-SEC"
+base = "sha256:3b7db85fbb326dadbfd0ba362b5504dc92ec45fa8f499a22a18d520aa8e3fdcc"
+result = "sha256:a4647a6884f960ddb11f3baa51f70a820f78c2b4a586643589fb25d87d9e3560"
+
+[[operation]]
+id = "op-011"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A16-pane-interaction#W2-TSET-SEC"
+base = "sha256:d571653ba66b694e630d8967972f8d7689a6a2b45d1180dfa997d77b93b50872"
+result = "sha256:46817bab7243bacce4693062bb0df12ededfd770116f56224811c8ce62ad4a90"
+
+[[operation]]
+id = "op-012"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A16-pane-interaction#W3-QCMD-SEC"
+base = "sha256:11e14989e8063e983fb1bd1343169245896eb9a412ba736801dcbc0cedb8d019"
+result = "sha256:477e5f0d4b19e3b6cf431b8cd44922b8c7ac81dbe63cff6811e2d795d50d7822"
+
+[[operation]]
+id = "op-013"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A17-settings#W6-SET-MGT-SEC"
+base = "sha256:0a41eef339654fb7ee98c445a5ea2891029ad9bbcbd5851a6caafc6a62b10d3a"
+result = "sha256:a89eed156949f317effde68cd11131d84b9615f8f37ae7836686ad9d09a3184d"
+
+[[operation]]
+id = "op-014"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A17-settings#W6-SET-APP-SEC"
+base = "sha256:14fc301da6bf063ca693916616706075266ee698e8f06c551537b84b7e620678"
+result = "sha256:1b388f570f8783b5fd2e904c51366264d54050abea2bd66da9424971bbac7599"
+
+[[operation]]
+id = "op-015"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A17-settings#W6-SET-GEN-SEC"
+base = "sha256:0b8ff12874b493530dcf3ab12f85ff16658957e7501d228baf2fea3504597b76"
+result = "sha256:0012b7dfaf2dea82001b68ef22d4a8e85bbfff84bbaaf0247aca7366f8c8255d"
+
+[[operation]]
+id = "op-016"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A17-settings#W6-SET-NTF-SEC"
+base = "sha256:42a7dccefc1229f0a112aad96ad30ce34ddd7a1aee3800add292c44b888103b5"
+result = "sha256:6d8ac7002536043099b853df770336b231c23421ac1bb46440aa05adfc6d53a4"
+
+[[operation]]
+id = "op-017"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A17-settings#W6-SET-WSI-SEC"
+base = "sha256:50d2c061dc79038efbc4d509b1b730efe076bc3fd00a3f801edcfd65be5998e4"
+result = "sha256:95961f07dbaf7a28645a06116d1ec1a042dca182183e19f1045526287c6882a9"
+
+[[operation]]
+id = "op-018"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A19-cross-view-text-transfers#W3-TXT-EDIT-SEC"
+base = "sha256:284f2e8026974f6a43ed7061d6bda0dfef0a21c8ca87d2b627fbd37e875e26ba"
+result = "sha256:c0e8a2884cf4b839ec167f8810cccc5eb72667072dd86d1270138706e4811838"
+
+[[operation]]
+id = "op-019"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A20-terminal-links-and-network#SEC-W3-LNK-DET"
+base = "sha256:86901e3fcfb09b251f486a79dbda004828c0910c9e5aa6a81d2f61de121d8299"
+result = "sha256:9239dfeeb752426b404faedf18741268421d01945f40ff05b671f0c644ae4ce5"
+
+[[operation]]
+id = "op-020"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A20-terminal-links-and-network#SEC-W3-LNK-RTE"
+base = "sha256:84b7fd8bdd3129ac8b5667fd6d2b3033a4d4af9b9b200c4e4a9dc24fafd72822"
+result = "sha256:574f40cbb0114e3ff47317733a7a9f7f4c52314ad48494df335b6bddacbab5d0"
+
+[[operation]]
+id = "op-021"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A21-orchestration#W4-RUN-SEC"
+base = "sha256:9c71c751e9f60d5837dc00b785e6eec75ebbd5d2ba6ee7724c4ac4f46fb9a076"
+result = "sha256:423912b68d7fce63f66ea49f68df18196ac52b9a3df80b5eb9802c8e33c67ac3"
+
+[[operation]]
+id = "op-022"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A21-orchestration#W4-DAG-SEC"
+base = "sha256:f8eae87110c54b6752dcd69a863bf383784d2dc87864887f7ae64d5076a68e5d"
+result = "sha256:e2b52ac1e64e6a44d8ef0c24f39370467a7a0b054b263945b4dc32aca3a336c2"
+
+[[operation]]
+id = "op-023"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A21-orchestration#W4-MBX-SEC"
+base = "sha256:c6f5fb2f076e2e95b797936e4c393533d2ef1995a1ad8b5b2e14e055122fa707"
+result = "sha256:356321e1f992b606a45c8f711a8bab320dbe7b55101cce61181c7f5950bc6a1b"
+
+[[operation]]
+id = "op-024"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A21-orchestration#W4-ASK-SEC"
+base = "sha256:2392ea946df69716ed2ddc7335a9bb8ff184b4e813c267de69976c6caa85daf2"
+result = "sha256:89edbe9b44474bafdb5852cd005e88950534cb03f4faac7769ea5642430189bd"
+
+[[operation]]
+id = "op-025"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A21-orchestration#W4-GAT-SEC"
+base = "sha256:0f5dc0c4ca726f1d53798b217aee09ed280370b91c56832fa0ba61a974e8d0d4"
+result = "sha256:d9faf933acbc93202f5f3d447056a753f0e342ec9eba9e381c65fa8992bbc485"
+
+[[operation]]
+id = "op-026"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A21-orchestration#W4-WDP-SEC"
+base = "sha256:63c7a1da294634095d29bed76fdbe86dae67f81cb971f8ac4023428e00b06803"
+result = "sha256:6dc7f0b1951245e0105236f30f2c5715ed6e87972a1bb14ef3362d2cc759286b"
+
+[[operation]]
+id = "op-027"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A21-orchestration#W4-WOB-SEC"
+base = "sha256:9dd7434a4ecf030f99d4ca9d2314e7b3e534169ad6fbc0a5e28e87b9135f5b6f"
+result = "sha256:2999e7b77da1d1ca2a6e11f9820b26775c0615d0bb64f0eafd186a1bfec89beb"
+
+[[operation]]
+id = "op-028"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A21-orchestration#W4-CRW-SEC"
+base = "sha256:66817118ce8a2dec7c6842a700ec0e54c7f3f3d9d6721ed73224021dc72bd031"
+result = "sha256:81e69a2263e8dff180049c7cc945c8abd57cfb10301c61bec6f11f0de58be226"
+
+[[operation]]
+id = "op-029"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A21-orchestration#W4-TRS-SEC"
+base = "sha256:99adb939f0c9d1516d895325611a11dfb0fd04f61b74ffd5f065fe51a91c2646"
+result = "sha256:2e5a44e34441c72476cf4d3f6db957158037246aa4b8a8d26c444c5476047303"
+
+[[operation]]
+id = "op-030"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A21-orchestration#W4-ATM-SEC"
+base = "sha256:304a58b9eb0e27256a3168739e61429c18a33d1f87df5e4575a217762ba38800"
+result = "sha256:fffc813028b6df025e4a353a860b1464fe782877dca4c59c90069613e2eea1b8"
+
+[[operation]]
+id = "op-031"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A22-cli#W4-CAGT"
+base = "sha256:17a850a2c330e9dc41c7d328295c1884c4acb39526fec7eb78200459c8010495"
+result = "sha256:31bf9f6527bbd5e5bf4630c5485883e9b4f5437deb1d382d2358d500752fbf4d"
+
+[[operation]]
+id = "op-032"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A22-cli#W4-CTERM"
+base = "sha256:9e71560d8bd95dd60293e55977b126a93295339e991a7907cb572dd9d1b942f2"
+result = "sha256:bcdcab3ef4c3cc4e7cd49035ee5fb12295bdfbd27fa93f82da11d770cae2c42a"
+
+[[operation]]
+id = "op-033"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A22-cli#W4-CWORK"
+base = "sha256:d42433e18c0a0119512610f7a8f2dc5ba8fb99f73ac91463c7f08f0ca7ed04ad"
+result = "sha256:7dd266e8b5dd5b244a6f9d32527d0b3f06a6b80d6f53da66125611c2de0e4505"
+
+[[operation]]
+id = "op-034"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A23-workspaces#W4-CARD-SEC"
+base = "sha256:d39f9a80bf5155bd302fa12356dd63241760ac44a5653e27d5dc69400a04f56d"
+result = "sha256:9288746c14f3e2b4919d89a7c7b8ba7062d7c9dd42d8a50cf8c42572c0f369ea"
+
+[[operation]]
+id = "op-035"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A23-workspaces#W4-PREP-SEC"
+base = "sha256:a99c7f474d74e868edd0bfb29cc8420389911551f559c536c12d5c855b75fcf6"
+result = "sha256:819db2d76241e4266bc27bcdc2a537868e99594d1ebd5cb628cca7cdc1021784"
+
+[[operation]]
+id = "op-036"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A23-workspaces#W4-SIDEBAR-SEC"
+base = "sha256:5efda7e83df0efa09ed5ba7d61867601c3feea96e16592fb3c12cc4ba4616de3"
+result = "sha256:25a9107bb7f9a9c41bd1260031e41bff04a6b826418532e76699c646a004770f"
+
+[[operation]]
+id = "op-037"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A23-workspaces#W4-REM-SEC"
+base = "sha256:89404a27c967b6013aaf0f9c9e0f02c8d829d77a2712aa55c4e19101dcd25c5d"
+result = "sha256:3b5955591621e6258f73041f168e7879601c0b9d6cebb81c2a43144cc3e6c766"
+
+[[operation]]
+id = "op-038"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A24-projects-and-repos#W4-HOOK-SEC"
+base = "sha256:421db15a8666332719fb6e8c767a03f5e2d9b6f90caa6681bf144da45431aef5"
+result = "sha256:4dba7ed470cf630d77ce36b57f72bc25ba6c9026c571cb9b50b96871532f08e8"
+
+[[operation]]
+id = "op-039"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A24-projects-and-repos#W4-PCAT-SEC"
+base = "sha256:67e3eaae89dd47c9fb09c2f6f6b7fb9c28b2bd9316791c5194f5d3ea994fbbee"
+result = "sha256:e1ee3ba41507284a339c8aa9ff183ea0047d801839e7a5d72915a51be5c0f5e7"
+
+[[operation]]
+id = "op-040"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A25-mcp-secrets-and-skills#W4-ARC-SEC"
+base = "sha256:386bb767808c92110701964671bd6fda01be2d8a08f710014a214ac843ad2fda"
+result = "sha256:c9f530d8d0a1460b4ea0801f25afc768ac04201f4891259888ddc5dfa3806284"
+
+[[operation]]
+id = "op-041"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A25-mcp-secrets-and-skills#W4-SKL-SEC"
+base = "sha256:7f8e5d64ae4e083d018597ab6a8ae91b21eb2a72b7cfad74ab9de6ae6647e734"
+result = "sha256:39b2039aed103584cc18412b814d334467cfd6c8794a7fd03afaafa17f865adb"
+
+[[operation]]
+id = "op-042"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A26-structured-sessions#W5-APR-SEC"
+base = "sha256:92a0722f66e45dc6f15ff711fec39403116b2eb1a719ed734cd7be543309f879"
+result = "sha256:8135505826b6f7490ac159cf7dd8600e531b7e4414db525f5540cc08ed4d5184"
+
+[[operation]]
+id = "op-043"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A28-chat-surface#W5-CUI-VW-SEC"
+base = "sha256:9b130a9b5f50f6c227adff5c80024467059ebae1212fe41f7d73654194c19fb9"
+result = "sha256:497dc320dc046d85632b310b635a29ede58ff6ff1fa55898c71a293d641ba612"
+
+[[operation]]
+id = "op-044"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A28-chat-surface#W5-CUI-SET-SEC"
+base = "sha256:865dfb4682f99a962e16370dbfd9ee79a4573ba2fa5ecfe7724f98ebdbf0ac79"
+result = "sha256:67084f0da6fcd3b43edc82e882a5616d6e18b36a19fb4f08604f75d9d0b6cffa"
+
+[[operation]]
+id = "op-045"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A29-media-markdown-and-voice#W5-MD-SEC"
+base = "sha256:c2dcacd6cda35d98776fc4ec7dd518e5f9e9d86e0b3f397211f094f9d9206bbb"
+result = "sha256:1065ed4292b7865df938712fcdaa6602268a202d19c1db61792af716c768740b"
+
+[[operation]]
+id = "op-046"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A30-session-history#W5-HST-FTS-SEC"
+base = "sha256:792cb819398a74400ce9f638b85a08bf7a699a01ddb94113ff032c1e14847285"
+result = "sha256:0fd809ab17d9c5ab05cc56e2053004b3c813ce236593b6974993810efd60552f"
+
+[[operation]]
+id = "op-047"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A31-code-review-and-diff#W5-REV-NOT-SEC"
+base = "sha256:28c9287b6f4e929747665ac165caef039e8b854e357c12c36ad60479a349104c"
+result = "sha256:72733c82898e06d2cbf342ae29de2535268aa3ec596da6be07cbdc92c3763bf2"
+
+[[operation]]
+id = "op-048"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A31-code-review-and-diff#W5-REV-CMT-SEC"
+base = "sha256:ccaf5b234a4883934880ca87138fad6df4ffd43f85d30213916c321c73513720"
+result = "sha256:be9b9a745167fcc6a7d49fd34a20e470f33a59d202f078df0d080256accca267"
+
+[[operation]]
+id = "op-049"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A33-provider-accounts-and-usage#W5-ACC-CLD-SEC"
+base = "sha256:b037f4e585083f39837e17b7c42f1ccd8a3331a91473e2b6c7d7a17366c9d48c"
+result = "sha256:4061f3745b9a9d9f72aa1fe10565ab8ef550a20f2f17556d678eda1cd44d0982"
+
+[[operation]]
+id = "op-050"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A33-provider-accounts-and-usage#W5-ACC-SET-SEC"
+base = "sha256:871ed241f4994e7dc54067bb6feb23fbf81b3944b4bdb37976a54367417bb1ba"
+result = "sha256:c556fdbbe28054c35b3e8736c792630d73949a85f7e098e46436f031de8346c6"
+
+[[operation]]
+id = "op-051"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A34-ui-chrome-and-localization#W6-CHR-I18N-SEC"
+base = "sha256:0e18a1f047d1a651f3d9564e0d42f5aef110f2e7259e5cee4d1ea732ff7aacd3"
+result = "sha256:c0a9e79dc4a35bba703022eccff9626a5d6bae74775bfb334bd753eaffb3878f"
+
+[[operation]]
+id = "op-052"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A37-browser-pane-and-previews#W7-BRW-TAB-SEC"
+base = "sha256:4f05d35848bf8093c202738153689fc197443cf59afce840d54eba4dcfc01c80"
+result = "sha256:8fd527a39eea392f1e14b43dda207c016ece19ea0ac03b60ad6032cae2c9ab26"
+
+[[operation]]
+id = "op-053"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A38-browser-agent-control#W7-AGT-POL-SEC"
+base = "sha256:f6c4fbafa9bc4690b4b2111ebb1dee04c04939d01bc4618fa2e674428ae586c3"
+result = "sha256:2614b4687e660143e83c11217027a0bcaaef7f0592dc41274b1955a54b0f1791"
+
+[[operation]]
+id = "op-054"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A38-browser-agent-control#W7-AGT-ENV-SEC"
+base = "sha256:a43c3ac5144826c0fb5f899371dca3e423dd53970ccc0be980534a4fc38a0356"
+result = "sha256:8d60902a30357e674bbc1b6e4cc624fb1315a3b227ed91dd2f6d245db54e6ffa"
+
+[[operation]]
+id = "op-055"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A41-desktop-automation-and-emulators#W7-DEV-ACT-SEC"
+base = "sha256:b0862ce59161e9903d8de4095d87499a53ed73bcac8aa701946516f0222290ec"
+result = "sha256:9645828d1806012637502bd5093a85a900af90eb6c758562a8d09ef204fd9282"
+
+[[operation]]
+id = "op-056"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A42-github-and-forge-core#W8-GH-AUTH-SEC"
+base = "sha256:a74c952e78b4404f7214ba39a54748d174cdd66f6dc028bad9cb36bc8c043be6"
+result = "sha256:7333ea18c95dcc83ba7f9433c96e043de46bd767effed99bd3e0ff8be9c8f34b"
+
+[[operation]]
+id = "op-057"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A42-github-and-forge-core#W8-GH-RUN-SEC"
+base = "sha256:dd09605a4022696af42a0ce5888b31ec4372b2179b66db3e24d90733a6fe5009"
+result = "sha256:7a083adef4dd027b0623f848870345e578510da56c34ff69d8c687029adc53dd"
+
+[[operation]]
+id = "op-058"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A43-forge-workflows-and-tasks#W8-FG-SCW-SEC"
+base = "sha256:717074cb01359a965af4931f25b6f95e09d25af3d1dac6a3ba0511f3954247e6"
+result = "sha256:b35b244181f55bb7cfab60c3f3ee417e81db0b0a2cb47ede427d73bd2bc8def2"
+
+[[operation]]
+id = "op-059"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A43-forge-workflows-and-tasks#W8-FG-TSK-SEC"
+base = "sha256:8907224d604d25acb7f34f4039dc7580a851bd85f44f0d4cc1cb79d0b432522c"
+result = "sha256:bcba4d4789542c78063b5da4ea35e4ffeb53919faf6e378939de5df5df2e72a3"
+
+[[operation]]
+id = "op-060"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A43-forge-workflows-and-tasks#W8-FG-SET-SEC"
+base = "sha256:df4768a4eabf6c81e5ea7cb93a4b55639631db38d1335d40ddbe5bda633f5338"
+result = "sha256:760c6050c9b87ad40f2ac19955873a79d02be4d691481a0318f3561a96b9102d"
+
+[[operation]]
+id = "op-061"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A45-remote-hosts-and-migration#W9-HST-SRV-SEC"
+base = "sha256:049639800846c6f465519d5f64168a35dabdca0a863dd7be935e20f83af99245"
+result = "sha256:ea60a8e919d34f2f98c81756744b7b6c50292f755b3254ec2312e7de3daf3d3b"
+
+[[operation]]
+id = "op-062"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A46-ssh-hosts#W9-SSH-TGT-SEC"
+base = "sha256:a89a7e2703f3517903ae57d90323e789dd2fc8b450412987f00e2ddd3785715d"
+result = "sha256:3f6582265bb7447151457c5b3c1bc50fd33bc7c90becf53d53e815909e8dbb17"
+
+[[operation]]
+id = "op-063"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A46-ssh-hosts#W9-SSH-CON-SEC"
+base = "sha256:ee473d1447b95b3bbc03697cc5466aed46258c33c178623c300bc036a2c9a14d"
+result = "sha256:95c2a088258c42202a1636983b0c7b55286c1d164a26d8d5983f57cee3f7ec2c"
+
+[[operation]]
+id = "op-064"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A46-ssh-hosts#W9-SSH-REG-SEC"
+base = "sha256:102b594aaaca2bb77e40cdce1bd00eb5979aa7d2df1cc30a22f52545041bc3f1"
+result = "sha256:a79448a9ca40afa45c1689e5035f4094fa811928f2b515a7fe8b50754f86a16f"
+
+[[operation]]
+id = "op-065"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A46-ssh-hosts#W9-SSH-SET-SEC"
+base = "sha256:fc736342bb11beffb3cb862dfd298871d306b4c387bfa33c22a8c1a3cda726d5"
+result = "sha256:6debbdc34907e4f07d329a3ce588efdbb7bced614fcad2d4e2d75eecaeafde5a"
+
+[[operation]]
+id = "op-066"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A48-device-pairing-and-federation#W9-PAR-CAT-SEC"
+base = "sha256:15358dc7f200b8a77e91c27650c9f506d5ab60b4ed9634b314d319ff872c9ec9"
+result = "sha256:213e22ab1b412114c6bb6535ed51886aec3cebb25b5a5fc392dd9ba2f0452039"
+
+[[operation]]
+id = "op-067"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A51-automations#W10-AUT-SCH-SEC"
+base = "sha256:300dc6afd7ddff78eeb6d91b9b92ea65ef3e4994861c769e2e8bf3ccef8fa586"
+result = "sha256:d0dbe3ca63990d285c8422d3d8415b21c45cb0d8dcdbbbe601e7234b43947a5b"
+
+[[operation]]
+id = "op-068"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A51-automations#W10-AUT-RUN-SEC"
+base = "sha256:5bb8be8795d8170c68f95d2264d3843d8cc43612f94b3b3853ab3109ae47863b"
+result = "sha256:6117a0e76ccc565830320a7f417771c3854551af6f935b2a3c4e3073078dd2bd"
+
+[[operation]]
+id = "op-069"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A51-automations#W10-AUT-OWN-SEC"
+base = "sha256:b6c8ce0affab09bcfc8b3438c74496402e49f40a0e3f5dcd45e085a1a0fbc891"
+result = "sha256:449fcaee45356e9134efc401535d3f7c7f91a38f89c617acbe7d69a62e828e02"
+
+[[operation]]
+id = "op-070"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A51-automations#W10-AUT-SET-SEC"
+base = "sha256:88662d86c43cbbfeb5807528e1e08c56f87aaa9544402ac33854cfdd6417c4d1"
+result = "sha256:c562b7a9090e27dbaab2a4f988777c451ca067503a5bb59f6856cd5ad5451aa4"
+
+[[operation]]
+id = "op-071"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A52-bots-and-bot-work#W10-BOT-MEM-SEC"
+base = "sha256:9ce3219ff71c761a7e7e4ae1c96566eceb0dd69c037449770b8f0711b1d964bd"
+result = "sha256:52d887b3ca9275297f42abbd87099207a3cd9cde3f9db64fdc71c0de4ee5af8a"
