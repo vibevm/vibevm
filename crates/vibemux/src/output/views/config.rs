@@ -42,10 +42,18 @@ pub(crate) struct Config {
     pub(super) close_request: Option<(String, std::time::Instant)>,
     mouse_error: bool,
     pub last_mouse: Option<bool>,
-    pub pending_mouse: Option<bool>,
+    pub pending_mouse: Option<&'static str>,
     pub hits: Vec<(RibbonTarget, Rect)>,
 }
 impl Config {
+    pub(super) fn queue_mouse(&mut self, value: Option<bool>) {
+        self.pending_mouse = Some(match value {
+            Some(true) => "set-option -g mouse on",
+            Some(false) => "set-option -g mouse off",
+            None => "set-option -gu mouse",
+        });
+    }
+
     pub(super) fn refresh_mouse_source(
         &mut self,
         prefs: &mut Option<VibemuxSettings>,
@@ -212,7 +220,6 @@ impl Views {
             "broadcast" => d.broadcast = next.broadcast,
             "mouse" => {
                 d.mouse = next.mouse;
-                self.config.pending_mouse = Some(d.mouse);
             }
             "grids" | "trusted_repos" => self.gallery = None,
             _ => (),
@@ -243,7 +250,7 @@ impl Views {
         }
         match field {
             Mouse if prefs.save_repository_mouse(Some(draft.mouse))? => {
-                self.config.pending_mouse = Some(draft.mouse);
+                self.config.queue_mouse(Some(draft.mouse));
                 return Ok(());
             }
             Mouse => prefs.set_local(&[key], json!(draft.mouse))?,
@@ -260,7 +267,7 @@ impl Views {
             self.config.extra.theme = draft.choice(Theme).into();
         }
         if field == Mouse {
-            self.config.pending_mouse = Some(draft.mouse);
+            self.config.queue_mouse(Some(draft.mouse));
         }
         Ok(())
     }

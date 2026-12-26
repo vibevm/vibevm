@@ -106,6 +106,18 @@ impl Views {
             value
         };
         let mut prefs = self.preferences.clone().ok_or("missing settings")?;
+        let mouse = value.as_bool();
+        if key == "mouse" {
+            prefs.refresh_repository()?;
+            if prefs.save_repository_mouse(mouse)? {
+                self.preferences = Some(prefs);
+                self.sync_preview(key);
+                // The server reloads shared preferences before each request. A second
+                // unset after removing L3 could delete a newly exposed L1 value.
+                self.config.pending_mouse = Some("show-options -H");
+                return Ok(());
+            }
+        }
         prefs.set_local(&key.split('.').collect::<Vec<_>>(), value)?;
         let mut extra: Extra = serde_json::from_value(
             serde_json::to_value(prefs.effective()).map_err(|e| e.to_string())?,
@@ -118,6 +130,9 @@ impl Views {
             return Err(err);
         }
         self.sync_preview(key);
+        if key == "mouse" {
+            self.config.queue_mouse(mouse);
+        }
         extra.kinds = std::mem::take(&mut self.config.extra.kinds);
         self.config.extra = extra;
         Ok(())

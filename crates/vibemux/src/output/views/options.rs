@@ -322,10 +322,7 @@ impl Views {
         if out.script.is_none()
             && let Some(mouse) = self.config.pending_mouse.take()
         {
-            out.script = Some(format!(
-                "set-option -g mouse {}",
-                if mouse { "on" } else { "off" }
-            ));
+            out.script = Some(mouse.into());
             return;
         }
         if let Some(page) = &self.settings

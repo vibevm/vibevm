@@ -328,3 +328,111 @@ fn registry_surfaces_and_narrow_origins() {
         );
     }
 }
+
+// Isolate cwd and all three preference layers from the parallel test runner.
+pub(super) fn isolated_settings() -> bool {
+    if env::var_os("VMX_SETTINGS_CHILD").is_some() {
+        return true;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().canonicalize().unwrap();
+    fs::create_dir(repo.join(".git")).unwrap();
+    fs::create_dir(repo.join(".vibe")).unwrap();
+    let result = std::process::Command::new(env::current_exe().unwrap())
+        .args(["--exact", std::thread::current().name().unwrap()])
+        .current_dir(&repo)
+        .env("VMX_SETTINGS_CHILD", &repo)
+        .env("VIBEMUX_CONFIG_DIR", &repo)
+        .env_remove("VIBEMUX_SETTINGS")
+        .env("VIBE_SETTINGS", repo.join("user"))
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success() && String::from_utf8_lossy(&result.stdout).contains("1 passed"),
+        "{result:?}"
+    );
+    false
+}
+
+fn local_option(
+    v: &mut Views,
+    d: Display,
+    name: &str,
+    edit: Option<&str>,
+    reset: bool,
+) -> (String, Pending) {
+    let mut b = Buffer::empty(Rect::new(0, 0, d.width, d.height));
+    let mut out = Pending::default();
+    v.config.options.inspect(name);
+    let mut press = |k| v.option_page(d, k, &mut b, &mut out);
+    if let Some(value) = edit {
+        press(Some(K::Enter));
+        for _ in 0..16 {
+            press(Some(K::Backspace));
+        }
+        for c in value.chars() {
+            press(Some(K::Char(c)));
+        }
+        press(Some(K::Enter));
+    } else if reset {
+        press(Some(K::Delete));
+    }
+    press(None);
+    v.child_path(&mut out);
+    ((0..d.width).map(|x| b[(x, 1)].symbol()).collect(), out)
+}
+
+#[test]
+fn mouse_holding_layer_and_live_reset() {
+    use crate::output::in_server_host::Factory;
+    use vibe_mux::server::{Client, Server};
+    if !isolated_settings() {
+        return;
+    }
+    let repo = env::current_dir().unwrap();
+    let home = repo.join("user");
+    let user = home.join("settings.toml");
+    let local = repo.join(".vibe/settings.local.toml");
+    let server = Server::start_with_config(
+        &repo.join("ipc"),
+        vec![],
+        Box::new(Factory::default()),
+        Some(repo.join("vibemux.conf")),
+    )
+    .unwrap();
+    let mut ctl = Client::connect(&server.endpoint).unwrap();
+    ctl.execute("new-session -s desk").unwrap();
+    let d = Display {
+        width: 240,
+        height: 36,
+        lang: UiLang::En,
+        tier: vibe_tui_kit::UiTier::T3,
+    };
+    let mut v = Views::default();
+    v.load_config(d);
+    let mut change = |edit: Option<&str>, expected: &str, origin: &str| {
+        let (row, out) = local_option(&mut v, d, "vibemux.mouse", edit, edit.is_none());
+        assert!(row.contains(&format!(" {origin}")), "{row}");
+        ctl.execute(&out.script.unwrap()).unwrap();
+        assert_eq!(
+            ctl.execute("show-options -gv mouse").unwrap().trim(),
+            expected
+        );
+    };
+    let clean =
+        |path: &std::path::Path| assert!(!fs::read_to_string(path).unwrap().contains("mouse ="));
+    change(Some("false"), "off", user.to_str().unwrap());
+    change(None, "on", "default ·");
+    clean(&user);
+    crate::prefs_test::set(&repo, &home, "vibemux.mouse", "false", "L2");
+    change(Some("true"), "on", local.to_str().unwrap());
+    assert!(fs::read_to_string(&local).unwrap().contains("mouse = true"));
+    clean(&user);
+    change(
+        None,
+        "off",
+        repo.join(".vibe/settings.toml").to_str().unwrap(),
+    );
+    clean(&local);
+    clean(&user);
+}
