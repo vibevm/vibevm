@@ -38,6 +38,11 @@ pub struct Server {
     interrupt: Box<dyn Fn() -> io::Result<()> + Send + Sync>,
 }
 impl Server {
+    /// A relay must stop accepting clients even when no peer issued kill-server.
+    pub fn is_finished(&self) -> bool {
+        self.actor.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+
     /// Each initial session gets one window and one live pane, numbered from 1.
     pub fn start(
         root: &Path,

@@ -3,10 +3,7 @@ use super::*;
 use crate::wm::{
     FloatingEntry,
     floating::FloatingAnchor,
-    split::{
-        Axis::{self, *},
-        Direction, DividerMode, TiledPolicy,
-    },
+    split::{Axis::*, Direction, DividerMode, TiledPolicy},
 };
 use geometry::{pair, wide};
 fn replace(tree: &mut SplitNode, p: u64, next: &SplitNode) {

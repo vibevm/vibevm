@@ -211,6 +211,7 @@ pub(super) fn dispatch(
         let client = &m.clients[&id];
         let sid = client.session;
         let session = &m.sessions[&sid];
+        router.repeat_time = session.options.repeat_time;
         let wid = session.active_window.unwrap();
         let window = &m.windows[&wid];
         let rect = Rect::new(0, 0, d.width, d.height);
@@ -234,7 +235,7 @@ pub(super) fn dispatch(
             }
         }
         views.local.update(
-            m,
+            (m, &session.options, surfaces.get(&pane).map(|g| g.as_ref())),
             pane,
             len,
             usize::from(d.height / 2).max(1),
@@ -319,15 +320,7 @@ pub(super) fn dispatch(
         views.pointer.layers.clear();
         let hovered_action = views.pointer.hovered_action();
         views.pointer.ribbon.clear();
-        let floating = m
-            .panes
-            .values()
-            .any(|p| p.window == wid && p.floating && !p.minimized);
-        if views.draft().slim {
-            let bar = views.bar(d, m, sid, id, floating);
-            f.zones = bar.exclusive_zone;
-            f.layers.push(bar);
-        }
+        views.status(d, m, id, f);
         let ribbon_area = if views.draft().ribbon.reserved_rows() == 0 {
             rect
         } else {
@@ -362,7 +355,10 @@ pub(super) fn dispatch(
         }
         let previous_focus = views.pointer.dock_focus.take();
         if let Some(mut v) = dock::dock_with_badges(
-            rect,
+            Rect {
+                height: d.height.saturating_sub(f.zones.bottom),
+                ..rect
+            },
             d.tier,
             d.lang,
             intention,
@@ -378,7 +374,7 @@ pub(super) fn dispatch(
                 views.pointer.dock_focus = v.focus(mouse, previous_focus, d.tier);
             }
             views.pointer.layers.extend(v.hits);
-            f.zones.bottom = v.surface.exclusive_zone.bottom;
+            f.zones.bottom += v.surface.exclusive_zone.bottom;
             f.layers.push(v.surface);
         }
         let sizing = window.sizing();
@@ -444,7 +440,14 @@ pub(super) fn dispatch(
             && !readonly
             && (!remote || event.2 == 0)
         {
-            views.pointer_event(event, &projection, state, out, d);
+            if event.0 == 35
+                && session.options.value("focus-follows-mouse") == "on"
+                && state.green_menu.is_none()
+            {
+                views.hover_focus(event, &projection, pane, out);
+            } else {
+                views.pointer_event(event, &projection, state, out, d);
+            }
         }
         if fix
             && let Some(t) = projection.tiles.iter().find(|t| match t {
@@ -499,7 +502,7 @@ pub(super) fn dispatch(
                 compositor,
                 &desktop,
                 None,
-                views.local.offset(pane),
+                views.local.viewport(pane, &session.options),
             );
             let work = Rect::new(
                 0,
@@ -536,7 +539,7 @@ pub(super) fn dispatch(
                 compositor,
                 &f.layers,
                 views.pointer.snap_rect(),
-                views.local.offset(pane),
+                views.local.viewport(pane, &session.options),
             )
         };
         views.pointer.decorate(

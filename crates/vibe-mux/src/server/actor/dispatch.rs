@@ -41,7 +41,7 @@ pub(super) enum Level {
     Pane,
 }
 #[derive(Clone, Copy)]
-pub(super) struct Target(pub SessionId, pub WindowId, pub PaneId);
+pub(in crate::server) struct Target(pub SessionId, pub WindowId, pub PaneId);
 impl Actor {
     pub(super) fn execute(&mut self, id: ClientId, script: &str) -> Reply {
         let mut text = String::new();
@@ -209,7 +209,12 @@ impl Actor {
             .or_else(|| self.state.sessions.keys().next_back().copied())
             .ok_or("no session".into())
     }
-    pub fn resolve(&self, id: ClientId, arg: Option<&str>, level: Level) -> Result<Target, String> {
+    pub(super) fn resolve(
+        &self,
+        id: ClientId,
+        arg: Option<&str>,
+        level: Level,
+    ) -> Result<Target, String> {
         let mut sid = self.sid(id, None)?;
         let (win, pane) = match arg.map(str::parse::<T>).transpose()? {
             None => (None, None),

@@ -364,7 +364,12 @@ pub(super) fn serve(path: &Path, config: Option<&String>) -> io::Result<()> {
             });
         }
     });
-    let _ = rx.recv();
+    while !server.is_finished() {
+        match rx.recv_timeout(std::time::Duration::from_millis(100)) {
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            _ => break,
+        }
+    }
     drop(server);
     #[cfg(unix)]
     let _ = Listener::connect(path);

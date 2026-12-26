@@ -220,7 +220,16 @@ impl Views {
                                 &compositor,
                                 &[],
                                 None,
-                                0,
+                                self.local.viewport(
+                                    w.active_pane,
+                                    &m.sessions
+                                        .values()
+                                        .find(|session| {
+                                            session.links.iter().any(|link| link.window == id)
+                                        })
+                                        .unwrap_or(s)
+                                        .options,
+                                ),
                             )),
                         )
                     })
@@ -253,7 +262,15 @@ impl Views {
                 )
             }
             _ => {
-                let mut view = switcher::Switcher::new(&cards, false);
+                match key.map(|k| k.code) {
+                    Some(K::Char(c)) if !c.is_control() => self.query.push(c),
+                    Some(K::Backspace) => {
+                        self.query.pop();
+                    }
+                    _ => (),
+                }
+                let mut view =
+                    switcher::Switcher::new(&cards, false).matching(&s.options, &self.query);
                 for _ in 0..self.cycle {
                     view.key(KeyEvent::from(K::Tab));
                 }

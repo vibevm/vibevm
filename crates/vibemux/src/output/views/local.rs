@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Transient input belongs to one display, never to the shared pane.
 use super::*;
 use crate::input::KeyModifiers;
@@ -20,6 +21,7 @@ struct Rename {
 }
 #[derive(Default)]
 struct Scroll {
+    cursor: (u16, u16),
     offset: usize,
     last_history_len: usize,
 }
@@ -54,9 +56,20 @@ impl Local {
     pub fn offset(&self, pane: PaneId) -> usize {
         self.scroll.get(&pane).map_or(0, |s| s.offset)
     }
+    pub fn viewport(&self, pane: PaneId, options: &vibe_mux::model::OptionStore) -> Viewport {
+        Viewport {
+            offset: self.offset(pane),
+            cursor: self.scroll.get(&pane).map(|s| s.cursor),
+            border: options.pane_border_status(),
+        }
+    }
     pub fn update(
         &mut self,
-        m: &ModelSnapshot,
+        (m, options, grid): (
+            &ModelSnapshot,
+            &vibe_mux::model::OptionStore,
+            Option<&vibe_mux::term::Grid>,
+        ),
         pane: PaneId,
         len: usize,
         page: usize,
@@ -113,10 +126,34 @@ impl Local {
             return;
         };
         *key = None;
+        if let K::Char(c) = k.code {
+            let name = if k.modifiers == KeyModifiers::CONTROL {
+                format!("C-{c}")
+            } else {
+                c.to_string()
+            };
+            if let Some((dx, dy)) = options.copy_motion(&name) {
+                let Some(grid) = grid else { return };
+                let cols = grid.rows.first().map_or(0, |row| row.cells.len()) as u16;
+                s.cursor.0 = s
+                    .cursor
+                    .0
+                    .saturating_add_signed(dx)
+                    .min(cols.saturating_sub(1));
+                if dy < 0 && s.cursor.1 == 0 {
+                    s.offset = (s.offset + 1).min(len);
+                } else if dy > 0 && s.cursor.1 >= (grid.rows.len() as u16).saturating_sub(1) {
+                    s.offset = s.offset.saturating_sub(1);
+                } else {
+                    s.cursor.1 = s.cursor.1.saturating_add_signed(dy);
+                }
+                return;
+            }
+        }
         let step = if wheel { 3 } else { 1 };
         match k.code {
-            K::Up | K::Char('k') => s.offset = (s.offset + step).min(len),
-            K::Down | K::Char('j') => s.offset = s.offset.saturating_sub(step),
+            K::Up => s.offset = (s.offset + step).min(len),
+            K::Down => s.offset = s.offset.saturating_sub(step),
             K::PageUp => s.offset = (s.offset + page).min(len),
             K::PageDown => s.offset = s.offset.saturating_sub(page),
             K::Home | K::Char('g') => s.offset = len,
@@ -186,4 +223,10 @@ fn scroll_is_per_display_and_stays_anchored() {
     assert_eq!(viewer.offset(PaneId(2)), 0);
     viewer.scroll.get_mut(&pane).unwrap().sync(3);
     assert_eq!(viewer.offset(pane), 3);
+}
+
+pub(crate) struct Viewport {
+    pub offset: usize,
+    pub cursor: Option<(u16, u16)>,
+    pub border: vibe_mux::model::options::PaneBorderStatus,
 }

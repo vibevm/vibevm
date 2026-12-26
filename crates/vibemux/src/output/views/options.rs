@@ -30,7 +30,6 @@ pub(crate) fn clock() -> String {
         / 60;
     format!("{:02}:{:02}", minutes / 60 % 24, minutes % 60)
 }
-const OPTIONS: &str = "mouse history-limit status status-position status-left status-right status-format[0] mode-keys synchronize-panes escape-time set-clipboard focus-events monitor-activity monitor-silence repeat-time focus-follows-mouse allow-passthrough base-index pane-border-status window-size default-size aggressive-resize extended-keys extended-keys-format remain-on-exit exit-empty exit-unattached automatic-rename switch-mode-match-style main-pane-width main-pane-height prefix";
 const LOCAL: [&str; 5] = [
     "direct_keys",
     "tmux_shim",
@@ -98,7 +97,35 @@ impl Views {
         b: &mut Buffer,
         out: &mut Pending,
     ) {
-        let keys: Vec<_> = OPTIONS.split_whitespace().chain(LOCAL).collect();
+        let mut entries: Vec<_> = vibe_mux::model::options::list_all()
+            .map(|(k, v)| {
+                (
+                    if k == "status-format[]" {
+                        "status-format[0]"
+                    } else {
+                        k
+                    },
+                    v,
+                )
+            })
+            .collect();
+        // Indexed rows and legacy server options also returned by show-options.
+        entries.extend([
+            ("status-format[1]", ""),
+            ("status-format[2]", ""),
+            ("status-format[3]", ""),
+            ("status-format[4]", ""),
+            ("base-index", "0"),
+            ("remain-on-exit", "off"),
+            ("window-size", "latest"),
+            ("allow-passthrough", "off"),
+            ("prefix", "C-b"),
+        ]);
+        entries.extend(
+            LOCAL
+                .into_iter()
+                .zip(["false", "false", "terminal", "{}", "[]"]),
+        );
         let e = &mut self.config.options;
         let extra = &self.config.extra;
         for (k, v) in LOCAL.into_iter().zip([
@@ -115,7 +142,7 @@ impl Views {
         ]) {
             e.values.insert(k.into(), v);
         }
-        let key = keys[e.index];
+        let (key, default) = entries[e.index];
         match (code, e.edit.as_mut()) {
             (Some(K::Esc), Some(_)) => e.edit = None,
             (Some(K::Esc), None) => {
@@ -148,12 +175,14 @@ impl Views {
                     e.edit = None;
                 }
             }
-            (Some(K::Enter), None) => e.edit = Some(e.values.get(key).cloned().unwrap_or_default()),
+            (Some(K::Enter), None) => {
+                e.edit = Some(e.values.get(key).cloned().unwrap_or_else(|| default.into()))
+            }
             (Some(K::Delete), None) if !LOCAL.contains(&key) => {
                 out.script = Some(format!("set-option -gu {key}"))
             }
-            (Some(K::Down), None) => e.index = (e.index + 1) % keys.len(),
-            (Some(K::Up), None) => e.index = (e.index + keys.len() - 1) % keys.len(),
+            (Some(K::Down), None) => e.index = (e.index + 1) % entries.len(),
+            (Some(K::Up), None) => e.index = (e.index + entries.len() - 1) % entries.len(),
             _ => (),
         }
         b.reset();
@@ -169,14 +198,14 @@ impl Views {
             t.ribbon,
         );
         let count = d.height as usize - 2;
-        for (i, k) in keys
+        for (i, (k, default)) in entries
             .iter()
             .enumerate()
             .skip(e.index / count * count)
             .take(count)
         {
             let sel = i == e.index;
-            let value = e.values.get(*k).map_or("—", String::as_str);
+            let value = e.values.get(*k).map_or(*default, String::as_str);
             let v = if sel {
                 e.edit.as_deref().unwrap_or(value)
             } else {
@@ -185,7 +214,10 @@ impl Views {
             b.set_stringn(
                 0,
                 (i % count + 1) as u16,
-                format!("{k:28} {v}"),
+                format!(
+                    "{k:28} {v:16} {} {default:?}",
+                    d.lang.tr("default:", "по умолчанию:")
+                ),
                 d.width as usize,
                 if sel { t.key_tip } else { t.ribbon },
             );
@@ -221,31 +253,116 @@ impl Views {
 }
 
 impl Views {
-    pub(crate) fn bar(
+    pub(crate) fn status(
         &mut self,
         d: Display,
         m: &ModelSnapshot,
-        sid: SessionId,
         id: ClientId,
-        floating: bool,
-    ) -> crate::compositor::LayerSurface {
+        frame: &mut crate::shell::host::ShellFrame,
+    ) {
         use crate::shell::desktop::slim_bar;
-        let views = self;
-        let mut bar = slim_bar::live(
-            d,
-            m,
-            slim_bar::Context {
-                session: sid,
-                client: id,
-                time: &clock(),
-            },
-            None,
-            &mut views.pointer.layers,
-        );
-        if floating {
-            crate::shell::desktop::floating::mode_chip(&mut bar.cells, d.tier, d.lang, true);
+        if !self.draft().slim {
+            return;
         }
-        bar
+        let sid = m.clients[&id].session;
+        let session = &m.sessions[&sid];
+        let wid = session.active_window.unwrap();
+        let ctx = vibe_mux::bus::formats::FormatContext::from_snapshot(
+            m,
+            sid,
+            wid,
+            m.windows[&wid].active_pane,
+            Some(id),
+        );
+        let rows = session.options.status_rows(d.height, &ctx);
+        if rows.is_empty() || d.width == 0 {
+            return;
+        }
+        // The unformatted single row is the native shell header (including
+        // the size-owner banner). Formatted rows use terminal coordinates.
+        let native = rows.len() == 1 && rows[0].1.is_empty();
+        for (i, (y, text)) in rows.into_iter().enumerate() {
+            let mut bar = if i == 0 && text.is_empty() {
+                let mut bar = slim_bar::live(
+                    d,
+                    m,
+                    slim_bar::Context {
+                        session: sid,
+                        client: id,
+                        time: &clock(),
+                    },
+                    None,
+                    &mut self.pointer.layers,
+                );
+                if m.panes
+                    .values()
+                    .any(|p| p.window == wid && p.floating && !p.minimized)
+                {
+                    crate::shell::desktop::floating::mode_chip(
+                        &mut bar.cells,
+                        d.tier,
+                        d.lang,
+                        true,
+                    );
+                }
+                if native {
+                    frame.zones = bar.exclusive_zone;
+                    frame.layers.push(bar);
+                    return;
+                }
+                for (r, _) in &mut self.pointer.layers {
+                    r.y = y;
+                }
+                bar.rect.height = 1;
+                bar.cells.resize(Rect::new(0, 0, d.width, 1));
+                bar
+            } else {
+                slim_bar::notice(d, &text)
+            };
+            bar.rect.y = y;
+            bar.exclusive_zone = Default::default();
+            if session.options.value("status-position") == "top" {
+                frame.zones.top += 1;
+            } else {
+                frame.zones.bottom += 1;
+            }
+            frame.layers.push(bar);
+        }
+    }
+    pub(crate) fn hover_focus(
+        &self,
+        (_, x, y): (u8, u16, u16),
+        p: &FrameProjection,
+        pane: PaneId,
+        out: &mut Pending,
+    ) {
+        if self.modal()
+            || !self.draft().mouse
+            || self
+                .pointer
+                .layers
+                .iter()
+                .any(|(r, _)| Rect::new(r.x, r.y, r.width, r.height).contains((x, y).into()))
+        {
+            return;
+        }
+        let hit = p
+            .tiles
+            .iter()
+            .filter(|t| {
+                let r = t.rect();
+                Rect::new(r.x, r.y, r.width, r.height).contains((x, y).into())
+            })
+            .map(|t| match *t {
+                wm::ProjectedTile::Window { id, floating, .. } => (floating, PaneId(id)),
+                wm::ProjectedTile::Stack { active, .. } => (false, PaneId(active)),
+            })
+            .max_by_key(|t| t.0);
+        if let Some((_, target)) = hit
+            && target != pane
+        {
+            out.script = Some(format!("select-pane -t {target}"));
+        }
     }
     pub(crate) fn needs_strip(size: wm::Size, intention: &wm::ArrangementIntention) -> bool {
         wm::SizeClass::from_outer(size) == wm::SizeClass::Tiny

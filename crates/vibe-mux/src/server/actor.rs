@@ -109,7 +109,7 @@ impl Actor {
         }
         let mut cli = Cli::new(path, children.len() as u64);
         cli.options = options;
-        let mut actor = Self {
+        let actor = Self {
             config,
             runtime: Default::default(),
             ended: BTreeMap::new(),
