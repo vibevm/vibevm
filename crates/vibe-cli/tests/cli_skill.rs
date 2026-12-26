@@ -464,12 +464,10 @@ fn uninstall_rejects_empty_oversized_and_duplicate_batches_before_discovery() {
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(err.contains(reason), "{err}");
     }
-    let empty = tempfile::tempdir().unwrap();
-    fs::write(
-        empty.path().join("vibe.toml"),
-        "[package]\ngroup = \"org.example\"\nname = \"empty\"\nversion = \"0.1.0\"\n",
-    )
-    .unwrap();
+    let empty = project();
+    let manifest = empty.path().join("vibe.toml");
+    let head = fs::read_to_string(&manifest).unwrap();
+    fs::write(&manifest, head.split("[[skill]]").next().unwrap()).unwrap();
     let out = user
         .vibe()
         .args(["skill", "uninstall", "--dry-run", "--path"])
