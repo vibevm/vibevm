@@ -1,0 +1,197 @@
+#![deny(unsafe_code)]
+use super::{
+    Caller, Refusal,
+    hosts::{Attempt, Catalog},
+    random,
+};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    net::{Ipv4Addr, SocketAddrV4},
+};
+use subtle::ConstantTimeEq;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Capability {
+    View,
+    Dispatch,
+    Message,
+    Browser,
+}
+struct Offer {
+    verifier: [u8; 32],
+    issued: u64,
+    capabilities: BTreeSet<Capability>,
+    kind: Caller,
+}
+pub struct Devices {
+    host: String,
+    pin: [u8; 32],
+    pending: Option<Offer>,
+    devices: BTreeMap<[u8; 32], Offer>,
+}
+pub struct Grant {
+    host: String,
+    device: [u8; 32],
+    revision: [u8; 32],
+    kind: Caller,
+}
+pub struct Code(String);
+impl Code {
+    pub fn qr_payload(&self) -> &str {
+        &self.0
+    }
+}
+impl Devices {
+    pub fn new(host: String, pin: [u8; 32]) -> Self {
+        Self {
+            host,
+            pin,
+            pending: None,
+            devices: BTreeMap::new(),
+        }
+    }
+    /// Owner-console entry point only; paired grants never confer administration.
+    pub fn issue(
+        &mut self,
+        admin: Caller,
+        tty: bool,
+        kind: Caller,
+        caps: BTreeSet<Capability>,
+        now: u64,
+    ) -> Result<Code, Refusal> {
+        admin.person()?;
+        if !tty
+            || self.host.is_empty()
+            || kind == Caller::Agent
+            || kind == Caller::Mobile && caps.iter().any(|c| *c != Capability::View)
+        {
+            return Err(Refusal::Denied);
+        }
+        let raw = [self.pin, random()?].concat();
+        self.pending = Some(Offer {
+            issued: now,
+            verifier: Sha256::digest(&raw).into(),
+            capabilities: caps,
+            kind,
+        });
+        Ok(Code(URL_SAFE_NO_PAD.encode(raw)))
+    }
+    /// Called inside the authenticated tunnel, with the verified device public key.
+    pub fn exchange(&mut self, code: &str, device: [u8; 32], now: u64) -> Result<Grant, Refusal> {
+        let pending = self.pending.as_ref().ok_or(Refusal::Denied)?;
+        if now.checked_sub(pending.issued).is_none_or(|d| d >= 600) {
+            self.pending = None;
+            return Err(Refusal::Expired);
+        }
+        if code.len() != 86 {
+            return Err(Refusal::Denied);
+        }
+        let raw = URL_SAFE_NO_PAD.decode(code).map_err(|_| Refusal::Denied)?;
+        if !bool::from(pending.verifier.ct_eq(&Sha256::digest(raw))) {
+            return Err(Refusal::Denied);
+        }
+        let revision = random()?;
+        let mut offer = self.pending.take().unwrap();
+        offer.verifier = revision;
+        let kind = offer.kind;
+        self.devices.insert(device, offer);
+        Ok(Grant {
+            host: self.host.clone(),
+            device,
+            revision,
+            kind,
+        })
+    }
+    pub fn revoke(&mut self, admin: Caller, device: [u8; 32]) -> Result<(), Refusal> {
+        admin.person()?;
+        self.devices.remove(&device);
+        Ok(())
+    }
+    pub fn route(
+        &self,
+        catalog: &Catalog,
+        target: &Attempt,
+        g: &Grant,
+        principal: Caller,
+        cap: Capability,
+    ) -> Result<Caller, Refusal> {
+        catalog.ready(target)?;
+        let current = self.devices.get(&g.device).ok_or(Refusal::Revoked)?;
+        if !bool::from(current.verifier.ct_eq(&g.revision)) {
+            return Err(Refusal::Revoked);
+        }
+        if g.host != self.host
+            || target.host() != self.host
+            || !current.capabilities.contains(&cap)
+            || g.kind != principal && !(g.kind == Caller::Person && principal == Caller::Agent)
+            || principal == Caller::Agent && cap == Capability::Browser
+        {
+            return Err(Refusal::Denied);
+        }
+        Ok(principal)
+    }
+}
+/// Ephemeral browser channel. The token is sent in-band, never in the URL.
+pub struct BrowserTunnel {
+    attempt: Attempt,
+    local: SocketAddrV4,
+    remote: SocketAddrV4,
+    secret: [u8; 32],
+    device: [u8; 32],
+    revision: [u8; 32],
+}
+impl BrowserTunnel {
+    pub fn plan(
+        devices: &Devices,
+        catalog: &Catalog,
+        attempt: &Attempt,
+        g: &Grant,
+        local: u16,
+        remote: u16,
+    ) -> Result<Self, Refusal> {
+        devices.route(catalog, attempt, g, Caller::Person, Capability::Browser)?;
+        if local == 0 || remote == 0 {
+            return Err(Refusal::Invalid);
+        }
+        let addr = |p| SocketAddrV4::new(Ipv4Addr::LOCALHOST, p);
+        Ok(Self {
+            attempt: attempt.clone(),
+            local: addr(local),
+            remote: addr(remote),
+            secret: random()?,
+            device: g.device,
+            revision: g.revision,
+        })
+    }
+    pub fn endpoints(&self) -> (SocketAddrV4, SocketAddrV4) {
+        (self.local, self.remote)
+    }
+    pub fn token(&self) -> &[u8; 32] {
+        &self.secret
+    }
+    pub fn authorize(
+        &self,
+        devices: &Devices,
+        catalog: &Catalog,
+        g: &Grant,
+        origin: &str,
+        token: &[u8; 32],
+    ) -> Result<(), Refusal> {
+        devices.route(
+            catalog,
+            &self.attempt,
+            g,
+            Caller::Person,
+            Capability::Browser,
+        )?;
+        if g.device != self.device
+            || g.revision != self.revision
+            || origin != format!("http://{}", self.local)
+            || !bool::from(self.secret.ct_eq(token))
+        {
+            return Err(Refusal::Denied);
+        }
+        Ok(())
+    }
+}

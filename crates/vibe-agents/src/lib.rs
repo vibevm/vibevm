@@ -42,3 +42,4 @@ pub mod review;
 
 pub mod automations;
 pub mod bots;
+pub mod remote;
