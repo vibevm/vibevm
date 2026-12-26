@@ -200,20 +200,19 @@ impl NewDialog {
                         return (true, A::None);
                     }
                     8 => {
-                        let allowed = self.catalog().permissions.unwrap_or_default();
-                        let step = if k.code == K::Left {
-                            MODES.len() - 1
-                        } else {
-                            1
-                        };
-                        loop {
-                            self.mode = (self.mode + step) % MODES.len();
-                            if self.mode == 0
-                                || allowed.iter().any(|m| m.name() == MODES[self.mode])
-                            {
-                                return (true, A::None);
-                            }
-                        }
+                        let modes = self.catalog().permissions.unwrap_or_default();
+                        let count = modes.len() + 1;
+                        let current = modes
+                            .iter()
+                            .position(|m| m.name() == MODES[self.mode])
+                            .map_or(0, |i| i + 1);
+                        let next =
+                            (current + if k.code == K::Left { count - 1 } else { 1 }) % count;
+                        self.mode = next
+                            .checked_sub(1)
+                            .and_then(|i| MODES.iter().position(|name| *name == modes[i].name()))
+                            .unwrap_or(0);
+                        return (true, A::None);
                     }
                     _ => return (true, A::None),
                 };
@@ -239,6 +238,9 @@ impl NewDialog {
             }
         }
         (true, A::None)
+    }
+    fn restriction(&self, lang: UiLang) -> Option<String> {
+        self.catalog().settings_line(lang == UiLang::Ru)
     }
     fn mode_label(&self, l: UiLang) -> &'static str {
         l.tr(
@@ -314,7 +316,7 @@ impl NewDialog {
             };
             let marker = if i == self.field { ">" } else { " " };
             let line = (i == 6)
-                .then(|| self.catalog().settings_line(p.lang == UiLang::Ru))
+                .then(|| self.restriction(p.lang))
                 .flatten()
                 .unwrap_or_else(|| format!("{title}: {value}"));
             if wide {
@@ -474,16 +476,16 @@ fn provider_settings_follow_preflight() {
         let name = agent.display_name();
         assert!(!d.model_enabled());
         assert_eq!(
-            d.catalog().settings_line(false),
+            d.restriction(UiLang::En),
             Some(format!("Model: in {name} settings"))
         );
         assert_eq!(
-            d.catalog().settings_line(true),
+            d.restriction(UiLang::Ru),
             Some(format!("Модель: в настройках {name}"))
         );
         d.preflight.get_mut(&agent).unwrap().model_flag = true;
         assert!(d.model_enabled());
-        assert_eq!(d.catalog().settings_line(true), None);
+        assert_eq!(d.restriction(UiLang::Ru), None);
     }
 }
 

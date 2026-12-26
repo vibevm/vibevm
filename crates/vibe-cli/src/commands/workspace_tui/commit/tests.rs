@@ -543,6 +543,7 @@ fn g1c_visual_labels_preserve_token_text_and_clean_context() {
     assert!(render(&state, UiLang::Ru, 60, 24, "Ctrl+S").contains("Различия · Tab: сменить слот"));
 }
 
+// witness: SET-GIT-SOURCE-CONTROL-VIEW-MODE
 #[test]
 fn source_control_preferences_govern_commit_rows() {
     super::super::prefs_effects_tests::World::run(|w| {
@@ -561,6 +562,7 @@ fn source_control_preferences_govern_commit_rows() {
         for (mode, order, first) in [
             ("list", "changes-first", "unstaged"),
             ("tree", "staged-first", "staged"),
+            ("flat", "changes-first", "unstaged"),
         ] {
             w.set("git.source_control_view_mode", mode);
             w.set("git.source_control_group_order", order);
@@ -573,8 +575,11 @@ fn source_control_preferences_govern_commit_rows() {
             );
             assert_eq!(
                 rows.iter().any(|r| r.label == "src/auth.rs"),
-                mode == "list"
+                mode != "tree"
             );
+            let screen = render(&state, UiLang::En, 160, 36, "Ctrl+S");
+            assert_eq!(screen.contains("src/auth.rs"), mode != "tree", "{screen}");
+            assert!(screen.contains("auth.rs"), "{screen}");
         }
     });
 }

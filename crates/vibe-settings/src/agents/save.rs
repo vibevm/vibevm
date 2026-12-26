@@ -113,6 +113,8 @@ fn save_value(
     }
     if let Value::String(s) = &mut value {
         match row.relative() {
+            // Commit calls the ungrouped view flat; the register stores it as list.
+            "git.source_control_view_mode" if s == "flat" => *s = "list".into(),
             "advanced.http_proxy_url" | "advanced.node_dist_mirror_url" => {
                 let url = s.trim();
                 *s = if valid_url(url, row.relative()) {

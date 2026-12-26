@@ -38,6 +38,38 @@ const FILE_LABELS_EN: [&str; 8] = [
     "Tab next link · Esc",
 ];
 
+fn preview_env() -> std::collections::BTreeMap<String, String> {
+    let mut env = std::collections::BTreeMap::new();
+    let host = vibe_core::settings::settings_dir()
+        .filter(|p| p.is_absolute())
+        .and_then(|d| vibe_agents::sessions::history::agents_at(&d.join("settings.toml")));
+    let get = |section: &str, key: &str| {
+        let v = host.as_ref()?.get(section)?.get(key)?.as_str()?.trim();
+        (!v.is_empty()).then_some(v)
+    };
+    for key in ["https_proxy", "http_proxy", "no_proxy", "all_proxy"] {
+        let saved = match key {
+            "all_proxy" => None,
+            "no_proxy" => {
+                get("network", key).or_else(|| get("advanced", "http_proxy_bypass_rules"))
+            }
+            _ => get("network", key).or_else(|| get("advanced", "http_proxy_url")),
+        };
+        for k in [key.to_owned(), key.to_ascii_uppercase()] {
+            if let Some(v) = saved {
+                let value = if key == "no_proxy" {
+                    v.replace([';', '\n'], ",")
+                } else {
+                    v.into()
+                };
+                env.insert(k, value);
+            } else if let Ok(v) = std::env::var(&k) {
+                env.insert(k, v);
+            }
+        }
+    }
+    env
+}
 impl Stage {
     pub fn unc_question(ru: bool) -> &'static str {
         if ru {
@@ -86,10 +118,7 @@ impl Stage {
         }
     }
     pub fn link_status_line(&self) -> Option<&'static str> {
-        if self.agent {
-            return None;
-        }
-        if self.link_popup && self.unc {
+        if self.agent || (self.link_popup && self.unc) {
             None
         } else if self.link_popup {
             Some(if self.ru {
@@ -175,18 +204,7 @@ impl Stage {
                 if !session.apply(Policy::default(), |_| true) {
                     return;
                 }
-                let env = std::env::vars_os()
-                    .filter_map(|(k, v)| {
-                        let k = k.into_string().ok()?;
-                        if !matches!(
-                            k.to_ascii_lowercase().as_str(),
-                            "https_proxy" | "http_proxy" | "no_proxy" | "all_proxy"
-                        ) {
-                            return None;
-                        }
-                        Some((k, v.into_string().ok()?))
-                    })
-                    .collect();
+                let env = preview_env();
                 if let Ok(url) = raw.parse()
                     && let Some(data) = Previews::new(session, env).page(url)
                     && let Ok(mut slot) = result.lock()
@@ -398,6 +416,17 @@ mod panel_tests {
         tree::tui::theme::{PaletteName, Theme, Tier},
     };
     use ratatui_core::buffer::Buffer;
+    #[test]
+    fn saved_preview_proxy() {
+        super::super::super::prefs_effects_tests::World::run(|w| {
+            w.set("advanced.http_proxy_url", "socks5h://proxy.test:1080");
+            w.set("advanced.http_proxy_bypass_rules", "localhost");
+            let env = preview_env();
+            assert_eq!(env["HTTP_PROXY"], "socks5h://proxy.test:1080");
+            assert_eq!(env["https_proxy"], env["HTTP_PROXY"]);
+            assert_eq!(env["no_proxy"], "localhost");
+        });
+    }
     fn fixture() -> Pult {
         let mut p = Pult::default();
         let id = Id::Agent(vibe_agents::sets::HostQualifiedId {
@@ -469,19 +498,14 @@ mod panel_tests {
         let hits = p.stage.hits(false);
         let file_hit = hits[0].clone();
         let web_hit = hits[1].clone();
-
         p.stage.ru = true;
-        assert_eq!(Stage::unc_question(true), "Открыть сетевой путь?");
-        assert_eq!(
-            display_text(Stage::unc_question(true), true, UiLang::Ru),
-            "Открыть сетевой путь?"
-        );
-        assert_eq!(Stage::unc_question(false), "Open network path?");
-        assert_eq!(
-            display_text(Stage::unc_question(false), true, UiLang::En),
-            "Open network path?"
-        );
-
+        for (ru, lang, text) in [
+            (true, UiLang::Ru, "Открыть сетевой путь?"),
+            (false, UiLang::En, "Open network path?"),
+        ] {
+            assert_eq!(Stage::unc_question(ru), text);
+            assert_eq!(display_text(text, true, lang), text);
+        }
         let mut unc_hit = file_hit.clone();
         for host in ["WSL$", "Wsl.Localhost"] {
             unc_hit.raw = format!(r"\\{host}\share\main.rs");
@@ -517,7 +541,6 @@ mod panel_tests {
         assert!(file_rows.contains(&"Ф Показать в Файлах (2)".to_string()));
         assert!(file_rows.contains(&"Ж История строки в Журнале (4)".to_string()));
         assert!(!p.stage.status_line().is_empty());
-
         p.stage.ru = false;
         let en_file_rows: Vec<String> = p
             .stage
@@ -527,12 +550,10 @@ mod panel_tests {
             .collect();
         assert!(en_file_rows.contains(&"A Show in Files (2)".to_string()));
         assert!(en_file_rows.contains(&"; Line history in Log (4)".to_string()));
-
         p.stage.settings.load_link_preview = false;
         p.stage.link = Some(web_hit);
         p.stage.menu_link();
         assert!(p.stage.preview.is_none());
-
         p.stage.ru = true;
         let ru_web_rows: Vec<String> = p
             .stage
@@ -541,7 +562,6 @@ mod panel_tests {
             .map(|(_, _, s)| s)
             .collect();
         assert!(ru_web_rows.contains(&"С Копировать адрес".to_string()));
-
         p.stage.ru = false;
         let en_web_rows: Vec<String> = p
             .stage
@@ -551,7 +571,6 @@ mod panel_tests {
             .collect();
         assert!(en_web_rows.contains(&"C Copy address".to_string()));
     }
-
     #[test]
     fn physical_copy_key() {
         for c in "cCсСкКrR".chars() {
