@@ -95,6 +95,13 @@ fn changing_a_shortcut_moves_live_dispatch() {
                 .replace_primary(&app.actions, &addr, key, false);
             if row.access == Access::Personal {
                 saved.unwrap_or_else(|e| panic!("{id}: {e:?}"));
+                // Keep protected actions bound throughout the edit. A primary
+                // replacement retains the previous chord as an alternative.
+                if key == b {
+                    app.user_keymap
+                        .remove_binding(&app.actions, &addr, &[a])
+                        .unwrap();
+                }
                 assert_eq!(dispatch(&app, key).as_ref(), Some(&addr), "{id}");
                 assert_ne!(dispatch(&app, other).as_ref(), Some(&addr), "{id}");
             } else {
@@ -117,12 +124,30 @@ fn changing_a_shortcut_moves_live_dispatch() {
             app.user_keymap
                 .replace_primary(&app.actions, &addr, a, false)
                 .unwrap();
+            app.user_keymap
+                .remove_binding(&app.actions, &addr, &[b])
+                .unwrap();
             assert!(!path.exists(), "{id}");
             let saved: toml::Table =
                 toml::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
-            let leaf = row.key.strip_prefix("agents.keybindings.common.").unwrap();
+            // A new save uses the first personal owner of a shared action.
+            let owner = aliases::ACTIONS
+                .iter()
+                .filter(|&&(_, g, n)| (g, n) == (group, name))
+                .find_map(|&(alias, _, _)| {
+                    inventory().find(|r| r.id == alias && r.access == Access::Personal)
+                })
+                .unwrap();
+            let leaf = owner
+                .key
+                .strip_prefix("agents.keybindings.common.")
+                .unwrap();
             assert_eq!(
-                saved["agents"]["keybindings"]["common"][leaf].as_str(),
+                saved["agents"]["keybindings"]["common"][leaf]
+                    .as_str()
+                    .unwrap()
+                    .split(", ")
+                    .next(),
                 Some("Ctrl+Alt+F7"),
                 "{id}"
             );

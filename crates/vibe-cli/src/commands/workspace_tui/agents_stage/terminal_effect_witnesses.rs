@@ -565,6 +565,7 @@ fn query_theme() {
                 .claude_theme_overlay(true)
                 .is_none()
         );
+        w.set("terminal.distinct_light_theme", true);
         let s = configured(&w, "terminal.claude_code_theme_sync=true");
         for (light, name) in [(true, "light"), (false, "dark")] {
             assert_eq!(
