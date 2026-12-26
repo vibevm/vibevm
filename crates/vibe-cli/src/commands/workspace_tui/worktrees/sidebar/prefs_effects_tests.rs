@@ -91,6 +91,22 @@ fn branch() {
             w.set("workspaces.card_properties", cards);
             assert_eq!(sidebar(&w).decorate(n, "wt".into()), expected);
         }
+        w.set(
+            "workspaces.card_properties",
+            r#"["branch","future","branch"]"#,
+        );
+        let s = sidebar(&w);
+        let resolved = vibe_settings::agents::AgentSettings::resolve_checked(&w.raw()).unwrap();
+        assert_eq!(
+            resolved.values["workspaces"]["card_properties"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(toml::Value::as_str)
+                .collect::<Vec<_>>(),
+            ["status", "unread", "branch"]
+        );
+        assert_eq!(s.decorate(n, "wt".into()), "wt · topic");
     })
 }
 // witness: SET-WORKSPACES-SHOW-AGENT-MODELS

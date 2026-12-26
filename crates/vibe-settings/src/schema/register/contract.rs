@@ -188,7 +188,18 @@ fn boundaries_and_fallbacks() {
             ["status", "unread", "ci", "branch"]
         );
     }
+    let mut raw = LayeredRaw::new();
+    raw.l1 =
+        toml::from_str(r#"agents.workspaces.card_properties=["branch","future","ci","branch"]"#)
+            .unwrap();
+    let settings = AgentSettings::resolve_checked(&raw).unwrap();
+    assert_eq!(
+        settings.preferences.workspaces.card_properties,
+        ["status", "unread", "ci", "branch"]
+    );
     for bad in [
+        "workspaces.card_properties=false",
+        "workspaces.card_properties=[1]",
         "hook_consent={test='ask'}",
         "hosts.forge_repos.sign_in=true",
         "session_history.retention_days=0",
