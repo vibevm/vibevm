@@ -236,6 +236,20 @@ fn placement(
 
 /// The serving process verifies its own incarnation again at shutdown.
 pub(super) fn identity() -> Option<Value> {
+    static ID: std::sync::OnceLock<Option<Value>> = std::sync::OnceLock::new();
+    ID.get_or_init(|| proc_identity().or_else(portable_identity))
+        .clone()
+}
+// The serving process compares this opaque incarnation token at shutdown.
+fn portable_identity() -> Option<Value> {
+    let boot = nonce().ok()?;
+    let ticks = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_nanos() as u64;
+    Some(json!({"pid":std::process::id(), "boot_id":boot, "start_ticks":ticks}))
+}
+fn proc_identity() -> Option<Value> {
     let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
     let ticks = stat
         .rsplit_once(") ")?
@@ -250,9 +264,12 @@ pub(super) fn identity() -> Option<Value> {
     }
     Some(json!({"pid":std::process::id(),"boot_id":boot.trim(),"start_ticks":ticks}))
 }
-#[cfg(target_os = "linux")]
 #[test]
 fn restart_identity_tracks_the_serving_process() {
+    assert_ne!(
+        portable_identity().unwrap()["boot_id"],
+        portable_identity().unwrap()["boot_id"]
+    );
     let id = identity().unwrap();
     assert_eq!(id["pid"], std::process::id());
     assert!(id["start_ticks"].is_u64());

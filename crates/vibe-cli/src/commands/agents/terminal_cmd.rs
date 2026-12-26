@@ -13,7 +13,7 @@ pub const SPECS: &[Spec] = &[
     ("create", "name cwd worktree ?focus", ""),
     ("split", "!terminal name cwd orientation ?focus", "terminal"),
     ("rename", "!terminal !name", "terminal name"),
-    ("close", "terminal worktree apply ?tab ?all", "terminal"),
+    ("close", "terminal worktree apply tab ?all", "terminal"),
     ("wait", "terminal worktree timeout request", "terminal"),
 ];
 pub const DAEMON: &[Spec] = &[("status", "", ""), ("restart", "apply", "")];
@@ -72,6 +72,15 @@ pub fn list(p: &Value, agents: bool) -> Result<Value> {
     });
     Ok(rows)
 }
+fn restarted(mut health: Value, plan: &Value) -> Value {
+    health["stopped_sessions"] = plan["live_terminals"].clone();
+    health
+}
+#[test]
+fn restart_reports_old_count_and_new_health() {
+    let health = restarted(json!({"count":0,"pid":42}), &json!({"live_terminals":3}));
+    assert_eq!(health, json!({"count":0,"pid":42,"stopped_sessions":3}));
+}
 fn daemon(cmd: &str, p: &Value) -> Result<Value> {
     ensure!(session()?.is_none(), "forbidden");
     let mut v = runtime::health(None)?;
@@ -101,7 +110,7 @@ fn daemon(cmd: &str, p: &Value) -> Result<Value> {
             }
         }
         runtime::ensure_running()?;
-        v = runtime::health(None)?;
+        v = restarted(runtime::health(None)?, &plan);
     }
     v["liveness"] = json!(if v["running"] == true {
         "live"
@@ -231,11 +240,11 @@ pub fn run(group: &str, cmd: &str, p: Value) -> Result<Value> {
                 p["worktree"].is_string()
                     && p["worktree"] != "all"
                     && p["terminal"].is_null()
-                    && p["tab"] != true
+                    && p["tab"].is_null()
             } else {
-                p["terminal"].is_string() && p["worktree"].is_null()
+                (p["terminal"].is_string() ^ p["tab"].is_string()) && p["worktree"].is_null()
             },
-            "use --terminal [--tab] or --worktree <selector> --all"
+            "use --terminal <id> or --tab <tab-id> or --worktree <selector> --all"
         );
     }
     let key = if agent { "id" } else { "terminal" };
@@ -253,11 +262,8 @@ pub fn run(group: &str, cmd: &str, p: Value) -> Result<Value> {
         .filter(|r| selector.as_ref().is_none_or(|s| r["id"] == *s))
         .collect();
     if cmd == "close" {
-        if p["tab"] == true {
-            let tab = matches.first().context("missing terminal")?["tab_id"]
-                .as_str()
-                .context("unverified tab")?;
-            matches = all.iter().filter(|r| r["tab_id"] == tab).collect()
+        if let Some(tab) = p["tab"].as_str() {
+            matches.retain(|r| r["tab_id"] == tab);
         }
         ensure!(!matches.is_empty(), "terminal not found");
         let mut ids = matches
@@ -265,10 +271,14 @@ pub fn run(group: &str, cmd: &str, p: Value) -> Result<Value> {
             .map(|r| text(r, "id"))
             .collect::<Result<Vec<_>>>()?;
         ids.sort_unstable();
-        confirm_plan(
-            &p,
-            &json!({"action":"terminal close","ids":ids,"tab":p["tab"],"worktree":p["worktree"],"profile":state_dir()?}),
-        )?;
+        if p["tab"].is_string() || p["all"] == true {
+            confirm_plan(
+                &p,
+                &json!({"action":"terminal close","ids":ids,"tab":p["tab"],"worktree":p["worktree"],"profile":state_dir()?}),
+            )?;
+        } else {
+            ensure!(matches.len() == 1, "ambiguous terminal");
+        }
         let result = rpc("pty.terminate", json!({"ids":ids,"confirmed":true}))?;
         let after = rpc("pty.roster", json!({})).ok();
         return close_receipt(result, &ids, after.as_ref());

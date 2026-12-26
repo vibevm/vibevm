@@ -178,6 +178,20 @@ fn live_socket_work() {
     );
     assert!(child.join(".claude.json").is_file());
     assert_eq!(fs::read_to_string(ambient).unwrap(), "{}");
+    let pane = r.json(&["terminal", "create"]);
+    let id = pane["result"]["id"].as_str().unwrap();
+    let bulk = r.call(&["terminal", "close", "--tab", id]);
+    assert!(!bulk.status.success());
+    assert!(
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&bulk.stdout),
+            String::from_utf8_lossy(&bulk.stderr)
+        )
+        .contains("--apply"),
+        "{bulk:?}"
+    );
+    r.json(&["terminal", "close", "--terminal", id]);
     let refusal = r.json(&["terminal-daemon", "restart"]);
     assert_eq!(
         refusal["result"]["pid"],
@@ -248,6 +262,8 @@ fn destructive_commands_reject_blanket_approval_and_invalid_scopes() {
         "worktree rm current --yes",
         "terminal close --worktree current",
         "terminal close --terminal x --all",
+        "terminal close --terminal x --tab y",
+        "terminal close --worktree current --all --tab y",
         "orchestration dispatch-show --item 1 --dispatch x",
     ] {
         assert!(
