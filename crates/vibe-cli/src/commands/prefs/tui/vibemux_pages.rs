@@ -68,6 +68,9 @@ impl Default for Draft {
     }
 }
 const THEMES: [&str; 3] = ["dark", "light", "system"];
+fn mouse_value(layer: &toml::Table) -> Option<bool> {
+    layer.get("vibemux")?.get("mouse")?.as_bool()
+}
 impl Draft {
     pub(super) fn load(raw: LayeredRaw, repo: &str) -> Result<Self, String> {
         Self::load_with_config(
@@ -120,16 +123,16 @@ impl Draft {
             {
                 d.theme = i;
             }
-            for (key, value) in [
-                ("mouse", &mut d.mouse),
-                ("slim", &mut d.slim),
-                ("broadcast", &mut d.broadcast),
-            ] {
+            for (key, value) in [("slim", &mut d.slim), ("broadcast", &mut d.broadcast)] {
                 if let Some(v) = t.get(key).and_then(toml::Value::as_bool) {
                     *value = v;
                 }
             }
         }
+        d.mouse = [&raw.l3, &raw.l2, &raw.l1]
+            .into_iter()
+            .find_map(mouse_value)
+            .unwrap_or(d.mouse);
         d.prefs = vibemux::resolve(raw, repo)?;
         Ok(d)
     }
@@ -335,12 +338,25 @@ impl VibemuxPagesState {
         self.draft = self.saved.clone();
         self.received = false;
     }
-    pub(super) fn persist(&self, path: &std::path::Path) -> anyhow::Result<()> {
+    pub(super) fn persist(
+        &self,
+        path: &std::path::Path,
+        shared: &std::path::Path,
+        local: &std::path::Path,
+    ) -> anyhow::Result<()> {
         use vibe_settings::{
             loader::{Layer, load_layer},
             persist::write_layer,
         };
         let mut table = load_layer(path)?;
+        let mut user_changed = false;
+        let mut repository = None;
+        if self.saved.mouse != self.draft.mouse {
+            let l3 = load_layer(local)?;
+            if mouse_value(&l3).is_some() || mouse_value(&load_layer(shared)?).is_some() {
+                repository = Some(l3);
+            }
+        }
         let before = self.saved.values()?;
         let after = self.draft.values()?;
         // Never promote project grids or trust metadata into the user layer.
@@ -356,7 +372,14 @@ impl VibemuxPagesState {
             "broadcast",
         ] {
             if before.get(key) != after.get(key) {
-                let section = table
+                let target = match (key, &mut repository) {
+                    ("mouse", Some(layer)) => layer,
+                    _ => {
+                        user_changed = true;
+                        &mut table
+                    }
+                };
+                let section = target
                     .entry("vibemux")
                     .or_insert_with(|| toml::Value::Table(Default::default()));
                 section
@@ -388,8 +411,11 @@ impl VibemuxPagesState {
                 restore.insert("program".into(), self.draft.program.clone().into());
             }
         }
-        if before != after || changed {
+        if user_changed || changed {
             write_layer(path, &table, Layer::L1)?;
+        }
+        if let Some(layer) = repository {
+            write_layer(local, &layer, Layer::L3)?;
         }
         Ok(())
     }

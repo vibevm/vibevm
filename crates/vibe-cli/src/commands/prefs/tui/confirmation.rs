@@ -38,7 +38,11 @@ impl PrefsApp {
         }
     }
     pub(super) fn save_mux(&mut self) -> bool {
-        match self.vibemux.persist(self.paths.path(L1)) {
+        match self.vibemux.persist(
+            self.paths.path(L1),
+            self.paths.path(L2),
+            self.paths.path(L3),
+        ) {
             Ok(()) => {
                 self.vibemux.saved();
                 self.flash = Some(self.lang.tr("✓ Saved", "✓ Сохранено").into());

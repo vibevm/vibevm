@@ -41,7 +41,7 @@ fn keys_follow_server_options_and_embedded_saves() -> anyhow::Result<()> {
         key(&mut page, K::Enter);
         assert_eq!(page.dirty(), 1);
         assert_eq!(page.key(0, KeyEvent::from(K::F(2))), Some(Intent::Save));
-        page.persist(&settings)?;
+        page.persist(&settings, &root.join("project"), &root.join("local"))?;
         page = reopen()?;
         assert_eq!(values(&page, Direct), expected);
         assert_eq!(page.dirty(), 0);
@@ -165,6 +165,49 @@ fn embedded_restore_rejects_missing_program() {
 }
 
 #[test]
+fn embedded_mouse_respects_checkout_overrides() -> anyhow::Result<()> {
+    use std::fs;
+    use vibe_settings::loader::{load_all, load_layer};
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    fs::create_dir(root.join(".git"))?;
+    fs::create_dir(root.join(".vibe"))?;
+    let user = root.join("settings.toml");
+    let shared = root.join(".vibe/settings.toml");
+    let local = root.join(".vibe/settings.local.toml");
+    let source = "vibemux.mouse = false\n";
+    fs::write(&shared, source)?;
+    let reopen = || -> anyhow::Result<VibemuxPagesState> {
+        let raw = load_all(&user, &shared, &local)?;
+        let mut page = VibemuxPagesState::default();
+        page.sync(
+            &Draft::load_with_config(raw, root.to_str().unwrap(), None)
+                .map_err(anyhow::Error::msg)?,
+        );
+        Ok(page)
+    };
+    let mut page = reopen()?;
+    assert!(!page.draft.mouse);
+    Mouse.step(&mut page.draft, false);
+    page.persist(&user, &shared, &local)?;
+    assert_eq!(mouse_value(&load_layer(&local)?), Some(true));
+    assert!(!user.exists());
+    let mut page = reopen()?;
+    assert!(page.draft.mouse);
+    Mouse.step(&mut page.draft, false);
+    Slim.step(&mut page.draft, false);
+    page.persist(&user, &shared, &local)?;
+    assert_eq!(mouse_value(&load_layer(&user)?), None);
+    let mut page = reopen()?;
+    assert!(!page.draft.mouse && !page.draft.slim);
+    Mouse.reset(&mut page.draft);
+    page.persist(&user, &shared, &local)?;
+    assert!(reopen()?.draft.mouse);
+    assert_eq!(fs::read_to_string(&shared)?, source);
+    Ok(())
+}
+
+#[test]
 fn embedded_controls_survive_reopen() -> anyhow::Result<()> {
     let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("settings.toml");
@@ -176,7 +219,11 @@ fn embedded_controls_survive_reopen() -> anyhow::Result<()> {
         state.key(3, KeyEvent::from(k));
     }
     assert_eq!(state.dirty(), 5);
-    state.persist(&path)?;
+    state.persist(
+        &path,
+        &tmp.path().join("project"),
+        &tmp.path().join("local"),
+    )?;
     state.saved();
     let mut fresh = VibemuxPagesState::default();
     let raw = vibe_settings::loader::load_all(
