@@ -13,6 +13,16 @@ pub struct Chat {
     agents: Table,
     chat: Table,
 }
+fn agent_selection(value: &Value) -> Option<&str> {
+    if value.get("mode").and_then(Value::as_str) == Some("auto") {
+        return None;
+    }
+    ["agent", "agent_id", "target_agent", "target"]
+        .iter()
+        .find_map(|k| value.get(*k)?.as_str())
+        .or_else(|| value.as_str())
+        .filter(|s| !s.trim().is_empty())
+}
 impl Chat {
     pub fn load() -> Self {
         Self::resolved(global_agents().unwrap_or_default())
@@ -109,15 +119,14 @@ impl Chat {
             {
                 continue;
             }
-            if self.flag("inherit_shell_env", false)
+            if self.flag("inherit_shell_env", true)
                 || matches!(k.as_str(), "PATH" | "LANG" | "LANGUAGE" | "SSH_AUTH_SOCK")
                 || k.starts_with("LC_")
                 || self
                     .chat
                     .get("shell_env_variables")
-                    .and_then(|t| t.get(k))
-                    .and_then(Value::as_bool)
-                    == Some(true)
+                    .and_then(Value::as_array)
+                    .is_some_and(|names| names.iter().any(|name| name.as_str() == Some(k.as_str())))
             {
                 cmd.env(k, v);
             }
@@ -148,7 +157,16 @@ impl Chat {
         if args.iter().any(|a| {
             matches!(
                 a.split("=").next(),
-                Some("--permission-mode" | "--ask-for-approval" | "-a")
+                Some(
+                    "--permission-mode"
+                        | "--ask-for-approval"
+                        | "-a"
+                        | "--sandbox"
+                        | "-s"
+                        | "--full-auto"
+                        | "--dangerously-skip-permissions"
+                        | "--dangerously-bypass-approvals-and-sandbox"
+                )
             )
         }) {
             return;
@@ -167,6 +185,30 @@ impl Chat {
             ("codex", Some("ask")) => {
                 args.extend(["--ask-for-approval", "on-request"].map(String::from));
             }
+            ("claude", Some("auto")) => {
+                args.extend(["--permission-mode", "auto"].map(String::from))
+            }
+            ("claude", Some("full-access")) => {
+                args.extend(["--permission-mode", "bypassPermissions"].map(String::from))
+            }
+            ("codex", Some("auto")) => args.extend(
+                [
+                    "--sandbox",
+                    "workspace-write",
+                    "--ask-for-approval",
+                    "on-request",
+                ]
+                .map(String::from),
+            ),
+            ("codex", Some("full-access")) => args.extend(
+                [
+                    "--sandbox",
+                    "danger-full-access",
+                    "--ask-for-approval",
+                    "never",
+                ]
+                .map(String::from),
+            ),
             _ => {}
         }
     }
@@ -181,13 +223,17 @@ impl Chat {
         prompt: &str,
         name: impl FnOnce(&str, &str) -> Option<String>,
     ) -> Option<String> {
-        if !self.flag("auto_name", false)
+        if !self.flag("auto_name", true)
             || agent == "antigravity" && !self.flag("antigravity_naming", false)
             || prompt.trim().is_empty()
         {
             return None;
         }
-        let recipe = self.text("naming_recipe").unwrap_or("own");
+        let recipe = self
+            .chat
+            .get("naming_recipe")
+            .and_then(agent_selection)
+            .unwrap_or("own");
         name(if recipe == "own" { agent } else { recipe }, prompt).map(|s| {
             s.lines()
                 .next()
@@ -203,7 +249,7 @@ impl Chat {
         native: Option<String>,
         predict: impl FnOnce(&str) -> Option<String>,
     ) -> Option<String> {
-        if !self.flag("prompt_suggestions", false) {
+        if !self.flag("prompt_suggestions", true) {
             return None;
         }
         native.or_else(|| {
@@ -218,7 +264,7 @@ impl Chat {
             let predictor = self
                 .agents
                 .get("chat_prompt_suggestions_agent")
-                .and_then(Value::as_str)
+                .and_then(agent_selection)
                 .filter(|s| !s.is_empty() && *s != "own")
                 .unwrap_or(agent);
             predict(predictor)
@@ -259,7 +305,7 @@ impl Chat {
         }
     }
     pub fn compose(&self, draft: &str, details: &str) -> String {
-        let mut text = if self.flag("composer_markdown", false) {
+        let mut text = if self.flag("composer_markdown", true) {
             markdown::render(draft)
         } else {
             draft.to_owned()
@@ -271,17 +317,19 @@ impl Chat {
         text
     }
     pub fn columns(&self, columns: usize) -> usize {
-        columns.max(2).min(match self.text("width") {
-            Some("wide") => 120,
-            Some("full") => usize::MAX,
-            _ => 80,
-        })
+        columns
+            .max(2)
+            .min(match self.text("width").unwrap_or("comfortable") {
+                "wide" => 120,
+                "full" => usize::MAX,
+                _ => 80,
+            })
     }
     pub fn transcript(&self, turn: Turn<'_>, columns: usize) -> Vec<String> {
         let width = self.columns(columns);
         let mut out = Vec::new();
         let mut append = |s: &str| out.extend(media::wrap_at(&markdown::render(s), width));
-        if turn.unread && self.flag("mark_new_messages", false) {
+        if turn.unread && self.flag("mark_new_messages", true) {
             append("── ● ──")
         }
         append(turn.text);
@@ -290,14 +338,16 @@ impl Chat {
             ("turn_diff_summary", turn.diff),
             ("inline_visuals", turn.visual),
         ] {
-            if self.flag(key, false)
+            if self.flag(key, true)
                 && let Some(s) = content
             {
                 append(s)
             }
         }
-        for line in turn.ci.lines().take(self.number("ci_result_lines", 1, 60)) {
-            append(line)
+        if self.flag("ci_result_lines", true) {
+            for line in turn.ci.lines() {
+                append(line)
+            }
         }
         out
     }
@@ -334,7 +384,7 @@ impl Chat {
         } else {
             return;
         }
-        if self.flag("scroll_to_latest_on_send", false) {
+        if self.flag("scroll_to_latest_on_send", true) {
             state.scroll_back = 0
         }
     }

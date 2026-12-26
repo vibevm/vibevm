@@ -66,17 +66,15 @@ fn divider() {
 // effect-witness: SET-CHAT-CI-RESULT-LINES
 fn ci() {
     assert_eq!(
-        [1, 2].map(|n| render(chat(&format!("chat.ci_result_lines={n}")))
-            .pop()
-            .unwrap()),
-        ["red", "green"]
+        toggle("ci_result_lines").map(|c| render(c).contains(&"green".into())),
+        [false, true]
     )
 }
 #[test]
 // effect-witness: SET-CHAT-WIDTH
 fn wrapping() {
     assert_eq!(
-        ["normal", "wide", "full"].map(|w| chat(&format!("chat.width='{w}'"))
+        ["comfortable", "wide", "full"].map(|w| chat(&format!("chat.width='{w}'"))
             .transcript(
                 Turn {
                     text: &"A".repeat(161),
@@ -170,7 +168,9 @@ fn antigravity() {
 fn recipe() {
     assert_eq!(
         ["own", "codex"].map(|r| title(
-            chat(&format!("chat.auto_name=true\nchat.naming_recipe='{r}'")),
+            chat(&format!(
+                "chat.auto_name=true\nchat.naming_recipe.target_agent='{r}'"
+            )),
             "claude"
         )),
         ["claude:task", "codex:task"]
@@ -205,7 +205,7 @@ fn fallback() {
 fn predictor() {
     assert_eq!(
         ["own", "claude"].map(|a| suggest(&format!(
-            "chat_prompt_suggestions_fallback=true\nchat_prompt_suggestions_agent='{a}'"
+            "chat_prompt_suggestions_fallback=true\nchat_prompt_suggestions_agent.agent='{a}'"
         ))
         .unwrap()),
         ["ask codex", "ask claude"]
@@ -281,11 +281,11 @@ fn inheritance() {
 // effect-witness: SET-CHAT-SHELL-ENV-VARIABLES
 fn allowlist() {
     assert_eq!(
-        [false, true].map(
-            |b| command(chat(&format!("chat.shell_env_variables.PROJECT={b}")))
-                .get_envs()
-                .count()
-        ),
+        ["OTHER", "PROJECT"].map(|b| command(chat(&format!(
+            "chat.inherit_shell_env=false\nchat.shell_env_variables=['{b}']"
+        )))
+        .get_envs()
+        .count()),
         [0, 1]
     )
 }
@@ -451,4 +451,23 @@ fn history_retention() {
             [0, 1]
         )
     })
+}
+
+#[test]
+fn registered_defaults() {
+    let lines = render(chat(""));
+    for item in ["PR42", "+4", "diagram", "red", "green"] {
+        assert!(lines.iter().any(|s| s == item));
+    }
+    assert_eq!(title(chat(""), "codex"), "codex:task");
+    assert_eq!(command(chat("")).get_envs().count(), 1);
+    for (mode, expected) in [("auto", "auto"), ("full-access", "bypassPermissions")] {
+        assert_eq!(
+            command(chat(&format!("permission_default='{mode}'")))
+                .get_args()
+                .last()
+                .unwrap(),
+            expected
+        );
+    }
 }
