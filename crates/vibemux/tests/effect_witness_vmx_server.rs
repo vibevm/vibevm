@@ -68,21 +68,11 @@ impl Live {
         self.ask(json!({"Tick":{"key":key,"resize":null}}))
     }
 }
+#[path = "../src/prefs_test.rs"]
+mod prefs_test;
 fn set(root: &Path, key: &str, value: &str) {
     if key == "agents.osc52_policy" {
-        use vibe_settings::{
-            agents::{Writer, save_setting},
-            loader::Layer,
-        };
-        std::fs::create_dir_all(root.join(".vibe")).unwrap();
-        save_setting(
-            &root.join(".vibe/settings.toml"),
-            Layer::L1,
-            Writer::InteractiveTui,
-            key,
-            value.into(),
-        )
-        .unwrap();
+        prefs_test::set(root, &root.join(".vibe"), key, value, "L1");
         return;
     }
     let out = cli(root).args(["set", key, value]).output().unwrap();
@@ -286,6 +276,24 @@ fn scoped_restart() {
     assert_eq!(s.run("list-windows -F '#{window_index}'").trim(), "7");
 }
 #[test]
+fn missing_mouse_resets_stale_mirror() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let mut s = Live::start(root);
+    s.run("new-session cat");
+    s.run("set-option -g mouse on");
+    s.run("set-option -g mouse off");
+    drop(s);
+    let conf = root.join(".config/vibemux/vibemux.conf");
+    let stale = fs::read_to_string(&conf).unwrap();
+    assert!(stale.contains("off"), "{stale:?}");
+    fs::remove_file(root.join(".vibe/settings.toml")).unwrap();
+    let mut fresh = Live::start(root);
+    fresh.run("new-session cat");
+    assert_eq!(fresh.run("show-options -gv mouse").trim(), "on");
+    assert!(!fs::read_to_string(conf).unwrap().contains("off"));
+}
+#[test]
 fn live_mouse_and_focus() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
@@ -337,7 +345,7 @@ fn clipboard_policy() {
         ),
         (
             true,
-            "записать в буфер обмена? [y] Разрешить · [a] Всегда разрешать · [n] Запретить",
+            "записать в буфер обмена? [д] Разрешить · [в] Всегда разрешать · [н] Запретить",
             ["Д", "н", "в"],
         ),
     ] {

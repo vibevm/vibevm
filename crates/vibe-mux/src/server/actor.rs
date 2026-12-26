@@ -72,7 +72,16 @@ impl Actor {
             .map(config::load)
             .transpose()?
             .unwrap_or_default();
-        let mouse_preference = factory.mouse_preference();
+        let mouse_preference = factory
+            .mouse_preference()
+            .or_else(|| factory.shared_mouse().then_some(true));
+        let stale = mouse_preference.is_some_and(|on| {
+            options.iter().any(|(scope, values)| {
+                values
+                    .get("mouse")
+                    .is_some_and(|v| !scope.is_empty() || v != if on { "on" } else { "off" })
+            })
+        });
         if let Some(on) = mouse_preference {
             for scoped in options.values_mut() {
                 scoped.remove("mouse");
@@ -128,7 +137,7 @@ impl Actor {
         }
         let mut cli = Cli::new(path, children.len() as u64);
         cli.options = options;
-        let actor = Self {
+        let mut actor = Self {
             config,
             sources,
             mouse_preference,
@@ -142,6 +151,18 @@ impl Actor {
             zones: BTreeMap::new(),
             prefixes: Default::default(),
         };
+        if stale {
+            actor
+                .execute(
+                    ClientId(0),
+                    if mouse_preference == Some(true) {
+                        "set-option -g mouse on"
+                    } else {
+                        "set-option -g mouse off"
+                    },
+                )
+                .map_err(io::Error::other)?;
+        }
         actor.refresh_modes();
         Ok(actor)
     }

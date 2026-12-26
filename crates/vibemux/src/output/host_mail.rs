@@ -26,7 +26,7 @@ pub(crate) struct Factory(
 );
 #[derive(Clone, Default)]
 struct MouseCache {
-    stamp: Option<(std::time::SystemTime, u64)>,
+    stamp: Vec<Option<(std::time::SystemTime, u64)>>,
     value: Option<bool>,
 }
 impl Factory {
@@ -56,27 +56,34 @@ impl ClientHostFactory for Factory {
         }
     }
     fn mouse_preference(&mut self) -> Option<bool> {
-        let path = super::super::cli::settings_path()?;
-        let metadata = match path.metadata() {
-            Ok(m) => m,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                self.2 = Default::default();
-                return None;
-            }
-            Err(_) => return self.2.value,
+        let Some(path) = super::super::cli::settings_path() else {
+            return Some(true);
         };
-        let stamp = metadata.modified().ok().map(|t| (t, metadata.len()));
-        if (stamp.is_none() || stamp != self.2.stamp)
-            && let Ok(source) = std::fs::read_to_string(path)
-            && let Ok(l1) = vibe_settings::vibemux::parse(&source)
+        let mut paths = vec![path];
+        if let Ok(dir) = std::env::current_dir()
+            && let Some(root) = dir.ancestors().find(|r| r.join(".git").exists())
         {
-            self.2.value = l1
-                .get("vibemux")
-                .and_then(|v| v.get("mouse"))
-                .and_then(|v| v.as_bool());
+            let base = root.join(".vibe");
+            paths.extend([base.join("settings.toml"), base.join("settings.local.toml")]);
+        }
+        let stamp: Vec<_> = paths
+            .iter()
+            .map(|p| {
+                let meta = p.metadata().ok()?;
+                Some((meta.modified().ok()?, meta.len()))
+            })
+            .collect();
+        if stamp != self.2.stamp {
+            self.2.value = paths.iter().rev().find_map(|p| {
+                vibe_settings::vibemux::parse(&std::fs::read_to_string(p).ok()?)
+                    .ok()?
+                    .get("vibemux")?
+                    .get("mouse")?
+                    .as_bool()
+            });
             self.2.stamp = stamp;
         }
-        self.2.value
+        Some(self.2.value.unwrap_or(true))
     }
     fn create(&mut self, client: ClientId) -> Box<dyn ClientHost> {
         let mailbox = Mailbox::default();
@@ -221,7 +228,7 @@ impl Clipboard {
         {
             let text = match lang {
                 UiLang::Ru => format!(
-                    "Окно {pane}: записать в буфер обмена? [y] Разрешить · [a] Всегда разрешать · [n] Запретить"
+                    "Окно {pane}: записать в буфер обмена? [д] Разрешить · [в] Всегда разрешать · [н] Запретить"
                 ),
                 UiLang::En => format!(
                     "Pane {pane}: write to clipboard? [y] Allow · [a] Always allow · [n] Deny"
