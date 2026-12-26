@@ -127,6 +127,13 @@ fn plain(b: &Buffer) -> String {
     b.content.iter().map(|c| c.symbol()).collect()
 }
 fn export(b: &Buffer, name: &str) -> anyhow::Result<()> {
+    if std::env::var_os("W4_REVIEW_ONLY").is_some()
+        && !["03-", "04-", "05-"]
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
+    {
+        return Ok(());
+    }
     if let Some(dir) = std::env::var_os("W4_FRAMES_DIR") {
         std::fs::create_dir_all(&dir)?;
         std::fs::write(PathBuf::from(dir).join(format!("{name}.ansi")), ansi(b))?;
@@ -167,9 +174,28 @@ fn frames_and_export() -> anyhow::Result<()> {
             export(&list, "01-tasks-list-ru-T3-120x36")?;
             export(&graph, "02-tasks-graph-5status-ru-T3-120x36")?;
             app.agent_input(KeyEvent::new(K::Char('2'), M::SHIFT), false);
-            app.roster.decisions.replace(vec![json!({"type":"gate","task":"#412, #421","question":"Выберите стратегию повторов","options":["Повторить через 30 с","Остановить"]}),json!({"type":"approval","prompt":"cargo test -p auth","dispatch":"auth-retry"}),json!({"type":"question","subject":"Какую ветку проверить?"})]);
+            app.roster.decisions.replace(vec![
+                json!({"type":"gate", "task":"#412, #421", "question":"Выберите стратегию повторов",
+                    "task_title":"Повторы с задержкой в auth",
+                    "body":"auth-retry добавил задержку между попытками и запустил тесты.",
+                    "command":"cargo test -p auth retry", "branch":"fix/auth-retry-412",
+                    "files":["auth/src/retry.rs", "auth/tests/retry.rs"],
+                    "reason":"Истекло время ожидания. Для продолжения нужна стратегия повторов.",
+                    "options":["Повторить через 30 с","Остановить"]}),
+                json!({"type":"approval","prompt":"cargo test -p auth","dispatch":"auth-retry","session_offered":true}),
+                json!({"type":"question","subject":"Какую ветку проверить?"})]);
             let inbox = frame(&mut app);
-            assert!(plain(&inbox).contains("cargo test"));
+            let text = plain(&inbox);
+            assert!(text.contains("cargo test -p auth retry") && text.contains("Нужен ответ: 3"));
+            assert!(text.contains("1  Повторить") && !text.contains("Выберите разрешение"));
+            app.agent_input(KeyEvent::new(K::Down, M::NONE), false);
+            let permission = plain(&frame(&mut app));
+            assert!(
+                permission.contains("1  Да")
+                    && permission.contains("2  Всегда")
+                    && permission.contains("3  Нет")
+            );
+            assert!(!permission.contains("1  Повторить"));
             export(&inbox, "03-inbox-gate-approval-ru-T3-120x36")?;
             app.agent_input(KeyEvent::new(K::Char('1'), M::SHIFT), false);
             let _ = frame(&mut app);
@@ -182,7 +208,10 @@ fn frames_and_export() -> anyhow::Result<()> {
             );
             app.roster.pult.consent = Some(hooks);
             let consent = frame(&mut app);
-            assert!(plain(&consent).contains("plan_hash"));
+            let text = plain(&consent);
+            assert!(text.contains("Enter — отмена · Tab — к кнопке · Esc — отмена"));
+            assert!(text.contains("plan_hash") && text.contains("PgUp/PgDn — весь файл"));
+            assert!(text.contains("+   \"hooks\": {") && !text.contains("+ hooks {"));
             export(&consent, "04-consent-foreign-files-ru-T3-120x36")?;
             app.roster.pult.consent = None;
             let review = Review::script(
@@ -192,7 +221,9 @@ fn frames_and_export() -> anyhow::Result<()> {
             app.roster.pult.review = Some(review);
             let b = frame(&mut app);
             app.roster.pult.review = None;
-            assert!(plain(&b).contains("script_hash"));
+            let text = plain(&b);
+            assert!(text.contains("script_hash") && text.contains("1  cargo check --locked"));
+            assert!(text.contains("2  cargo test -p auth") && !text.contains(r"\n"));
             export(&b, "05-trust-script-diff-ru-T3-120x36")?;
             let p = &mut app.roster.pult;
             p.crew.snapshot = json!({"known":true,"managed_by":[{"party":"release"}],"managing":[{"party":"auth-retry","task":{"title":"#412 Повторы"}},{"party":"migrate-db","task":{"title":"#405 Схема"}},{"party":"bench-x","task":{"title":"#399 Бенчмарки"}},{"party":"docs-fix","task":{"title":"#396 Документация"}}],"talking_with":[{"party":"review"}]});

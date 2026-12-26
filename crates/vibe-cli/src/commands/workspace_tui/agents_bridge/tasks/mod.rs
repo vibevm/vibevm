@@ -121,6 +121,24 @@ fn load(e: &Engine) -> vibe_agents::orchestration::Result<(Vec<Row>, Vec<Value>)
             {
                 v["run"] = run["id"].clone();
                 v["type"] = json!("gate");
+                if let Some(task) = tasks
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|t| t["id"] == v["task"])
+                {
+                    v["task_title"] = task["title"].clone();
+                    if v["body"].is_null() {
+                        v["body"] = task["note"]
+                            .as_str()
+                            .map_or_else(|| task["brief"].clone(), |note| json!(note));
+                    }
+                    for field in ["command", "files", "branch", "reason"] {
+                        if v[field].is_null() && !task[field].is_null() {
+                            v[field] = task[field].clone();
+                        }
+                    }
+                }
                 pending.push(v);
             }
             for mut v in e

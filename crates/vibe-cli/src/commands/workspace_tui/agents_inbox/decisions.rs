@@ -22,13 +22,11 @@ pub(crate) struct Queue {
 }
 fn options(v: &Value, l: UiLang) -> Vec<String> {
     if v["type"] == "approval" {
-        let mut a = vec![
-            l.tr("Allow", "Разрешить").into(),
-            l.tr("Deny", "Отклонить").into(),
-        ];
+        let mut a = vec![l.tr("Yes", "Да").into()];
         if v["session_offered"] == true {
-            a.push(l.tr("Allow for session", "Разрешить на сеанс").into())
+            a.push(l.tr("Always this session", "Всегда в этом сеансе").into());
         }
+        a.push(l.tr("No", "Нет").into());
         return a;
     }
     match &v["options"] {
@@ -53,7 +51,8 @@ fn resolve(
         anyhow::ensure!(i < options(v, l).len());
         p["dispatch"] = v["dispatch"].clone();
         p["prompt"] = v["prompt"].clone();
-        if i == 2 {
+        let session = i == 1 && v["session_offered"] == true;
+        if session {
             p["session"] = json!(true)
         }
         if !comment.trim().is_empty() {
@@ -61,7 +60,11 @@ fn resolve(
         } else {
             anyhow::ensure!(v["reason_required"] != true)
         }
-        if i == 1 { "deny" } else { "approve" }
+        if i != 0 && !session {
+            "deny"
+        } else {
+            "approve"
+        }
     } else {
         let opts = options(v, l);
         let text = match choice {
@@ -102,6 +105,7 @@ impl Queue {
         } else {
             self.draft = None;
             self.comment.clear();
+            self.notice.clear();
             self.cursor = 0;
             self.hidden = old.is_some() && !rows.is_empty()
         }
@@ -145,18 +149,20 @@ impl Queue {
                 self.cursor = self.cursor.saturating_sub(1);
                 self.draft = None;
                 self.comment.clear();
+                self.notice.clear();
                 return true;
             }
             K::Down => {
                 self.cursor = (self.cursor + 1).min(self.rows.len() - 1);
                 self.draft = None;
                 self.comment.clear();
+                self.notice.clear();
                 return true;
             }
             K::Enter if self.editing() && !approval => None,
             K::Enter if self.editing() => {
                 self.comment = self.draft.take().unwrap_or_default();
-                self.notice = l.tr("Choose 1 or 2", "Выберите 1 или 2").into();
+                self.notice = l.tr("Choose an option", "Выберите вариант").into();
                 return true;
             }
             K::Enter => {
@@ -184,7 +190,7 @@ impl Queue {
             self.cursor = self.cursor.min(self.rows.len().saturating_sub(1));
             self.draft = None;
             self.comment.clear();
-            self.notice.clear()
+            self.notice.clear();
         } else {
             self.notice = l
                 .tr(
@@ -209,6 +215,27 @@ impl Queue {
                 t.section_badge(Role::Gold),
             );
             return;
+        }
+        let count = self.rows.len();
+        for (y, text, style) in [
+            (
+                a.bottom() - 3,
+                format!(
+                    "{} {}/{}",
+                    l.tr("Inbox: decisions", "Входящие: решения"),
+                    self.cursor + 1,
+                    count
+                ),
+                t.role_fg(Role::Iris),
+            ),
+            (
+                a.bottom() - 2,
+                format!("{} {count}", l.tr("Need answer:", "Нужен ответ:")),
+                t.role_fg(Role::Love),
+            ),
+        ] {
+            b.set_string(a.x, y, " ".repeat(a.width as usize), t.base());
+            b.set_stringn(a.x, y, text, a.width as usize, style);
         }
         let w = a.width;
         let r = Rect::new(a.right() - w, a.y + 1, w, a.height - 4);
@@ -259,40 +286,57 @@ impl Queue {
                 if r == v { t.row_selection() } else { t.text() },
             );
         }
-        let id = v["task"]
-            .as_str()
-            .or(v["dispatch"].as_str())
-            .unwrap_or_default();
-        put(
-            5,
-            format!("{} {id}", l.tr("Waiting:", "Ожидает:")),
-            t.role_fg(Role::Gold),
-        );
-        put(
-            6,
-            v["body"]
-                .as_str()
-                .or(v["prompt"].as_str())
-                .unwrap_or_default()
-                .into(),
-            t.text(),
-        );
-        for (i, s) in options(v, l).iter().take(9).enumerate() {
+        let choices = options(v, l);
+        let end = a.height.saturating_sub(3);
+        let start = end
+            .saturating_sub(choices.len().min(9) as u16)
+            .min(15)
+            .max(4);
+        let files = v["files"].as_array().map(|paths| {
+            paths
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(", ")
+        });
+        let mut y = 5;
+        for (label, value, style) in [
+            (
+                l.tr("Waiting:", "Ожидает:"),
+                v["task"].as_str().or(v["dispatch"].as_str()),
+                t.role_fg(Role::Gold),
+            ),
+            (l.tr("Task:", "Задача:"), v["task_title"].as_str(), t.text()),
+            (l.tr("Context:", "Контекст:"), v["body"].as_str(), t.text()),
+            (
+                l.tr("Command:", "Команда:"),
+                v["command"].as_str().or(v["prompt"].as_str()),
+                t.role_fg(Role::Foam),
+            ),
+            (l.tr("Branch:", "Ветка:"), v["branch"].as_str(), t.text()),
+            (
+                l.tr("Files:", "Файлы:"),
+                files.as_deref().or(v["files"].as_str()),
+                t.text(),
+            ),
+            (
+                l.tr("Blocked:", "Причина остановки:"),
+                v["reason"].as_str(),
+                t.role_fg(Role::Gold),
+            ),
+        ] {
+            if let Some(text) = value.filter(|s| !s.is_empty())
+                && y < start
+            {
+                put(y, format!("{label} {text}"), style);
+                y += 1;
+            }
+        }
+        for (i, s) in choices.iter().take(9).enumerate() {
             put(
-                8 + i as u16,
+                start + i as u16,
                 format!("{}  {s}", i + 1),
                 t.role_fg_bold(Role::Iris),
-            )
-        }
-        if v["type"] != "approval" && self.rows.iter().any(|r| r["type"] == "approval") {
-            put(
-                17,
-                l.tr(
-                    "Select a permission: 1 Allow · 2 Deny",
-                    "Выберите разрешение: 1 Разрешить · 2 Отклонить",
-                )
-                .into(),
-                t.dim(),
             );
         }
         let label = if v["type"] == "approval" {
@@ -357,7 +401,7 @@ fn gate_replay_and_question_reply() -> anyhow::Result<()> {
 fn approval_scope_is_explicit() {
     let l = UiLang::En;
     let mut v = json!({"type":"approval"});
-    assert_eq!(options(&v, l), ["Allow", "Deny"]);
+    assert_eq!(options(&v, l), ["Yes", "No"]);
     v["session_offered"] = json!(true);
-    assert_eq!(options(&v, l).len(), 3);
+    assert_eq!(options(&v, l), ["Yes", "Always this session", "No"]);
 }
