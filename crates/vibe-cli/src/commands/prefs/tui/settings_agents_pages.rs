@@ -4,7 +4,7 @@ use crate::commands::tg_i18n::UiLang;
 use crate::commands::workspace_tui::agents_stage::settings::Settings;
 
 pub(super) const PAGES: [(&str, &str, &str); 11] = [
-    ("general", "General", "Общие"),
+    ("general", "Launch", "Запуск"),
     ("attention", "Attention", "Внимание"),
     ("terminal", "Terminal", "Терминал"),
     ("delivery", "Delivery", "Доставка"),
@@ -104,6 +104,9 @@ pub(super) fn description(i: usize, l: UiLang) -> &'static str {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Field {
     Launch(usize),
+    Teams,
+    Notifications,
+    Outside,
     Bell,
     Shell,
     Args,
@@ -157,8 +160,18 @@ pub(super) fn rows(page: usize, l: UiLang, s: &Settings) -> Vec<Row> {
                     },
                 })
             }
+            row!(
+                Teams,
+                "Claude Agent Teams",
+                "Команды агентов Claude",
+                "CLAUDE",
+                "CLAUDE"
+            );
         }
-        1 => {}
+        1 => {
+            row!(Notifications, "Notifications", "Уведомления");
+            row!(Outside, "Outside the current set", "Вне текущей подборки");
+        }
         2 => {
             row!(Shell, "Shell", "Оболочка", "SHELL", "ОБОЛОЧКА");
             row!(Args, "Shell arguments", "Аргументы оболочки");
@@ -277,4 +290,76 @@ pub(super) fn rows(page: usize, l: UiLang, s: &Settings) -> Vec<Row> {
         }
     }
     v
+}
+
+pub(super) fn persist_controls(
+    app: &super::state::PrefsApp,
+    old: &Settings,
+    new: &Settings,
+) -> anyhow::Result<()> {
+    use vibe_settings::{
+        agents::{Writer, save_setting},
+        loader::Layer,
+    };
+    let fields = |s: &Settings| {
+        [
+            (
+                "agents.agent_teams_mode",
+                toml::Value::from(Settings::TEAMS[s.teams_mode]),
+            ),
+            ("agents.attention.enabled", s.notifications.into()),
+            (
+                "agents.attention.call_outside_set",
+                Settings::OUTSIDE[s.outside_set].into(),
+            ),
+        ]
+    };
+    let path = app.paths.path(Layer::L1);
+    for ((_, before), (key, value)) in fields(old).into_iter().zip(fields(new)) {
+        if before != value {
+            save_setting(path, Layer::L1, Writer::InteractiveTui, key, value)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn launch_and_attention_edit_canonical_settings() -> anyhow::Result<()> {
+    use super::vis1a_settings_frames::{fixture, key, text};
+    use crate::commands::tree::tui::theme::Tier;
+    use ratatui_crossterm::crossterm::event::KeyCode as K;
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("settings.toml");
+    for page in [0, 1] {
+        let mut app = fixture(page, UiLang::En, Tier::T3);
+        app.bind_paths(
+            path.clone(),
+            tmp.path().join("repo"),
+            tmp.path().join("local"),
+        );
+        if page == 0 {
+            key(&mut app, K::End);
+            let frame = text(&mut app, 120, 40);
+            assert!(frame.contains("Anthropic") && frame.contains("Windows"));
+        }
+        key(&mut app, K::Right);
+        if page == 1 {
+            key(&mut app, K::Down);
+            key(&mut app, K::Right);
+        }
+        key(&mut app, K::F(2));
+        assert_eq!(app.agents.dirty, 0, "{:?}", app.flash);
+    }
+    let raw = vibe_settings::loader::load_layer(&path)?;
+    assert_eq!(
+        raw["agents"]["agent_teams_mode"].as_str(),
+        Some("in-process")
+    );
+    assert_eq!(raw["agents"]["attention"]["enabled"].as_bool(), Some(false));
+    assert_eq!(
+        raw["agents"]["attention"]["call_outside_set"].as_str(),
+        Some("never")
+    );
+    assert!(!raw.contains_key("agents_native"));
+    Ok(())
 }

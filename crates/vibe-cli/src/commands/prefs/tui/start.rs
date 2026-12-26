@@ -100,7 +100,7 @@ pub(super) fn language(r: Rect, b: &mut Buffer, a: &PrefsApp) {
     for (value, label) in [
         ("ru", l.tr("Русский", "русский")),
         ("en", "English"),
-        ("auto", l.tr("System default", "как в системе")),
+        ("system", l.tr("System default", "как в системе")),
     ] {
         let (mark, style) = if selected == value {
             ("●", t.role_fg_bold(Role::Text))

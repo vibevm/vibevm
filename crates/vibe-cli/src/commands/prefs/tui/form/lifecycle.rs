@@ -144,9 +144,7 @@ impl Form {
         })?;
         for field in changed {
             let current = field.value();
-            if matches!(field.key.as_str(), "vibe.tree.tier" | "vibe.ui.language")
-                && current.as_str() == Some("auto")
-            {
+            if field.key == "vibe.tree.tier" && current.as_str() == Some("auto") {
                 super::provenance_edit::remove_dotted(&mut table, &field.key);
             } else {
                 let current = if field.key == "vibe.tree.tier" {
@@ -161,7 +159,23 @@ impl Form {
                 set_in_layer(schema, &mut table, &field.key, current, layer)?;
             }
         }
-        let diffed = diff_from_default(&table, schema);
+        let mut diffed = diff_from_default(&table, schema);
+        if layer == vibe_settings::loader::Layer::L1
+            && table
+                .get("vibe")
+                .and_then(|v| v.get("ui"))
+                .and_then(|v| v.get("language"))
+                .and_then(toml::Value::as_str)
+                == Some("system")
+        {
+            set_in_layer(
+                schema,
+                &mut diffed,
+                "vibe.ui.language",
+                "system".into(),
+                layer,
+            )?;
+        }
         write_layer(path, &diffed, layer).map_err(|err| ApplyError::Write {
             layer: layer.label().to_owned(),
             message: err.to_string(),
@@ -357,6 +371,21 @@ mod tests {
         assert!(!form.is_modified(), "baseline updated post-apply");
     }
 
+    #[test]
+    fn system_language_is_saved_explicitly() {
+        let dir = tempdir().unwrap();
+        let field = field(
+            "vibe.ui.language",
+            KeyType::String,
+            Scope::User,
+            Some(&"en".into()),
+        );
+        let mut form = Form::for_test("Language", vec![field], Layer::L3, paths(&dir));
+        form.fields[0].control.step_next();
+        form.apply(&schema()).unwrap();
+        let table = load_layer(&dir.path().join("l1.toml")).unwrap();
+        assert_eq!(table["vibe"]["ui"]["language"].as_str(), Some("system"));
+    }
     #[test]
     fn apply_is_a_noop_when_not_modified() {
         let dir = tempdir().unwrap();

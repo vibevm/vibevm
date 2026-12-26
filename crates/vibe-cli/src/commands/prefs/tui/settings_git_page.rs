@@ -28,7 +28,7 @@ pub(crate) fn label(i: usize, l: UiLang) -> &'static str {
 pub(super) fn page(l: UiLang) -> PageDecl {
     PageDecl::new(
         ID,
-        "Commits",
+        "Git",
         l.tr(
             "Commit preparation and changelists",
             "Подготовка коммита и списки изменений",
@@ -37,4 +37,11 @@ pub(super) fn page(l: UiLang) -> PageDecl {
     .with_parent(GROUP)
     .with_keys(&KEYS)
     .with_body(git::body)
+}
+
+#[test]
+fn localized_git_title() {
+    for l in [UiLang::En, UiLang::Ru] {
+        assert_eq!(page(l).display_name, "Git");
+    }
 }

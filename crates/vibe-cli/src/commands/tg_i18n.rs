@@ -36,12 +36,15 @@ pub(crate) fn from_path(path: &Path) -> UiLang {
         .and_then(|v| v.get("ui"))
         .and_then(|v| v.get("language"))
         .and_then(toml::Value::as_str);
+    configured_lang(configured)
+}
+pub(crate) fn configured_lang(configured: Option<&str>) -> UiLang {
     resolve_language(configured, |key| std::env::var(key).ok())
 }
 fn resolve_language(configured: Option<&str>, read: impl Fn(&str) -> Option<String>) -> UiLang {
     match configured {
         Some(code) if code.eq_ignore_ascii_case("ru") => return UiLang::Ru,
-        Some(code) if !code.eq_ignore_ascii_case("system") => return UiLang::En,
+        Some(code) if code.eq_ignore_ascii_case("en") => return UiLang::En,
         _ => {}
     }
     let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
@@ -72,6 +75,9 @@ fn locale_precedence() {
             .into(),
         )
     };
+    for code in ["auto", "unknown", ""] {
+        assert_eq!(resolve_language(Some(code), ru), UiLang::Ru);
+    }
     assert_eq!(resolve_language(None, ru), UiLang::Ru);
     assert_eq!(resolve_language(Some("system"), ru), UiLang::Ru);
     assert_eq!(resolve_language(Some("en"), ru), UiLang::En);

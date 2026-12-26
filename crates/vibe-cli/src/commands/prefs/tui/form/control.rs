@@ -55,7 +55,7 @@ fn known_options(key: &str) -> Option<&'static [&'static str]> {
         TREEMAP_METRIC => Some(TreemapMetric::OPTIONS),
         DEFAULT_VIEW => Some(WorktreeViewMode::OPTIONS),
         "vibe.editor.width" => Some(&["centered-column", "fit-to-screen"]),
-        "vibe.ui.language" => Some(&["ru", "en", "auto"]),
+        "vibe.ui.language" => Some(&["ru", "en", "system"]),
         "vibe.tree.syntax-theme" => {
             use crate::commands::tree::tui::theme::SyntaxTheme;
             static OPTIONS: std::sync::LazyLock<Vec<&str>> =

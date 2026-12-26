@@ -151,7 +151,7 @@ fn clear_is_modal_and_mux_writes_only_user_preferences() -> anyhow::Result<()> {
 }
 
 #[test]
-fn system_language_removes_only_the_user_override() -> anyhow::Result<()> {
+fn system_language_replaces_only_the_user_override() -> anyhow::Result<()> {
     use vibe_settings::{
         loader::{load_all, load_layer},
         resolver::resolve,
@@ -177,17 +177,11 @@ fn system_language_removes_only_the_user_override() -> anyhow::Result<()> {
     key(&mut s, K::F(2));
     let saved = load_layer(&user)?;
     assert_eq!(saved["other"].as_integer(), Some(42));
-    assert!(
-        saved
-            .get("vibe")
-            .and_then(|v| v.get("ui"))
-            .and_then(|v| v.get("language"))
-            .is_none()
-    );
+    assert_eq!(saved["vibe"]["ui"]["language"].as_str(), Some("system"));
     assert!(!s.has_unsaved_changes());
     assert_eq!(
         s.form.unwrap().fields[0].control.current_value().as_str(),
-        Some("auto")
+        Some("system")
     );
     Ok(())
 }

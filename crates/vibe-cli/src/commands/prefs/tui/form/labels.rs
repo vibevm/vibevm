@@ -95,7 +95,7 @@ pub(super) fn message_key(path: &str) -> &str {
 
 pub(super) fn option_label<'a>(key: &str, option: &'a str, lang: UiLang) -> &'a str {
     use crate::commands::tree::tui::settings::ui_prefs::*;
-    if key == "vibe.ui.language" && option == "auto" {
+    if key == "vibe.ui.language" && option == "system" {
         lang.tr("System default", "как в системе")
     } else if key == "vibe.editor.page.heading-rhythm" {
         match option {

@@ -72,6 +72,23 @@ impl Field {
     pub(super) fn value(self, s: &Settings, l: UiLang) -> Value {
         use Value::*;
         match self {
+            Teams => Radio(
+                s.teams_mode,
+                vec![
+                    l.tr("off", "выкл."),
+                    l.tr("in-process", "в процессе"),
+                    l.tr("native-panes", "в панелях"),
+                ],
+            ),
+            Notifications => Toggle(s.notifications),
+            Outside => Radio(
+                s.outside_set,
+                vec![
+                    l.tr("failures", "сбои"),
+                    l.tr("never", "никогда"),
+                    l.tr("always", "всегда"),
+                ],
+            ),
             Launch(i) => Toggle(s.launch[i].1),
             Bell => Toggle(s.bell),
             Wrap => Toggle(s.wrap),
@@ -148,6 +165,9 @@ impl Field {
     fn change(self, s: &mut Settings, back: bool) {
         match self {
             Launch(i) if s.launch[i].0 != "shell" => s.launch[i].1 ^= true,
+            Teams => s.teams_mode = step(s.teams_mode, &[0, 1, 2], back),
+            Notifications => s.notifications ^= true,
+            Outside => s.outside_set = step(s.outside_set, &[0, 1, 2], back),
             Bell => s.bell ^= true,
             Wrap => s.wrap ^= true,
             Scroll => s.scrollback = step(s.scrollback, SCROLL, back),
@@ -286,6 +306,17 @@ impl AgentsPagesState {
     }
 }
 impl PrefsApp {
+    pub(super) fn save_agents(&mut self) -> bool {
+        if let Err(e) = pages::persist_controls(self, &self.agents.saved, &self.agents.draft) {
+            self.flash = Some(format!(
+                "{}: {e}",
+                self.lang.tr("Save failed", "Не удалось сохранить")
+            ));
+            return false;
+        }
+        self.agents.save();
+        true
+    }
     pub(super) fn agent_page(&self) -> Option<usize> {
         pages::index(self.open_page.as_deref()?)
     }
@@ -357,9 +388,11 @@ impl PrefsApp {
                 if k.modifiers
                     .contains(ratatui_crossterm::crossterm::event::KeyModifiers::CONTROL) =>
             {
-                a.save()
+                self.save_agents();
             }
-            K::F(2) | K::Char('a') => a.save(),
+            K::F(2) | K::Char('a') => {
+                self.save_agents();
+            }
             K::F(3) | K::Char('r') => self.confirm(false),
             K::F(5) | K::Char('l') => a.layer_info ^= true,
             K::F(10) | K::Char('q') => return Some(self.request_leave(true)),
@@ -381,13 +414,13 @@ impl PrefsApp {
             }
             K::Esc => return Some(self.request_leave(false)),
             K::Left | K::Right | K::Up | K::Down
-                if page == 0
+                if matches!(f, Launch(_))
                     && (matches!(k.code, K::Left | K::Right) || !k.modifiers.is_empty()) =>
             {
                 let j = if matches!(k.code, K::Left | K::Up) {
                     i.saturating_sub(1)
                 } else {
-                    (i + 1).min(last)
+                    (i + 1).min(a.draft.launch.len() - 1)
                 };
                 if !rows.is_empty() {
                     a.draft.launch.swap(i, j);

@@ -7,11 +7,9 @@ use crate::commands::tree::tui::theme::{SyntaxTheme, Tier};
 use rat_salsa::Control;
 use ratatui_crossterm::crossterm::event::KeyCode;
 pub(super) fn language(prefs: &ResolvedPrefs) -> UiLang {
-    if prefs.get("vibe.ui.language").and_then(toml::Value::as_str) == Some("ru") {
-        UiLang::Ru
-    } else {
-        UiLang::En
-    }
+    crate::commands::tg_i18n::configured_lang(
+        prefs.get("vibe.ui.language").and_then(toml::Value::as_str),
+    )
 }
 impl PrefsApp {
     pub(crate) fn captures_keys(&self) -> bool {
@@ -113,11 +111,7 @@ impl PrefsApp {
                     }
                 }
                 "vibe.ui.language" => {
-                    self.lang = match v.as_str() {
-                        Some("ru") => UiLang::Ru,
-                        Some("en") => UiLang::En,
-                        _ => crate::commands::tg_i18n::current_lang(),
-                    }
+                    self.lang = crate::commands::tg_i18n::configured_lang(v.as_str())
                 }
                 _ => {}
             }
@@ -215,8 +209,8 @@ impl PrefsApp {
                 if i == 0 && !self.save() {
                     return Control::Changed;
                 }
-                if i == 0 {
-                    self.agents.save();
+                if i == 0 && !self.save_agents() {
+                    return Control::Changed;
                 }
                 if i == 1 {
                     self.vibemux.discard();

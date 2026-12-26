@@ -19,6 +19,18 @@ pub(super) fn load(
     raw: &vibe_settings::loader::LayeredRaw,
     layers: &[LayerFile],
 ) {
+    if let Ok(projection) = vibe_settings::agents::AgentSettings::resolve(raw) {
+        let prefs = projection.preferences;
+        s.teams_mode = Settings::TEAMS
+            .iter()
+            .position(|v| *v == prefs.agent_teams_mode)
+            .unwrap_or_default();
+        s.notifications = prefs.attention.enabled;
+        s.outside_set = Settings::OUTSIDE
+            .iter()
+            .position(|v| *v == prefs.attention.call_outside_set)
+            .unwrap_or_default();
+    }
     let present = |key: &str| {
         [&raw.l1, &raw.l2, &raw.l3]
             .iter()
@@ -78,5 +90,21 @@ fn portable_launch_menu_reorders_and_hides_after_restart() -> Result<()> {
     let providers = fresh.settings.providers();
     assert_eq!(providers[0], 2);
     assert!(!providers.contains(&1));
+    Ok(())
+}
+
+#[test]
+fn launch_and_attention_reload_from_canonical_keys() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    std::fs::write(
+        root.join("settings.toml"),
+        "[agents]\nagent_teams_mode=\"in-process\"\n[agents.attention]\nenabled=false\ncall_outside_set=\"never\"\n",
+    )?;
+    let mut stage = crate::commands::workspace_tui::agents_stage::Stage::default();
+    Preferences::open_stage(&mut stage, root, false, Some(root), root)?;
+    assert_eq!(stage.settings.teams_mode, 1);
+    assert!(!stage.settings.notifications);
+    assert_eq!(stage.settings.outside_set, 1);
     Ok(())
 }

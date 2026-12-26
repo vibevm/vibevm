@@ -6,6 +6,12 @@ use vibe_agents::{Tier1Agent, daemon::admission::Limit};
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
 pub struct Settings {
+    #[serde(skip)]
+    pub teams_mode: usize,
+    #[serde(skip)]
+    pub notifications: bool,
+    #[serde(skip)]
+    pub outside_set: usize,
     pub grants: std::collections::BTreeSet<String>,
     pub settle: std::collections::BTreeMap<String, u64>,
     pub threshold: usize,
@@ -46,6 +52,9 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            teams_mode: 0,
+            notifications: true,
+            outside_set: 0,
             grants: Default::default(),
             settle: Default::default(),
             threshold: 32768,
@@ -88,6 +97,8 @@ impl Default for Settings {
     }
 }
 impl Settings {
+    pub const TEAMS: [&'static str; 3] = ["off", "in-process", "native-panes"];
+    pub const OUTSIDE: [&'static str; 3] = ["failures", "never", "always"];
     pub fn history_capacity(&self) -> usize {
         if self.history { self.scrollback } else { 0 }
     }

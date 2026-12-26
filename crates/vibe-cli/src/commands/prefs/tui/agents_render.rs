@@ -294,6 +294,20 @@ fn block(app: &PrefsApp, row: &pages::Row, sel: bool, w: usize) -> Vec<L> {
             t.dim(),
         ))
     }
+    if f == Teams {
+        for note in [
+            l.tr(
+                "Experimental Anthropic feature.",
+                "Экспериментальная функция Anthropic.",
+            ),
+            l.tr(
+                "Native panes are omitted on Windows.",
+                "В Windows встроенные панели недоступны.",
+            ),
+        ] {
+            lines.push(Line::styled(format!("  {note}"), t.dim()));
+        }
+    }
     let note = match f {
         Threshold if sel && w < 70 => l.tr(
             "Paste a link to the file instead of long text.",
