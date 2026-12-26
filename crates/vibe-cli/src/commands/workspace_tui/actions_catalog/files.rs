@@ -2,6 +2,10 @@
 use super::*;
 pub(super) fn register(b: &mut WorkspaceActionBundle) {
     rows! {b,SCOPE_FILES,"vibe.files";
+        "sidebar.file.undo","File undo","Отменить операцию с файлом","",Safe;
+        "sidebar.file.redo","File redo","Повторить операцию с файлом","",Safe;
+        "markdown.new","New Markdown tab","Новая вкладка Markdown","",Safe;
+        "markdown.open","Open Markdown tab","Открыть вкладку Markdown","",Safe;
         "copy.path","Copy absolute path","Копировать полный путь","Alt+Shift+C",Safe;
         "copy.rel.path","Copy relative path","Копировать относительный путь","Ctrl+Alt+Shift+C",Safe;
         "compare.branch", "Compare with branch", "Сравнить с веткой", "Alt+B", Safe;

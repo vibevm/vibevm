@@ -62,6 +62,7 @@ pub struct PrefsApp {
     pub(super) danger: Option<super::confirmation::Pending>,
     pub(super) recent: Vec<String>,
     pub(crate) agents: super::agents_pages_state::AgentsPagesState,
+    pub focus_key: String,
     pub form_focused: bool,
     dialog: Option<(bool, usize)>,
 
@@ -120,6 +121,7 @@ impl PrefsApp {
             danger: None,
             recent: vec![],
             agents: Default::default(),
+            focus_key: "Tab".into(),
             form_focused: false,
             dialog: None,
             prefs,

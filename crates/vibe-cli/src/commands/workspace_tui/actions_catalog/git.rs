@@ -2,6 +2,11 @@
 use super::*;
 pub(super) fn register(b: &mut WorkspaceActionBundle) {
     rows! {b,SCOPE_WORKTREES,"vibe.worktrees";
+        "sidebar.show.ports","Show ports","Показать порты","",Safe;
+        "sidebar.projects.toggle.collapse","Projects toggle collapse","Свернуть проекты","",Safe;
+        "checks","Show checks","Показать проверки","",Safe;
+        "sidebar.right","Toggle right sidebar","Правая панель","",Safe;
+        "sleeping","Toggle sleeping worktrees","Показывать спящие деревья","",Safe;
         "up", "Previous worktree", "Предыдущее рабочее дерево", "Up,k", Safe;
         "down", "Next worktree", "Следующее рабочее дерево", "Down,j", Safe;
         "left", "Move left or collapse", "Влево или свернуть", "Left", Safe;

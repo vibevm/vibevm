@@ -71,6 +71,7 @@ fn every_default_has_metadata_and_round_trips() {
             );
         }
         let policy = match a.scope().id {
+            _ if register_keymap::fixed(addr.group(), addr.name()) => BindingPolicy::ReadOnly,
             _ if super::tests::PROTECTED.contains(&(addr.group(), addr.name())) => {
                 BindingPolicy::Protected
             }

@@ -34,6 +34,13 @@ pub(super) fn activate(app: &mut WorkspaceApp) -> Result<()> {
         settings.refresh_inventory();
     }
     if let Some(settings) = &mut app.settings {
+        settings.focus_key = super::actions_catalog::sync::live_label(
+            &app.user_keymap,
+            &app.actions.keymap,
+            "vibe.prefs",
+            "focus",
+            "Tab",
+        );
         settings.lang = app.lang;
         settings.theme = Theme::new_with_syntax(
             parse_palette(Some(app.theme.palette_name())),

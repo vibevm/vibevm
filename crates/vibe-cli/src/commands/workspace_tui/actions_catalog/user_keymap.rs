@@ -32,6 +32,7 @@ impl KeymapDiagnostic {
 
 pub struct UserKeymapState {
     register: super::register_keymap::RegisterMap,
+    root: Option<PathBuf>,
     path: PathBuf,
     // None means no settings root (also used for hermetic test fixtures).
     loaded: Option<LoadedKeymapFile>,
@@ -100,6 +101,7 @@ impl UserKeymapState {
     pub fn default_in_memory(bundle: &Bundle) -> Self {
         Self {
             register: Default::default(),
+            root: None,
             path: PathBuf::new(),
             loaded: None,
             overlay: Default::default(),
@@ -110,6 +112,16 @@ impl UserKeymapState {
         }
     }
     pub fn from_path(path: PathBuf, bundle: &Bundle) -> Self {
+        Self::from_workspace(path, bundle, None)
+    }
+    pub(super) fn bind_root(&mut self, root: &std::path::Path, b: &Bundle) {
+        if self.loaded.is_some() && self.root.as_deref() != Some(root) {
+            let revision = self.revision;
+            *self = Self::from_workspace(self.path.clone(), b, Some(root.to_owned()));
+            self.revision = revision;
+        }
+    }
+    pub(super) fn from_workspace(path: PathBuf, bundle: &Bundle, root: Option<PathBuf>) -> Self {
         let mut loaded = load_keymap_file(&path);
         let mut raw = loaded
             .entries
@@ -209,8 +221,13 @@ impl UserKeymapState {
         }
         issues.sort_by_key(|i| i.line);
         let preserve_keys = issues.iter().filter_map(|i| i.entry.clone()).collect();
-        let register =
-            super::register_keymap::RegisterMap::load(&path, &mut loaded, &mut overlay, bundle);
+        let register = super::register_keymap::RegisterMap::load(
+            &path,
+            root.as_deref(),
+            &mut loaded,
+            &mut overlay,
+            bundle,
+        );
         for key in &register.warnings {
             issues.push(KeymapDiagnostic {
                 line: None,
@@ -223,6 +240,7 @@ impl UserKeymapState {
         let effective = overlay.apply(&bundle.keymap, &bundle.registry);
         Self {
             register,
+            root,
             path,
             loaded: Some(loaded),
             overlay,
@@ -298,7 +316,7 @@ impl UserKeymapState {
                     &self.preserve_keys,
                 )
                 .map_err(EditError::Save)?;
-            *self = Self::from_path(self.path.clone(), b);
+            *self = Self::from_workspace(self.path.clone(), b, self.root.clone());
         } else {
             self.effective = next.apply(&b.keymap, &b.registry);
             self.overlay = next;
@@ -345,6 +363,9 @@ impl UserKeymapState {
     }
     pub fn reset_one(&mut self, b: &Bundle, addr: &ActionAddr) -> Result<(), EditError> {
         let mut next = self.overlay.clone();
+        if !b.is_rebindable(addr) {
+            return Err(BindingValidationError::ReadOnlyAction.into());
+        }
         next.reset_one(addr);
         self.save(b, next)
     }

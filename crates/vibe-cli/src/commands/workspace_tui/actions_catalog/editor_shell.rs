@@ -10,6 +10,9 @@ pub const RESERVED_EDITOR_SHELL_CHORDS: &[(&str, &str)] = &[
 
 pub(super) fn register(b: &mut WorkspaceActionBundle) {
     rows! {b,SCOPE_EDITOR_SHELL,"vibe.editor.shell";
+        "scm.send.review.notes","Send review notes","Отправить замечания","",Safe;
+        "symbol.workspace","Go to workspace symbol","К символу проекта","",Safe;
+        "review.note","Add review note","Добавить заметку","",Safe;
         "blame.toggle", "Toggle line blame", "Авторство строк", "Alt+B", Safe;
         "goto.open", "Go to...", "Перейти…", "F5", Safe;
         "goto.next", "Next in list", "Следующее в списке", "Alt+PageDown", Safe;

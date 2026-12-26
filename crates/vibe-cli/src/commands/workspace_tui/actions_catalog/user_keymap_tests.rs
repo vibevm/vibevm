@@ -276,7 +276,17 @@ fn banner_frames() {
                 let text = ws::snapshot_headless(&mut app, w, h, &[]).unwrap();
                 assert!(text.contains(needle), "{text}");
                 assert!(text.contains(banner.split_once(" · ").unwrap().1), "{text}");
-                assert!(text.lines().next().unwrap().contains("workspace"));
+                assert!(
+                    text.lines()
+                        .next()
+                        .unwrap()
+                        .starts_with(if tier == Tier::T0 {
+                            "vibevm >"
+                        } else {
+                            "vibevm ▸"
+                        }),
+                    "{text}"
+                );
                 assert!(
                     text.contains(&format!("{} {}", lang.tr("File:", "Файл:"), path.display())),
                     "{text}"

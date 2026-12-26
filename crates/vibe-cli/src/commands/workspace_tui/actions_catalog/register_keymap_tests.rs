@@ -113,3 +113,81 @@ fn external_keys_cannot_write_legacy_overrides() {
     }
     assert!(!path.exists());
 }
+
+#[test]
+fn every_personal_key_is_owned_and_external_aliases_are_fixed() {
+    use super::register_keymap::OWNERS;
+    use vibe_settings::schema::register::{Access, inventory};
+    let b = WorkspaceActionBundle::build();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("keymap.toml");
+    let mut state = UserKeymapState::from_path(path.clone(), &b);
+    for row in inventory().filter(|r| r.id.starts_with("KEY-")) {
+        if row.access == Access::Personal {
+            assert!(
+                OWNERS.values().flatten().any(|r| r.id == row.id),
+                "{}",
+                row.id
+            );
+        } else {
+            for &(_, group, name) in super::super::shortcuts_view::aliases::ACTIONS
+                .iter()
+                .filter(|x| x.0 == row.id)
+            {
+                let addr = ActionAddr::new(group, name).unwrap();
+                assert!(!b.is_rebindable(&addr));
+                assert!(
+                    state
+                        .replace_primary(&b, &addr, Key::parse("Ctrl+F8").unwrap(), false)
+                        .is_err()
+                );
+                assert!(state.reset_one(&b, &addr).is_err());
+            }
+        }
+    }
+    assert!(!path.exists());
+}
+#[test]
+fn local_overrides_personal_and_search_survives_quick_edit() {
+    let b = WorkspaceActionBundle::build();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("keymap.toml");
+    let root = dir.path().join("workspace");
+    let local = root.join(".vibe");
+    fs::create_dir_all(&local).unwrap();
+    let search = ActionAddr::new("core", "search").unwrap();
+    let quick = ActionAddr::new("vibe.files", "quick").unwrap();
+    let mut state = UserKeymapState::from_path(path.clone(), &b);
+    state
+        .replace_primary(&b, &search, Key::parse("Ctrl+F8").unwrap(), false)
+        .unwrap();
+    state.bind_root(&root, &b);
+    assert_eq!(
+        state.effective_keymap().primary_label(&search).as_deref(),
+        Some("Ctrl+F8")
+    );
+    fs::write(
+        local.join("settings.local.toml"),
+        "agents.keybindings.common.nav_search_everything=\"Ctrl+F9\"",
+    )
+    .unwrap();
+    let mut state = UserKeymapState::from_workspace(path.clone(), &b, Some(root));
+    assert_eq!(
+        state.effective_keymap().primary_label(&search).as_deref(),
+        Some("Ctrl+F9")
+    );
+    state
+        .replace_primary(&b, &quick, Key::parse("Ctrl+F7").unwrap(), false)
+        .unwrap();
+    assert_eq!(
+        state.effective_keymap().primary_label(&search).as_deref(),
+        Some("Ctrl+F9")
+    );
+    let global = UserKeymapState::from_path(path, &b);
+    for (addr, label) in [(search, "Ctrl+F8"), (quick, "Ctrl+F7")] {
+        assert_eq!(
+            global.effective_keymap().primary_label(&addr).as_deref(),
+            Some(label)
+        );
+    }
+}

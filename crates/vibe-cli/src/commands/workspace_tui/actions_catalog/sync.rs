@@ -2,6 +2,16 @@
 use super::super::WorkspaceApp;
 use vibe_actions::ActionAddr;
 pub(in crate::commands::workspace_tui) fn sync_all_screen_keymaps(app: &mut WorkspaceApp) {
+    app.user_keymap.bind_root(&app.root, &app.actions);
+    if let Some(settings) = &mut app.settings {
+        settings.focus_key = live_label(
+            &app.user_keymap,
+            &app.actions.keymap,
+            "vibe.prefs",
+            "focus",
+            "Tab",
+        );
+    }
     let d = &app.actions.keymap;
     let e = app.user_keymap.effective_keymap();
     app.files.set_keymap(d, e);

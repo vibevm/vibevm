@@ -21,18 +21,32 @@ use vibe_settings::{
 type Bindings = BTreeMap<String, Vec<String>>;
 // Several search terms invoke the same command. Read both, use the primary
 // register owner for new edits, and clear all aliases on reset.
-static OWNERS: LazyLock<BTreeMap<String, Vec<&'static Descriptor>>> = LazyLock::new(|| {
-    let mut owners = BTreeMap::<_, Vec<_>>::new();
-    for &(id, group, name) in ACTIONS {
-        if let Some(row) = inventory().find(|r| r.id == id && r.access == Access::Personal) {
-            owners
-                .entry(format!("action://{group}/{name}"))
-                .or_default()
-                .push(row);
+pub(super) static OWNERS: LazyLock<BTreeMap<String, Vec<&'static Descriptor>>> =
+    LazyLock::new(|| {
+        let mut owners = BTreeMap::<_, Vec<_>>::new();
+        for &(id, group, name) in ACTIONS {
+            if let Some(row) = inventory().find(|r| r.id == id && r.access == Access::Personal) {
+                owners
+                    .entry(format!("action://{group}/{name}"))
+                    .or_default()
+                    .push(row);
+            }
         }
-    }
-    owners
-});
+        owners
+    });
+pub(super) fn fixed(group: &str, name: &str) -> bool {
+    static FIXED: LazyLock<BTreeSet<(&str, &str)>> = LazyLock::new(|| {
+        ACTIONS
+            .iter()
+            .filter_map(|&(id, g, n)| {
+                inventory()
+                    .any(|r| r.id == id && r.access == Access::External)
+                    .then_some((g, n))
+            })
+            .collect()
+    });
+    FIXED.contains(&(group, name))
+}
 fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid shortcut settings")
 }
@@ -97,12 +111,13 @@ pub(super) struct RegisterMap {
 impl RegisterMap {
     pub fn load(
         path: &Path,
+        root: Option<&Path>,
         loaded: &mut LoadedKeymapFile,
         overlay: &mut KeymapOverlay,
         b: &WorkspaceActionBundle,
     ) -> Self {
         let mut state = Self::default();
-        if state.read(path, loaded, overlay, b).is_err() {
+        if state.read(path, root, loaded, overlay, b).is_err() {
             state.blocked = true;
             state.warnings.push("agents.keybindings.common".into());
         }
@@ -111,6 +126,7 @@ impl RegisterMap {
     fn read(
         &mut self,
         path: &Path,
+        root: Option<&Path>,
         loaded: &mut LoadedKeymapFile,
         overlay: &mut KeymapOverlay,
         b: &WorkspaceActionBundle,
@@ -119,7 +135,12 @@ impl RegisterMap {
         self.snapshot = source(&settings)?;
         let table = parse(&self.snapshot)?;
         let empty = toml::Table::new();
-        let common = common(&table)?.unwrap_or(&empty);
+        let global = common(&table)?.unwrap_or(&empty);
+        let local = match root {
+            Some(root) => parse(&source(&root.join(".vibe/settings.local.toml"))?)?,
+            None => toml::Table::new(),
+        };
+        let project = common(&local)?.unwrap_or(&empty);
         let mut bindings = overlay.to_raw_bindings();
         let mut migrated = BTreeSet::new();
         let mut changes = BTreeMap::new();
@@ -128,7 +149,7 @@ impl RegisterMap {
             let mut present = false;
             let mut valid = false;
             for row in owners {
-                let Some(v) = common.get(leaf(row)) else {
+                let Some(v) = project.get(leaf(row)).or_else(|| global.get(leaf(row))) else {
                     continue;
                 };
                 present = true;
@@ -158,7 +179,7 @@ impl RegisterMap {
                 continue;
             }
             if let Some(old) = bindings.get(addr) {
-                if !present {
+                if !owners.iter().any(|r| global.contains_key(leaf(r))) {
                     changes.insert(leaf(owners[0]), Some(encode(owners[0], old)?));
                 }
                 migrated.insert(addr.clone());

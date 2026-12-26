@@ -108,6 +108,14 @@ fn changing_a_shortcut_moves_live_dispatch() {
                 .replace_primary(&app.actions, &addr, a, false)
                 .unwrap();
             assert!(!path.exists(), "{id}");
+            let saved: toml::Table =
+                toml::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
+            let leaf = row.key.strip_prefix("agents.keybindings.common.").unwrap();
+            assert_eq!(
+                saved["agents"]["keybindings"]["common"][leaf].as_str(),
+                Some("Ctrl+Alt+F7"),
+                "{id}"
+            );
             let restarted = user_keymap::UserKeymapState::from_path(path, &app.actions);
             assert_eq!(
                 restarted.effective_keymap().primary_label(&addr).as_deref(),

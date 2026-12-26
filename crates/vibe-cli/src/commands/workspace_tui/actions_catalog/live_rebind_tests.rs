@@ -54,10 +54,20 @@ fn fixture(screen: Screen) -> (tempfile::TempDir, WorkspaceApp) {
 fn load(app: &mut WorkspaceApp, bindings: &[(&str, &str)]) {
     let path = app.root.join("keymap.toml");
     let mut data = String::from("schema = 1\n[bindings]\n");
+    let mut settings = String::from("[agents.keybindings.common]\n");
     for (addr, key) in bindings {
+        if let Some(owners) = register_keymap::OWNERS.get(&format!("action://{addr}")) {
+            let leaf = owners[0]
+                .key
+                .strip_prefix("agents.keybindings.common.")
+                .unwrap();
+            settings.push_str(&format!("{leaf} = {key:?}\n"));
+            continue;
+        }
         let keys = key.split(',').collect::<Vec<_>>();
         data.push_str(&format!("\"action://{addr}\" = {keys:?}\n"));
     }
+    fs::write(path.with_file_name("settings.toml"), settings).unwrap();
     fs::write(&path, data).unwrap();
     app.user_keymap = UserKeymapState::from_path(path, &app.actions);
     assert!(
@@ -148,11 +158,11 @@ fn worktrees() {
 fn header() {
     let (_dir, mut app) = fixture(Screen::Files);
     assert!(draw(&mut app).contains("F10: Quit"));
-    load(&mut app, &[("core/search", "F12"), ("core/quit", "Alt+Q")]);
+    load(&mut app, &[("core/search", "F12")]);
     let text = draw(&mut app);
     assert!(text.contains("F12 Search") && !text.contains("F1 Search"));
     assert!(text.contains("F12: Search") && !text.contains("F1: Search"));
-    assert!(text.contains("Alt+Q: Quit") && !text.contains("F10: Quit"));
+    assert!(text.contains("F10: Quit"));
     send(&mut app, "F1");
     assert!(!app.omni.search.is_open());
     send(&mut app, "F12");
@@ -168,7 +178,7 @@ fn settings() {
     load(&mut app, &[("vibe.prefs/focus", "F12")]);
     let text = draw(&mut app);
     assert!(
-        text.contains("F12: Switch pane") && !text.contains("Tab: Switch pane"),
+        text.contains("F12 — pages") && !text.contains("Tab — pages"),
         "{text}"
     );
     let focus = |a: &WorkspaceApp| a.settings.as_ref().unwrap().form_focused;

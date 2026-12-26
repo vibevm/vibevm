@@ -202,7 +202,11 @@ fn shadow_and_separate_screens() {
 #[test]
 fn protected_and_readonly_never_write() {
     let (_root, mut app, path) = fixture();
-    for id in ["quit", "back", "shortcuts", "screen.settings", "search"] {
+    select(&mut app.help.page, "core", "quit");
+    keys(&mut app, &["F8"]);
+    assert!(frame(&mut app).contains("Read-only"));
+    keys(&mut app, &["Esc"]);
+    for id in ["back", "shortcuts", "screen.settings", "search"] {
         select(&mut app.help.page, "core", id);
         keys(&mut app, &["F8"]);
         let text = frame(&mut app);

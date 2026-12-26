@@ -123,8 +123,7 @@ fn live_scope_and_shortcut_discovery() {
     }
 }
 
-pub(super) const PROTECTED: [(&str, &str); 14] = [
-    ("core", "quit"),
+pub(super) const PROTECTED: [(&str, &str); 13] = [
     ("core", "back"),
     ("core", "shortcuts"),
     ("core", "screen.settings"),

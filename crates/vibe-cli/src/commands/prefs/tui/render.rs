@@ -63,9 +63,13 @@ pub(crate) fn draw_live(
                 area.right() - 14,
                 area.y,
                 if app.form_focused {
-                    app.lang.tr("Tab — tree", "Tab — дерево")
+                    app.lang
+                        .tr("Tab — tree", "Tab — дерево")
+                        .replace("Tab", &app.focus_key)
                 } else {
-                    app.lang.tr("Tab — page", "Tab — форма")
+                    app.lang
+                        .tr("Tab — page", "Tab — форма")
+                        .replace("Tab", &app.focus_key)
                 },
                 app.theme.dim(),
             );
@@ -178,7 +182,10 @@ pub(super) fn agent_footer(
         r.height - 3,
         Line::from(vec![
             Span::styled(format!("{name}: "), style),
-            Span::styled(hint, t.role_fg(Role::Subtext)),
+            Span::styled(
+                hint.replace("Tab", &app.focus_key),
+                t.role_fg(Role::Subtext),
+            ),
         ]),
         t,
     );
