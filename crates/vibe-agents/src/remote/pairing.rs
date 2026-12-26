@@ -96,6 +96,19 @@ impl Code {
     }
 }
 impl Devices {
+    /// A changed installation invalidates both pending codes and all in-memory grants.
+    pub fn local(state: &std::path::Path) -> Result<Self, Refusal> {
+        Ok(Self::for_installation(super::hosts::Installation::open(
+            state,
+        )?))
+    }
+    fn for_installation(identity: super::hosts::Installation) -> Self {
+        Self::new(
+            URL_SAFE_NO_PAD.encode(identity.id),
+            Sha256::digest(identity.seed).into(),
+        )
+    }
+
     pub fn new(host: String, pin: [u8; 32]) -> Self {
         Self {
             host,
@@ -281,4 +294,45 @@ impl BrowserTunnel {
         }
         Ok(())
     }
+}
+
+#[test]
+fn clone_rotates_identity_without_touching_catalog() {
+    use super::hosts::Installation;
+    use std::fs;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let path = dir.join("installation.json");
+    fs::write(dir.join("hosts.json"), "preserve me").unwrap();
+    let open = |marker| Devices::for_installation(Installation::load(dir, marker).unwrap());
+    let original = open(Some(b"original-instance"));
+    assert_eq!(open(None).host, original.host);
+    assert_eq!(open(Some(b"original-instance")).pin, original.pin);
+    let clone = open(Some(b"cloned-instance"));
+    assert_ne!(original.host, clone.host);
+    assert_ne!(original.pin, clone.pin);
+    assert_eq!(open(None).host, clone.host);
+    assert!(
+        !fs::read_to_string(&path)
+            .unwrap()
+            .contains("cloned-instance")
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("hosts.json")).unwrap(),
+        "preserve me"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+    fs::write(&path, "broken").unwrap();
+    assert!(matches!(
+        Installation::load(dir, Some(b"new")),
+        Err(Refusal::Storage)
+    ));
+    assert_eq!(fs::read_to_string(path).unwrap(), "broken");
 }

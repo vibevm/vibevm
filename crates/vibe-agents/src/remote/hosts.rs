@@ -304,3 +304,81 @@ fn canonical_health_words() {
         assert_eq!(status.word(true), ru);
     }
 }
+
+/// Serialize private state changes across processes; always read after locking.
+pub(super) fn private_update<T>(
+    dir: &Path,
+    file: &str,
+    change: impl FnOnce(Option<&[u8]>) -> Result<(T, Option<Vec<u8>>), Refusal>,
+) -> Result<T, Refusal> {
+    use std::{fs, io::Write};
+    let path = dir.join(file);
+    let lock = dir.join(format!("{file}.lock"));
+    if !dir.is_absolute() || !dir.is_dir() || dir.is_symlink() || lock.is_symlink() {
+        return Err(Refusal::Storage);
+    }
+    let mut options = fs::OpenOptions::new();
+    options.create(true).truncate(false).read(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let guard = options.open(lock).map_err(|_| Refusal::Storage)?;
+    guard.lock().map_err(|_| Refusal::Storage)?;
+    if path.is_symlink() {
+        return Err(Refusal::Storage);
+    }
+    let bytes = match fs::read(&path) {
+        Ok(data) => Some(data),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(_) => return Err(Refusal::Storage),
+    };
+    let (result, update) = change(bytes.as_deref())?;
+    if let Some(data) = update {
+        let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|_| Refusal::Storage)?;
+        tmp.write_all(&data).map_err(|_| Refusal::Storage)?;
+        tmp.as_file().sync_all().map_err(|_| Refusal::Storage)?;
+        tmp.persist(path).map_err(|_| Refusal::Storage)?;
+    }
+    Ok(result)
+}
+
+/// The private seed and installation ID share one commit point. Never export
+/// the clone marker or use the OS machine ID as an installation ID.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Installation {
+    pub id: [u8; 32],
+    pub(super) seed: [u8; 32],
+    marker_hash: Option<[u8; 32]>,
+}
+impl Installation {
+    pub fn open(dir: &Path) -> Result<Self, Refusal> {
+        let marker = std::env::var_os("VIBE_CLONE_IDENTITY_MARKER");
+        Self::load(
+            dir,
+            marker.as_deref().map(std::ffi::OsStr::as_encoded_bytes),
+        )
+    }
+    pub(super) fn load(dir: &Path, marker: Option<&[u8]>) -> Result<Self, Refusal> {
+        let marker_hash = marker
+            .filter(|m| !m.is_empty())
+            .map(|m| Sha256::digest(m).into());
+        private_update(dir, "installation.json", |bytes| {
+            if let Some(bytes) = bytes {
+                let saved: Self = serde_json::from_slice(bytes).map_err(|_| Refusal::Storage)?;
+                if marker_hash.is_none() || saved.marker_hash == marker_hash {
+                    return Ok((saved, None));
+                }
+            }
+            let next = Self {
+                id: super::random()?,
+                seed: super::random()?,
+                marker_hash,
+            };
+            let data = serde_json::to_vec(&next).map_err(|_| Refusal::Storage)?;
+            Ok((next, Some(data)))
+        })
+    }
+}
