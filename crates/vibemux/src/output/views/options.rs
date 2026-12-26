@@ -54,6 +54,14 @@ impl Views {
             settings::Appearance::Dark => (Color::Black, Color::White),
             settings::Appearance::Light => (light::BG, light::TXT),
         };
+        // Only inspect blended colors; all output comes from shared palette tokens.
+        let luminance = |color| {
+            use ratatui_core::style::Color::Rgb;
+            match color {
+                Rgb(r, g, b) => u16::from(r) + 2 * u16::from(g) + u16::from(b),
+                _ => u16::MAX,
+            }
+        };
         let map = |color| match color {
             BG => light::BG,
             PANEL => light::PANEL,
@@ -73,16 +81,20 @@ impl Views {
             GREEN => light::GREEN,
             PINK => light::PINK,
             ORANGE => light::ORANGE,
+            other if luminance(other) < 512 => light::DIM,
             other => other,
         };
         for cell in &mut b.content {
-            if bg == light::BG
-                && matches!(
-                    cell.bg,
-                    BG | PANEL | CARD | BAR | CARD2 | SEL | ACC | Color::Reset
-                )
-            {
-                cell.bg = map(cell.bg);
+            if bg == light::BG {
+                cell.bg = match cell.bg {
+                    BG | PANEL | CARD | BAR | CARD2 | SEL | ACC => map(cell.bg),
+                    other => match luminance(other) {
+                        0..=96 => light::BG,
+                        97..=136 => light::PANEL,
+                        137..=511 => light::CARD,
+                        _ => cell.bg,
+                    },
+                };
                 cell.fg = if matches!(cell.bg, light::SEL | light::ACC) {
                     light::TXT
                 } else {

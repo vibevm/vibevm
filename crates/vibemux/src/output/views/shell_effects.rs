@@ -9,6 +9,20 @@ fn fresh(p: &std::path::Path) -> Views {
     assert!(!v.config.error);
     v
 }
+fn option(v: &mut Views, key: &str, value: &str) {
+    let mut b = Buffer::empty(Area::new(0, 0, 120, 36));
+    v.page = "options";
+    for key in format!("/{key}")
+        .chars()
+        .map(K::Char)
+        .chain([K::Enter])
+        .chain(std::iter::repeat_n(K::Backspace, 32))
+        .chain(value.chars().map(K::Char))
+        .chain([K::Enter, K::Esc])
+    {
+        v.option_page(DISPLAY, Some(key), &mut b, &mut Pending::default());
+    }
+}
 fn edit(v: &mut Views, field: settings::Setting, keys: &[K]) -> String {
     v.page = "settings";
     v.settings.as_mut().unwrap().selected = field;
@@ -174,8 +188,8 @@ fn optional_shortcut_and_child_path() {
     };
     v.child_path(&mut out);
     assert!(out.script.unwrap().contains("vibemux-shim"));
-    v.save_extra("direct_keys", "true").unwrap();
-    v.save_extra("tmux_shim", "false").unwrap();
+    option(&mut v, "direct_keys", "true");
+    option(&mut v, "tmux_shim", "false");
     let mut v = fresh(&p);
     assert_eq!(v.direct(chord).as_deref(), Some("previous-window"));
     out.script = Some("split-window -h".into());
@@ -188,9 +202,9 @@ fn restore_only_explicit_local_target() {
     let tmp = tempfile::tempdir().unwrap();
     let p = tmp.path().join("settings.toml");
     let mut v = fresh(&p);
-    v.save_extra("tmux_shim", "false").unwrap();
+    option(&mut v, "tmux_shim", "false");
     assert_eq!(fresh(&p).restore_session(Some("nvim")), "new-session");
-    v.save_extra("restore.allow_list", r#"["nvim"]"#).unwrap();
+    option(&mut v, "restore.allow_list", r#"["nvim"]"#);
     assert_eq!(fresh(&p).restore_session(Some("nvim")), "new-session nvim");
     assert_eq!(fresh(&p).restore_session(Some("other")), "new-session");
     v.page = "settings";
@@ -304,7 +318,7 @@ fn light_and_dark_settings_chrome() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("settings.toml");
     let frame = |theme: &str| {
-        fresh(&path).save_extra("theme", theme).unwrap();
+        option(&mut fresh(&path), "vibemux.theme", theme);
         let mut v = fresh(&path);
         v.page = "settings";
         let mut b = Buffer::empty(Area::new(0, 0, 120, 36));
@@ -314,6 +328,15 @@ fn light_and_dark_settings_chrome() {
     };
     let dark = frame("dark");
     let light = frame("light");
+    for cell in &light.content {
+        if let ratatui_core::style::Color::Rgb(r, g, b) = cell.bg {
+            assert!(
+                u16::from(r) + 2 * u16::from(g) + u16::from(b) >= 512
+                    || cell.bg == vibe_tui_kit::theme::light_palette::ACC,
+                "{cell:?}"
+            );
+        }
+    }
     assert!(
         light
             .content
@@ -342,7 +365,7 @@ fn filter_metadata_and_reset_persist() {
     let path = tmp.path().join("settings.toml");
     let mut live = Live::new(false);
     live.views = fresh(&path);
-    live.views.save_extra("direct_keys", "true").unwrap();
+    option(&mut live.views, "direct_keys", "true");
     live.views.page = "options";
     live.views.config.options.load("-s\tvibemux.conf:8\tmouse on\n-w\tdefault\twindow-size latest\n-p\tdefault\tremain-on-exit off");
     live.tick(b"");
