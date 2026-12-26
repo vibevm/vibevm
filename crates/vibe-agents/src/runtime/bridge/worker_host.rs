@@ -46,28 +46,55 @@ impl Bridge {
             .and_then(crate::Tier1Agent::from_app)
             .ok_or(invalid)?;
         if p["host"].as_str().is_some_and(|s| s != "local")
-            || p["worktree"].as_str().is_some_and(|s| s != "current")
             || p.get("model").is_some()
             || p.get("effort").is_some()
             || p.get("repo").is_some()
         {
             return Err(Error::Invalid("unsupported_placement"));
         }
-        let cwd = calling_dir
+        let prior = p["previous_dispatch"]
+            .as_str()
+            .and_then(|d| {
+                self.live
+                    .values()
+                    .map(|e| &e.row)
+                    .chain(self.finished.values())
+                    .find(|row| row["dispatch"] == d)
+            })
+            .and_then(|row| row["cwd"].as_str())
+            .map(String::from);
+        let cwd = prior
+            .as_deref()
+            .or(calling_dir)
             .or_else(|| p["cwd"].as_str())
             .ok_or(Error::Invalid("invalid_directory"))?;
         if self.host.admission.paused().is_some() {
             return Err(Error::Invalid("automation_paused"));
         }
-        let prompt = format!("Dispatch {dispatch}: {brief}");
+        let (cwd, parent) = if prior.is_some() {
+            (Path::new(cwd).to_owned(), None)
+        } else {
+            placement(Path::new(cwd), p, dispatch, calling_dir.is_some())?
+        };
+        let prepared = crate::trust::worker(agent.slug(), &cwd);
+        let prompt = if prior.is_some() {
+            format!("Dispatch {dispatch}: Check your unread follow-up mail before continuing.")
+        } else {
+            format!("Dispatch {dispatch}: {brief}")
+        };
         let row = self
-            .launch(&json!({"provider":agent.slug(),"cwd":cwd,"prompt":[prompt],"automated":true}))
+            .launch_prepared(
+                &json!({"provider":agent.slug(),"cwd":cwd,"prompt":[prompt],"automated":true}),
+                prepared,
+            )
             .map_err(Error::Invalid)?;
         let session = row["id"].as_str().ok_or(Error::Invalid("launch_failed"))?;
         let entry = self
             .live
             .get_mut(session)
             .ok_or(Error::Invalid("launch_failed"))?;
+        entry.row["parent_worktree"] = json!(parent);
+        entry.row["quiet"] = json!(true);
         entry.row["dispatch"] = json!(dispatch);
         Ok(Launch {
             session: session.into(),
@@ -137,5 +164,44 @@ impl Bridge {
         self.work = Some(work);
         self.reap_with_tick(false);
         result
+    }
+}
+
+fn placement(
+    root: &Path,
+    p: &Value,
+    dispatch: &str,
+    managed: bool,
+) -> orch::Result<(std::path::PathBuf, Option<std::path::PathBuf>)> {
+    let bad = Error::Invalid("unsupported_placement");
+    let root = root.canonicalize()?;
+    match p["worktree"].as_str().unwrap_or("current") {
+        "current" => Ok((root, None)),
+        kind @ ("new-child" | "new-top-level") => {
+            let name = format!("vibe-{dispatch}");
+            let path = root.parent().ok_or(bad)?.join(&name);
+            let status = std::process::Command::new("git")
+                .current_dir(&root)
+                .args(["worktree", "add", "-b", &name])
+                .arg(&path)
+                .arg("HEAD")
+                .stdin(std::process::Stdio::null())
+                .output()?;
+            if !status.status.success() {
+                return Err(Error::Invalid("worktree_creation_failed"));
+            }
+            Ok((path, (kind == "new-child").then_some(root)))
+        }
+        selector => {
+            let path = Path::new(selector.strip_prefix("path:").ok_or(bad)?);
+            if !path.is_absolute() || !path.is_dir() {
+                return Err(Error::Invalid("invalid_directory"));
+            }
+            let path = path.canonicalize()?;
+            if managed && !path.starts_with(root) {
+                return Err(Error::Invalid("forbidden"));
+            }
+            Ok((path, None))
+        }
     }
 }

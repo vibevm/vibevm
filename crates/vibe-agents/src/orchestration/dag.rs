@@ -135,7 +135,9 @@ impl Engine {
             "gate_list" => json!(r.gates),
             "gate_create" if manager => r.gate(p)?,
             "gate_resolve" if manager => r.resolve(p)?,
-            "send" | "reply" | "inbox" | "check" | "ask" => r.mail_op(c, a, m, p, &self.policy)?,
+            "send" => r.send(c, a, p, self)?,
+            "reply" | "inbox" | "check" | "ask" => r.mail_op(c, a, m, p, &self.policy)?,
+            "approval_scope" if manager => json!(r.id),
             "crew" | "approvals" | "approve" | "deny" | "prompt" | "handoff_end" => {
                 r.project(c, a, m, p, &self.policy)?
             }

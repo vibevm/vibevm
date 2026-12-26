@@ -56,6 +56,9 @@ pub const SPECS: &[Spec] = &[
     ("worker-show", "run !dispatch", "dispatch"),
     ("worker-ack", "run !dispatch request", "dispatch"),
     ("dispatch-show", "run !dispatch", "dispatch"),
+    ("tick", "run agent worktree request", ""),
+    ("trust-plan", "!workspace", "workspace"),
+    ("trust-apply", "!workspace !apply", "workspace"),
     ("crew", "run", ""),
     ("approvals", "run", ""),
     (
@@ -113,7 +116,7 @@ pub fn run(command: &str, mut p: Value) -> Result<Value> {
     if p.get("request").is_none() {
         p["request"] = json!(request_id())
     }
-    if command == "worker-start" {
+    if matches!(command, "worker-start" | "send" | "tick") {
         p["cwd"] = json!(std::env::current_dir()?);
     }
     if session()?.is_none() {
@@ -124,7 +127,12 @@ pub fn run(command: &str, mut p: Value) -> Result<Value> {
             p[key] = json!(link_cmd::reference(value, key)?);
         }
     }
-    let mut result = rpc(&format!("orch.{method}"), p.clone())?;
+    let verb = match method.as_str() {
+        "trust_plan" => "trust.plan".to_owned(),
+        "trust_apply" => "trust.apply".to_owned(),
+        _ => format!("orch.{method}"),
+    };
+    let mut result = rpc(&verb, p.clone())?;
     if result.is_object() {
         result["request"] = p["request"].clone()
     }

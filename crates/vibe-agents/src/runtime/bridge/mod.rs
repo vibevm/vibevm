@@ -43,6 +43,8 @@ pub struct Bridge {
     consent: super::osc52::Settings,
     rpc: Dispatcher,
     work: Option<WorkApi>,
+    identities: BTreeMap<String, tempfile::NamedTempFile>,
+    snapshots: BTreeMap<String, tempfile::NamedTempFile>,
     declined: bool,
     skipped_while_paused: usize,
     awake: Awake,
@@ -58,6 +60,7 @@ impl Bridge {
     pub fn new_with_state(dir: &Path, owner: &str, limit: Limit) -> io::Result<Self> {
         let mut b = Self::base(owner, limit)?;
         b.configure_work(dir, owner)?;
+        b.receipts = Some(dir.into());
         let mut service = crate::AgentsService::held(dir.into(), [])?;
         service.open()?;
         b.service = Some(service);
@@ -157,6 +160,8 @@ impl Bridge {
             consent: Default::default(),
             rpc,
             work: None,
+            identities: BTreeMap::new(),
+            snapshots: BTreeMap::new(),
             declined: false,
             skipped_while_paused: 0,
             awake: Default::default(),
@@ -205,6 +210,8 @@ impl Bridge {
                         return true;
                     }
                 }
+                self.identities.remove(id);
+                self.snapshots.remove(id);
                 let _ = stops.retire(id);
                 item.mail.rescue(id, &mut self.transfers.pocket);
                 self.rpc.tokens.revoke(&item.token);

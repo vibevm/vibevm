@@ -101,6 +101,19 @@ pub(crate) fn state_dir() -> Result<PathBuf> {
     Ok(path)
 }
 pub fn run(ctx: &crate::output::Context, args: Args) -> Result<()> {
+    if surface::session()?.is_some()
+        && !matches!(
+            &args.command,
+            Command::HookEmit { .. }
+                | Command::Schema
+                | Command::Orchestration(_)
+                | Command::Agent(_)
+                | Command::Chat(_)
+                | Command::Terminal(_)
+        )
+    {
+        anyhow::bail!("forbidden")
+    }
     let execute = |group: &str, o| surface::execute(group, o, args.host, ctx.is_json());
     let value = match args.command {
         Command::HookEmit {
@@ -158,6 +171,9 @@ pub fn run(ctx: &crate::output::Context, args: Args) -> Result<()> {
         ctx.emit_json(&value)?
     } else if !ctx.is_quiet() {
         println!("{}", serde_json::to_string_pretty(&value)?)
+    }
+    if value["result"]["timed_out"] == true {
+        std::process::exit(2)
     }
     if value["ok"] == false {
         anyhow::bail!("Hook update incomplete; inspect results[].detail and retry")

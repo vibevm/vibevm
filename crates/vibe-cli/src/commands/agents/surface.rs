@@ -161,12 +161,67 @@ pub fn session() -> Result<Option<String>> {
     }
     Ok(None)
 }
+// The session file may supply routing, never authority. Do not mutate the
+// process environment or forward inherited handles to a second runtime.
+fn session_route(token: &str) -> Result<(PathBuf, Option<String>)> {
+    let Some(path) = std::env::var_os("VIBE_SESSION_TOOL_FILE")
+        .or_else(|| std::env::var_os("VIBE_SESSION_FILE"))
+    else {
+        return Ok((runtime::root()?, None));
+    };
+    let path = PathBuf::from(path);
+    ensure!(path.is_absolute(), "invalid session file");
+    let meta = path
+        .symlink_metadata()
+        .context("required session file unavailable")?;
+    ensure!(
+        meta.is_file() && meta.len() <= 65536,
+        "invalid session file"
+    );
+    let file: Value = serde_json::from_slice(&std::fs::read(path)?)?;
+    ensure!(
+        file["token"] == token || file["env"]["VIBE_SESSION_TOOL_TOKEN"] == token,
+        "session token mismatch"
+    );
+    let root = if let Some(dir) = file["state_dir"]
+        .as_str()
+        .or_else(|| file["env"]["VIBE_AGENTS_STATE_DIR"].as_str())
+    {
+        let dir = PathBuf::from(dir);
+        ensure!(dir.is_absolute(), "invalid runtime path");
+        dir.join("runtime")
+    } else {
+        runtime::root()?
+    };
+    Ok((root, file["session"].as_str().map(String::from)))
+}
 pub fn rpc(method: &str, p: Value) -> Result<Value> {
     if let Some(token) = session()? {
-        runtime::cli_request(
-            "session.call",
-            json!({"token":token,"method":method,"params":p}),
-        )
+        let (root, expected) = session_route(&token)?;
+        let call = |name: &str, params: Value| {
+            vibe_agents::runtime::local::call(
+                &root,
+                None,
+                "session.call",
+                json!({"token":token,"method":name,"params":params}),
+            )
+        };
+        let identity = call("identity", json!({}))?;
+        let id = text(&identity, "session")?;
+        ensure!(
+            expected.as_deref().is_none_or(|s| s == id),
+            "foreign session"
+        );
+        if method == "identity" {
+            return Ok(identity);
+        }
+        for key in ["terminal_handle", "terminal", "from"] {
+            ensure!(
+                p.get(key).is_none_or(|v| v == id),
+                "foreign terminal handle"
+            );
+        }
+        Ok(call(method, p)?)
     } else {
         runtime::cli_request(method, p)
     }
@@ -300,7 +355,12 @@ fn parse(
     }
     let host = match hosts.pop() {
         Some(h) => h,
-        None if group == "orchestration" || command.starts_with("hooks ") => "local".into(),
+        None if session()?.is_some()
+            || group == "orchestration"
+            || command.starts_with("hooks ") =>
+        {
+            "local".into()
+        }
         None => configured_host()?,
     };
     ensure!(

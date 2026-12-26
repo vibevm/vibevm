@@ -42,7 +42,7 @@ impl Bridge {
         if r.method.starts_with("orch.worker_")
             || matches!(
                 r.method.as_str(),
-                "orch.dispatch_show" | "orch.tick" | "orch.coordinator_stop"
+                "orch.send" | "orch.dispatch_show" | "orch.tick" | "orch.coordinator_stop"
             )
         {
             return self.worker_request(r);
@@ -60,6 +60,22 @@ impl Bridge {
         let method = p["method"].as_str().ok_or("invalid_argument")?;
         if method == "identity" {
             return Ok(json!({"session":id}));
+        }
+        if method == "pty.roster" {
+            return Ok(json!([self.live[id].row]));
+        }
+        if matches!(method, "delivery.observe" | "delivery.send") {
+            let arg = &p["params"];
+            if arg["id"] != *id
+                || arg.get("release").is_some()
+                || arg.get("state").is_some()
+                || arg.get("cancelled").is_some()
+                || arg.get("promptSettled").is_some()
+                || arg.get("turnEnded").is_some()
+            {
+                return Err("forbidden");
+            }
+            return self.deliver_rpc(method, arg);
         }
         if method == "session.call" {
             return Err("forbidden");
@@ -132,6 +148,43 @@ fn worker_launch_auth_and_replay() {
     assert_eq!(b.session_request(&spoof), Err("forbidden"));
     b.session_request(&json!({"token":token,"method":"orch.run_list","params":{}}))
         .unwrap();
+    let subscription = json!({"subscription":"test"});
+    b.handle(&request("orch.approvals_subscribe", subscription.clone()))
+        .unwrap();
+    b.session_request(&json!({"token":token,"method":"orch.prompt","params":{"request":"open","dispatch":row["dispatch"],"prompt":"allow"}})).unwrap();
+    b.handle(&request(
+        "orch.deny",
+        json!({"request":"close","dispatch":row["dispatch"],"prompt":"allow"}),
+    ))
+    .unwrap();
+    let frames = b
+        .handle(&request("orch.approvals_snapshot", subscription.clone()))
+        .unwrap();
+    assert_eq!(frames[1]["value"]["status"], "pending");
+    assert_eq!(frames[2]["value"]["status"], "deny");
+    assert_eq!(
+        b.handle(&request("orch.approvals_unsubscribe", subscription))
+            .unwrap()["frame"],
+        "stream_end"
+    );
+    b.receipts = Some(dir.path().into());
+    for key in ["first", "second"] {
+        let held = b
+            .handle(&request(
+                "delivery.send",
+                json!({"request":key,"id":id,"text":"held","submit":true}),
+            ))
+            .unwrap();
+        assert_eq!(held["receipt"]["held"], "unknown");
+    }
+    let older = b
+        .handle(&request(
+            "delivery.observe",
+            json!({"id":id,"request":"first"}),
+        ))
+        .unwrap();
+    assert_eq!(older["receipt"]["requestId"], "first");
+    assert_eq!(b.session_request(&json!({"token":token,"method":"delivery.observe","params":{"id":"foreign","request":"first"}})),Err("forbidden"));
     b.work.as_mut().unwrap().revoke(&token);
     assert_eq!(
         b.session_request(&json!({"token":token,"method":"orch.run_list","params":{}})),
@@ -170,6 +223,22 @@ fn bridge_work_roundtrip() {
         "orch.gate_resolve",
         json!({"id":gate["id"],"resolution":"yes"}),
     );
+    #[cfg(unix)]
+    {
+        let team = call(
+            "teams.provision",
+            json!({"cwd":dir.path(),"shim_dir":dir.path()}),
+        );
+        let reply = call(
+            "teams.command",
+            json!({"team":team["team"],"token":team["env"]["VIBE_TEAM_TOKEN"],"pane":"%1","argv":["-V"]}),
+        );
+        assert_eq!(reply["exit_code"], 0);
+        assert_eq!(
+            call("teams.close", json!({"team":team["team"]}))["closed"],
+            true
+        );
+    }
     let path = dir.path().canonicalize().unwrap().join("project");
     std::fs::create_dir(&path).unwrap();
     let plan = call("trust.plan", json!({"workspace":path}));

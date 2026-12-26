@@ -9,7 +9,7 @@ use std::path::Path;
 /// Bind token digests to verified terminal or chat identities at launch, never from params.
 pub struct WorkApi {
     pub engine: Engine,
-    pub teams: BTreeMap<String, Team>,
+    pub teams: std::sync::Mutex<BTreeMap<String, Team>>,
     pub trust: Profile,
     sessions: BTreeMap<String, (String, bool)>,
     subscriptions: ApprovalStream,
@@ -19,7 +19,7 @@ impl WorkApi {
         Self {
             engine,
             trust,
-            teams: BTreeMap::new(),
+            teams: Default::default(),
             sessions: BTreeMap::new(),
             subscriptions: ApprovalStream::default(),
         }
@@ -29,11 +29,13 @@ impl WorkApi {
             .insert(super::super::digest(token), (session.into(), human_ui));
     }
     pub fn revoke(&mut self, token: &str) {
-        self.sessions.remove(&super::super::digest(token));
+        if let Some((session, _)) = self.sessions.remove(&super::super::digest(token)) {
+            self.subscriptions.revoke(&session);
+        }
     }
     pub fn register(&self, d: &mut Dispatcher) -> Result<(), String> {
-        for name in "run_create run_use run_show run_list run_current handover reset request_show task_create task_update task_list gate_create gate_list gate_resolve send reply check inbox ask worker_start worker_stop worker_release worker_abandon worker_keep_open allow_auto_close worker_activity worker_list worker_read worker_show worker_ack dispatch_show tick coordinator_stop crew approvals approvals_subscribe approvals_snapshot approvals_unsubscribe prompt approve deny delegated handoff_end teams.command teams.close trust.plan trust.apply trust.undo trust.entries".split_whitespace(){
- let method=if name.contains('.') {name.into()}else{format!("orch.{name}")};let scope=if name.starts_with("trust.")||name=="teams.close"{Scope::SettingsWrite}else{Scope::Workspace};d.register(&method,Method{scope,mobile:false,streaming:false,phases:vec![Phase::Orchestration]})?;
+        for name in "run_create run_use run_show run_list run_current handover reset request_show task_create task_update task_list gate_create gate_list gate_resolve send reply check inbox ask worker_start worker_stop worker_release worker_abandon worker_keep_open allow_auto_close worker_activity worker_list worker_read worker_show worker_ack dispatch_show tick coordinator_stop crew approvals approvals_subscribe approvals_snapshot approvals_unsubscribe prompt approve deny delegated handoff_end teams.provision teams.command teams.close trust.plan trust.apply trust.undo trust.entries".split_whitespace(){
+ let method=if name.contains('.') {name.into()}else{format!("orch.{name}")};let scope=if name.starts_with("trust.")||matches!(name,"teams.close"|"teams.provision"){Scope::SettingsWrite}else{Scope::Workspace};d.register(&method,Method{scope,mobile:false,streaming:false,phases:vec![Phase::Orchestration]})?;
  }
         d.gates.open(Phase::Orchestration);
         Ok(())
@@ -73,13 +75,18 @@ impl WorkApi {
                 if method == "approvals_unsubscribe" {
                     return self.subscriptions.unsubscribe(session, id).map_err(code);
                 }
-                let entries = self.engine.call(a, "approvals", p).map_err(code)?;
+                let scope = self.engine.call(a, "approval_scope", p).map_err(code)?;
+                let run = scope.as_str().ok_or("bad_response")?;
+                let entries = self
+                    .engine
+                    .call(a, "approvals", &json!({"run":run}))
+                    .map_err(code)?;
                 if method == "approvals_subscribe" {
-                    self.subscriptions.subscribe(session, id).map_err(code)?
+                    self.subscriptions.open(session, id, run).map_err(code)?
                 }
                 return Ok(json!(
                     self.subscriptions
-                        .frames(session, id, entries.as_array().ok_or("bad_response")?)
+                        .snapshot(session, id, run, entries.as_array().ok_or("bad_response")?)
                         .map_err(code)?
                 ));
             }
@@ -87,19 +94,61 @@ impl WorkApi {
                 Err(_) if method == "crew" => Ok(
                     json!({"known":false,"message":"Connections are currently unknown","managed_by":[],"managing":[],"talking_with":[]}),
                 ),
+                Ok(v) if matches!(method, "prompt" | "approve" | "deny") => {
+                    self.subscriptions.publish(&v).map_err(code)?;
+                    Ok(v)
+                }
                 res => res.map_err(code),
             };
         }
         match r.method.as_str() {
+            "teams.provision" => {
+                let cwd = Path::new(text("cwd")?);
+                let shim = Path::new(text("shim_dir")?);
+                if !cwd.is_absolute() || !cwd.is_dir() || !shim.is_dir() {
+                    return Err("invalid_directory");
+                }
+                let base = ["PATH", "HOME", "USERPROFILE", "SystemRoot"]
+                    .into_iter()
+                    .filter_map(|k| Some((k.to_owned(), std::env::var(k).ok()?)))
+                    .collect();
+                let env = crate::teams::environment(
+                    crate::teams::Mode::NativePanes,
+                    base,
+                    shim,
+                    p["binary"].as_str().map(Path::new),
+                )
+                .map_err(code)?;
+                let id = env.get("VIBE_TEAM_ID").ok_or("unsupported_platform")?;
+                let team = Team::new(
+                    env.clone(),
+                    cwd.into(),
+                    Box::new(crate::launch_seam::LocalProcessExecutor),
+                )
+                .map_err(code)?;
+                let mut teams = self.teams.lock().map_err(|_| "offline")?;
+                if teams.len() >= 64 {
+                    return Err("team_limit");
+                }
+                teams.insert(id.clone(), team);
+                Ok(json!({"team":id,"env":env,"placement":{"quiet":true,"leader":"%1"}}))
+            }
             "teams.command" => {
                 let id = text("team")?;
-                let team = self.teams.get(id).ok_or("not_found")?;
+                let teams = self.teams.lock().map_err(|_| "offline")?;
+                let team = teams.get(id).ok_or("not_found")?;
                 let args: Vec<String> =
                     serde_json::from_value(p["argv"].clone()).map_err(|_| "invalid_argument")?;
                 Ok(team.command(id, text("token")?, text("pane")?, &args, cancel))
             }
             "teams.close" => {
-                Ok(json!({"closed":self.teams.get(text("team")?).ok_or("not_found")?.close()}))
+                let id = text("team")?;
+                let mut teams = self.teams.lock().map_err(|_| "offline")?;
+                let closed = teams.get(id).ok_or("not_found")?.close();
+                if closed {
+                    teams.remove(id);
+                }
+                Ok(json!({"closed":closed}))
             }
             "trust.entries" => Ok(json!(self.trust.entries())),
             "trust.plan" | "trust.apply" | "trust.undo" => {

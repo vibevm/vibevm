@@ -24,7 +24,20 @@ impl Bridge {
             }
             let mut spec = self.finished.get(id).cloned().ok_or("pty_missing")?;
             spec["client"] = p["client"].clone();
-            let row = self.launch(&spec)?;
+            let mut row = self.launch(&spec)?;
+            if let (Some(d), Some(new)) = (spec["dispatch"].as_str(), row["id"].as_str()) {
+                let entry = self.live.get_mut(new).ok_or("pty_missing")?;
+                if self.work.as_ref().is_none_or(|api| {
+                    api.engine
+                        .rekey(d, id, new, &crate::orchestration::hash(&entry.token))
+                        .is_err()
+                }) {
+                    let _ = self.host.close(new, true);
+                    return Err("dispatch_inactive");
+                }
+                entry.row["dispatch"] = json!(d);
+                row = entry.row.clone();
+            }
             if row["id"].is_string() {
                 self.finished.remove(id);
             }
@@ -222,6 +235,27 @@ impl Bridge {
         Ok(json!({"banner":e.size.banner(client,p["en"]==true)}))
     }
     pub(super) fn launch(&mut self, p: &Value) -> Result<Value, Code> {
+        self.launch_prepared(p, Default::default())
+    }
+    pub(super) fn launch_prepared(
+        &mut self,
+        p: &Value,
+        prepared: crate::trust::Prepared,
+    ) -> Result<Value, Code> {
+        let split = if let Some(parent) = p["split_from"].as_str() {
+            let orientation = p["orientation"].as_str().unwrap_or("horizontal");
+            if !matches!(orientation, "horizontal" | "vertical") {
+                return Err("invalid_argument");
+            }
+            let row = &self.live.get(parent).ok_or("pty_missing")?.row;
+            Some((
+                parent,
+                orientation,
+                row["tab_id"].as_str().unwrap_or(parent).to_owned(),
+            ))
+        } else {
+            None
+        };
         let provider = p["provider"].as_str().ok_or("invalid_argument")?;
         let cwd = Path::new(p["cwd"].as_str().ok_or("invalid_argument")?);
         if !cwd.is_absolute() || !cwd.is_dir() {
@@ -246,7 +280,7 @@ impl Bridge {
         if title.len() > 256 || title.chars().any(char::is_control) {
             return Err("invalid_name");
         }
-        let mut args = Vec::new();
+        let mut args = prepared.args;
         let mut env = BTreeMap::new();
         if let Some(agent) = crate::Tier1Agent::from_app(provider)
             && !shell
@@ -287,6 +321,36 @@ impl Bridge {
                 env.extend(overlay.env);
             }
         }
+        let identity = if !shell && let Some(dir) = self.receipts.as_ref() {
+            let mut file = tempfile::Builder::new()
+                .prefix("session-")
+                .tempfile_in(dir)
+                .map_err(|_| "storage")?;
+            let state = self
+                .work
+                .as_ref()
+                .and_then(|w| w.trust.ledger.parent())
+                .unwrap_or_else(|| {
+                    if dir.ends_with("runtime") {
+                        dir.parent().unwrap_or(dir)
+                    } else {
+                        dir
+                    }
+                });
+            serde_json::to_writer(
+                &mut file,
+                &json!({"session":id,"token":token,"state_dir":state}),
+            )
+            .map_err(|_| "storage")?;
+            env.insert(
+                "VIBE_SESSION_TOOL_FILE".into(),
+                file.path().to_str().ok_or("invalid_directory")?.into(),
+            );
+            Some(file)
+        } else {
+            None
+        };
+        env.extend(prepared.env);
         self.rpc.tokens.launched(&token)?;
         let service = self.host.service_identity.clone();
         let signals = signals::Signals::default();
@@ -325,7 +389,7 @@ impl Bridge {
                 provider,
                 cwd,
                 &token,
-                vec![],
+                args,
                 PaneContext {
                     service: &service,
                     pane: &id,
@@ -354,7 +418,20 @@ impl Bridge {
         if let Some(w) = &mut self.work {
             w.bind(&token, &id, false);
         }
-        let row = json!({"id":id,"startedAt":started_at,"provider":provider,"name":title,"cwd":cwd,"structured":p["structured"]==true,"external":p["client"].is_null(),"kind":if shell{"shell"}else{"agent"},"kindRu":if shell{"оболочка"}else{"агент"}});
+        let mut row = json!({"id":id,"tab_id":id,"startedAt":started_at,"provider":provider,"name":title,"cwd":cwd,"structured":p["structured"]==true,"external":p["client"].is_null(),"kind":if shell{"shell"}else{"agent"},"kindRu":if shell{"оболочка"}else{"агент"}});
+        if let Some((parent, orientation, tab)) = split {
+            row["split_from"] = json!(parent);
+            row["orientation"] = json!(orientation);
+            row["tab_id"] = json!(tab);
+            row["pane_id"] = json!(id);
+            row["quiet"] = json!(true);
+        }
+        if let Some(file) = identity {
+            self.identities.insert(id.clone(), file);
+        }
+        if let Some(file) = prepared.snapshot {
+            self.snapshots.insert(id.clone(), file);
+        }
         self.live.insert(
             id,
             Entry {

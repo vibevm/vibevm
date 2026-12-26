@@ -301,3 +301,37 @@ impl Request<'_> {
         Ok(out)
     }
 }
+
+/// Only host policy may opt a fresh launch into pre-trust. Never write a
+/// persistent provider configuration on this path, even after timeout.
+pub(crate) fn worker(agent: &str, workspace: &Path) -> Prepared {
+    if std::env::var("VIBE_AGENT_WORKSPACE_TRUST").as_deref() != Ok("pre-trust")
+        || !matches!(agent, "pi" | "qwen")
+    {
+        return Prepared::default();
+    }
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let agent = agent.to_owned();
+    let workspace = workspace.to_owned();
+    let _ = std::thread::Builder::new().spawn(move || {
+        let rules = std::env::home_dir().map(|p| p.join(".qwen/trustedFolders.json"));
+        let request = Request {
+            agent: &agent,
+            workspace: &workspace,
+            fresh: true,
+            global: true,
+            repo: None,
+            ssh: false,
+            qwen_rules: rules.as_deref(),
+            codex_candidate: false,
+        };
+        let _ = tx.send(request.prepare(&[]));
+    });
+    match rx.recv_timeout(Duration::from_millis(1500)) {
+        Ok(Ok(prepared)) => prepared,
+        _ => {
+            eprintln!("workspace trust unavailable; continuing without pre-trust");
+            Prepared::default()
+        }
+    }
+}

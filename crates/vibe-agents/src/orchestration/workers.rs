@@ -85,7 +85,7 @@ impl Run {
         self.rehold();
         Ok(())
     }
-    fn start(
+    pub(super) fn start(
         &mut self,
         c: &Connection,
         a: Actor,
@@ -151,6 +151,10 @@ impl Run {
         if let Some(flags) = &w.flags {
             receipt["saved_flags"] = json!(flags)
         }
+        c.execute(
+            "INSERT OR REPLACE INTO binding VALUES(?,?,?)",
+            params![w.session, self.id, self.generation],
+        )?;
         self.workers.push(w);
         let t = self
             .tasks
@@ -181,19 +185,7 @@ impl Run {
         };
         if m == "tick" {
             self.expire_workers(c, e)?;
-            for i in 0..self.workers.len() {
-                let w = &self.workers[i];
-                if w.active()
-                    && let Some(obs) = e.host.observe(&w.id)
-                {
-                    let id = w.id.clone();
-                    let exited = obs["agent_alive"] == false;
-                    self.workers[i].observation = obs;
-                    if exited {
-                        self.settle(c, &id, "failed", Some("unexpected exit"), &e.policy)?
-                    }
-                }
-            }
+            self.reconcile(c, e)?;
         }
         let active = self.workers.iter().filter(|w| w.active()).count();
         let ready = self
@@ -392,7 +384,10 @@ fn inspect(w: &Worker, m: &str, p: &Value, e: &Engine) -> Result<Value> {
     };
     let mut attention = vec![];
     if outcome == "failed" {
-        attention.push("failed")
+        attention.push("failed");
+        if obs["unverifiable"] == true {
+            attention.push("unverifiable")
+        }
     } else if w.active() {
         if obs["human_wait"] == true {
             attention.push("waiting")

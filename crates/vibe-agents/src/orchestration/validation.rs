@@ -2,7 +2,16 @@
 use super::*;
 /// Shared preflight: clients may run this before starting or connecting to a host.
 pub fn validate(method: &str, p: &Value) -> Result<()> {
-    if !p.is_object() {
+    if !p.is_object() || p.get("previous_dispatch").is_some() {
+        return Err(BAD);
+    }
+    if method == "worker_start"
+        && let Some(s) = p["worktree"].as_str()
+        && !matches!(s, "current" | "new-child" | "new-top-level")
+        && !s
+            .strip_prefix("path:")
+            .is_some_and(|p| Path::new(p).is_absolute())
+    {
         return Err(BAD);
     }
     for name in [

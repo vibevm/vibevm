@@ -353,3 +353,49 @@ fn rpc_auth() {
     api.bind("test", A.session, false);
     assert_eq!(call(&api).unwrap()["objective"], "test");
 }
+
+#[test]
+fn follow_up_starts_once_and_preserves_unread() {
+    let e = engine();
+    let first = start(&e);
+    e.call(B,"send",&json!({"request":"finish","dispatch":first["dispatch"],"task":first["task"],"type":"worker_done","outcome":"succeeded","subject":"ok","body":"done"})).unwrap();
+    let params = json!({"request":"again","to":B.session,"dispatch":first["dispatch"],"type":"status","subject":"more"});
+    let next = e.call(A, "send", &params).unwrap();
+    assert_ne!(next["dispatch"], first["dispatch"]);
+    assert_eq!(next["follow_up"]["attempt"], 2);
+    assert_eq!(next, e.call(A, "send", &params).unwrap());
+    let inbox = e.call(B, "check", &json!({"peek":true})).unwrap();
+    assert_eq!(inbox["items"][0]["subject"], "more");
+}
+#[test]
+fn startup_reconciles_vanished_dispatch() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut e = Engine::open(dir.path()).unwrap();
+    e.host = Box::new(Fake);
+    run(&e);
+    e.call(A, "task_create", &json!({"request":"a","brief":"work"}))
+        .unwrap();
+    let row = start(&e);
+    drop(e);
+    let e = Engine::open(dir.path()).unwrap();
+    let info = e
+        .call(A, "worker_show", &json!({"dispatch":row["dispatch"]}))
+        .unwrap();
+    assert_eq!(info["outcome"], "failed");
+    assert_eq!(info["observation"]["attention"], "unverifiable");
+    assert_eq!(info["next"], "worker_start");
+}
+#[test]
+fn approval_deltas_are_bounded_and_scoped() {
+    let stream = ApprovalStream::default();
+    stream.open("a", "one", "run").unwrap();
+    stream.open("b", "two", "other").unwrap();
+    for i in 0..105 {
+        stream.publish(&json!({"run":"run","prompt":i})).unwrap();
+    }
+    let frames = stream.snapshot("a", "one", "run", &[]).unwrap();
+    assert_eq!(frames.len(), 102);
+    assert_eq!(frames[0]["dropped"], 5);
+    assert_eq!(frames[100]["watermark"], 105);
+    assert_eq!(stream.snapshot("b", "two", "other", &[]).unwrap().len(), 2);
+}

@@ -1,49 +1,90 @@
 #![deny(unsafe_code)]
 use super::*;
 use std::collections::BTreeSet;
+use std::collections::{BTreeMap, VecDeque};
 #[derive(Default)]
-pub struct ApprovalStream(Mutex<BTreeSet<(String, String)>>);
+struct Subscription {
+    pending: VecDeque<Value>,
+    watermark: u64,
+    dropped: u64,
+    run: String,
+}
+#[derive(Default)]
+pub struct ApprovalStream(Mutex<BTreeMap<(String, String), Subscription>>);
 impl ApprovalStream {
     pub fn subscribe(&self, session: &str, id: &str) -> Result<()> {
-        if id.is_empty()
-            || !self
-                .0
-                .lock()
-                .map_err(|_| NO)?
-                .insert((session.into(), id.into()))
-        {
+        self.open(session, id, "")
+    }
+    pub fn open(&self, session: &str, id: &str, run: &str) -> Result<()> {
+        let mut all = self.0.lock().map_err(|_| NO)?;
+        let key = (session.into(), id.into());
+        if id.is_empty() || id.len() > 128 || all.len() >= 128 || all.contains_key(&key) {
             return Err(BAD);
+        }
+        all.insert(
+            key,
+            Subscription {
+                run: run.into(),
+                ..Default::default()
+            },
+        );
+        Ok(())
+    }
+    pub fn publish(&self, value: &Value) -> Result<()> {
+        let mut all = self.0.lock().map_err(|_| NO)?;
+        for ((_, id), sub) in all.iter_mut() {
+            if value["run"] != sub.run {
+                continue;
+            }
+            if sub.pending.len() >= 100 {
+                sub.pending.pop_front();
+                sub.dropped += 1;
+            }
+            sub.watermark += 1;
+            sub.pending.push_back(
+                json!({"frame":"delta","subscription":id,"watermark":sub.watermark,"value":value}),
+            );
         }
         Ok(())
     }
     pub fn frames(&self, session: &str, id: &str, entries: &[Value]) -> Result<Vec<Value>> {
-        if !self
-            .0
-            .lock()
-            .map_err(|_| NO)?
-            .contains(&(session.into(), id.into()))
-        {
-            return Err(MISSING);
+        self.snapshot(session, id, "", entries)
+    }
+    pub fn snapshot(
+        &self,
+        session: &str,
+        id: &str,
+        run: &str,
+        entries: &[Value],
+    ) -> Result<Vec<Value>> {
+        let mut all = self.0.lock().map_err(|_| NO)?;
+        let sub = all.get_mut(&(session.into(), id.into())).ok_or(MISSING)?;
+        if sub.run != run {
+            return Err(NO);
         }
-        let mut frames = vec![json!({"frame":"begin","subscription":id})];
+        let mut frames = vec![json!({"frame":"begin","subscription":id,"dropped":sub.dropped})];
+        sub.dropped = 0;
+        frames.extend(sub.pending.drain(..));
         frames.extend(
             entries
                 .iter()
                 .take(100)
                 .map(|v| json!({"frame":"entry","value":v})),
         );
-        frames.push(json!({"frame":"snapshot_complete"}));
+        frames.push(json!({"frame":"snapshot_complete","watermark":sub.watermark}));
         Ok(frames)
     }
+    pub fn revoke(&self, session: &str) {
+        if let Ok(mut all) = self.0.lock() {
+            all.retain(|(owner, _), _| owner != session);
+        }
+    }
     pub fn unsubscribe(&self, session: &str, id: &str) -> Result<Value> {
-        if !self
-            .0
+        self.0
             .lock()
             .map_err(|_| NO)?
             .remove(&(session.into(), id.into()))
-        {
-            return Err(MISSING);
-        }
+            .ok_or(MISSING)?;
         Ok(json!({"frame":"stream_end","subscription":id}))
     }
 }
@@ -173,7 +214,7 @@ impl Run {
             }
             let scope = &p["persist"];
             let offered = scope == &json!({"scope":"session","id":"allow_for_session"});
-            let v = json!({"prompt":prompt,"dispatch":d,"opened":now(),"expires":now()+600000,"session_offered":offered,"status":"pending"});
+            let v = json!({"run":self.id,"prompt":prompt,"dispatch":d,"opened":now(),"expires":now()+600000,"session_offered":offered,"status":"pending"});
             self.approvals.push(v.clone());
             return Ok(v);
         }

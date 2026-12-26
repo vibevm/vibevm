@@ -348,3 +348,9 @@ impl Team {
         }
     }
 }
+
+impl Drop for Team {
+    fn drop(&mut self) {
+        let _ = self.close();
+    }
+}

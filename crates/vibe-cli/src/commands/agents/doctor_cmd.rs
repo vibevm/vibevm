@@ -69,8 +69,12 @@ pub fn run(o: Options) -> Result<Value> {
         .map(|p| p.join(exe))
         .find(|p| p.is_file());
     report["path"] = json!({"reachable":found.is_some(),"executable":found});
-    report["wsl"] =
-        json!({"status":if cfg!(windows){"unverified"}else{"not_applicable"},"wake":false});
+    report["wsl"] = if let Ok(name) = std::env::var("WSL_DISTRO_NAME") {
+        let config = std::fs::read_to_string("/etc/wsl.conf").ok();
+        json!({"status":"running","distro":name,"wake":false,"path_reachable":found.is_some(),"append_windows_path":config.and_then(|s|s.lines().find_map(|line|{let(k,v)=line.split_once('=')?;k.trim().eq_ignore_ascii_case("appendWindowsPath").then(||v.trim().to_owned())}))})
+    } else {
+        json!({"status":if cfg!(windows){"unverified"}else{"not-wsl"},"wake":false})
+    };
     let mut lines = vec![];
     for name in [
         "mcp-listener.json",

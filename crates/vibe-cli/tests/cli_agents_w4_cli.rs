@@ -44,6 +44,7 @@ fn offline_discovery_and_preflight() {
     assert_eq!(error["host"], "local");
     for args in [
         "orchestration worker-start --item 0",
+        "orchestration worker-start --item 1 --worktree path:relative",
         "orchestration reset --all --yes",
         "orchestration task-update task_1 --status running",
         "agent launch claude --focus",
@@ -78,6 +79,9 @@ fn doctor_exact_text_and_private_diagnostics() {
     let script = dir.join(".vibe/agents/workspace.toml");
     fs::write(&script, "setup='exit 0'").unwrap();
     let value = r.json(&["doctor"]);
+    assert_eq!(value["wsl"]["wake"], false);
+    #[cfg(unix)]
+    assert_eq!(value["wsl"]["status"], "not-wsl");
     assert_eq!(value["health_lines"].as_array().unwrap().len(), 2);
     assert!(!value.to_string().contains("sensitive-token"));
     let out = r.call(&["doctor", "--run-setup"]);

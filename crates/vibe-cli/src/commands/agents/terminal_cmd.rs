@@ -11,7 +11,7 @@ pub const SPECS: &[Spec] = &[
         "terminal",
     ),
     ("create", "name cwd worktree ?focus", ""),
-    ("split", "!terminal name cwd ?focus", "terminal"),
+    ("split", "!terminal name cwd orientation ?focus", "terminal"),
     ("rename", "!terminal !name", "terminal name"),
     ("close", "terminal worktree ?yes ?tab", "terminal"),
     ("wait", "terminal worktree timeout request", "terminal"),
@@ -35,10 +35,15 @@ pub fn launch(p: &Value, provider: &str, parent: Option<&Value>) -> Result<Value
         std::env::current_dir()?
     };
     ensure!(cwd.is_dir(), "not a directory");
+    let orientation = p["orientation"].as_str().unwrap_or("horizontal");
+    ensure!(
+        matches!(orientation, "horizontal" | "vertical"),
+        "invalid split orientation"
+    );
     runtime::ensure_running()?;
     let mut result = rpc(
         "pty.open",
-        json!({"provider":provider,"cwd":cwd,"name":p["name"],"split_from":parent.map(|r|&r["id"])}),
+        json!({"provider":provider,"cwd":cwd,"name":p["name"],"orientation":orientation,"split_from":parent.map(|r|&r["id"])}),
     )?;
     let id = result["id"]
         .as_str()
@@ -112,13 +117,13 @@ fn read(id: &str, p: &Value, cursor: u64) -> Result<Value> {
 fn wait(id: &str, request: Option<&str>, seconds: u64) -> Result<Value> {
     let end = Instant::now() + Duration::from_secs(seconds);
     loop {
-        let v = rpc("delivery.queue.list", json!({"id":id}))?;
+        let v = rpc("delivery.observe", json!({"id":id,"request":request}))?;
         let r = &v["receipt"];
-        if r["inputAccepted"] == true && request.is_none_or(|key| r["requestId"] == key) {
+        if r["submittedAt"].is_number() && request.is_none_or(|key| r["requestId"] == key) {
             return Ok(r.clone());
         }
         if Instant::now() >= end {
-            return Ok(json!({"pending":true,"request":request}));
+            return Ok(json!({"pending":true,"timed_out":true,"request":request,"receipt":r}));
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -139,15 +144,13 @@ fn send(id: &str, shell: bool, p: &Value, submit: bool) -> Result<Value> {
     }
     let message =
         text(p, "text").context("bare Enter refused; use vibe agents orchestration reply")?;
-    if let Some(key) = p["retry_request"].as_str() {
-        let receipt = rpc("delivery.queue.list", json!({"id":id}))?["receipt"].clone();
-        ensure!(receipt["requestId"] == key, "unknown request; nothing sent");
-        return Ok(receipt);
-    }
-    let v = rpc(
-        "delivery.send",
-        json!({"id":id,"text":message,"submit":submit,"interrupt":p["interrupt"]==true}),
-    )?;
+    let v = if let Some(key) = p["retry_request"].as_str() {
+        rpc("delivery.observe", json!({"id":id,"request":key}))
+            .context("missing receipt; replay only, nothing sent")?
+    } else {
+        let key = request_id();
+        rpc("delivery.send",json!({"id":id,"text":message,"submit":submit,"interrupt":p["interrupt"]==true,"request":key})).with_context(||format!("delivery outcome uncertain; retry only with --retry-request {key}"))?
+    };
     let mut r = v["receipt"].clone();
     ensure!(r.is_object(), "missing delivery receipt");
     let request = text(&r, "requestId")?.to_owned();
@@ -156,11 +159,11 @@ fn send(id: &str, shell: bool, p: &Value, submit: bool) -> Result<Value> {
     ));
     if r["held"] == "asking" {
         r["hint"] = json!(
-            "Use vibe agents orchestration reply --id <id> --body <answer> or vibe agents orchestration approve --dispatch <id> --prompt <id> --reason <reason>"
+            "Use vibe agents orchestration reply --id <id> --body <answer> or vibe agents orchestration approve --dispatch <id> --prompt <id> --reason <reason> or vibe agents orchestration deny --dispatch <id> --prompt <id> --reason <reason>"
         )
     }
     if let Some(seconds) = p["wait_submit"].as_u64()
-        && r["inputAccepted"] != true
+        && !r["submittedAt"].is_number()
     {
         return wait(id, Some(&request), seconds);
     }

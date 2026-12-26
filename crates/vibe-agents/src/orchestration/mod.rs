@@ -12,6 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 mod dag;
+mod recovery;
 mod validation;
 pub use validation::validate;
 mod lifecycle;
@@ -183,13 +184,17 @@ pub struct Engine {
 impl Engine {
     pub fn open(dir: &Path) -> Result<Self> {
         let (db, read_only, recovered_ms) = store::open(dir)?;
-        Ok(Self {
+        let engine = Self {
             db: Mutex::new(db),
             read_only,
             recovered_ms,
             policy: Policy::default(),
             host: Box::new(Offline),
-        })
+        };
+        if !read_only {
+            engine.reconcile()?;
+        }
+        Ok(engine)
     }
     pub fn memory() -> Result<Self> {
         Ok(Self {
@@ -257,7 +262,7 @@ impl Engine {
         let write = match m {
             "request_show" | "run_list" | "run_current" | "run_show" | "task_list" | "inbox"
             | "gate_list" | "worker_list" | "worker_show" | "dispatch_show" | "worker_read"
-            | "crew" | "approvals" | "delegated" => false,
+            | "crew" | "approval_scope" | "approvals" | "delegated" => false,
             "check" => p["peek"] != true && p["all"] != true,
             "ask" => p.get("resume").is_none(),
             "reset" => p.get("apply").is_some(),
