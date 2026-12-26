@@ -78,7 +78,7 @@ impl Views {
         match self.page {
             "options" => self.option_page(d, code, b, out),
             "command" if code != Some(K::Esc) => {
-                self.command_prompt(d, code, b);
+                self.command_prompt(d, code, b, out);
                 if self.page == "settings" {
                     self.settings_page(d, None, b);
                     self.config.requested_origins = true;

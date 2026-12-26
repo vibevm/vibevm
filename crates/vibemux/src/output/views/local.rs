@@ -13,6 +13,7 @@ pub struct Local {
     rename: Option<Rename>,
     scroll: BTreeMap<PaneId, Scroll>,
     notice: Option<Instant>,
+    command_error: Option<String>,
 }
 struct Rename {
     target: WindowId,
@@ -37,7 +38,12 @@ impl Scroll {
     }
 }
 impl Local {
+    pub fn command_error(&mut self, error: String) {
+        self.notice = Some(Instant::now() + Duration::from_secs(3));
+        self.command_error = Some(error.replace(char::is_control, " "));
+    }
     pub fn blocked(&mut self) {
+        self.command_error = None;
         self.notice = Some(Instant::now() + Duration::from_secs(2));
     }
     pub fn rename(&mut self, target: WindowId, name: &str) {
@@ -170,7 +176,11 @@ impl Local {
         }
         let style = UiTokens::for_tier(d.tier).ribbon;
         let lang = d.lang;
-        let text = if self.notice.is_some() {
+        let text = if self.notice.is_some()
+            && let Some(error) = &self.command_error
+        {
+            format!("{}: {error}", lang.tr("Error", "Ошибка"))
+        } else if self.notice.is_some() {
             lang.tr(
                 "View only — input is off",
                 "Только просмотр — ввод отключён",

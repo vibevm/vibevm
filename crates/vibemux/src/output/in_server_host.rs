@@ -24,6 +24,7 @@ pub(crate) struct Pending {
     pub script: Option<String>,
     pub detach: bool,
     pub refresh: bool,
+    pub prompt: bool,
 }
 #[path = "host_mail.rs"]
 mod host_mail;
@@ -90,6 +91,9 @@ impl ClientHost for Host {
         self.compositor.tier = d.tier;
         if std::mem::take(&mut m.blocked) {
             self.views.local.blocked();
+        }
+        if let Some(error) = m.command_error.take() {
+            self.views.local.command_error(error);
         }
         let mut key = std::mem::take(&mut m.key);
         self.clipboard
@@ -256,7 +260,11 @@ pub(super) fn dispatch(
                 k.modifiers = crate::input::KeyModifiers::NONE;
             }
             match router.key(k, std::time::Instant::now(), id, wid, bytes) {
-                InputRoute::Command(_) | InputRoute::PaneBytes(_) if readonly => {
+                InputRoute::Command(_)
+                | InputRoute::PaneBytes(_)
+                | InputRoute::Shell(A::CommandPrompt)
+                    if readonly =>
+                {
                     views.local.blocked()
                 }
                 InputRoute::Shell(A::Move(dir)) => {

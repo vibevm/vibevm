@@ -6,6 +6,7 @@ use vibe_settings::agents::{AgentSettings, Osc52Policy};
 pub(crate) struct Mail {
     pub key: Vec<u8>,
     pub blocked: bool,
+    pub command_error: Option<String>,
     pub read_only: bool,
     pub opening: Option<String>,
     pub color: bool,

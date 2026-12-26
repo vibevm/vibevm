@@ -64,3 +64,43 @@ fn inline_motion_and_leader_jump() {
         check(&d, off);
     }
 }
+
+#[test]
+fn prompt_runs_commands_and_paints_on_enter() {
+    let root = tempfile::tempdir().unwrap();
+    let mut d = Display::start(root.path());
+    d.set("status-left", "WEST");
+    d.prefix(b":");
+    d.type_text("set-option -g status-position top");
+    d.tick(b"\r");
+    assert!(d.row(0).contains("WEST"), "{}", d.text());
+    assert_eq!(d.run("show-options -gv status-position").trim(), "top");
+    d.prefix(b":");
+    d.type_text("rename-window Orchard");
+    d.tick(b"\r");
+    assert!(d.run("list-windows").contains("Orchard"));
+    d.prefix(b":");
+    d.type_text("not-a-command");
+    d.tick(b"\r");
+    assert!(d.row(35).contains("Error:"), "{}", d.text());
+    for cmd in ["settings", ":settings"] {
+        d.prefix(b":");
+        d.type_text(cmd);
+        d.tick(b"\r");
+        assert!(d.row(0).contains("Settings"), "{}", d.text());
+        d.tick(b"\x1b");
+    }
+}
+
+#[test]
+fn view_only_cannot_open_prompt() {
+    let root = tempfile::tempdir().unwrap();
+    let mut d = Display::start(root.path());
+    d.stream = std::os::unix::net::UnixStream::connect(root.path().join("run/live.sock")).unwrap();
+    d.run("attach-session -r -t demo");
+    let frame = d.ask(serde_json::json!({"Display":{"opening":"desktop","size":[120,36,0,0],"color":true,"russian":false,"fresh":false}}));
+    d.term.feed(frame.as_bytes());
+    d.prefix(b":");
+    assert!(d.row(35).contains("View only"), "{}", d.text());
+    assert!(!d.text().contains(":▏"));
+}

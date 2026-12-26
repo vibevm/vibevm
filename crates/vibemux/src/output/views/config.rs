@@ -101,7 +101,13 @@ impl Config {
     }
 }
 impl Views {
-    pub(super) fn command_prompt(&mut self, d: Display, code: Option<K>, b: &mut Buffer) {
+    pub(super) fn command_prompt(
+        &mut self,
+        d: Display,
+        code: Option<K>,
+        b: &mut Buffer,
+        out: &mut Pending,
+    ) {
         match code {
             Some(K::Char(c)) if !c.is_control() => self.query.push(c),
             Some(K::Backspace) => {
@@ -110,6 +116,16 @@ impl Views {
             Some(K::Enter) if matches!(self.query.trim(), "settings" | ":settings") => {
                 self.close();
                 self.open(Some("settings"));
+                return;
+            }
+            Some(K::Enter) => {
+                let command = self.query.trim();
+                if !command.is_empty() {
+                    out.script = Some(command.to_owned());
+                    out.prompt = true;
+                    out.refresh = true;
+                }
+                self.close();
                 return;
             }
             _ => (),

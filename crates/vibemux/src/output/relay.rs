@@ -230,7 +230,12 @@ impl Peer {
             frame!(self.client.input(bytes));
         }
         if let Some(script) = effects.script {
-            if matches!(script.as_str(), "show-options" | "show-options -H")
+            if effects.prompt {
+                // User commands must bypass the option inspector’s metadata requests.
+                if let Err(e) = self.client.execute(&script) {
+                    self.mail()?.lock().unwrap().command_error = Some(e.to_string());
+                }
+            } else if matches!(script.as_str(), "show-options" | "show-options -H")
                 || [
                     "-g", "-gu", "-s", "-su", "-w", "-wu", "-p", "-pu", "-gw", "-gp", "-gwu",
                     "-gpu",
