@@ -76,7 +76,7 @@ impl Preview {
                         t.dim(),
                     ),
                     Span::styled(
-                        l.tr("driven by ui-polish ", "управляет ui-polish "),
+                        format!("{} ", driver_title(l, "ui-polish")),
                         t.role_fg(Role::Iris),
                     ),
                 ]),
@@ -235,7 +235,7 @@ impl Preview {
             ("localhost:5173", Role::Subtext),
             (l.tr("profile wt3", "профиль wt3"), Role::Subtext),
             (l.tr("2 errors", "2 ошибки"), Role::Love),
-            (l.tr("ui-polish driving", "ui-polish управляет"), Role::Iris),
+            (l.tr("ui-polish driving", "ui-polish ведёт"), Role::Iris),
         ]
         .map(|(s, role)| StatusSegmentStyled {
             text: s.into(),
@@ -250,4 +250,13 @@ impl Preview {
         draw_agents_status(status, &parts, Some(&mode), t, b);
         footer::keys(b, t, l, keys);
     }
+}
+
+fn driver_title(l: UiLang, name: &str) -> String {
+    format!("{} {name}", l.tr("driven by", "ведёт"))
+}
+#[test]
+fn localized_driver_title() {
+    assert_eq!(driver_title(UiLang::Ru, "agent"), "ведёт agent");
+    assert_eq!(driver_title(UiLang::En, "agent"), "driven by agent");
 }

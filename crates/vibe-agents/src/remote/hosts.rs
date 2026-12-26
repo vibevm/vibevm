@@ -232,3 +232,16 @@ pub fn bootstrap(
         }
     }
 }
+
+#[test]
+fn canonical_health_words() {
+    for (status, en, ru) in [
+        (Health::Online, "online", "доступен"),
+        (Health::Connecting, "connecting", "подключается"),
+        (Health::Locked, "locked", "заблокирован"),
+        (Health::Offline, "offline", "отключён"),
+    ] {
+        assert_eq!(status.word(false), en);
+        assert_eq!(status.word(true), ru);
+    }
+}

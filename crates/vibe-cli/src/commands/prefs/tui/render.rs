@@ -113,13 +113,7 @@ pub(super) fn agent_footer(
     use crate::commands::tree::tui::theme::Role;
     let (t, l) = (&app.theme, app.lang);
     let compact = r.width < 72;
-    let (name, hint, style) = if app.agents.host_confirm.is_some() {
-        (
-            l.tr("Confirmation", "Подтверждение"),
-            l.tr("Enter cancels", "Ввод — отмена"),
-            t.role_fg(Role::Love),
-        )
-    } else if app.danger_open() {
+    let (name, hint, style) = if app.danger_open() {
         (
             l.tr("Confirmation", "Подтверждение"),
             l.tr(
@@ -144,15 +138,6 @@ pub(super) fn agent_footer(
                 "↑↓ — scroll · Enter — refresh · Tab — pages",
                 "↑↓ — прокрутка · Enter — обновить · Tab — к страницам",
             )
-        } else if app.agent_page() == Some(8) && !app.agents.local_shells {
-            if compact {
-                l.tr(
-                    "↑↓ host · Enter details · P test",
-                    "↑↓ хост · Enter подробнее · П связь",
-                )
-            } else {
-                l.tr("↑↓ — host · Enter — details · P — test connection · N — add · Del — remove","↑↓ — хост · Enter — подробнее · П — проверить связь · N — добавить · Del — убрать")
-            }
         } else if compact {
             l.tr(
                 "↑↓ field · ←→ value · Tab pages",

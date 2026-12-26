@@ -37,7 +37,10 @@ pub(super) fn fixture(page: usize, l: UiLang, tier: Tier) -> PrefsApp {
         .map(|r| r.id.clone())
         .collect();
     app.rebuild();
-    assert!(app.select_search_target(&format!("vibe.prefs.agents.{}", PAGES[page].0), None));
+    let index = (0..PAGES.len())
+        .find(|&i| super::settings_agents_pages::slot(i) == page)
+        .unwrap();
+    assert!(app.select_search_target(&format!("vibe.prefs.agents.{}", PAGES[index].0), None));
     let mut live = crate::commands::workspace_tui::agents_stage::settings::Settings::default();
     live.shell.clear();
     live.args = "-l".into();
@@ -68,13 +71,13 @@ pub(super) fn frame(app: &mut PrefsApp, w: u16, h: u16) -> Buffer {
     let (t, l) = (&app.theme, app.lang);
     let mut b = Buffer::empty(Rect::new(0, 0, w, h));
     b.set_style(b.area, t.base());
-    let (_, en, ru) = PAGES[app.agent_page().unwrap()];
+    let title = super::settings_agents_pages::title(app.open_page.as_deref().unwrap(), l).unwrap();
     let sep = if t.tier() == Tier::T0 { " > " } else { " ▸ " };
     let title = [
         " vibevm",
         l.tr("Settings", "Настройки"),
         l.tr("Agents", "Агенты"),
-        l.tr(en, ru),
+        title,
     ]
     .join(sep);
     b.set_stringn(0, 0, title, w as usize, t.text());
@@ -136,7 +139,7 @@ pub(super) fn text(app: &mut PrefsApp, w: u16, h: u16) -> String {
 fn all_pages_in_both_languages() {
     for (i, (_, en, ru)) in PAGES.iter().enumerate() {
         for l in [En, Ru] {
-            let mut app = fixture(i, l, Tier::T3);
+            let mut app = fixture(super::settings_agents_pages::slot(i), l, Tier::T3);
             assert_eq!(
                 app.rows
                     .iter()
@@ -300,7 +303,7 @@ fn export_frames() {
 fn links_and_terminal_controls_are_distinct() {
     let mut a = fixture(11, En, Tier::T3);
     let frame = text(&mut a, 120, 36);
-    for label in ["Link click in Desk", "Load link preview", "UNC hosts"] {
+    for label in ["Link clicks in Desk", "Load link preview", "UNC hosts"] {
         assert!(frame.contains(label), "{frame}");
     }
     let before = a.agents.draft.load_link_preview;
@@ -327,17 +330,27 @@ fn links_and_terminal_controls_are_distinct() {
     assert!(!a.agents.draft.appearance.inactive_dim);
 }
 #[test]
-fn add_select_remove_host() {
-    let mut a = fixture(8, En, Tier::T3);
-    key(&mut a, K::Char('+'));
-    for c in "build.example".chars() {
-        key(&mut a, K::Char(c));
+fn hosts_are_only_in_network() {
+    let app = fixture(0, En, Tier::T3);
+    assert!(super::settings_agents_pages::index("vibe.prefs.agents.hosts").is_none());
+    assert!(!app.rows.iter().any(|r| r.id == "vibe.prefs.agents.hosts"));
+}
+
+#[test]
+fn link_click_choices_are_localized() {
+    for (lang, label, values) in [
+        (En, "Link clicks in Desk", ["menu", "open", "none"]),
+        (
+            Ru,
+            "Щелчок по ссылке в Пульте",
+            ["меню действий", "открыть", "ничего"],
+        ),
+    ] {
+        let mut a = fixture(11, lang, Tier::T3);
+        for (i, value) in values.iter().enumerate() {
+            a.agents.draft.click = i;
+            let s = text(&mut a, 120, 36);
+            assert!(s.contains(label) && s.contains(value), "{s}");
+        }
     }
-    key(&mut a, K::Enter);
-    assert_eq!(a.agents.draft.ssh_hosts, ["build.example:22"]);
-    key(&mut a, K::Right);
-    assert_eq!(a.agents.draft.launch_host, "build.example:22");
-    key(&mut a, K::Delete);
-    assert!(a.agents.draft.launch_host.is_empty());
-    assert!(a.agents.draft.ssh_hosts.is_empty());
 }

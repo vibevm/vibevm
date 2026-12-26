@@ -67,7 +67,7 @@ impl View<'_> {
             hint = if !sent {
                 l.tr("Answer not sent", "Не удалось отправить ответ").into()
             } else if l == UiLang::En {
-                format!("reply {n} sent")
+                format!("Sent answer {n}")
             } else {
                 format!("ответ {n} отправлен")
             };
@@ -205,7 +205,7 @@ impl Inbox {
             .filter(|(event, _, sent)| event == id && *sent)
             .map(|(_, n, _)| {
                 if l == UiLang::En {
-                    format!("reply {n} sent")
+                    format!("Sent answer {n}")
                 } else {
                     format!("ответ {n} отправлен")
                 }
@@ -440,7 +440,7 @@ mod interaction {
                     assert_eq!(a.roster.pult.selected(), selected.as_ref());
                 }
                 let expected = if lang == En {
-                    format!("reply {choice} sent")
+                    format!("Sent answer {choice}")
                 } else {
                     format!("ответ {choice} отправлен")
                 };

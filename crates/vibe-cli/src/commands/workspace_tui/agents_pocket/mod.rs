@@ -494,7 +494,7 @@ fn ribbon(a: Rect, rh: u16, view: &PocketView, t: &Theme, l: UiLang, b: &mut Buf
                     row1: vec![
                         l.tr(
                             "Q Quote  C Copy  O Source",
-                            "Ц Цитировать  C Копировать  О Источник",
+                            "Ц Цитировать  С Копировать  О Источник",
                         )
                         .into(),
                     ],
@@ -513,4 +513,25 @@ fn ribbon(a: Rect, rh: u16, view: &PocketView, t: &Theme, l: UiLang, b: &mut Buf
             b,
         );
     }
+}
+
+#[test]
+fn russian_copy_key() {
+    use crate::commands::tree::tui::theme::{PaletteName, Tier};
+    let t = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+    let a = Rect::new(0, 0, 120, 6);
+    let mut b = Buffer::empty(a);
+    ribbon(
+        a,
+        6,
+        &PocketView {
+            expanded: true,
+            ..Default::default()
+        },
+        &t,
+        UiLang::Ru,
+        &mut b,
+    );
+    let text: String = b.content.iter().map(|c| c.symbol()).collect();
+    assert!(text.contains("С Копировать"), "{text}");
 }

@@ -110,20 +110,6 @@ pub(super) fn language(r: Rect, b: &mut Buffer, a: &PrefsApp) {
         put(3, x, &format!("{mark} {label}"), style);
         x += label.chars().count() as u16 + 5;
     }
-    put(5, 2, l.tr("Date format", "Формат дат"), t.text());
-    put(
-        5,
-        col,
-        l.tr(" Dec 25 14:32 ▾ ", " 25 дек 14:32 ▾ "),
-        t.surface_band(),
-    );
-    put(6, 2, l.tr("Key names", "Названия клавиш"), t.text());
-    put(
-        6,
-        col,
-        l.tr(" Latin letters (U) ▾ ", " русские буквы рядом (Г / U) ▾ "),
-        t.surface_band(),
-    );
     put(
         9,
         2,
@@ -182,4 +168,26 @@ pub(super) fn language(r: Rect, b: &mut Buffer, a: &PrefsApp) {
         l.tr("Write layer: L1 (user)", "Слой записи: L1 (пользователь)"),
         t.role_fg(Role::Subtext),
     );
+}
+
+#[test]
+fn language_has_only_live_choices_and_context() {
+    use crate::commands::{tg_i18n::UiLang::Ru, tree::tui::theme::Tier};
+    let mut app = super::vis1a_settings_frames::fixture(0, Ru, Tier::T3);
+    assert!(app.select_search_target("vibe.prefs.appearance.language", None));
+    let area = Rect::new(0, 0, 120, 30);
+    let mut b = Buffer::empty(area);
+    language(area, &mut b, &app);
+    let text: String = b.content.iter().map(|c| c.symbol()).collect();
+    for label in [
+        "Язык интерфейса",
+        "русский",
+        "English",
+        "как в системе",
+        "НЕДАВНО МЕНЯЛИ",
+        "ЧАСТО ИЩУТ",
+    ] {
+        assert!(text.contains(label), "{text}");
+    }
+    assert!(!text.contains("Формат дат") && !text.contains("Названия клавиш"));
 }

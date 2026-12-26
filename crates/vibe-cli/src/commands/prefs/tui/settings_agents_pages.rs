@@ -3,7 +3,7 @@ use super::{registry::PageDecl, settings::GROUP_AGENTS};
 use crate::commands::tg_i18n::UiLang;
 use crate::commands::workspace_tui::agents_stage::settings::Settings;
 
-pub(super) const PAGES: [(&str, &str, &str); 12] = [
+pub(super) const PAGES: [(&str, &str, &str); 11] = [
     ("general", "General", "Общие"),
     ("attention", "Attention", "Внимание"),
     ("terminal", "Terminal", "Терминал"),
@@ -12,20 +12,26 @@ pub(super) const PAGES: [(&str, &str, &str); 12] = [
     ("limits", "Limits", "Лимиты"),
     ("power", "Power", "Питание"),
     ("automations", "Automations", "Автоматизации"),
-    ("hosts", "Hosts", "Хосты"),
     ("secrets", "Secrets", "Секреты"),
     ("mcp-skills", "MCP & Skills", "MCP и скиллы"),
     ("links", "Links", "Ссылки"),
 ];
-pub(super) fn index(id: &str) -> Option<usize> {
+// Keep the renderer and selection slots stable; slot 8 was the retired Hosts page.
+pub(super) fn slot(i: usize) -> usize {
+    if i >= 8 { i + 1 } else { i }
+}
+fn position(id: &str) -> Option<usize> {
     let suffix = id.strip_prefix("vibe.prefs.agents.")?;
     PAGES.iter().position(|p| p.0 == suffix)
+}
+pub(super) fn index(id: &str) -> Option<usize> {
+    position(id).map(slot)
 }
 pub(super) fn title(id: &str, l: UiLang) -> Option<&'static str> {
     if id == GROUP_AGENTS {
         return Some(l.tr("Agents", "Агенты"));
     }
-    let (_, en, ru) = PAGES[index(id)?];
+    let (_, en, ru) = PAGES[position(id)?];
     Some(l.tr(en, ru))
 }
 pub(super) fn pages(l: UiLang) -> Vec<PageDecl> {
@@ -35,7 +41,7 @@ pub(super) fn pages(l: UiLang) -> Vec<PageDecl> {
             PageDecl::new(
                 format!("{GROUP_AGENTS}.{key}"),
                 l.tr(en, ru),
-                description(i, l),
+                description(slot(i), l),
             )
             .with_parent(GROUP_AGENTS)
             .with_weight(i as u32 + 1),
@@ -254,7 +260,7 @@ pub(super) fn rows(page: usize, l: UiLang, s: &Settings) -> Vec<Row> {
         11 => {
             row!(
                 Click,
-                "Link click in Desk",
+                "Link clicks in Desk",
                 "Щелчок по ссылке в Пульте",
                 "LINKS",
                 "ССЫЛКИ"

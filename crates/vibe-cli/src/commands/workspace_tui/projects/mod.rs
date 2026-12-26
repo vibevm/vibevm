@@ -286,13 +286,9 @@ impl Projects {
             },
             &[
                 ("F1", l.tr("Search", "Поиск")),
-                ("F2", "—"),
                 ("F3", l.tr("Recipe", "Рецепт")),
-                ("F4", "—"),
                 ("F5", l.tr("Refresh", "Обновить")),
                 ("F6", l.tr("Move to group", "В группу")),
-                ("F7", "—"),
-                ("F8", "—"),
                 ("F9", l.tr("Menu", "Меню")),
                 ("F10", l.tr("Quit", "Выход")),
             ],
@@ -318,3 +314,24 @@ fn projects_navigation() {
 
 #[cfg(test)]
 pub(super) mod captures;
+
+#[test]
+fn projects_only_shows_bound_keys() {
+    use crate::commands::tree::tui::theme::{PaletteName, Tier};
+    let t = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+    let a = Rect::new(0, 0, 160, 30);
+    let mut b = Buffer::empty(a);
+    let mut state = Projects {
+        rows: Some(vec![]),
+        ..Default::default()
+    };
+    state.draw(a, &mut b, &t, UiLang::Ru);
+    let bar: String = b.content[b.content.len() - usize::from(a.width)..]
+        .iter()
+        .map(|c| c.symbol())
+        .collect();
+    for k in ["F2", "F4", "F7", "F8"] {
+        assert!(!bar.contains(k), "{bar}");
+    }
+    assert!(bar.contains("F6"), "{bar}");
+}

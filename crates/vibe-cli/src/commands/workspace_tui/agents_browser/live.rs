@@ -152,7 +152,7 @@ impl Preview {
         let status = if let Some(name) = &s.gate.waiting {
             format!("{name} {}", l.tr("waiting", "ждёт"))
         } else if let Some(name) = &s.gate.driver {
-            format!("{} {name}", l.tr("driven by", "управляет"))
+            super::driver_title(l, name)
         } else {
             String::new()
         };

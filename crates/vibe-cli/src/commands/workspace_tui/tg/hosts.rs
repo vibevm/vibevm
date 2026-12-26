@@ -21,6 +21,7 @@ pub(super) struct View {
     selected: usize,
     edit: Option<String>,
     probe: Option<Probe>,
+    trust_focused: bool,
     prompt: Option<(String, String)>,
     error: bool,
 }
@@ -108,6 +109,7 @@ impl View {
             let host = a.host().to_string();
             match store.finish(a, k) {
                 Ok(fp) => {
+                    self.trust_focused = false;
                     self.prompt = fp.map(|v| (host, v));
                     self.error = false
                 }
@@ -129,6 +131,14 @@ impl View {
             return true;
         }
         if let Some((host, fp)) = &self.prompt {
+            let key = match key {
+                KeyCode::Tab | KeyCode::BackTab => {
+                    self.trust_focused = !self.trust_focused;
+                    return true;
+                }
+                KeyCode::Enter if self.trust_focused => KeyCode::Char('1'),
+                other => other,
+            };
             match key {
                 KeyCode::Char('1') => {
                     self.error = store.trust(host, fp).is_err();
@@ -181,7 +191,7 @@ impl View {
             }
             KeyCode::Left => self.selected = self.selected.saturating_sub(1),
             KeyCode::Right => self.selected = (self.selected + 1).min(count.saturating_sub(1)),
-            KeyCode::Char('d' | 'D') | KeyCode::Enter => {
+            KeyCode::Char('d' | 'D' | 'д' | 'Д') | KeyCode::Enter => {
                 let i = store
                     .names()
                     .position(|n| n == store.default_host())
@@ -204,7 +214,7 @@ impl View {
                     }
                 }
             }
-            KeyCode::Char('f' | 'F') => {
+            KeyCode::Char('f' | 'F' | 'з' | 'З') => {
                 if let Some(h) = host {
                     self.error = store.forget(&h).is_err()
                 }
@@ -223,8 +233,8 @@ impl View {
             };
             lines.push(Line::styled(
                 format!(
-                    "D {} {default} ▾",
-                    l.tr("Launch new agents on", "Запускать новых агентов")
+                    "{} {default} ▾",
+                    l.tr("D Launch new agents on", "Д Запускать новых агентов")
                 ),
                 theme.key(),
             ));
@@ -237,7 +247,7 @@ impl View {
                 theme.key(),
             ));
             lines.push(Line::styled(
-                l.tr("F Forget host key", "F Забыть ключ хоста"),
+                l.tr("F Forget host key", "З Забыть ключ хоста"),
                 theme.key(),
             ));
             if let Some(host) = s.names().nth(self.selected) {
@@ -277,14 +287,31 @@ impl View {
                 ));
             }
             strip.push(Line::styled(
-                l.tr(
-                    "1 Trust · 3 Cancel · C Copy",
-                    "1 Доверять · 3 Отмена · С Копировать",
-                ),
+                if self.trust_focused {
+                    l.tr(
+                        "[1 Trust] · 3 Cancel · C Copy",
+                        "[1 Доверять] · 3 Отмена · С Копировать",
+                    )
+                } else {
+                    l.tr(
+                        "1 Trust · [3 Cancel] · C Copy",
+                        "1 Доверять · [3 Отмена] · С Копировать",
+                    )
+                },
                 theme.key(),
             ));
             strip.push(Line::styled(
-                l.tr("Enter/Esc Cancel", "Enter/Esc Отмена"),
+                if self.trust_focused {
+                    l.tr(
+                        "Enter — Trust · Tab — switch · Esc — cancel",
+                        "Enter — Доверять · Tab — к кнопке · Esc — отмена",
+                    )
+                } else {
+                    l.tr(
+                        "Enter — cancel · Tab — switch · Esc — cancel",
+                        "Enter — отмена · Tab — к кнопке · Esc — отмена",
+                    )
+                },
                 theme.dim(),
             ));
             lines.resize(
@@ -345,7 +372,21 @@ mod tests {
             hit(&mut state, KeyCode::Char(c))
         }
         hit(&mut state, KeyCode::Enter);
-        hit(&mut state, KeyCode::Enter);
+        hit(&mut state, KeyCode::Char('Д'));
+        use crate::commands::tree::tui::theme::{PaletteName, Tier};
+        let t = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+        let lines = |v: &View, l| {
+            v.lines(l, &t, 100, 20)
+                .into_iter()
+                .map(|line| line.to_string())
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let ru = lines(&state.hosts, UiLang::Ru);
+        assert!(
+            ru.contains("Д Запускать") && ru.contains("З Забыть"),
+            "{ru}"
+        );
         assert_eq!(
             Hosts::open(dir.path()).unwrap().default_host(),
             "example.invalid"
@@ -371,7 +412,26 @@ mod tests {
             assert!(state.hosts.prompt.is_some());
             assert!(state.captures_keys());
             assert!(!path.exists());
-            hit(&mut state, action);
+            assert!(
+                lines(&state.hosts, UiLang::Ru)
+                    .contains("Enter — отмена · Tab — к кнопке · Esc — отмена")
+            );
+            assert!(
+                lines(&state.hosts, UiLang::En)
+                    .contains("Enter — cancel · Tab — switch · Esc — cancel")
+            );
+            if matches!(action, KeyCode::Char('1') | KeyCode::Esc) {
+                hit(&mut state, KeyCode::Tab);
+                assert!(lines(&state.hosts, UiLang::Ru).contains("Enter — Доверять"));
+            }
+            hit(
+                &mut state,
+                if action == KeyCode::Char('1') {
+                    KeyCode::Enter
+                } else {
+                    action
+                },
+            );
             assert!(!state.captures_keys());
         }
         assert!(
@@ -379,7 +439,7 @@ mod tests {
                 .unwrap()
                 .starts_with("example.invalid ssh-ed25519 ")
         );
-        hit(&mut state, KeyCode::Char('F'));
+        hit(&mut state, KeyCode::Char('з'));
         assert_eq!(std::fs::read_to_string(path).unwrap(), "");
     }
 }

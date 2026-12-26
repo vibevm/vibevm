@@ -136,6 +136,19 @@ impl Preview {
     }
 }
 
+fn reset_hint(l: UiLang, yes: bool) -> &'static str {
+    if yes {
+        l.tr(
+            "Enter — Reset · Tab — switch · Esc — cancel",
+            "Enter — Сбросить · Tab — к кнопке · Esc — отмена",
+        )
+    } else {
+        l.tr(
+            "Enter — cancel · Tab — switch · Esc — cancel",
+            "Enter — отмена · Tab — к кнопке · Esc — отмена",
+        )
+    }
+}
 impl Settings {
     /// Consume every key while confirming; only explicit approval changes the draft.
     pub fn reset_key(&mut self, key: KeyEvent) -> Option<SettingsIntent> {
@@ -209,7 +222,7 @@ impl Settings {
             let focus = self.confirm_yes == yes;
             c.text(x+dx,y+h-4,&format!("[ {}{label} ]",if focus { if ascii { "> " } else { "▸ " } } else { "" }),if yes { TXT } else { ACC },if yes { RED } else { CARD },focus);
         }
-        c.text(x+2,y+h-2,l.tr("Enter: choose . Tab: switch . Esc: close","Enter: выбор . Tab: сменить . Esc: закрыть"),DIM,CARD,false);
+        c.text(x+2,y+h-2,reset_hint(l,self.confirm_yes),DIM,CARD,false);
     }
     pub fn new(draft: Preview, terminal: Terminal) -> Self {
         Self {
@@ -536,5 +549,26 @@ impl Settings {
         ];
         for (i,msg) in checks.iter().enumerate() { c.text(x+2,25+i as u16,msg,TXT,CARD,false); }
         if audit.warning.is_some() { c.text(x+2,29,l.tr("Konsole may intercept Shift+Arrows", "Konsole перехватывает Shift+стрелки"),AMBER,CARD,false); }
+    }
+}
+
+#[test]
+fn reset_hint_tracks_focus() {
+    for (lang, cancel, reset, rest) in [
+        (
+            UiLang::En,
+            "cancel",
+            "Reset",
+            " · Tab — switch · Esc — cancel",
+        ),
+        (
+            UiLang::Ru,
+            "отмена",
+            "Сбросить",
+            " · Tab — к кнопке · Esc — отмена",
+        ),
+    ] {
+        assert_eq!(reset_hint(lang, false), format!("Enter — {cancel}{rest}"));
+        assert_eq!(reset_hint(lang, true), format!("Enter — {reset}{rest}"));
     }
 }

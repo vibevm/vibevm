@@ -262,8 +262,8 @@ pub(crate) fn modal(
         ),
         vec![note.into()],
         l.tr(
-            "Enter — choose · Tab — switch · Esc — close",
-            "Enter — выбор · Tab — сменить · Esc — закрыть",
+            "Enter — cancel · Tab — switch · Esc — cancel",
+            "Enter — отмена · Tab — к кнопке · Esc — отмена",
         ),
         l,
     )

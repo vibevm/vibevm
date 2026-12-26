@@ -40,7 +40,6 @@ pub(crate) struct AgentsPagesState {
     pub(super) hosts: Vec<Host>,
     pub(super) host_index: usize,
     pub(super) adding_host: Option<String>,
-    pub(super) probes: BTreeMap<String, std::sync::Arc<std::sync::OnceLock<bool>>>,
     pub(super) local_shells: bool,
     pub(super) host_confirm: Option<super::agents_host_key::Contact>,
     #[cfg(test)]
@@ -109,9 +108,9 @@ impl Field {
             Ring => Drop(format!("{} {}", s.ring, l.tr("entries", "записей"))),
             Click => Drop(
                 [
-                    l.tr("action menu", "меню действий"),
+                    l.tr("menu", "меню действий"),
                     l.tr("open", "открыть"),
-                    l.tr("ignore", "ничего"),
+                    l.tr("none", "ничего"),
                 ][s.click.min(2)]
                 .into(),
             ),
@@ -264,7 +263,7 @@ impl AgentsPagesState {
     }
     fn recount(&mut self) {
         let mut seen = Vec::new();
-        for i in (0..9).chain([11]) {
+        for i in (0..8).chain([11]) {
             for row in pages::rows(i, UiLang::En, &self.draft) {
                 let f = row.field;
                 if !seen.contains(&f)
@@ -303,10 +302,6 @@ impl PrefsApp {
             return Some(Control::Unchanged);
         }
         let a = &mut self.agents;
-        if a.adding_host.is_some() {
-            a.host_input(k.code, self.lang);
-            return Some(Control::Changed);
-        }
         if a.host_confirm.is_some() {
             super::agents_host_key::handle(self, k.code, |s| {
                 crate::commands::workspace_tui::clipboard::write(s).is_ok()
@@ -384,32 +379,7 @@ impl PrefsApp {
                     _ => return None,
                 }
             }
-            K::Esc if page == 8 && a.local_shells => a.local_shells = false,
             K::Esc => return Some(self.request_leave(false)),
-            code if page == 8 && !a.local_shells => {
-                if a.hosts.is_empty() {
-                    a.host_input(code, self.lang);
-                    return Some(Control::Changed);
-                }
-                let last = a.hosts.len().saturating_sub(1);
-                match code {
-                    K::Down => a.host_index = (a.host_index + 1).min(last),
-                    K::Up => a.host_index = a.host_index.saturating_sub(1),
-                    K::Home | K::PageUp => a.host_index = 0,
-                    K::End | K::PageDown => a.host_index = last,
-                    K::Enter if a.host_index == 0 => a.local_shells = true,
-                    K::Enter | K::Char('p' | 'P' | 'п' | 'П') => {
-                        a.host_confirm = a
-                            .hosts
-                            .get(a.host_index)
-                            .and_then(super::agents_host_key::Contact::new);
-                    }
-                    K::Char('n' | 'N' | '+') | K::Delete | K::Left | K::Right => {
-                        a.host_input(code, self.lang)
-                    }
-                    _ => return None,
-                }
-            }
             K::Left | K::Right | K::Up | K::Down
                 if page == 0
                     && (matches!(k.code, K::Left | K::Right) || !k.modifiers.is_empty()) =>
