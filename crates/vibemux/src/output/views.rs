@@ -62,6 +62,9 @@ impl Views {
         !self.page.is_empty()
     }
     pub fn close(&mut self) {
+        if let Some(page) = &mut self.settings {
+            page.leave_sidebar();
+        }
         if self.page == "search" {
             self.search.reset();
             self.launching = false;

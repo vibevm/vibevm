@@ -54,11 +54,7 @@ use Setting::*;
 const QUICK: [Setting; 10] = [
     Ribbon, Dock, Leader, Motion, Theme, All, Mouse, Slim, Broadcast, Grids,
 ];
-const GROUPS: [&[Setting]; 3] = [
-    &[Ribbon, Dock, Motion, Theme, Mouse, Slim, Broadcast],
-    &[Leader],
-    &[Grids],
-];
+mod page;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsIntent {
@@ -74,6 +70,8 @@ pub struct Settings {
     pub draft: Preview,
     pub selected: Setting,
     pub terminal: Terminal,
+    category: Option<usize>,
+    sidebar: bool,
     received: bool,
     pub confirm_reset: Option<Setting>,
     pub confirm_yes: bool,
@@ -236,6 +234,8 @@ impl Settings {
             program: String::new(),
             terminal,
             selected: Leader,
+            category: None,
+            sidebar: false,
             received: false,
             confirm_reset: None,
             confirm_yes: false,
@@ -421,144 +421,6 @@ impl Settings {
         c.text(2, 6, l.tr("Changes appear immediately · Esc — hide ribbon", "Изменения видны сразу · Esc — скрыть ленту"), DIM, CARD, false);
         self.reset_modal(&mut c, l);
         hits
-    }
-    #[rustfmt::skip]
-    pub fn page(&self, l: UiLang, origin: &str, extra: &[&[KeyEvent]], area: Rect, b: &mut Buffer) {
-        let a = area.intersection(b.area);
-        let (w, h) = (a.width, a.height);
-        let mut c = Canvas(a, b, self.draft.tier);
-        if w < 10 || h < 5 {
-            return;
-        }
-        c.fill(Rect::new(0, 0, w, h), PANEL);
-        c.fill(Rect::new(0, 0, w, 1), BAR);
-        let cats = [
-            ("◐", l.tr("Appearance", "Внешний вид")),
-            ("⌨", l.tr("Keys", "Клавиши")),
-            ("▦", l.tr("Grids", "Сетки")),
-            ("▤", l.tr("Windows and desktops", "Окна и столы")),
-            ("▧", l.tr("Clipboard and copy", "Буфер и копирование")),
-            ("◎", l.tr("Mouse", "Мышь")),
-            ("▣", l.tr("Terminal", "Терминал")),
-            ("⇆", l.tr("Clients and sizes", "Клиенты и размеры")),
-            ("⚑", l.tr("Hooks", "Хуки")),
-            ("≡", l.tr("Config file", "Файл настроек")),
-            ("✦", l.tr("Plugins", "Плагины")),
-            ("↻", l.tr("Restore","Восстановление")),
-            ("⋯", l.tr("All tmux options", "Все параметры tmux")),
-        ];
-        let category = GROUPS
-            .iter()
-            .position(|g| g.contains(&self.selected))
-            .unwrap_or(if self.selected==Restore {11}else{12});
-        let title = if category == 1 {
-            l.tr("Leader", "Вход")
-        } else {
-            cats[category].1
-        };
-        let end = c.text(2, 0, l.tr("Settings", "Настройки"), TXT, BAR, true);
-        c.text(end + 1, 0, &format!("▸ {} ▸ {title}", cats[category].1), DIM, BAR, false);
-        if w >= 80 {
-            c.text(w - 42, 0, l.tr("Enter — edit · Esc — back", "Enter — изменить · Esc — назад"), DIM, BAR, false);
-        }
-        if w >= 38 {
-            c.panel(Rect::new(w - 36, 2, 34, 3), FAINT, CARD, false);
-            c.text(w - 34, 3, l.tr("⌕ Filter settings", "⌕ Фильтр настроек"), DIM, CARD, false);
-        }
-        let x = if w >= 84 { 32 } else { 2 };
-        if x == 32 {
-            for (i, (ic, name)) in cats.iter().enumerate() {
-                let y = 3 + i as u16 * 2;
-                let sel = i == category;
-                let bg = if sel { SEL } else { PANEL };
-                if sel {
-                    c.fill(Rect::new(1, y, 28, 1), SEL);
-                    c.text(1, y, "▌", ACC, bg, false);
-                }
-                c.text(3, y, ic, if sel { ACC } else { DIM }, bg, true);
-                c.text(5, y, name, if sel { TXT } else { DIM }, bg, sel);
-            }
-            for y in 2..h - 2 {
-                c.text(30, y, "│", FAINT, PANEL, false);
-            }
-        }
-        c.text(x + 1, 6, title, TXT, PANEL, true);
-        let mut row = |i: u16, label: &str, value: &str, sel: bool| {
-            let y = 9 + i * 2;
-            let bg = if sel { SEL } else { PANEL };
-            if sel {
-                c.fill(Rect::new(x, y, w - x - 2, 1), SEL);
-            }
-            c.text(x + 1, y, &format!("{} {label}", if sel { ">" } else { " " }), if sel { TXT } else { DIM }, bg, sel);
-            c.text((w - 3).saturating_sub(value.chars().count() as u16).max(x + 1), y, value, if sel { ACC } else { TXT }, bg, sel);
-        };
-        if category == 1 {
-            let backup = if self.draft.leader() == "F12" {
-                "Ctrl+B"
-            } else {
-                l.tr("F12 · disabled", "F12 · выключен")
-            };
-            let show = l.tr("Show ribbon on leader", "Показывать ленту по нажатию входа");
-            let set = l.tr("vibemux (based on tmux)", "vibemux (на основе tmux)");
-            row(0, l.tr("Leader key", "Клавиша входа"), self.draft.leader(), true);
-            row(1, l.tr("Backup key", "Запасной вход"), backup, false);
-            row(2, l.tr("Repeat window", "Окно для повтора"), &format!("{} {}",(self.repeat_ms as f64/1000.).to_string().replace(".",l.tr(".",",")),l.tr("s","с")), false);
-            row(3, show, l.tr("yes", "да"), false);
-            row(4, l.tr("Direct keys", "Прямые клавиши"), if self.direct {l.tr("enabled","включены")} else {l.tr("disabled", "выключены")}, false);
-            row(5, l.tr("Key set", "Набор клавиш"), set, false);
-            c.text(x + 1, 7, l.tr("The key that starts all vibemux commands.", "Клавиша, после которой работают все команды vibemux."), DIM, PANEL, false);
-            self.inspector(&mut c, x, l, extra);
-            let source = match origin {
-                "L1" | "" => l.tr(
-                    "default · ~/.config/vibemux/vibemux.conf does not set it",
-                    "по умолчанию · ~/.config/vibemux/vibemux.conf не задаёт",
-                ),
-                _ => l.tr("configured", "задано в настройках"),
-            };
-            c.fill(Rect::new(0, h - 3, w, 1), BAR);
-            c.text(2, h - 3, &format!("tmux: prefix · {}: {} · {source}", l.tr("current", "сейчас"), self.draft.leader()), DIM, BAR, false);
-        } else if category==11 { row(0,"restore.program",&self.program,true);
-        } else if category==12 {row(0,cats[12].1,"Enter",true);
-        } else if category == 2 {
-            row(0, l.tr("Desktop grids", "Сетки столов"), l.tr("Grid Editor", "Редактор сеток"), true);
-        } else {
-            let d = self.draft;
-            let mut option = |i, k, label| row(i, label, d.label(k, l), k == self.selected);
-            option(0, Theme, l.tr("Theme", "Тема"));
-            option(1, Ribbon, l.tr("Ribbon", "Лента"));
-            option(2, Dock, "Dock");
-            option(3, Motion, l.tr("Reduce motion", "Меньше движения"));
-            option(4, Mouse, l.tr("Mouse", "Мышь"));
-            option(5, Slim, l.tr("Slim bar", "Тонкая строка"));
-            option(6, Broadcast, l.tr("Broadcast", "Ввод во все окна"));
-        }
-        c.footer(
-            PANEL,
-            &[
-                ("↑↓", l.tr("select", "выбор")),
-                ("Enter", l.tr("edit", "изменить")),
-                ("Tab", l.tr("categories", "к разделам")),
-                ("/", l.tr("filter", "фильтр")),
-                ("Del", l.tr("reset", "сбросить")),
-                ("Esc", l.tr("back", "назад")),
-            ],
-        );
-        self.reset_modal(&mut c, l);
-    }
-    #[rustfmt::skip]
-    fn inspector(&self, c: &mut Canvas, x: u16, l: UiLang, extra: &[&[KeyEvent]]) {
-        let audit = self.audit(extra);
-        c.panel(Rect::new(x, 22, c.0.width - x - 2, 9), FAINT, CARD, false);
-        c.text(x+2, 23, &format!("{} · {}",l.tr("Key check", "Проверка клавиши"),self.draft.leader()), TXT,CARD,true);
-        let prompt = l.tr("Press {key} to test", "Нажмите {key} для проверки").replace("{key}", self.draft.leader());
-        let checks = [
-            if audit.errors.is_empty() { l.tr("No catalogue conflicts", "Конфликтов в каталоге нет") } else { l.tr("Key conflicts", "Конфликты клавиш") },
-            if self.received { l.tr("Terminal delivers the key (tested by pressing)", "Терминал доставляет его (проверено нажатием)") } else { &prompt },
-            l.tr("Testing does not enable the backup key.", "Проверка не включает запасной вход."),
-            if self.draft.leader == LeaderKey::CtrlB { l.tr("Inside tmux: Ctrl+B may be intercepted", "Внутри tmux: Ctrl+B может перехватываться") } else { l.tr("F12 is the active leader key", "F12 — активная клавиша входа") },
-        ];
-        for (i,msg) in checks.iter().enumerate() { c.text(x+2,25+i as u16,msg,TXT,CARD,false); }
-        if audit.warning.is_some() { c.text(x+2,29,l.tr("Konsole may intercept Shift+Arrows", "Konsole перехватывает Shift+стрелки"),AMBER,CARD,false); }
     }
 }
 

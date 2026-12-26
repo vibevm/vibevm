@@ -361,12 +361,22 @@ impl Views {
     pub(super) fn settings_page(&mut self, d: Display, key: Option<KeyEvent>, b: &mut Buffer) {
         let quick = self.page == "quick";
         let page = self.settings.as_mut().unwrap();
+        // Preserve the original cross-category shortcuts until sidebar navigation.
         let options = [
             Leader, Ribbon, Dock, Motion, Theme, Mouse, Slim, Broadcast, Grids, Restore, All,
         ];
         let i = options.iter().position(|v| *v == page.selected).unwrap();
         if let Some(k) = key {
-            if page.confirm_reset.is_some() || k.code == K::Delete {
+            if quick {
+                page.leave_sidebar();
+            }
+            if !quick
+                && page.confirm_reset.is_none()
+                && k.kind == crate::input::KeyEventKind::Press
+                && page.navigate(k.code)
+            {
+                // Navigation never activates the newly focused control.
+            } else if page.confirm_reset.is_some() || k.code == K::Delete {
                 if let Some(intent) = page.reset_key(k) {
                     self.apply_setting(intent);
                 }
@@ -414,116 +424,5 @@ impl Views {
     }
 }
 
-#[test]
-fn konsole_indicators_are_independent() {
-    assert!(is_konsole(true, None));
-    assert!(is_konsole(false, Some("Konsole")));
-    assert!(!is_konsole(false, Some("xterm")));
-}
-
-#[test]
-fn settings_confirmation_routes_escape_and_persists_only_approval() {
-    let (model, surfaces) = super::overlays::tests::sample();
-    let model = model.snapshot();
-    let d = Display {
-        width: 120,
-        height: 36,
-        tier: vibe_tui_kit::UiTier::T3,
-        lang: UiLang::En,
-    };
-    let p = wm::project(
-        &model.windows[&WindowId(1)].intention,
-        Size {
-            cols: 120,
-            rows: 36,
-        },
-        wm::ExclusiveZones::default(),
-        1,
-        wm::DEFAULT_MIN_TILE,
-    );
-    let tmp = tempfile::tempdir().unwrap();
-    let path = tmp.path().join("settings.toml");
-    let source = "vibemux.leader='f12'";
-    fs::write(&path, source).unwrap();
-    let mut views = Views::default();
-    views.load_config(d);
-    views.config.path = Some(path.clone());
-    views.config.source = source.into();
-    views.config.error = false;
-    views.preferences = Some(VibemuxSettings::load(source, "", "", "").unwrap());
-    views.settings.as_mut().unwrap().draft.leader = LeaderKey::F12;
-    views.page = "settings";
-    let mut key = |code| {
-        views.paint(
-            d,
-            &model,
-            ClientId(1),
-            &surfaces,
-            &mut Buffer::empty(Rect::new(0, 0, 120, 36)),
-            Some(KeyEvent::from(code)),
-            &mut Pending::default(),
-            &p,
-        );
-        (
-            views.page,
-            views.draft().leader,
-            views.settings.as_ref().unwrap().confirm_reset,
-        )
-    };
-    for cancel in [K::Enter, K::Esc] {
-        assert_eq!(key(K::Delete).2, Some(Leader));
-        assert_eq!(key(cancel), ("settings", LeaderKey::F12, None));
-        assert_eq!(fs::read_to_string(&path).unwrap(), source);
-    }
-    key(K::Delete);
-    key(K::Tab);
-    assert_eq!(key(K::Enter), ("settings", LeaderKey::CtrlB, None));
-    let saved = VibemuxSettings::load(&fs::read_to_string(path).unwrap(), "", "", "").unwrap();
-    assert_eq!(
-        saved.effective().leader,
-        crate::services::settings::Leader::CtrlB
-    );
-}
-
-#[test]
-fn editor_save_delete_and_conflict() {
-    use crate::input::KeyModifiers as Mods;
-    let tmp = tempfile::tempdir().unwrap();
-    let path = tmp.path().join("nested/settings.toml");
-    let mut views = Views::default();
-    views.config.path = Some(path.clone());
-    views.page = "grids";
-    let d = Display {
-        width: 120,
-        height: 36,
-        tier: vibe_tui_kit::UiTier::T3,
-        lang: UiLang::En,
-    };
-    let key = |views: &mut Views, code, mods| {
-        views.grids(
-            d,
-            &mut Buffer::empty(Rect::new(0, 0, 120, 36)),
-            Some(KeyEvent::new(code, mods)),
-            &mut Pending::default(),
-            "test",
-            &[],
-        )
-    };
-    let saved = || {
-        VibemuxSettings::load(&fs::read_to_string(&path).unwrap(), "", "", "")
-            .unwrap()
-            .effective()
-            .grids
-            .contains_key("new")
-    };
-    key(&mut views, K::Char('n'), Mods::NONE);
-    key(&mut views, K::Char('s'), Mods::CONTROL);
-    assert!(saved());
-    key(&mut views, K::Delete, Mods::NONE);
-    assert!(!saved());
-    fs::write(&path, "# concurrent edit").unwrap();
-    key(&mut views, K::Char('n'), Mods::NONE);
-    key(&mut views, K::Char('s'), Mods::CONTROL);
-    assert!(views.config.error);
-    assert_eq!(fs::read_to_string(path).unwrap(), "# concurrent edit");
-}
+#[cfg(test)]
+mod tests;
