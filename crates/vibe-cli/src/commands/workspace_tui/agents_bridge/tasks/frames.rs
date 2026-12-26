@@ -15,6 +15,28 @@ pub(in super::super) fn vis1c(l: UiLang) -> ViewState {
         }))
         .unwrap(),
     );
+    for (item, title) in [
+        (431, l.tr("Add smoke tests", "Добавить дымовые тесты")),
+        (
+            432,
+            l.tr("Review storage limits", "Проверить лимиты хранилища"),
+        ),
+        (433, l.tr("Update schemas", "Обновить схемы")),
+        (434, l.tr("Review query plan", "Проверить план запроса")),
+    ] {
+        state.rows.push(Row {
+            source: l.tr("Local", "Локальные").into(),
+            task: Task {
+                id: format!("task_{item}"),
+                item,
+                title: title.into(),
+                status: InProgress,
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+    }
+    assert_eq!(state.count(), 12);
     state
 }
 

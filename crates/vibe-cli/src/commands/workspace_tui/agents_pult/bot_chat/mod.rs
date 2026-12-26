@@ -264,7 +264,7 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, full: Rect, rows: &[AgentStatusR
         p.clear(Rect::new(a.x, a.y, w, 5));
         desk::roster(
             p,
-            a,
+            Rect { height: 2, ..a },
             rows.iter().filter(|r| !r.ended).count() + 1,
             s.project(rows).waiting,
         );
@@ -304,7 +304,15 @@ pub(super) fn draw(s: &mut Pult, p: &mut Paint, full: Rect, rows: &[AgentStatusR
             p.line(
                 f,
                 0,
-                format!(" {} {}", l.tr("Pocket", "Карман"), chat.pocket.len()),
+                format!(
+                    " {} {}",
+                    l.tr("Pocket", "Карман"),
+                    s.stage
+                        .pocket
+                        .search(None, None, "")
+                        .count()
+                        .max(chat.pocket.len())
+                ),
                 t.role_fg_bold(Role::Text),
             );
             for (i, text) in chat.pocket.iter().take(2).enumerate() {
