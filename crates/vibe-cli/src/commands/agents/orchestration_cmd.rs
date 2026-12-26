@@ -15,7 +15,11 @@ pub const SPECS: &[Spec] = &[
         "run title brief spec parent +dependencies request",
         "brief",
     ),
-    ("task-update", "run !id status note result request", "id"),
+    (
+        "task-update",
+        "run !id status note note-file result request",
+        "id",
+    ),
     ("task-list", "run ?all ?removed limit cursor", ""),
     (
         "send",
@@ -90,7 +94,7 @@ fn labels(v: &mut Value) {
     }
 }
 pub fn run(command: &str, mut p: Value) -> Result<Value> {
-    if matches!(command, "send" | "reply") {
+    if matches!(command, "send" | "reply" | "task-update") {
         prepare_files(&mut p)?;
     }
     if command == "inbox"
@@ -180,10 +184,21 @@ pub fn run(command: &str, mut p: Value) -> Result<Value> {
         _ => format!("orch.{method}"),
     };
     let mut result = if command == "ask" && (p["wait"] == true || p.get("resume").is_some()) {
-        poll_question(p.clone())?
+        poll_question(p.clone())
     } else {
-        rpc(&verb, p.clone())?
+        rpc(&verb, p.clone())
     };
+    if verb.starts_with("orch.") && vibe_agents::orchestration::records_request(&method, &p) {
+        result = recover_timeout(
+            result,
+            text(&p, "request")?,
+            &std::env::args_os()
+                .skip(1)
+                .map(|s| s.to_string_lossy().into_owned())
+                .collect::<Vec<_>>(),
+        );
+    }
+    let mut result = result?;
     if command == "inbox"
         && let Some(run) = p["run"].as_str()
     {
@@ -196,6 +211,103 @@ pub fn run(command: &str, mut p: Value) -> Result<Value> {
         labels(&mut result)
     }
     Ok(result)
+}
+
+// Construct timeout diagnostics from a whitelist, never from argv or RPC text.
+fn recover_timeout(result: Result<Value>, request: &str, args: &[String]) -> Result<Value> {
+    let envelope = |v: &Value| {
+        v["timed_out"] == true
+            || v["status"] == "timeout"
+            || v["error"]["code"]
+                .as_str()
+                .is_some_and(|code| code.contains("timeout") || code.contains("timed_out"))
+    };
+    let timed_out = match &result {
+        Ok(v) => envelope(v),
+        Err(e) => e.chain().any(|cause| {
+            let msg = cause.to_string().to_ascii_lowercase();
+            msg.contains("timeout")
+                || msg.contains("timed out")
+                || msg.contains("timed_out")
+                || cause.downcast_ref::<std::io::Error>().is_some_and(|io| {
+                    io.kind() == std::io::ErrorKind::TimedOut
+                        || io
+                            .get_ref()
+                            .and_then(|e| {
+                                e.downcast_ref::<vibe_agents::runtime::local::HostFailure>()
+                            })
+                            .is_some_and(|h| envelope(&h.0))
+                })
+        }),
+    };
+    if !timed_out {
+        return result;
+    }
+    let safe = |id: &str| {
+        !id.is_empty()
+            && !id.starts_with('-')
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+            && ![
+                "ghp_", "sk-", "bearer", "password", "secret", "api_key", "api-key",
+            ]
+            .iter()
+            .any(|k| id.to_ascii_lowercase().starts_with(k))
+    };
+    ensure!(safe(request), "Timeout / Тайм-аут: [redacted]");
+    let mut recovery = vibe_agents::orchestration::recovery(request, args);
+    let hint = if recovery["blocked"] == true {
+        format!("Timeout / Тайм-аут: {request}; recovery blocked / восстановление заблокировано")
+    } else {
+        format!("Timeout / Тайм-аут: vibe agents orchestration request-show {request}")
+    };
+    let Ok(v) = result else {
+        anyhow::bail!("{hint}")
+    };
+    recovery["hint"] = json!(hint);
+    let mut out =
+        json!({"status":"timeout","timed_out":true,"request":request,"recovery":recovery});
+    if let Some(ms) = v["timeout_ms"].as_u64() {
+        out["timeout_ms"] = json!(ms);
+        if let Some(id) = v["id"].as_str().filter(|id| safe(id))
+            && v.get("resume_hint").is_some()
+            && recovery["blocked"] != true
+        {
+            out["id"] = json!(id);
+            out["resume_hint"] = json!(format!("--resume {id} --timeout-ms {ms}"));
+        }
+    }
+    if v["items"] == json!([]) {
+        out["items"] = json!([]);
+    }
+    Ok(out)
+}
+
+#[test]
+fn timeout_hides_details_and_blocks_credential_flags() {
+    let detail = "timed out Bearer private ghp_123 sk-123 password=bad secret=hidden api_key=foo";
+    let error = recover_timeout(Err(anyhow::anyhow!(detail)), "req1", &[]).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Timeout / Тайм-аут: vibe agents orchestration request-show req1"
+    );
+    let host = vibe_agents::runtime::local::HostFailure(
+        json!({"error":{"code":"timeout","message":"Ошибка ghp_private"}}),
+    );
+    let hidden = recover_timeout(Err(std::io::Error::other(host).into()), "req1", &[]).unwrap_err();
+    assert_eq!(hidden.to_string(), error.to_string());
+    for flag in ["--api-key=private", "--password", "--secret", "--bearer"] {
+        let v = recover_timeout(
+            Ok(json!({"status":"timeout","error":detail,"retry":detail})),
+            "request_secret",
+            &[flag.into(), "private".into()],
+        )
+        .unwrap();
+        assert_eq!(v["recovery"]["blocked"], true);
+        assert!(!v.to_string().contains("private"));
+        assert!(!v.to_string().contains("request-show"));
+    }
 }
 
 // Never monopolize the daemon reader while another connection needs to reply.
@@ -258,20 +370,23 @@ fn prepare_files(p: &mut Value) -> Result<()> {
     use std::path::Path;
     use vibe_agents::orchestration::Engine;
     let args = p.as_object_mut().context("missing arguments")?;
-    if let Some(path) = args.remove("body_file") {
+    for field in ["body", "note"] {
+        let Some(path) = args.remove(&format!("{field}_file")) else {
+            continue;
+        };
         ensure!(
-            !args.contains_key("body"),
-            "--body and --body-file are mutually exclusive"
+            !args.contains_key(field),
+            "--{field} and --{field}-file are mutually exclusive"
         );
-        let bytes = bounded_file(
-            Path::new(path.as_str().context("missing --body-file")?),
-            65536,
-        )
-        .context("invalid --body-file")?;
-        args.insert(
-            "body".into(),
-            json!(String::from_utf8(bytes).context("--body-file must contain UTF-8")?),
+        ensure!(
+            field != "note" || !(args.contains_key("status") || args.contains_key("result")),
+            "--note-file conflicts with --status and --result"
         );
+        let bytes = bounded_file(Path::new(path.as_str().context("missing path")?), 65536)
+            .with_context(|| format!("invalid --{field}-file"))?;
+        let text = String::from_utf8(bytes)
+            .with_context(|| format!("--{field}-file must contain UTF-8"))?;
+        args.insert(field.into(), json!(text));
     }
     if let Some(files) = args.remove("attach") {
         let files = files.as_array().context("invalid --attach")?;

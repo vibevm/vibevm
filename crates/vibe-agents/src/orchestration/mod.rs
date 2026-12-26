@@ -301,15 +301,7 @@ impl Engine {
         }
     }
     fn once(&self, a: Actor, m: &str, p: &Value) -> Result<Value> {
-        let write = match m {
-            "request_show" | "run_list" | "run_current" | "run_show" | "task_list" | "inbox"
-            | "gate_list" | "worker_list" | "worker_show" | "dispatch_show" | "worker_read"
-            | "crew" | "approval_scope" | "approvals" | "delegated" => false,
-            "check" => p["peek"] != true && p["all"] != true,
-            "ask" => p.get("resume").is_none(),
-            "reset" => p.get("apply").is_some(),
-            _ => true,
-        };
+        let write = records_request(m, p);
         // Resume can retire an inactive question but must never cache a poll receipt.
         let resume = m == "ask" && p.get("resume").is_some();
         if (write || resume) && self.read_only {
@@ -359,6 +351,19 @@ impl Engine {
         Ok(v)
     }
 }
+/// Whether this invocation participates in mutation receipt recovery.
+pub fn records_request(m: &str, p: &Value) -> bool {
+    match m {
+        "request_show" | "run_list" | "run_current" | "run_show" | "task_list" | "inbox"
+        | "gate_list" | "worker_list" | "worker_show" | "dispatch_show" | "worker_read"
+        | "crew" | "approval_scope" | "approvals" | "delegated" => false,
+        "check" => p["peek"] != true && p["all"] != true,
+        "ask" => p.get("resume").is_none(),
+        "reset" => p.get("apply").is_some(),
+        _ => true,
+    }
+}
+
 /// Recovery never echoes argv, even for an unfamiliar credential spelling.
 pub fn recovery(request: &str, args: &[String]) -> Value {
     let blocked = args.iter().any(|x| {

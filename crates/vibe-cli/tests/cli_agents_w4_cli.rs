@@ -140,6 +140,39 @@ fn mail_files_round_trip() {
     let files = &inbox["result"]["items"][0]["attachments"];
     assert_eq!(files[0]["base64"], "AP8=");
     assert_eq!(files[1]["name"], "text");
+    let task = call("orchestration task-create --brief example");
+    let task_id = task["result"]["id"].as_str().unwrap();
+    call(&format!(
+        "orchestration task-update {task_id} --note-file text"
+    ));
+    assert_eq!(
+        call("orchestration task-list")["result"][0]["note"],
+        "тест\n"
+    );
+    let output = r.call(&[
+        "orchestration",
+        "ask",
+        "--question",
+        "Bearer private ghp_123 sk-123 password=bad secret=hidden",
+        "--wait",
+        "--timeout-ms",
+        "1",
+        "--request",
+        "recover-1",
+    ]);
+    let printed = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        printed.contains("vibe agents orchestration request-show recover-1"),
+        "{printed}"
+    );
+    for secret in ["private", "ghp_123", "sk-123", "bad", "hidden"] {
+        assert!(!printed.contains(secret));
+    }
+    call("orchestration request-show recover-1");
     call("orchestration run-create --objective other");
     let bad = r.call(&["orchestration", "inbox", "--run", id, "--terminal", "owner"]);
     assert!(
@@ -518,4 +551,25 @@ fn native_teams_cli_roundtrip() {
     let _ = rig.call(&["daemon", "--stop"]);
     assert!(closed.status.success(), "{closed:?}");
     assert_eq!(shown.stdout, b"/bin/custom\n", "{shown:?}");
+}
+
+#[test]
+fn note_file_preflight() {
+    let r = Rig::new();
+    fs::write(r.0.path().join("large"), vec![0; 65537]).unwrap();
+    fs::write(r.0.path().join("binary"), [255]).unwrap();
+    for (args, expected) in [
+        ("missing --status done", "--status"),
+        ("missing --note hello", "--note and --note-file"),
+        ("missing", "invalid --note-file"),
+        ("large", "invalid --note-file"),
+        ("binary", "UTF-8"),
+    ] {
+        let cmd = format!("orchestration task-update task_1 --note-file {args}");
+        let out = r.call(&cmd.split_whitespace().collect::<Vec<_>>());
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(expected),
+            "{out:?}"
+        );
+    }
 }
