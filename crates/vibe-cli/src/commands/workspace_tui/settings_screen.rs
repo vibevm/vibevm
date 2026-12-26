@@ -27,13 +27,13 @@ pub(super) fn activate(app: &mut WorkspaceApp) -> Result<()> {
             PrefsCtx::new(app.tree.is_some() || app.root.join(".vibe").is_dir()),
         );
         settings.bind_paths(loaded.paths.l1, loaded.paths.l2, loaded.paths.l3);
-        settings.sync_mux();
         settings.select_first();
         app.settings = Some(settings);
     } else if let Some(settings) = &mut app.settings {
         settings.refresh_inventory();
     }
     if let Some(settings) = &mut app.settings {
+        settings.sync_mux();
         settings.focus_key = super::actions_catalog::sync::live_label(
             &app.user_keymap,
             &app.actions.keymap,
