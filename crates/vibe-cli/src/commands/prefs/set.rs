@@ -85,7 +85,7 @@ pub(super) fn write(
                 .and_then(crate::commands::lang::parse_language_spec)
                 .ok_or_else(|| {
                     anyhow::anyhow!(
-                        "vibe.ui.language accepts only system, en or ru (or their locale aliases)"
+                        "vibe.ui.language requires a registered language code or supported locale alias"
                     )
                 })?
                 .into(),

@@ -50,13 +50,11 @@ impl Writer {
     }
 }
 
-fn save_value(
-    path: &Path,
+fn writable(
     layer: Layer,
     writer: Writer,
     key: &str,
-    mut value: Value,
-) -> Result<Value, SaveError> {
+) -> Result<&'static crate::schema::register::Descriptor, SaveError> {
     let row = descriptor(key)
         .ok_or_else(|| SettingsIssue::new(layer, key, Problem::UnknownKey, "registered key"))?;
     if layer == Layer::L2 || !row.access.layers().contains(&layer) {
@@ -82,6 +80,17 @@ fn save_value(
         )
         .into());
     }
+    Ok(row)
+}
+
+fn save_value(
+    path: &Path,
+    layer: Layer,
+    writer: Writer,
+    key: &str,
+    mut value: Value,
+) -> Result<Value, SaveError> {
+    let row = writable(layer, writer, key)?;
     // Explicit edits must not silently clamp a range or replace a typo with a default.
     if matches!(writer, Writer::LocalCli | Writer::Script)
         && !row.rule.valid(&value)
@@ -195,6 +204,44 @@ fn save_value(
             .and_then(Item::as_table_like_mut)
             .ok_or(SaveError::Document)?;
     }
+    install(path, layer, &base, doc)?;
+    Ok(value)
+}
+
+impl Writer {
+    /// Clear just one registered setting without rebuilding neighboring sections.
+    pub fn clear(self, path: &Path, layer: Layer, key: &str) -> Result<(), SaveError> {
+        writable(layer, self, key)?;
+        let base = patch::read(path)?;
+        let Some(raw) = base.0.as_deref() else {
+            return Ok(());
+        };
+        let mut doc = raw
+            .trim_start_matches('\u{feff}')
+            .parse::<DocumentMut>()
+            .map_err(|_| SaveError::Document)?;
+        let mut table: &mut dyn toml_edit::TableLike = doc.as_table_mut();
+        let mut parts = key.split('.');
+        let leaf = parts.next_back().ok_or(SaveError::Document)?;
+        for part in parts {
+            let Some(item) = table.get_mut(part) else {
+                return Ok(());
+            };
+            table = item.as_table_like_mut().ok_or(SaveError::Document)?;
+        }
+        if table.remove(leaf).is_none() {
+            return Ok(());
+        }
+        install(path, layer, &base, doc)
+    }
+}
+fn install(
+    path: &Path,
+    layer: Layer,
+    base: &patch::Revision,
+    doc: DocumentMut,
+) -> Result<(), SaveError> {
+    let raw = base.0.as_deref().unwrap_or_default();
     let mut text = doc.to_string();
     if raw.starts_with('\u{feff}') {
         text.insert(0, '\u{feff}')
@@ -213,8 +260,8 @@ fn save_value(
     };
     *target = toml::from_str(&text).map_err(|_| SaveError::Document)?;
     AgentSettings::resolve_checked(&candidate)?;
-    patch::install(path, &base, text)?;
-    Ok(value)
+    patch::install(path, base, text)?;
+    Ok(())
 }
 
 fn valid_url(url: &str, mirror: bool) -> bool {

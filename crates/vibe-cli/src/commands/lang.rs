@@ -26,7 +26,16 @@ pub(crate) fn parse_language_spec(raw: &str) -> Option<&'static str> {
     match base.to_ascii_lowercase().replace('-', "_").as_str() {
         "en" | "en_en" | "en_us" | "en_gb" | "english" => Some("en"),
         "ru" | "ru_ru" | "russian" => Some("ru"),
-        _ => None,
+        _ => {
+            use vibe_settings::schema::register::{Rule, descriptor};
+            let Rule::Choice(codes) = descriptor("vibe.ui.language")?.rule else {
+                return None;
+            };
+            codes
+                .iter()
+                .copied()
+                .find(|code| code.eq_ignore_ascii_case(base))
+        }
     }
 }
 fn table(l: UiLang) -> String {

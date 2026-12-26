@@ -59,17 +59,25 @@ impl Form {
         // Write phase: load → remove_dotted → diff → atomic write.
         let layer = self.focused_layer();
         let path = self.write_path();
-        let mut table = load_layer(path).map_err(|err| ApplyError::Load {
-            layer: layer.label().to_owned(),
-            message: err.to_string(),
-        })?;
-        remove_dotted(&mut table, &key);
-        let diffed = diff_from_default(&table, schema);
-        write_layer(path, &diffed, layer).map_err(|err| ApplyError::Write {
-            layer: layer.label().to_owned(),
-            message: err.to_string(),
-        })?;
-
+        if key.starts_with("agents.") {
+            vibe_settings::agents::Writer::InteractiveTui
+                .clear(path, layer, &key)
+                .map_err(|err| ApplyError::Write {
+                    layer: layer.label().to_owned(),
+                    message: err.to_string(),
+                })?;
+        } else {
+            let mut table = load_layer(path).map_err(|err| ApplyError::Load {
+                layer: layer.label().to_owned(),
+                message: err.to_string(),
+            })?;
+            remove_dotted(&mut table, &key);
+            let diffed = diff_from_default(&table, schema);
+            write_layer(path, &diffed, layer).map_err(|err| ApplyError::Write {
+                layer: layer.label().to_owned(),
+                message: err.to_string(),
+            })?;
+        }
         // Update the focused field to the fallback value — the next layer down
         // that sets the key (or the built-in default). `prefs` is the snapshot
         // from before the clear; its `inspect` data still accurately reflects
@@ -299,5 +307,34 @@ mod tests {
         );
         let err = form.clear_focused(&schema(), &prefs).unwrap_err();
         assert!(matches!(err, ApplyError::ScopeForbidden { .. }));
+    }
+
+    #[test]
+    fn clear_agent_leaf_preserves_siblings() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.local.toml");
+        let text = "[agents.editor]\nauto_save = true\nauto_save_delay = 750 # keep\n";
+        fs::write(&path, text).unwrap();
+        let mut schema = Schema::new();
+        vibe_settings::agents::register(&mut schema).unwrap();
+        let mut raw = LayeredRaw::new();
+        raw.l3 = toml::from_str(text).unwrap();
+        let prefs = resolve(raw, &schema, Default::default(), Default::default());
+        let mut form = Form::for_test(
+            "editor",
+            vec![field(
+                "agents.editor.auto_save",
+                KeyType::Bool,
+                Scope::User,
+                Some(&true.into()),
+            )],
+            Layer::L3,
+            paths(&dir),
+        );
+        form.clear_focused(&schema, &prefs).unwrap();
+        assert_eq!(
+            fs::read_to_string(path).unwrap(),
+            "[agents.editor]\nauto_save_delay = 750 # keep\n"
+        );
     }
 }

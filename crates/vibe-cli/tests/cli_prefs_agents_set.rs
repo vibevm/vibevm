@@ -246,3 +246,13 @@ fn proxy_and_mirror_validation_is_atomic() {
         assert_eq!(fs::read(w.l1()).unwrap(), before);
     }
 }
+
+#[test]
+fn registered_languages_round_trip() {
+    let w = World::new();
+    for code in [
+        "de", "ja", "zh-Hant", "ko", "zh", "es", "fr", "pt", "tr", "en", "ru", "system",
+    ] {
+        w.round_trip("vibe.ui.language", code, json!(code), "L1");
+    }
+}

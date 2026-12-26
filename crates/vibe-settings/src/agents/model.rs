@@ -86,18 +86,6 @@ impl Preferences {
             .unwrap()
             .entry("default_host")
             .or_insert_with(|| Value::from(""));
-        for name in ["provider_order", "paused_accounts"] {
-            if let Some(accounts) = view["accounts"][name].as_table() {
-                view["accounts"][name] = Value::Array(
-                    accounts
-                        .values()
-                        .filter_map(Value::as_array)
-                        .flatten()
-                        .cloned()
-                        .collect(),
-                );
-            }
-        }
         let mut prefs: Self = Value::Table(view).try_into()?;
         prefs.language = values["vibe"]["ui"]["language"]
             .as_str()
@@ -124,7 +112,7 @@ group!(Orchestration {
     worker_auto_release: bool,
     worker_cap: u16
 });
-group!(Accounts{automatic_switching:bool,provider_order:Vec<String>,paused_accounts:Vec<String>,skip_claude_reset_confirm:bool,skip_codex_reset_confirm:bool});
+group!(Accounts{automatic_switching:bool,provider_order:std::collections::BTreeMap<String,Vec<String>>,paused_accounts:std::collections::BTreeMap<String,Vec<String>>,skip_claude_reset_confirm:bool,skip_codex_reset_confirm:bool});
 group!(Drafts {
     model: String,
     prompt: String
@@ -202,4 +190,16 @@ fn workspace_mute_preserves_flag_and_legacy_ids() {
     let a = Preferences::from_values(&values).unwrap().attention;
     assert!(!a.muted_workspace);
     assert_eq!(a.muted_workspaces, ["dev"]);
+}
+
+#[test]
+fn account_lists_keep_provider_boundaries() {
+    let mut values = layers::defaults(Platform::current());
+    for key in ["provider_order", "paused_accounts"] {
+        values["accounts"][key] =
+            Value::Table(toml::from_str("a=[\"second\",\"first\"]\nb=[\"first\"]").unwrap());
+    }
+    let accounts = Preferences::from_values(&values).unwrap().accounts;
+    assert_eq!(accounts.provider_order["a"], ["second", "first"]);
+    assert_eq!(accounts.paused_accounts["b"], ["first"]);
 }
