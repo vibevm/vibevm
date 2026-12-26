@@ -160,14 +160,7 @@ for key, spec in contracts.items():
         continue
     if row['access'] == 'External':
         continue
-    # These landed unit contracts explicitly supersede reference defaults.
-    overrides = {
-        'SET-AGENTS-WORKSPACE-TRUST': ('enum', 'ask'),  # W5-ACC-SET-004
-        'SET-TERMINAL-OSC52-CLIPBOARD-WRITE': ('enum', 'ask'),  # W3-OSC52-02
-        'SET-TERMINAL-SCROLLBACK-ROWS': ('integer', 10000),  # W2-TSET-04
-        'SET-CHAT-QUEUE-FOLLOW-UPS': ('boolean', True),  # W5 queue
-    }
-    kind, default = overrides.get(key, (spec['type'], spec['default']))
+    kind, default = spec['type'], spec['default']
     if row['rule'] in ('Tabs', 'Records', 'Launchers'):
         kind = 'array'
     elif row['rule'] in ('CleanupOverride', 'OptionalText'):
@@ -176,8 +169,8 @@ for key, spec in contracts.items():
         kind = 'integer'
     compare(key, {'type': {'path': 'string', 'url': 'string', 'enum|null': 'enum'}.get(kind, kind)})
     domain = spec['values']
-    if kind in ('integer', 'number') and isinstance(domain, str) and key not in overrides:
-        limits = re.search(r'(\d+(?:\.\d+)?) *(?:to|\.\.) *(\d+(?:\.\d+)?)', domain)
+    if kind in ('integer', 'number') and isinstance(domain, str):
+        limits = re.search(r'(\d+(?:\.\d+)?) *(?:to|\.\.=?) *(\d+(?:\.\d+)?)', domain)
         if limits:
             compare(key, {'min': float(limits[1]), 'max': float(limits[2])})
         elif domain.startswith('positive number') or domain.startswith('integer >= 1 '):
@@ -192,8 +185,11 @@ for key, spec in contracts.items():
     if kind == 'enum':
         if isinstance(domain, list):
             compare(key, {'choices': [v for v in domain if v is not None]})
-        elif key not in overrides and ' | ' in domain and '49 supported' not in domain:
+        elif ' | ' in domain and '49 supported' not in domain:
             options = [opt.split(' (')[0] for opt in domain.split(' | ')]
+            # Register labels may use spaces for kebab-case TOML choices.
+            if all(' ' not in choice for choice in row.get('choices', [])):
+                options = [opt.replace(' ', '-') for opt in options]
             if key == 'SET-TERMINAL-WINDOWS-SHELL':
                 options = ['powershell.exe', 'cmd.exe', 'bash.exe', 'wsl.exe']
             compare(key, {'choices': [v for v in options if v not in ('null', 'unset')]})

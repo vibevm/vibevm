@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-29fd2250e19610f701122efcc099801e"
+selected_node = "."
+slug = "fold-reg-cr2-settings-register"
+title = "Fold REG-CR2 register alignment on SETTINGS-REGISTER.jsonl"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true
