@@ -196,6 +196,158 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
 }
 
 #[test]
+fn embedded_mouse_respects_checkout_overrides_on_revisit() {
+    use super::{NavIntent, prefs_effects_tests::World};
+    use crate::{
+        cli::{AgentModeArg, PrefsArgs, PrefsSetArgs, PrefsSubcommand},
+        output,
+    };
+    use ratatui_core::{buffer::Buffer, layout::Rect};
+    use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyEvent};
+    use std::fs;
+    use std::{path::PathBuf, process::Command};
+    use vibe_settings::loader::load_layer;
+
+    struct Live(PathBuf, PathBuf);
+    impl Live {
+        fn command(&self) -> Command {
+            let mut cmd = Command::new(&self.0);
+            cmd.env_remove("VIBEMUX_SETTINGS").arg("-S").arg(&self.1);
+            cmd
+        }
+        fn run(&self, args: &[&str]) -> String {
+            let out = self.command().args(args).output().unwrap();
+            assert!(out.status.success(), "{args:?}: {out:?}");
+            String::from_utf8(out.stdout).unwrap()
+        }
+    }
+    impl Drop for Live {
+        fn drop(&mut self) {
+            let _ = self.command().arg("kill-server").output();
+        }
+    }
+    fn press(app: &mut WorkspaceApp, key: K) {
+        let _ = handle(&Event::Key(KeyEvent::from(key)), app).unwrap();
+    }
+    fn check_row(app: &WorkspaceApp, value: &str) {
+        let s = app.settings.as_ref().unwrap();
+        let area = Rect::new(0, 0, 80, 20);
+        let mut buf = Buffer::empty(area);
+        tui::vibemux_render::body(
+            area,
+            &mut buf,
+            &s.vibemux,
+            s.mux_page().unwrap(),
+            &s.theme,
+            crate::commands::tg_i18n::UiLang::En,
+        );
+        let rows = buf
+            .content
+            .chunks(area.width as usize)
+            .map(|row| row.iter().map(|c| c.symbol()).collect::<String>());
+        let mouse = rows.into_iter().find(|r| r.contains("▸ Mouse")).unwrap();
+        assert!(mouse.contains(&format!(" {value} ▾")), "{mouse}");
+    }
+    let binary = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/debug")
+        .join(format!("vibemux{}", std::env::consts::EXE_SUFFIX));
+    if !binary.is_file() {
+        assert!(
+            Command::new(env!("CARGO"))
+                .current_dir(env!("CARGO_MANIFEST_DIR"))
+                .args([
+                    "build",
+                    "--locked",
+                    "--offline",
+                    "-p",
+                    "vibemux",
+                    "--bin",
+                    "vibemux"
+                ])
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    World::run(|World(root)| {
+        fs::create_dir(root.join(".git")).unwrap();
+        let set_off = |layer: &str| {
+            let ctx = output::Context::from_flags(true, false, None, false, AgentModeArg::Auto);
+            let args = PrefsSetArgs {
+                key: "vibemux.mouse".into(),
+                value: "false".into(),
+                path: root.clone(),
+                layer: Some(layer.into()),
+            };
+            prefs::run(
+                &ctx,
+                PrefsArgs {
+                    command: Some(PrefsSubcommand::Set(args)),
+                },
+                true,
+            )
+            .unwrap();
+        };
+        set_off("L2");
+        let paths = prefs::load(&root).unwrap().paths;
+        let shared = fs::read(&paths.l2).unwrap();
+        assert_eq!(
+            load_layer(&paths.l2).unwrap()["vibemux"]["mouse"].as_bool(),
+            Some(false)
+        );
+        assert!(!paths.l3.exists());
+        let server = Live(binary, root.join("run/mux.sock"));
+        server.run(&["start-server"]);
+        let verify = |local: Option<bool>| {
+            assert!(!paths.l1.exists());
+            assert_eq!(fs::read(&paths.l2).unwrap(), shared);
+            if let Some(on) = local {
+                assert_eq!(
+                    load_layer(&paths.l3).unwrap()["vibemux"]["mouse"].as_bool(),
+                    Some(on)
+                );
+            }
+            let actual = server.run(&["show-options", "-gv", "mouse"]);
+            assert_eq!(
+                actual.trim(),
+                if local == Some(true) { "on" } else { "off" }
+            );
+        };
+        verify(None);
+        let mut app = WorkspaceApp::new(Screen::Repos, None, root.clone(), None, true);
+        for visit in 0..2 {
+            if visit == 1 {
+                set_off("L3");
+                verify(Some(false));
+            }
+            assert!(app.navigate(Screen::Settings, NavIntent::Plain));
+            assert!(
+                app.settings
+                    .as_mut()
+                    .unwrap()
+                    .select_search_target("vibe.prefs.vibemux.appearance", None)
+            );
+            for k in [K::Home, K::Down, K::Down, K::Down, K::Down] {
+                press(&mut app, k);
+            }
+            check_row(&app, "no");
+            press(&mut app, K::Enter);
+            check_row(&app, "yes");
+            press(&mut app, K::F(2));
+            verify(Some(true));
+            if visit == 1 {
+                press(&mut app, K::Enter);
+                press(&mut app, K::F(2));
+                verify(Some(false));
+            }
+            press(&mut app, K::Esc);
+            assert!(!app.settings.as_ref().unwrap().form_focused);
+            assert!(app.navigate(Screen::Repos, NavIntent::Plain));
+        }
+    });
+}
+
+#[test]
 fn native_agent_settings_save_and_revoke() -> Result<()> {
     use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyEvent, KeyModifiers};
     let root = tempfile::tempdir()?;

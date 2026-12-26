@@ -165,49 +165,6 @@ fn embedded_restore_rejects_missing_program() {
 }
 
 #[test]
-fn embedded_mouse_respects_checkout_overrides() -> anyhow::Result<()> {
-    use std::fs;
-    use vibe_settings::loader::{load_all, load_layer};
-    let tmp = tempfile::tempdir()?;
-    let root = tmp.path();
-    fs::create_dir(root.join(".git"))?;
-    fs::create_dir(root.join(".vibe"))?;
-    let user = root.join("settings.toml");
-    let shared = root.join(".vibe/settings.toml");
-    let local = root.join(".vibe/settings.local.toml");
-    let source = "vibemux.mouse = false\n";
-    fs::write(&shared, source)?;
-    let reopen = || -> anyhow::Result<VibemuxPagesState> {
-        let raw = load_all(&user, &shared, &local)?;
-        let mut page = VibemuxPagesState::default();
-        page.sync(
-            &Draft::load_with_config(raw, root.to_str().unwrap(), None)
-                .map_err(anyhow::Error::msg)?,
-        );
-        Ok(page)
-    };
-    let mut page = reopen()?;
-    assert!(!page.draft.mouse);
-    Mouse.step(&mut page.draft, false);
-    page.persist(&user, &shared, &local)?;
-    assert_eq!(mouse_value(&load_layer(&local)?), Some(true));
-    assert!(!user.exists());
-    let mut page = reopen()?;
-    assert!(page.draft.mouse);
-    Mouse.step(&mut page.draft, false);
-    Slim.step(&mut page.draft, false);
-    page.persist(&user, &shared, &local)?;
-    assert_eq!(mouse_value(&load_layer(&user)?), None);
-    let mut page = reopen()?;
-    assert!(!page.draft.mouse && !page.draft.slim);
-    Mouse.reset(&mut page.draft);
-    page.persist(&user, &shared, &local)?;
-    assert!(reopen()?.draft.mouse);
-    assert_eq!(fs::read_to_string(&shared)?, source);
-    Ok(())
-}
-
-#[test]
 fn embedded_controls_survive_reopen() -> anyhow::Result<()> {
     let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("settings.toml");
