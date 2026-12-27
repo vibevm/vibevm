@@ -416,7 +416,46 @@ impl ApprovalsStore {
         Self::migrate(&p, Some(&p.with_file_name("approvals.toml")))?;
         Self::change(&p, change)
     }
+    fn save_legacy_locked(&self, path: &Path, old: Option<&str>) -> WtResult<()> {
+        let mut ledger = Ledger {
+            schema: 2,
+            projects: BTreeMap::new(),
+            scripts: BTreeMap::new(),
+        };
+        for (key, list) in &self.projects {
+            let repo = key.split_once('\0').map_or(key.as_str(), |(_, r)| r);
+            validate(repo)?;
+            for text in list {
+                if approval_domain(repo, text) != *key {
+                    return Err(invalid("invalid approval domain"));
+                }
+                ledger
+                    .scripts
+                    .entry(digest(text.as_bytes()))
+                    .or_default()
+                    .push(Record {
+                        repo: repo.into(),
+                        domain: domain(text),
+                        text: text.clone(),
+                    })
+            }
+        }
+        let data = toml::to_string(&ledger).map_err(|_| invalid("cannot encode approvals"))?;
+        storage::atomic(path, &data, true, old, MAX)
+    }
     pub fn save(&self, path: &Path) -> WtResult<()> {
+        // An explicit legacy export has no WtEnv from which to resolve host
+        // settings. Keep it at the path the runtime imports, with schema-2
+        // digest and execution-domain checks. Never drop scoped host grants.
+        if path.file_name().is_some_and(|f| f == "approvals.toml") {
+            if !self.scoped.is_empty() {
+                return Err(invalid("cannot export scoped grants to a legacy ledger"));
+            }
+            let _guard = storage::lock(path)?;
+            let old = storage::read(path, MAX)?;
+            decode(old.as_deref())?;
+            return self.save_legacy_locked(path, old.as_deref());
+        }
         Self::update(path, |s| {
             *s = self.clone();
             Ok(())
