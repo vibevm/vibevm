@@ -16,7 +16,7 @@ impl Views {
         let prefs = self.preferences.as_mut().unwrap();
         let gallery = self
             .gallery
-            .get_or_insert_with(|| grids::Gallery::load(prefs));
+            .get_or_insert_with(|| grids::Gallery::load_in(prefs, d.lang));
         let mut changed = false;
         if self.page == "editor"
             && let Some(editor) = &mut self.editor
@@ -25,7 +25,7 @@ impl Views {
                 match effect {
                     grid_editor::Effect::Save(layout) => {
                         if layout.save(prefs).is_ok() {
-                            *gallery = grids::Gallery::load(prefs);
+                            *gallery = grids::Gallery::load_in(prefs, d.lang);
                             changed = true;
                         }
                         self.page = "grids";
@@ -64,7 +64,7 @@ impl Views {
                     }
                     Delete(id) => {
                         if prefs.remove_grid(&id).is_ok() {
-                            *gallery = grids::Gallery::load(prefs);
+                            *gallery = grids::Gallery::load_in(prefs, d.lang);
                             changed = true;
                         }
                     }

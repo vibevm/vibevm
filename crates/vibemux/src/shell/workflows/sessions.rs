@@ -101,7 +101,7 @@ pub enum SessionIntent {
 }
 #[derive(Default)]
 pub struct SessionPicker {
-    selected: usize,
+    pub(crate) selected: usize,
     pub host_status: String,
     pub folder: String,
     non_git: bool,
@@ -292,7 +292,13 @@ impl Running<'_> {
         for (i, d) in self.desktops.iter().take(n).enumerate() {
             d.miniature(c, Rect::new(x + i as u16 * step, 7, step - 2, 7), i + 1);
         }
-        let (icon, col, status) = if self.clients.contains(&SELF_CLIENT) {
+        let (icon, col, status) = self.status(l);
+        c.text(x, 15, icon, col, bg, true);
+        c.text(x + 2, 15, &status, TXT, bg, false);
+        c.text(x, 16, self.activity, DIM, bg, false);
+    }
+    pub(crate) fn status(&self, l: UiLang) -> (&'static str, Color, String) {
+        if self.clients.contains(&SELF_CLIENT) {
             let n = self.clients.len();
             let status = if n == 1 {
                 l.tr("you are attached", "подключены вы").to_owned()
@@ -330,10 +336,7 @@ impl Running<'_> {
                     self.clients.join(", ")
                 ),
             )
-        };
-        c.text(x, 15, icon, col, bg, true);
-        c.text(x + 2, 15, &status, TXT, bg, false);
-        c.text(x, 16, self.activity, DIM, bg, false);
+        }
     }
 }
 impl Desktop<'_> {

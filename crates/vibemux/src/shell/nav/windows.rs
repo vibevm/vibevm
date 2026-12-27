@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Page-local jump keys stay bound to the cards actually on screen.
 use super::desktops::View;
 use crate::{
@@ -228,9 +229,9 @@ fn hint(v: View, i: usize) -> char {
 }
 #[derive(Default)]
 pub struct AllWindows {
-    query: String,
+    pub(crate) query: String,
     all: bool,
-    editing: bool,
+    pub(crate) editing: bool,
     index: usize,
 }
 impl AllWindows {

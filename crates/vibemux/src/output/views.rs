@@ -25,6 +25,7 @@ mod s1_acceptance_frames;
 mod surface;
 pub(crate) use surface::panes;
 mod config;
+mod filters;
 mod history;
 mod launch;
 mod local;
@@ -38,6 +39,7 @@ pub(crate) struct Views {
     pub tab: char,
     pub open_green_menu: bool,
     pub enter_move_table: bool,
+    filtering: bool,
     picker: sessions::SessionPicker,
     search: search::Search,
     query: String,
@@ -74,9 +76,8 @@ impl Views {
             self.replace_query = false;
             self.launching = false;
         }
+        self.clear_filter();
         self.page = "";
-        self.query.clear();
-        self.cycle = 0;
     }
     pub fn action(&mut self, a: A, out: &mut Pending) {
         use A::*;
@@ -174,6 +175,7 @@ impl Views {
         if !self.modal() {
             return;
         }
+        let key = self.filter_input(key, d.lang);
         self.filter_key =
             key.is_some_and(|k| k.modifiers.contains(crate::input::KeyModifiers::CONTROL));
         let code = key.map(|k| k.code);
@@ -184,6 +186,7 @@ impl Views {
             code
         };
         if self.settings_surface(d, key, code, b, out) {
+            self.filter_footer(d, b);
             return;
         }
         if code == Some(K::Esc) && self.page == "search" && self.search.actions_open() {
@@ -375,8 +378,12 @@ impl Views {
                         detached_since: self.history.since.get(&id).map_or("", String::as_str),
                         activity: self.history.activity.get(&id).map_or("", String::as_str),
                     })
+                    .filter(|row| !self.filtering || filters::matches(row, &self.query, d.lang))
                     .collect();
-                if let Some(intent) = code.and_then(|k| self.picker.key(k, &rows)) {
+                if let Some(intent) = code
+                    .filter(|_| !self.filtering || !rows.is_empty())
+                    .and_then(|k| self.picker.key(k, &rows))
+                {
                     out.script = Some(match intent {
                         sessions::SessionIntent::Attach { id, view_only } => format!(
                             "switch-client {} -t {id}",
@@ -388,6 +395,19 @@ impl Views {
                     return;
                 }
                 self.picker.render(&rows, d.lang, d.tier, area, b);
+                if self.filtering && rows.is_empty() && area.height > 5 && area.width > 2 {
+                    b.reset();
+                    b.set_stringn(
+                        2,
+                        1,
+                        d.lang.tr(
+                            "⌕ Find session · No matches",
+                            "⌕ Найти сессию · Нет совпадений",
+                        ),
+                        (area.width - 2) as usize,
+                        vibe_tui_kit::UiTokens::for_tier(d.tier).ribbon,
+                    );
+                }
             }
             "search" => {
                 self.search.launcher.desktop = s
@@ -487,6 +507,7 @@ impl Views {
                 self.grids(d, b, key, out, &w.name, &targets)
             }
         }
+        self.filter_footer(d, b);
     }
 }
 
