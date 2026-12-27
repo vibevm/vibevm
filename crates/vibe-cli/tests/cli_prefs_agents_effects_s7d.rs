@@ -11,6 +11,21 @@ fn save(key: &str, value: &str) {
     assert!(out.status.success(), "{key}: {out:?}");
 }
 
+fn local(key: &str, value: &str) {
+    let out = Command::new(env!("CARGO_BIN_EXE_vibe"))
+        .args([
+            "prefs",
+            "set",
+            "--layer",
+            "L3",
+            &format!("agents.{key}"),
+            value,
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{key}: {out:?}");
+}
+
 fn request(b: &mut Bridge, token: &str, method: &str, params: Value) -> Value {
     b.dispatch(
         serde_json::from_value(json!({
@@ -72,23 +87,31 @@ fn emulator_picker() {
             fs::write(path, []).unwrap();
         }
     }
-    save("mobile.emulator_android_sdk_path", sdk.to_str().unwrap());
+    // Host-scoped keys are saved at L1. Replay the same product-written
+    // document at each checkout layer to isolate reader behavior.
+    save("mobile.emulator_android_sdk_path", other.to_str().unwrap());
+    save("mobile.emulator_enabled", "true");
     fs::create_dir_all(".vibe").unwrap();
-    for (file, device) in [
-        ("settings.toml", "tablet"),
-        ("settings.local.toml", "phone"),
-    ] {
-        fs::write(workspace.join(".vibe").join(file),format!("[agents.mobile]\nemulator_enabled=true\nemulator_android_sdk_path={}\nemulator_device_picker='specific'\nemulator_default_device='{device}'\n",json!(other))).unwrap();
-        save("mobile.emulator_enabled", "false");
-        assert_eq!(
-            request(&mut b, "owner", method, params.clone())["error"]["code"],
-            "disabled"
-        );
-        save("mobile.emulator_enabled", "true");
+    fs::copy("settings/settings.toml", ".vibe/settings.toml").unwrap();
+    save("mobile.emulator_android_sdk_path", sdk.to_str().unwrap());
+    save("mobile.emulator_enabled", "false");
+    assert_eq!(
+        request(&mut b, "owner", method, params.clone())["error"]["code"],
+        "disabled"
+    );
+    save("mobile.emulator_enabled", "true");
+    let plan = call(&mut b, method, params.clone());
+    assert!(std::path::Path::new(plan["program"].as_str().unwrap()).starts_with(&sdk));
+    save("mobile.emulator_enabled", "false");
+    fs::copy(".vibe/settings.toml", ".vibe/settings.local.toml").unwrap();
+    local("mobile.emulator_device_picker", "specific");
+    for device in ["phone", "tablet"] {
+        local("mobile.emulator_default_device", device);
         let plan = call(&mut b, method, params.clone());
         assert_eq!(plan["selected"], device);
-        assert!(std::path::Path::new(plan["program"].as_str().unwrap()).starts_with(&sdk));
+        assert!(std::path::Path::new(plan["program"].as_str().unwrap()).starts_with(&other));
     }
+    save("mobile.emulator_enabled", "true");
     fs::remove_file(".vibe/settings.local.toml").unwrap();
     save("mobile.emulator_default_device", "phone");
     assert_eq!(
@@ -100,7 +123,7 @@ fn emulator_picker() {
         ("ask", Value::Null),
         ("last-used", json!("tablet")),
     ] {
-        save("mobile.emulator_device_picker", picker);
+        local("mobile.emulator_device_picker", picker);
         let local = vibe_agents::sessions::history::agents_at(std::path::Path::new(
             ".vibe/settings.local.toml",
         ))
@@ -185,4 +208,19 @@ fn wsl_startup_gates() {
             assert_eq!(plan["status"], "offline");
         }
     }
+    let workspace = env::current_dir().unwrap();
+    fs::create_dir_all(".vibe").unwrap();
+    save("wsl.hosts_enabled", "false");
+    fs::copy("settings/settings.toml", ".vibe/settings.toml").unwrap();
+    save("wsl.hosts_enabled", "true");
+    let params = json!({"workspace":workspace});
+    assert_ne!(
+        call(&mut b, "remote.wsl.startup", params.clone())["status"],
+        "disabled"
+    );
+    fs::copy(".vibe/settings.toml", ".vibe/settings.local.toml").unwrap();
+    assert_eq!(
+        call(&mut b, "remote.wsl.startup", params)["status"],
+        "disabled"
+    );
 }

@@ -20,7 +20,12 @@ impl Discovery {
         system_dir: std::path::PathBuf,
     ) -> Result<Option<LaunchSpec>, Refusal> {
         let wsl = &prefs["wsl"];
-        if wsl["hosts_enabled"] == false || wsl["host_connect_on_launch"] == false {
+        let connect = wsl["host"]["connect_on_launch"]
+            .as_bool()
+            .or_else(|| wsl["connect_on_launch"].as_bool())
+            .or_else(|| wsl["host_connect_on_launch"].as_bool())
+            .unwrap_or(true);
+        if wsl["hosts_enabled"] == false || !connect {
             return Ok(None);
         }
         self.probe(windows, installed, true, system_dir).map(Some)
@@ -255,5 +260,16 @@ impl Vm {
         caller.person()?;
         *self = Self::default();
         Ok(())
+    }
+}
+
+#[test]
+fn host_startup_overrides_default() {
+    for enabled in [true, false] {
+        let prefs = serde_json::json!({"wsl":{"host_connect_on_launch":!enabled,"host":{"connect_on_launch":enabled}}});
+        let spec = Discovery::default()
+            .startup(&prefs, true, Some(true), Default::default())
+            .unwrap();
+        assert_eq!(spec.is_some(), enabled);
     }
 }

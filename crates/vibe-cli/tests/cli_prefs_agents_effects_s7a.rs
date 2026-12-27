@@ -65,6 +65,7 @@ fn saved_bot_preferences_reach_owner_bridge() {
             ])
             .current_dir(root)
             .env("S7A_BOT_CHILD", "1")
+            .env("TZ", "America/New_York")
             .env("PATH", root)
             .env("HOME", root)
             .env("USERPROFILE", root)
@@ -106,6 +107,28 @@ fn saved_bot_preferences_reach_owner_bridge() {
         assert_eq!(row["agent"], agent);
         assert_eq!(row["would_allow"], false);
     }
+    assert_eq!(policy(&mut b)["templates"], json!([]));
+    let project = env::current_dir().unwrap().join("project");
+    let dir = project.join(".vibe");
+    fs::create_dir_all(&dir).unwrap();
+    let params = json!({"workspace":project,"operation":"policy","name":"alpha","action":"edit","profile_allows":true});
+    let settings = "[agents.bots]\nbot_permissions=\"ask\"\nbot_proactive_scan_enabled=true\nbot_proactive_scan_focus=\"local topic\"\nbot_memory_upkeep_enabled=true\n";
+    fs::write(dir.join("settings.toml"), settings).unwrap();
+    let tracked = call(&mut b, "bots.list", params.clone());
+    assert_eq!(tracked["templates"], json!([]));
+    assert_ne!(tracked["mode"], "ask");
+    fs::write(dir.join("settings.local.toml"), settings).unwrap();
+    let local = call(&mut b, "bots.list", params);
+    assert_eq!(local["mode"], "ask");
+    let rules = local["templates"].as_array().unwrap();
+    assert_eq!(rules.len(), 2);
+    assert!(
+        rules
+            .iter()
+            .all(|v| v.as_str().unwrap().contains("America/New_York"))
+    );
+    assert!(rules[0].as_str().unwrap().contains("local topic"));
+    assert_eq!(policy(&mut b)["templates"], json!([]));
     // SET-BOTS-ENABLED
     let submit = json!({"operation":"submit","name":"alpha","message":"hello"});
     save("bots.enabled", "false");

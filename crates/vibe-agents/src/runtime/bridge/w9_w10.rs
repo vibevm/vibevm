@@ -150,7 +150,7 @@ impl State {
             }
             "remote.relay.status" => Ok(json!({"connected":self.relay.is_some()})),
             "remote.wsl.list" => Ok(json!({"distributions":distributions()?})),
-            "remote.wsl.startup" => plans::wsl(),
+            "remote.wsl.startup" => plans::wsl(p["workspace"].as_str()),
             "remote.emulator.plan" => plans::emulator(p),
             "remote.ssh.startup" => {
                 self.hosts.reload()?;
@@ -260,7 +260,10 @@ impl State {
     }
     fn bots(&mut self, m: &str, p: &Value, c: Caller) -> Checked<Value> {
         let dir = self.dir.join("bots");
-        let workspace = std::env::current_dir().map_err(|_| "workspace_unavailable")?;
+        let workspace = match p.get("workspace") {
+            Some(path) => PathBuf::from(path.as_str().ok_or("invalid_argument")?),
+            None => std::env::current_dir().map_err(|_| "workspace_unavailable")?,
+        };
         let prefs = Bots::for_workspace(&workspace);
         if m == "bots.list" && p["operation"] != "policy" {
             let bots:Vec<_>=self.index.bots.iter().map(|(name,(receipt,home))|json!({"name":name,"sleeping":home.sleeping,"mail":home.mail.len(),"trusted":read(&self.dir,"bots",name,receipt).is_ok()})).collect();

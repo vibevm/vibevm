@@ -8,6 +8,17 @@ use crate::{
 };
 use toml::{Table, Value};
 
+fn local_timezone() -> String {
+    std::env::var("TZ")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .or_else(|| {
+            let path = std::fs::read_link("/etc/localtime").ok()?;
+            Some(path.to_str()?.split_once("zoneinfo/")?.1.to_owned())
+        })
+        .unwrap_or_else(|| "UTC".into())
+}
+
 pub struct Bots {
     agents: Table,
     bots: Table,
@@ -17,20 +28,40 @@ impl Bots {
         Self::resolved(global_agents().unwrap_or_default())
     }
     pub fn for_workspace(root: &Path) -> Self {
-        let mut prefs = Self::resolved(layered_agents(Some(root)));
+        let mut prefs = Self::load();
+        let mut layered = layered_agents(Some(root));
+        layered.remove("bots");
+        layered.remove("bots_enabled");
+        prefs.agents.extend(layered);
         let dir = root.join(".vibe");
         let file = dir.join("settings.local.toml");
         if !dir.is_symlink()
             && !file.is_symlink()
             && file.is_file()
             && let Some(layer) = agents_at(&file)
-            && let Some(flag) = layer
-                .get("bots")
-                .and_then(|v| v.get("enabled"))
-                .or_else(|| layer.get("bots_enabled"))
-                .and_then(Value::as_bool)
         {
-            prefs.bots.insert("enabled".into(), flag.into());
+            if let Some(flag) = layer.get("bots_enabled").and_then(Value::as_bool) {
+                prefs.bots.insert("enabled".into(), flag.into());
+            }
+            if let Some(local) = layer.get("bots").and_then(Value::as_table) {
+                for key in [
+                    "enabled",
+                    "bot_name",
+                    "bot_agent_and_launch",
+                    "bot_permissions",
+                    "bot_skill_projects",
+                    "bot_proactive_scan_enabled",
+                    "bot_proactive_scan_cadence",
+                    "bot_proactive_scan_focus",
+                    "bot_proactive_scan_weekdays",
+                    "bot_memory_upkeep_enabled",
+                    "bot_memory_upkeep_schedule",
+                ] {
+                    if let Some(value) = local.get(key) {
+                        prefs.bots.insert(key.into(), value.clone());
+                    }
+                }
+            }
         }
         prefs
     }
@@ -45,7 +76,10 @@ impl Bots {
         Self { agents, bots }
     }
     fn on(&self, key: &str) -> bool {
-        self.bots.get(key).and_then(Value::as_bool).unwrap_or(true)
+        self.bots
+            .get(key)
+            .and_then(Value::as_bool)
+            .unwrap_or(key == "bot_proactive_scan_weekdays")
     }
     fn text(&self, key: &str) -> Option<&str> {
         self.bots.get(key)?.as_str()
@@ -256,15 +290,16 @@ impl Bots {
         owner(c)?;
         self.enabled()?;
         let mut out = Vec::new();
+        let timezone = local_timezone();
         let mut add = |kind: &str, schedule: &str, prompt: &str| -> Checked<()> {
-            Schedule::parse(schedule, "UTC")?;
+            Schedule::parse(schedule, &timezone)?;
             let mut t = Table::new();
             for (key, value) in [
                 ("name", format!("{}-{kind}", bot.definition.name)),
                 ("agent", bot.definition.agent.clone()),
                 ("bot", bot.definition.name.clone()),
                 ("schedule", schedule.into()),
-                ("timezone", "UTC".into()),
+                ("timezone", timezone.clone()),
             ] {
                 t.insert(key.into(), Value::String(value));
             }
@@ -345,5 +380,5 @@ fn local_switch_cannot_grant_host_authority() {
     std::fs::write(dir.join("settings.local.toml"), data).unwrap();
     let local = Bots::for_workspace(tmp.path());
     assert_eq!(local.enabled().is_ok(), opposite);
-    assert_eq!(local.permission_mode(), host.permission_mode());
+    assert_eq!(local.permission_mode(), Ok("full-access"));
 }
