@@ -27,36 +27,38 @@ struct Reach {
     local_only: bool,
     advertise: bool,
     policy: serde_json::Value,
-    bind: Option<(String, u16)>,
+    bind: Option<(Option<String>, u16)>,
 }
 impl Reach {
-    fn parse_bind(value: &serde_json::Value) -> Result<Option<(String, u16)>, Refusal> {
+    fn parse_bind(value: &serde_json::Value) -> Result<Option<(Option<String>, u16)>, Refusal> {
         if value.is_null() || value.as_object().is_some_and(|o| o.is_empty()) {
             return Ok(None);
         }
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Bind {
-            #[serde(alias = "host")]
-            bind: String,
+            #[serde(default, alias = "host")]
+            bind: Option<String>,
             port: std::num::NonZeroU16,
         }
         let Bind { bind, port } =
             <Bind as serde::Deserialize>::deserialize(value).map_err(|_| Refusal::Invalid)?;
-        let name = bind.strip_suffix('.').unwrap_or(&bind);
-        if bind.parse::<std::net::IpAddr>().is_err()
-            && (name.len() > 253
-                || name.bytes().all(|b| b.is_ascii_digit() || b == b'.')
-                || !name.split('.').all(|label| {
-                    (1..=63).contains(&label.len())
-                        && !label.starts_with('-')
-                        && !label.ends_with('-')
-                        && label
-                            .bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-                }))
-        {
-            return Err(Refusal::Invalid);
+        if let Some(bind) = bind.as_deref() {
+            let name = bind.strip_suffix('.').unwrap_or(bind);
+            if bind.parse::<std::net::IpAddr>().is_err()
+                && (name.len() > 253
+                    || name.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+                    || !name.split('.').all(|label| {
+                        (1..=63).contains(&label.len())
+                            && !label.starts_with('-')
+                            && !label.ends_with('-')
+                            && label
+                                .bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                    }))
+            {
+                return Err(Refusal::Invalid);
+            }
         }
         Ok(Some((bind, port.get())))
     }
@@ -72,8 +74,10 @@ impl Reach {
         if lan {
             let mut endpoint = json!({"kind":"lan"});
             if let Some((bind, port)) = &self.bind {
-                endpoint["bind"] = json!(bind);
-                endpoint["host"] = json!(bind);
+                if let Some(bind) = bind {
+                    endpoint["bind"] = json!(bind);
+                    endpoint["host"] = json!(bind);
+                }
                 endpoint["port"] = json!(port);
             }
             if let Some((adapter, ip)) = &self.interface {

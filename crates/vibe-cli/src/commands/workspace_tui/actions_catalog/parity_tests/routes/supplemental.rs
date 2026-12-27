@@ -5,6 +5,8 @@ pub(super) const ROUTES: &str = r#"
 scm.send.review.notes unbound
 symbol.workspace unbound
 review.note unbound
+[everywhere vibe.agents]
+workspace.toggle.board unbound
 [agents vibe.agents]
 browser.show.history unbound
 browser.reload unbound
@@ -14,7 +16,6 @@ browser.forward unbound
 browser.find unbound
 browser.back unbound
 browser.annotate.element unbound
-workspace.toggle.board unbound
 tabs.rename unbound
 tabs.prev.terminal unbound
 tabs.prev.same.type unbound

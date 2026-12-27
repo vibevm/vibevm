@@ -101,16 +101,23 @@ fn native_sftp_binary() {
 fn saved_forward() {
     for port in [9000, 9001] {
         let v = prefs(&format!(
-            "agents.ssh.port_forwards=[{{target='box',local={port},remote=80,remote_host='db.internal',bind='127.0.0.2'}}]"
+            "agents.ssh.port_forwards=[{{target='box',local={port},remote=80,remote_host='127.0.0.1',bind='127.0.0.2'}}]"
         ));
         let plans = client().forwards(&v, "box", Caller::Person).unwrap();
         assert!(
             plans[0]
                 .args
-                .contains(&format!("127.0.0.2:{port}:db.internal:80"))
+                .contains(&format!("127.0.0.2:{port}:127.0.0.1:80"))
         );
         assert!(client().forwards(&v, "box", Caller::Agent).is_err());
     }
+    let bad = prefs(
+        "agents.ssh.port_forwards=[{target='box',local=9002,remote=80,remote_host='db.internal',bind='127.0.0.2'}]",
+    );
+    assert!(matches!(
+        client().forwards(&bad, "box", Caller::Person),
+        Err(Refusal::Invalid)
+    ));
 }
 use vibe_agents::remote::wsl_vm::{Discovery, ordered};
 fn startup(text: &str) -> bool {

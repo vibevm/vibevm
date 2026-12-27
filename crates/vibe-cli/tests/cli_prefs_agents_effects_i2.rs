@@ -125,8 +125,10 @@ fn placement() {
 fn session_sharing() {
     isolated("session_sharing", || {
         let cwd = env::current_dir().unwrap();
-        let shared = cwd.join("shared");
+        let shared = cwd.join(".shared-sessions");
+        let foreign = cwd.join("shared");
         fs::create_dir(&shared).unwrap();
+        fs::create_dir(&foreign).unwrap();
         for b in [false, true] {
             let home = cwd.join(b.to_string());
             fs::create_dir(&home).unwrap();
@@ -139,6 +141,17 @@ fn session_sharing() {
                     .is_symlink(),
                 b
             );
+            if b {
+                let probe = cwd.join("foreign-probe");
+                fs::create_dir(&probe).unwrap();
+                assert_eq!(
+                    Placement::read(&path())
+                        .codex_history(&probe, &foreign)
+                        .unwrap_err()
+                        .kind(),
+                    std::io::ErrorKind::PermissionDenied
+                );
+            }
         }
     });
 }

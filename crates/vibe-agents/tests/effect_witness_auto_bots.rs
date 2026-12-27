@@ -356,19 +356,21 @@ fn templates(s: &str) -> Vec<String> {
 }
 fn next(s: &str, after: i64) -> i64 {
     let text = templates(s).pop().unwrap();
-    Rule::parse(&text)
+    let rule = Rule::parse(&text).unwrap();
+    let tz = rule.meta().timezone.as_deref().unwrap();
+    let day0 = vibe_agents::automations::Schedule::parse("0 0 2 1 *", tz)
         .unwrap()
-        .schedule()
+        .next(0)
         .unwrap()
-        .next(after)
-        .unwrap()
+        - 86400;
+    rule.schedule().unwrap().next(day0 + after).unwrap() - day0
 }
 #[test]
 // effect-witness: SET-BOTS-BOT-PROACTIVE-SCAN-ENABLED
 fn scan() {
     assert_eq!(
         [false, true].map(|b| templates(&format!("bot_proactive_scan_enabled={b}")).len()),
-        [1, 2]
+        [0, 1]
     )
 }
 #[test]
@@ -376,7 +378,9 @@ fn scan() {
 fn cadence() {
     assert_eq!(
         ["every 4 hours", "twice daily"].map(|v| next(
-            &format!("bot_memory_upkeep_enabled=false\nbot_proactive_scan_cadence='{v}'"),
+            &format!(
+                "bot_proactive_scan_enabled=true\nbot_memory_upkeep_enabled=false\nbot_proactive_scan_cadence='{v}'"
+            ),
             28800
         )),
         [43200, 46800]
@@ -387,7 +391,9 @@ fn cadence() {
 fn weekdays() {
     assert_eq!(
         [true, false].map(|v| next(
-            &format!("bot_memory_upkeep_enabled=false\nbot_proactive_scan_weekdays={v}"),
+            &format!(
+                "bot_proactive_scan_enabled=true\nbot_memory_upkeep_enabled=false\nbot_proactive_scan_weekdays={v}"
+            ),
             172800
         )),
         [374400, 201600]
@@ -399,7 +405,7 @@ fn focus() {
     assert_eq!(
         ["tests", "style"].map(|v| {
             let text = templates(&format!(
-                "bot_memory_upkeep_enabled=false\nbot_proactive_scan_focus='{v}'"
+                "bot_proactive_scan_enabled=true\nbot_memory_upkeep_enabled=false\nbot_proactive_scan_focus='{v}'"
             ))
             .pop()
             .unwrap();
@@ -427,7 +433,7 @@ fn focus() {
 fn upkeep() {
     assert_eq!(
         [false, true].map(|b| templates(&format!("bot_memory_upkeep_enabled={b}")).len()),
-        [1, 2]
+        [0, 1]
     )
 }
 #[test]
@@ -435,7 +441,9 @@ fn upkeep() {
 fn upkeep_clock() {
     assert_eq!(
         ["03:00", "09:30"].map(|v| next(
-            &format!("bot_memory_upkeep_schedule={{frequency='daily',time='{v}'}}"),
+            &format!(
+                "bot_memory_upkeep_enabled=true\nbot_memory_upkeep_schedule={{frequency='daily',time='{v}'}}"
+            ),
             0
         )),
         [10800, 34200]
@@ -456,7 +464,11 @@ fn structured_draft() {
     );
     assert!(rule.local_launch().is_err());
     assert!(dispatch("setup_decision='inherit'").is_some());
-    assert_eq!(templates("").len(), 2);
+    assert_eq!(templates("").len(), 0);
+    assert_eq!(
+        templates("bot_proactive_scan_enabled=true\nbot_memory_upkeep_enabled=true").len(),
+        2
+    );
 }
 #[test]
 // effect-witness: SET-BOTS-BOT-PAUSED

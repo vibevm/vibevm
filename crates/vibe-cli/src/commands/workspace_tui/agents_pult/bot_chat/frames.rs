@@ -31,6 +31,7 @@ fn saved_prompt_and_completion_policy() {
         .unwrap();
         w.set("bots.bot_permissions", "ask");
         w.set("bots.bot_proactive_scan_enabled", false);
+        w.set("bots.bot_memory_upkeep_enabled", true);
         w.set("attention.notify.review", true);
         let mut chat = Chat::open(&w.0, &w.0).unwrap();
         assert_eq!(chat.mode, "ask");

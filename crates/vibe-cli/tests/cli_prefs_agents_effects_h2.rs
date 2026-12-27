@@ -256,16 +256,27 @@ fn bot_permissions_and_skills() {
 #[test]
 fn bot_templates() {
     let p = Prefs::new();
+    assert!(
+        Bots::resolved(p.resolved())
+            .templates(Owner, &bot())
+            .unwrap()
+            .is_empty()
+    );
+    p.save("bots.bot_proactive_scan_enabled", "true");
+    p.save("bots.bot_memory_upkeep_enabled", "true");
     let due = |key: &str, value: &str, index: usize, time| {
         p.save(&format!("bots.{key}"), value);
         let templates = Bots::resolved(p.resolved())
             .templates(Owner, &bot())
             .unwrap();
-        Rule::parse(&templates[index])
+        let rule = Rule::parse(&templates[index]).unwrap();
+        let tz = rule.meta().timezone.as_deref().unwrap();
+        let day0 = vibe_agents::automations::Schedule::parse("0 0 2 1 *", tz)
             .unwrap()
-            .schedule()
+            .next(0)
             .unwrap()
-            .matches(time)
+            - 86400;
+        rule.schedule().unwrap().matches(day0 + time)
     };
     // Unix epoch starts Thursday, so day two is Saturday.
     for (value, expected) in [("mornings", false), ("twice daily", true)] {

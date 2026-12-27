@@ -450,13 +450,13 @@ mod tests {
         );
     }
 
-    /// The 37 leaves include the embedded Restore page.
+    /// The 38 leaves include the embedded Restore and History pages.
     #[test]
     fn builtin_registry_has_ten_groups_and_thirty_five_leaf_pages() {
         let r = builtin_registry();
-        assert_eq!(r.pages().len(), 47);
+        assert_eq!(r.pages().len(), 48);
         let leaves = r.pages().iter().filter(|d| d.parent_id.is_some()).count();
-        assert_eq!(leaves, 37);
+        assert_eq!(leaves, 38);
     }
 
     #[test]
