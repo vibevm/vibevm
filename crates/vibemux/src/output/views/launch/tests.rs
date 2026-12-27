@@ -192,18 +192,12 @@ fn catalogue_kind_changes_launch_policy() {
         fs::create_dir(&path).unwrap();
         let dir = path.as_path();
         fs::File::create(dir.join("git.exe")).unwrap();
-        let result = crate::prefs_test::cli(dir)
-            .args([
-                "app",
-                "--global",
-                "launcher",
-                "system:path:git",
-                "--kind",
-                &kind.to_ascii_lowercase(),
-            ])
-            .output()
-            .unwrap();
-        assert!(result.status.success(), "{result:?}");
+        vibe_app::launcher_override(
+            &SettingsRoot::new(dir),
+            "system:path:git",
+            vibe_app::LauncherChange::Kind(kind.to_ascii_lowercase()),
+        )
+        .unwrap();
         assert!(dir.join("applications/launchers.toml").is_file());
         let mut v = open(dir);
         v.load_path(

@@ -75,7 +75,20 @@ impl Live {
 mod prefs_test;
 fn set(root: &Path, key: &str, value: &str) {
     if key == "agents.osc52_policy" {
-        prefs_test::set(root, &root.join(".vibe"), key, value, "L1");
+        use vibe_settings::{
+            agents::{Writer, save_setting},
+            loader::Layer,
+        };
+        let home = root.join(".vibe");
+        fs::create_dir_all(&home).unwrap();
+        save_setting(
+            &home.join("settings.toml"),
+            Layer::L1,
+            Writer::LocalCli,
+            key,
+            value.into(),
+        )
+        .unwrap();
         return;
     }
     let out = cli(root).args(["set", key, value]).output().unwrap();
