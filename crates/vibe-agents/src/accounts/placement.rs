@@ -175,29 +175,38 @@ impl Placement {
         {
             return Ok(());
         }
-        let home = std::env::home_dir().ok_or("invalid_home")?.join(".codex");
-        #[cfg(windows)]
-        let source = {
-            let installed = if placement.windows(true, &[]).is_err() {
-                distributions()?
-            } else {
-                vec![]
-            };
-            placement
-                .session_source(&installed, &home)
-                .map_err(|_| "invalid_home")?
-        };
-        #[cfg(not(windows))]
-        let source = placement.host_source(&home).map_err(|_| "invalid_home")?;
-        if source.is_symlink() {
+        let root = managed.parent().ok_or("invalid_home")?;
+        if !managed.is_absolute() || managed.ancestors().any(Path::is_symlink) || !managed.is_dir()
+        {
             return Err("invalid_home");
         }
-        let shared = source.join("sessions");
-        if shared.try_exists().map_err(|_| "invalid_home")? {
-            placement
-                .codex_history(managed, &shared)
-                .map_err(|_| "invalid_history")?;
-        }
+        // A source preference is not a W4-TRS-003 grant. Until the consent
+        // flow exists, accept only another home directly under this managed root.
+        let shared = if self.0.contains_key("codex_session_source_home") {
+            let source = self.0["codex_session_source_home"]
+                .get("host")
+                .and_then(Value::as_str)
+                .map(Path::new)
+                .ok_or("history_consent_required")?;
+            if source.parent() != Some(root)
+                || source.file_name().is_none()
+                || source == managed
+                || source.is_symlink()
+            {
+                return Err("history_consent_required");
+            }
+            source.join("sessions")
+        } else {
+            let shared = root.join(".shared-sessions");
+            match std::fs::create_dir(&shared) {
+                Ok(()) => (),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
+                Err(_) => return Err("invalid_history"),
+            }
+            shared
+        };
+        self.codex_history(managed, &shared)
+            .map_err(|_| "invalid_history")?;
         Ok(())
     }
     /// Only link a new account's sessions directory. Never replace an existing link or history.
@@ -209,10 +218,19 @@ impl Placement {
         {
             return Ok(sessions);
         }
+        let root = managed.parent().ok_or(io::ErrorKind::InvalidInput)?;
+        if shared != root.join(".shared-sessions")
+            && !(shared.ends_with("sessions")
+                && shared.parent().is_some_and(|home| {
+                    home != managed && home.file_name().is_some() && home.parent() == Some(root)
+                }))
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         if !managed.is_absolute()
             || !shared.is_absolute()
-            || managed.is_symlink()
-            || shared.is_symlink()
+            || managed.ancestors().any(Path::is_symlink)
+            || shared.ancestors().any(Path::is_symlink)
             || !shared.is_dir()
         {
             return Err(io::ErrorKind::InvalidInput.into());
@@ -255,4 +273,54 @@ pub(crate) fn distributions() -> Result<Vec<String>, &'static str> {
         return Err("unavailable");
     }
     wsl_vm::distributions(&out.stdout, None).map_err(|_| "invalid_distribution")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    #[test]
+    fn history_stays_managed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path().canonicalize().unwrap();
+        let system = base.join(".codex");
+        let root = base.join("managed");
+        let a = root.join("a");
+        let b = root.join("b");
+        fs::create_dir_all(&a).unwrap();
+        fs::create_dir_all(&b).unwrap();
+        let mut prefs = Placement(Table::new());
+        let mut source = Table::new();
+        source.insert(
+            "host".into(),
+            Value::String(system.to_str().unwrap().into()),
+        );
+        prefs
+            .0
+            .insert("codex_session_source_home".into(), Value::Table(source));
+        assert_eq!(
+            prefs.seed_history(a.to_str().unwrap()),
+            Err("history_consent_required")
+        );
+        assert!(!a.join("sessions").is_symlink());
+        prefs.0.clear();
+        prefs.seed_history(a.to_str().unwrap()).unwrap();
+        assert!(!system.exists());
+        let link = a.join("sessions");
+        assert_eq!(link.read_link().unwrap(), root.join(".shared-sessions"));
+        prefs
+            .0
+            .insert("codex_share_history".into(), Value::Boolean(false));
+        for path in [&a, &b] {
+            prefs.seed_history(path.to_str().unwrap()).unwrap();
+        }
+        assert!(link.is_symlink());
+        assert!(!b.join("sessions").exists());
+        prefs.0.clear();
+        prefs.seed_history(b.to_str().unwrap()).unwrap();
+        assert_eq!(
+            b.join("sessions").read_link().unwrap(),
+            link.read_link().unwrap()
+        );
+    }
 }

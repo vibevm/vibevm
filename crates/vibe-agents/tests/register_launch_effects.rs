@@ -77,16 +77,24 @@ fn windows_runtime_and_account_pin() {
 fn codex_links_only_new_homes() {
     let d = tempfile::tempdir().unwrap();
     let p = d.path().join("settings.toml");
-    let shared = d.path().join("shared");
+    let root = d.path().canonicalize().unwrap().join("managed");
+    let home = root.join("account");
+    let shared = root.join(".shared-sessions");
+    let foreign = d.path().join(".codex/sessions");
+    fs::create_dir_all(&home).unwrap();
     fs::create_dir(&shared).unwrap();
-    let apply = || {
-        Placement::read(&p)
-            .codex_history(d.path(), &shared)
-            .unwrap()
-    };
+    fs::create_dir_all(&foreign).unwrap();
+    let apply = || Placement::read(&p).codex_history(&home, &shared).unwrap();
     write(&p, "codex_share_history=false");
     assert!(!apply().exists());
     write(&p, "codex_share_history=true");
+    assert_eq!(
+        Placement::read(&p)
+            .codex_history(&home, &foreign)
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
     assert_eq!(fs::read_link(apply()).unwrap(), shared);
     write(&p, "codex_share_history=false");
     assert_eq!(fs::read_link(apply()).unwrap(), shared);

@@ -139,6 +139,19 @@ fn validated_host(host: &str, brackets: bool) -> Result<String, Refusal> {
         addr.into()
     })
 }
+fn forward_host(host: &str, local: bool) -> Result<&str, Refusal> {
+    match host {
+        "localhost" => Ok(host),
+        "::1" | "[::1]" => Ok(if local { "[::1]" } else { "localhost" }),
+        _ if host
+            .parse::<std::net::Ipv4Addr>()
+            .is_ok_and(|ip| ip.is_loopback()) =>
+        {
+            Ok(host)
+        }
+        _ => Err(Refusal::Invalid),
+    }
+}
 impl Client {
     /// Explicit human request for saved forwards on one target. Do not start
     /// tunnels as a side effect of connecting, or for other destinations.
@@ -169,8 +182,8 @@ impl Client {
                 }
                 let address = |key: &str, alias: &str| match row.get(key).or_else(|| row.get(alias))
                 {
-                    None => Ok("127.0.0.1".to_string()),
-                    Some(v) => validated_host(v.as_str().ok_or(Refusal::Invalid)?, true),
+                    None => Ok("127.0.0.1"),
+                    Some(v) => v.as_str().ok_or(Refusal::Invalid),
                 };
                 let bind = address("local_bind", "bind")?;
                 let remote_host = address("remote_host", "host")?;
@@ -186,7 +199,7 @@ impl Client {
                         "{:x}",
                         u128::from_be_bytes(super::random()?[..16].try_into().unwrap())
                     ),
-                    (&bind, &remote_host),
+                    (bind, remote_host),
                 )
             })
             .collect()
@@ -341,6 +354,8 @@ impl Client {
             }
             if let Mode::Forward { local, remote } = mode {
                 caller.person()?;
+                let bind = forward_host(bind, true)?;
+                let remote_host = forward_host(remote_host, false)?;
                 if local == 0 || remote == 0 {
                     return Err(Refusal::Invalid);
                 }

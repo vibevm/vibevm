@@ -26,6 +26,7 @@ fn isolated(name: &str, run: impl FnOnce()) {
         .args(["--exact", name, "--nocapture"])
         .current_dir(repo)
         .env("J6_CHILD", name)
+        .env("VIBE_SFTP_BINARY", "env-sftp")
         .env("HOME", &root)
         .env("USERPROFILE", &root)
         .env("XDG_CONFIG_HOME", root.join("config"))
@@ -75,11 +76,26 @@ fn saved_tunnels() {
             .into(),
         };
         let plan = |caller, mode| client.plan("box", caller, mode, "requested".into());
+        let path = env::current_dir().unwrap().join("configured-sftp");
+        save("ssh.native_sftp_binary", path.to_str().unwrap());
+        assert_eq!(
+            plan(Caller::Person, Mode::Sftp).unwrap().program,
+            "env-sftp"
+        );
+        for key in ["local_bind", "remote_host", "bind", "host"] {
+            for host in ["0.0.0.0", "[::]", "10.0.0.5", "db.internal", "127.0.0.1:42"] {
+                let prefs = serde_json::json!({"ssh":{"port_forwards":[{"target":"box","local":9000,"remote":80,(key):host}]}});
+                assert!(matches!(
+                    client.forwards(&prefs, "box", Caller::Person),
+                    Err(vibe_agents::remote::Refusal::Invalid)
+                ));
+            }
+        }
         for port in [9000, 9001] {
             save(
                 "ssh.port_forwards",
                 &format!(
-                    r#"[{{target="box",local={port},remote=80,remote_host="db.internal"}},{{target="box",local=9010,remote=81}},{{target="other",local=9040,remote=82}}]"#
+                    r#"[{{target="box",local={port},remote=80,remote_host="[::1]"}},{{target="box",local=9010,remote=81}},{{target="other",local=9040,remote=82}}]"#
                 ),
             );
             let spec = plan(Caller::Person, Mode::SavedForwards).unwrap();
@@ -91,7 +107,7 @@ fn saved_tunnels() {
                     .map(|a| a[1].clone())
                     .collect::<Vec<_>>(),
                 [
-                    format!("127.0.0.1:{port}:db.internal:80"),
+                    format!("127.0.0.1:{port}:localhost:80"),
                     "127.0.0.1:9010:127.0.0.1:81".into()
                 ]
             );
@@ -134,17 +150,29 @@ fn history_launch() {
             .unwrap();
             Path::new(&launch.spec.env["CODEX_HOME"]).join("sessions")
         };
+        let system = env::home_dir().unwrap().join(".codex/sessions");
+        fs::create_dir_all(&system).unwrap();
+        let mut previous = None;
         for name in ["first", "second"] {
-            let source = env::current_dir().unwrap().join(name);
-            fs::create_dir_all(source.join("sessions")).unwrap();
             save("accounts.active_codex", name);
-            save("codex_session_source_home", &format!("{{host={source:?}}}"));
+
             save("codex_share_history", "false");
-            assert!(!launch().exists());
+            let sessions = launch();
+            assert!(!sessions.exists());
+            let shared = sessions
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap()
+                .join(".shared-sessions");
             save("codex_share_history", "true");
-            assert_eq!(launch().read_link().unwrap(), source.join("sessions"));
+            assert_eq!(launch().read_link().unwrap(), shared);
+            assert_ne!(shared, system);
+            if let Some(first) = previous.replace(shared.clone()) {
+                assert_eq!(shared, first);
+            }
             save("codex_share_history", "false");
-            assert_eq!(launch().read_link().unwrap(), source.join("sessions"));
+            assert_eq!(launch().read_link().unwrap(), shared);
         }
     });
 }
@@ -156,13 +184,14 @@ fn windows_history_source() {
             "codex_session_source_home",
             r#"{wsl={Debian="/home/a",Ubuntu="/home/b"}}"#,
         );
+        let host = env::current_dir().unwrap().join("host");
         let source = || {
             Placement::read(&settings())
-                .session_source(&installed, Path::new("host"))
+                .session_source(&installed, &host)
                 .unwrap()
         };
         save("accounts.windows_location", "host");
-        assert_eq!(source(), Path::new("host"));
+        assert_eq!(source(), host);
         save("accounts.windows_location", "wsl");
         for (name, user) in [("Debian", "a"), ("Ubuntu", "b")] {
             save("accounts.windows_wsl_distro", name);
