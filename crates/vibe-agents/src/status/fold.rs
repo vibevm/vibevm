@@ -18,12 +18,24 @@ pub fn fold(lead: &LeadStatus) -> (BaseState, Option<AskKind>, Option<WorkingMod
         return (Waiting, c.ask_kind, None);
     }
     if lead.state == Working {
-        return (Working, None, d.working_mode);
+        let background = !d.background_commands.is_empty()
+            || d.children
+                .iter()
+                .any(|c| c.state == Working && c.residency == Some(Residency::Background));
+        return (
+            Working,
+            None,
+            if background {
+                Some(WorkingMode::Background)
+            } else {
+                d.working_mode
+            },
+        );
     }
     let mut mode = None;
     for c in d.children.iter().filter(|c| c.state == Working) {
         if !c.monitoring && c.kind != ChildKind::Monitor {
-            return (Working, None, None);
+            return (Working, None, Some(WorkingMode::Background));
         }
         mode = Some(WorkingMode::Monitoring)
     }

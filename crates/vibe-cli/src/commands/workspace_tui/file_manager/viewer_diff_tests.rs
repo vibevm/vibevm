@@ -189,3 +189,156 @@ fn revision_pair_is_read_only() {
         assert!(d.prompt.is_none() && d.take_edit().is_none() && d.notice.is_some());
     }
 }
+
+#[test]
+fn saved_diff_word_wrap_changes_pair_output() {
+    use crate::commands::tree::tui::settings::ui_prefs::read_diff_prefs;
+    use vibe_settings::{
+        agents::{self, Writer, save_setting},
+        loader::{Layer, LayeredRaw, load_layer},
+        resolver,
+        schema::Schema,
+    };
+    let mut schema = Schema::new();
+    agents::register(&mut schema).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
+    for wrap in [false, true] {
+        save_setting(
+            &path,
+            Layer::L1,
+            Writer::InteractiveTui,
+            "agents.editor.diff_word_wrap",
+            wrap.into(),
+        )
+        .unwrap();
+        let raw = LayeredRaw {
+            l1: load_layer(&path).unwrap(),
+            ..Default::default()
+        };
+        let prefs = read_diff_prefs(&resolver::resolve(
+            raw,
+            &schema,
+            Default::default(),
+            Default::default(),
+        ));
+        for mode in [DiffViewMode::Unified, DiffViewMode::SideBySide] {
+            let side = |s: String| DiffSideSpec::Snapshot {
+                label: "line".into(),
+                bytes: s.into_bytes().into(),
+            };
+            let mut viewer = PairViewer::start_pair(
+                side("old".into()),
+                side(format!("{}TAIL", "x".repeat(125))),
+                DiffPrefs {
+                    view_mode: mode,
+                    ..prefs
+                },
+            );
+            viewer.wait_ready();
+            let painted = paint(&viewer, 100);
+            assert_eq!(painted.contains("TAIL"), wrap, "{painted}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn literal_links_include_dangling_targets_and_are_read_only() -> Result<()> {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir()?;
+    let file = |name| dir.path().join(name);
+    fs::write(file("live"), "not the target name")?;
+    symlink("live", file("left"))?;
+    symlink(r"missing\name", file("right"))?;
+    let viewer = PairViewer::open(&file("left"), &file("right"))?;
+    let view = viewer.view.borrow();
+    let doc = view.document().unwrap();
+    assert_eq!(doc.old[0].text, "symlink -> live");
+    assert_eq!(doc.new[0].text, r"symlink -> missing\name");
+    assert!(!viewer.writable);
+    Ok(())
+}
+
+#[test]
+fn lfs_summary_and_hard_cap() {
+    let oid = "a".repeat(64);
+    let pointer =
+        format!("version https://git-lfs.github.com/spec/v1\noid sha256:{oid}\nsize 123456\n");
+    let (dir, mut viewer) = fixture("", &pointer);
+    assert!(
+        matches!(viewer.view.borrow().summary.as_ref(), Some(ComparisonSummary::Lfs([None,Some(p)])) if p.oid == oid && p.size == 123456)
+    );
+    let summary = paint(&viewer, 100);
+    assert!(summary.contains(&oid) && summary.contains("size: 123456"));
+    assert!(matches!(
+        compare_blobs(
+            b"",
+            pointer.replace(&oid, "bad").as_bytes(),
+            WhitespaceMode::None,
+            false
+        ),
+        DiffLimitState::Ready(_)
+    ));
+    assert_eq!(HARD_DIFF_MAX_BYTES, 10_485_760);
+    fs::File::create(dir.path().join("right.rs"))
+        .unwrap()
+        .set_len(10_485_761)
+        .unwrap();
+    viewer.reload();
+    viewer.wait_ready();
+    assert!(matches!(
+        viewer.view.borrow().source(),
+        DiffLimitState::TooLarge {
+            hard_capped: true,
+            ..
+        }
+    ));
+    assert!(paint(&viewer, 100).contains("10 MiB"));
+}
+
+#[test]
+fn comparison_distinguishes_unborn_invalid_and_ready_empty() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let run = |args: &[&str]| {
+        assert!(
+            std::process::Command::new("git")
+                .current_dir(root)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        )
+    };
+    run(&["init", "-qb", "main"]);
+    let rev = |name: &str| DiffSideSpec::Revision {
+        worktree_root: root.into(),
+        rev: name.into(),
+        rel_path: "file".into(),
+        label: name.into(),
+    };
+    let check = |base: &str, expected: ComparisonSummary| -> Result<()> {
+        let data = load(&[rev(base), rev("HEAD")], Default::default(), false)?;
+        assert_eq!(data.view.summary.as_ref(), Some(&expected));
+        assert_ne!(expected.message(UiLang::En), expected.message(UiLang::Ru));
+        assert!(!data.writable);
+        Ok(())
+    };
+    check("main", ComparisonSummary::UnbornHead)?;
+    run(&[
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "commit",
+        "--no-gpg-sign",
+        "--allow-empty",
+        "-qm",
+        "base",
+    ]);
+    check("missing", ComparisonSummary::InvalidBase("missing".into()))?;
+    assert!(load(&[rev("main"), rev("HEAD")], Default::default(), false).is_err());
+    run(&["checkout", "-q", "--orphan", "fresh"]);
+    check("refs/heads/main", ComparisonSummary::ReadyEmpty)
+}

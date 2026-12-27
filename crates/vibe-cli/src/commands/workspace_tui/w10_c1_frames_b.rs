@@ -163,16 +163,13 @@ fn w10_c2_frames() -> anyhow::Result<()> {
     for (i, (name, expected)) in [
         (
             "01-paused-banner",
-            "Автоматизации на паузе высокая нагрузка · пропущено 3 запуска",
+            "Автоматизации на паузе: высокая нагрузка · пропущено 3 запуска",
         ),
         (
             "02-resume-prompt-n3",
             "Пропущенные на паузе запуски не выполнятся: 3",
         ),
-        (
-            "03-resume-prompt-n0",
-            "Пропущенные на паузе запуски не выполнятся: 0",
-        ),
+        ("03-resume-prompt-n0", "Enter — да"),
         (
             "04-review-card-focused",
             "1 Прочитано · 2 Отложить 15 мин · 3 Убрать",
@@ -200,6 +197,9 @@ fn w10_c2_frames() -> anyhow::Result<()> {
         assert!(text.contains(expected), "{text}");
         if i == 0 {
             assert!(text.contains("К — возобновить"), "{text}");
+        }
+        if i == 2 {
+            assert!(!text.contains("Пропущенные на паузе"));
         }
         if i == 3 {
             assert!(

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Telegram account and repository browser. Loading never runs on the render path.
 pub(super) mod actions;
 mod bindings;
@@ -5,6 +6,7 @@ mod danger;
 mod data;
 pub(super) mod executor;
 mod health;
+mod hosts;
 mod input;
 mod mouse;
 pub(super) mod torrent_actions;
@@ -46,6 +48,7 @@ pub(super) struct TgState {
     snapshot: data::Snapshot,
     selected: usize,
     provider_collapsed: bool,
+    hosts: hosts::View,
     torrent_collapsed: bool,
     torrent_modal: torrent_actions::Modal,
     focus: NetworkFocus,
@@ -76,6 +79,7 @@ impl Default for TgState {
             snapshot: data::Snapshot::default(),
             selected: 0,
             provider_collapsed: false,
+            hosts: Default::default(),
             torrent_collapsed: false,
             torrent_modal: torrent_actions::Modal::default(),
             focus: NetworkFocus::Tree,
@@ -104,7 +108,9 @@ impl TgState {
     pub(super) fn telegram_selected(&self) -> bool {
         !matches!(
             self.selected_node(),
-            Some(Row::Provider(TransportKind::Torrent) | Row::TorrentItem(_))
+            Some(
+                Row::Provider(TransportKind::Hosts | TransportKind::Torrent) | Row::TorrentItem(_)
+            )
         )
     }
     pub(super) fn daemon_running(&self) -> bool {
@@ -114,6 +120,7 @@ impl TgState {
         self.reload();
     }
     pub(super) fn reload(&mut self) {
+        self.hosts.refresh();
         self.refreshed = Some(std::time::Instant::now());
         if self.loading {
             self.pending = true;
@@ -133,7 +140,7 @@ impl TgState {
         {
             self.reload();
         }
-        let mut changed = false;
+        let mut changed = self.hosts.poll();
         while let Ok(result) = self.rx.try_recv() {
             changed = true;
             self.loading = false;
@@ -166,6 +173,7 @@ impl TgState {
     }
     fn key(&self, row: &Row) -> (u8, String) {
         match row {
+            Row::Provider(TransportKind::Hosts) => (3, "hosts".into()),
             Row::Provider(TransportKind::Telegram) => (3, "telegram".into()),
             Row::Provider(TransportKind::Torrent) => (3, "torrent".into()),
             Row::TorrentItem(i) => (4, self.snapshot.torrent.entries[*i].info_hash.clone()),
@@ -233,7 +241,8 @@ impl TgState {
         target
     }
     pub(super) fn captures_keys(&self) -> bool {
-        self.share.is_some()
+        self.hosts.captures()
+            || self.share.is_some()
             || self.torrent_modal.active()
             || self.overlay.active()
             || self.filter_active
@@ -354,11 +363,11 @@ mod tests {
             account_alias: None,
             ..Default::default()
         });
-        assert_eq!(state.rows().len(), 4);
+        assert_eq!(state.rows().len(), 5);
         state.selected = 1;
         let lang = UiLang::En;
         state.handle(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE), lang);
-        assert_eq!(state.rows().len(), 3);
+        assert_eq!(state.rows().len(), 4);
         state.handle(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE), lang);
         state.handle(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), lang);
         assert!(

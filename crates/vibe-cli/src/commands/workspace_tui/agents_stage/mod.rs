@@ -18,10 +18,17 @@ mod link_menu;
 pub mod links;
 pub mod menu;
 pub mod pane;
+#[cfg(test)]
+mod prefs_effects_tests;
+mod preset_keys;
 mod quick;
 pub mod recovery;
 mod search;
 pub mod settings;
+#[cfg(test)]
+mod terminal_effect_witnesses;
+mod terminal_options;
+mod unc_prompt;
 use crate::commands::tree::tui::ui::{DangerModalState, DangerOutcome};
 use layout::{Layout, Preset, SlotId};
 use menu::{Dialog, Item};
@@ -46,6 +53,7 @@ pub struct Session {
     pub terminal: Option<Arc<Mutex<Terminal>>>,
     pub display: pane::Display,
     pub consent: Option<(u64, String, String)>,
+    pub idle_since: Option<std::time::Instant>,
     pub hosted: bool,
     pub shell: bool,
     pub running: Option<String>,
@@ -87,6 +95,7 @@ pub enum Request {
     OpenImage(Target, u16, i32),
     Refresh,
     SaveSettings,
+    Pin(String, vibe_settings::agents::Preset),
     PauseAutomation(String),
     ResumeAutomation,
     Batch(Vec<Target>, bool),
@@ -104,6 +113,9 @@ pub struct Stage {
     pub adjacent: Option<Target>,
     pub log_anchor: Option<(Target, usize)>,
     pub unc: bool,
+    pub unc_choice: usize,
+    pub unc_session: Vec<String>,
+    pub pause_details: bool,
     pub normal_focus: Option<DangerModalState>,
     pub preview: Option<Arc<Mutex<Option<String>>>>,
     pub message: Option<compose::Message>,
@@ -128,6 +140,7 @@ pub struct Stage {
     pub status: String,
     pub rail_height: u16,
     pub paused: Option<String>,
+    pub paused_since: Option<String>,
     pub paused_pending: usize,
     pub confirm_resume: bool,
     pub notices: Vec<String>,
@@ -179,6 +192,7 @@ impl Stage {
     }
     pub fn captures(&self) -> bool {
         self.message.is_some()
+            || self.pause_details
             || self.confirm_resume
             || self.unc
             || self.agent
@@ -297,7 +311,9 @@ impl Stage {
         }
         let s = self.sessions.get_mut(id).unwrap();
         s.display.selection = None;
-        s.display.scroll = 0;
+        if self.settings.terminal.scroll_on_user_input {
+            s.display.scroll = 0;
+        }
         self.requests
             .push_back(Request::Write(self.target(id), bytes))
     }

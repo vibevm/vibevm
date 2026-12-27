@@ -11,6 +11,7 @@ pub(crate) struct LoadedDiff {
     pub view: RefCell<dv::DiffViewState>,
     pub whitespace: dv::WhitespaceMode,
     pub show: bool,
+    pub wrap: bool,
     pub bytes: Arc<(Vec<u8>, Vec<u8>)>,
 }
 
@@ -32,6 +33,7 @@ pub(super) fn load(
         let mut partial = BTreeSet::new();
         let mut bytes = Default::default();
         let mut raw_hunks = vec![];
+        let mut summary = None;
         let source = if masked {
             dv::DiffLimitState::Empty(String::new())
         } else {
@@ -44,11 +46,11 @@ pub(super) fn load(
                 .iter()
                 .find(|e| e.rel_path == rel_path);
             let limit = if show {
-                git::RAW_HUNK_HARD_BYTES
+                dv::HARD_DIFF_MAX_BYTES
             } else {
                 git::RAW_HUNK_SOFT_BYTES
             };
-            if entry.is_some_and(|e| e.is_symlink || e.is_submodule) {
+            if entry.is_some_and(|e| e.is_submodule) {
                 dv::DiffLimitState::Binary
             } else {
                 match pairs::read(pair, &repo, root, head, old.as_deref(), &rel_path, limit) {
@@ -61,10 +63,13 @@ pub(super) fn load(
                     }
                     Err(e) => return Err(e),
                     Ok((a, b, h)) => {
-                        if let Some(k) = &key {
+                        let link = entry.is_some_and(|e| e.is_symlink)
+                            || root.join(&rel_path).is_symlink();
+                        if !link && let Some(k) = &key {
                             anchors::verify_diff(&rel_path, &k.edits, &b, &h)?;
                         }
-                        if pair != DiffPair::HeadDisk
+                        if !link
+                            && pair != DiffPair::HeadDisk
                             && entry.is_some_and(|e| e.staged && e.unstaged)
                         {
                             partial = pairs::overlaps(
@@ -78,13 +83,9 @@ pub(super) fn load(
                                 &h,
                             )?;
                         }
-                        let source = match (std::str::from_utf8(&a), std::str::from_utf8(&b)) {
-                            (Ok(x), Ok(y)) if !x.contains('\0') && !y.contains('\0') => {
-                                dv::DiffDocument::compare(x, y, prefs.whitespace, show)
-                            }
-                            _ => dv::DiffLimitState::Binary,
-                        };
-                        if matches!(source, dv::DiffLimitState::Ready(_)) {
+                        summary = dv::ComparisonSummary::pointers(&a, &b);
+                        let source = dv::compare_blobs(&a, &b, prefs.whitespace, show);
+                        if !link && matches!(source, dv::DiffLimitState::Ready(_)) {
                             bytes = (a, b);
                             if pair != DiffPair::HeadDisk
                                 || head.is_some()
@@ -103,7 +104,9 @@ pub(super) fn load(
             prefs,
             Some(Path::new(&rel_path)),
         ));
+        view.borrow_mut().summary = summary;
         let diff = LoadedDiff {
+            wrap: layered_wrap(Some(root), vibe_core::settings::settings_dir().as_deref()),
             key,
             partial,
             rel_path: rel_path.clone(),
@@ -388,4 +391,71 @@ pub(super) fn recovery(error: &str, l: UiLang) -> Recovery {
         reason: format!("{}: {reason}", l.tr("Why", "Причина")),
         fix,
     }
+}
+#[cfg(test)]
+pub(super) fn wrap_enabled(user: Option<&Path>) -> bool {
+    layered_wrap(None, user)
+}
+fn layered_wrap(repo: Option<&Path>, user: Option<&Path>) -> bool {
+    use vibe_settings::{
+        agents::AgentSettings,
+        loader::{LayeredRaw, load_layer},
+    };
+    let project = repo.map(|root| root.join(".vibe"));
+    let load = |dir: Option<&Path>, file: &str| {
+        dir.and_then(|d| load_layer(&d.join(file)).ok())
+            .unwrap_or_default()
+    };
+    let raw = LayeredRaw {
+        l1: load(user, "settings.toml"),
+        l2: load(project.as_deref(), "settings.toml"),
+        l3: load(project.as_deref(), "settings.local.toml"),
+    };
+    AgentSettings::resolve(&raw)
+        .ok()
+        .and_then(|s| s.values.get("editor")?.get("diff_word_wrap")?.as_bool())
+        .unwrap_or(false)
+}
+#[test]
+fn project_and_local_diff_wrap_override_user() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let project = root.join(".vibe");
+    std::fs::create_dir(&project)?;
+    let wrap = || layered_wrap(Some(root), Some(root));
+    for (file, value) in [
+        (root.join("settings.toml"), true),
+        (project.join("settings.toml"), false),
+        (project.join("settings.local.toml"), true),
+    ] {
+        std::fs::write(file, format!("agents.editor.diff_word_wrap = {value}"))?;
+        assert_eq!(wrap(), value);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod prefs_effects_tests;
+
+#[test]
+fn lfs_text_pointer_diff() {
+    use crate::commands::tree::tui::theme::{PaletteName, Tier};
+    let version = "version https://git-lfs.github.com/spec/v1";
+    let data = format!("{version}\noid sha256:{}\nsize 100\n", "a".repeat(64));
+    let b = data.as_bytes();
+    let source = dv::compare_blobs(b"", b, dv::WhitespaceMode::None, false);
+    assert!(matches!(source, dv::DiffLimitState::Ready(_)));
+    let mut view = dv::DiffViewState::new(source, Default::default(), None);
+    view.summary = dv::ComparisonSummary::pointers(b"", b);
+    let mut buf =
+        ratatui_core::buffer::Buffer::empty(ratatui_core::layout::Rect::new(0, 0, 110, 15));
+    view.draw(
+        buf.area,
+        true,
+        UiLang::En,
+        &crate::commands::tree::tui::theme::Theme::new(PaletteName::MisanthropicDark, Tier::T3),
+        &mut buf,
+    );
+    let text = buf.content.iter().map(|c| c.symbol()).collect::<String>();
+    assert!(text.contains(version) && text.contains("Git LFS"), "{text}");
 }

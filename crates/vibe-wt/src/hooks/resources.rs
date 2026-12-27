@@ -1,5 +1,5 @@
-//! Resource plans retain only the phases approved for this invocation.
 #![deny(unsafe_code)]
+//! Resource plans retain only the phases approved for this invocation.
 use super::{
     HookContext,
     unreleased::{self, UnreleasedResourceRecord},
@@ -242,7 +242,7 @@ pub fn collect_approved_resources(
     let repo_key = repo.git_common_dir.to_string_lossy().into_owned();
     for s in specs {
         for (needed, phase, raw) in [(need_up, UP, &s.up), (need_down, DOWN, &s.down)] {
-            if needed && !store.is_approved(&repo_key, raw) {
+            if needed && !store.allows(&repo_key, phase, raw) {
                 consent(&repo_key, phase, raw, yes, is_tty)?;
             }
         }
@@ -385,10 +385,7 @@ pub struct ResourcesStatusReport {
     pub unreleased: Vec<UnreleasedResourceRecord>,
 }
 fn approvals(env: &WtEnv) -> WtResult<ApprovalsStore> {
-    match env.approvals_path() {
-        Some(p) => ApprovalsStore::load(&p),
-        None => Ok(ApprovalsStore::default()),
-    }
+    ApprovalsStore::for_env(env)
 }
 fn health(
     ctx: &HookContext,
@@ -405,7 +402,7 @@ fn health(
     let mut rendered_check = None;
     let state = match s.check.as_deref() {
         None => Unchecked,
-        Some(raw) if !store.is_approved(key, raw) => Unapproved,
+        Some(raw) if !store.allows(key, CHECK, raw) => Unapproved,
         Some(raw) => match eval(CHECK, raw) {
             Err(e) => {
                 let detail = clean_err(&e);
@@ -512,7 +509,7 @@ pub fn run_resources_down_retry(
     let repo = RepoContext::discover(cwd)?;
     let key = repo.git_common_dir.to_string_lossy();
     let entry = unreleased::resolve_unreleased_selector(&repo.git_common_dir, selector)?;
-    if !approvals(env)?.is_approved(&key, &entry.raw_down_template) {
+    if !approvals(env)?.allows(&key, DOWN, &entry.raw_down_template) {
         consent(&key, DOWN, &entry.raw_down_template, yes, is_tty)?;
     }
     let ctx = HookContext {

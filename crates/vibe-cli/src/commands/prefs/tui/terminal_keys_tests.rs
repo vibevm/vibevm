@@ -60,13 +60,9 @@ fn terminal_keys_localized_form_fits_settings_pane() {
                 }
                 let y = height - 1;
                 let row = text.lines().last().unwrap();
-                assert_eq!(text.matches("Ctrl+S").count(), 1, "{text}");
-                assert!(
-                    row.contains(lang.tr("Ctrl+S: Save", "Ctrl+S: сохранить")),
-                    "{text}"
-                );
-                assert!(row.ends_with(lang.tr("?: Help", "?: справка")));
-                let x = row[..row.find("Ctrl+S").unwrap()].chars().count() as u16;
+                assert_eq!(row.matches("F2:").count(), 1, "{text}");
+                assert!(row.ends_with(lang.tr("F10: Exit", "F10: Выход")));
+                let x = row[..row.find("F2:").unwrap()].chars().count() as u16;
                 assert_eq!(hits.hit(x, y), Some(HitTarget::SettingsAction(0)));
                 if let Some(dir) = std::env::var_os("VIBE_TERMINAL_KEYS_CAPTURES") {
                     let path = std::path::PathBuf::from(dir).join(format!(
@@ -132,15 +128,15 @@ fn compact_appearance_has_one_clickable_footer_and_ascii_swatches() {
     let mut hits = HitMap::default();
     draw_with_hits(area, &mut buf, &mut app, &mut hits);
     let text: String = buf.content().iter().map(|c| c.symbol()).collect();
-    assert_eq!(text.matches("Ctrl+S").count(), 1, "{text}");
+    assert_eq!(text.matches("F2:").count(), 1, "{text}");
     assert!(!text.contains(['…', '█']), "{text}");
     assert!(
         text.contains("Цветовая палитра") && text.contains("палитра  [сразу]"),
         "{text}"
     );
     let footer: String = (0..64).map(|x| buf[(x, 23)].symbol()).collect();
-    assert!(footer.ends_with("?: справка"));
-    for (label, id) in [("Ctrl+S: сохранить", 0), ("r: сброс", 4)] {
+    assert!(footer.ends_with("F10: Выход"));
+    for (label, id) in [("F2: Сохр", 0), ("F3: Сброс", 4)] {
         let x = footer[..footer.find(label).unwrap()].chars().count() as u16;
         for col in x..x + label.chars().count() as u16 {
             assert_eq!(hits.hit(col, 23), Some(HitTarget::SettingsAction(id)));

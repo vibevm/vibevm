@@ -14,12 +14,16 @@ pub(super) enum WorktreeCommand {
     Create,
     Merge,
     Remove,
+    Sleep,
+    Wake,
 }
 impl WorktreeCommand {
     pub(super) fn from_key(key: K) -> Option<Self> {
         Some(match key {
             K::Char('n' | 'т') => Self::Create,
             K::Char('m' | 'ь') => Self::Merge,
+            K::Char('s') => Self::Sleep,
+            K::Char('u') => Self::Wake,
             K::F(8) => Self::Remove,
             _ => return None,
         })
@@ -111,6 +115,8 @@ pub(super) enum Operation {
         carry_paths: Vec<PathBuf>,
     },
     MergeBatch(Vec<vibe_wt::ops_merge::MergeBatchItem>),
+    Sleep,
+    Wake,
     Remove(Removal),
     PurgeNow,
 }
@@ -239,7 +245,22 @@ impl WorkspaceApp {
         }
         let operation = match cmd {
             WorktreeCommand::Create => Operation::Create {
-                branch: String::new(),
+                branch: {
+                    let root = &node.key.path;
+                    let name = RepoContext::discover(root)
+                        .and_then(|repo| repo.git_checked(root, &["config", "--get", "user.name"]))
+                        .unwrap_or_default();
+                    let prefix = w
+                        .sidebar
+                        .git
+                        .branch_prefix(name.trim(), cfg!(windows))
+                        .map_err(|e| anyhow::anyhow!("Invalid branch prefix: {e:?}"))?;
+                    if prefix.is_empty() {
+                        String::new()
+                    } else {
+                        format!("{prefix}/")
+                    }
+                },
                 child: true,
                 no_stash: false,
             },
@@ -248,6 +269,8 @@ impl WorkspaceApp {
                 keep: true,
                 carry_paths: vec![],
             },
+            WorktreeCommand::Sleep => Operation::Sleep,
+            WorktreeCommand::Wake => Operation::Wake,
             WorktreeCommand::Remove => Operation::Remove(Removal::Leaf),
         };
         let mut req = WorktreeJobRequest {

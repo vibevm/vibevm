@@ -117,7 +117,7 @@ fn localized_results_and_launch_footer() {
         assert!(
             rendered
                 .lines()
-                .any(|line| line.trim_matches([' ', '│']) == l.tr("show all", "показать все")),
+                .any(|line| line.contains(l.tr("show all", "показать все"))),
             "{rendered}"
         );
     }

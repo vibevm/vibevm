@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <VMX-KEY-SEC title="Cross-platform key map, leader, and collision checking">
+    <p><VMX-KEY-SEC-RULE fact="true" status="impl/work">Defines the single logical key map shared across Linux, macOS, and Windows: leader selection (`Ctrl+B` or `F12` with first-run tour check), literal double-leader passthrough, repeat window, tmux prefix-binding clash resolutions, Russian/English physical command-key pairing versus localized on-screen hint letters, the terminal collision auditor, opt-in direct keys, input latency budgets, and the Wave 1 minimal per-client scroll view. Today, Ctrl+B and F12 exclusive leader switching, double-leader literal passthrough, configurable repeat-time arrow repeat window, opt-in direct_keys desktop switching, Ctrl+B a, prefix-over-KeyTip priority, prefix key table and live move-table arrow and Shift+arrow dispatch, Shift+Arrow decoding, Wave 1 Ctrl+B [, mouse-wheel, and CLI copy-mode scroll view with vi/emacs cursor movement, Russian physical-key mapping, and the collision auditor with live Konsole detection run in production, while Ctrl+B !, Ctrl+B 0, move-table desktop (1-9) and grid-slot (a-z) dispatch, enhanced-keyboard-protocol negotiation guard for direct keys, and the first-run tour are not yet wired.</VMX-KEY-SEC-RULE></p>
+    <VMX-KEY-001 title="Single cross-platform key map without OS-reserved default chords" kind="req" key="VMX-KEY-001">
+      <p><VMX-KEY-001-RULE fact="true" status="impl/done">`vibemux` MUST provide one logical key map across Linux, macOS, and Windows that works over plain terminal input without global OS shortcuts outside the focused terminal. Default bindings MUST NOT use `Super`/`Win`/`Cmd`/`Meta`, `Ctrl+Arrows`, `Ctrl+Alt+Arrows`, `Ctrl+Space`, macOS `F3`/`F11`, or `Option`/`Alt` chords.</VMX-KEY-001-RULE></p>
+      <VMX-KEY-001-S1 title="Default catalogue passes collision audit on Linux, macOS, and Windows" kind="scenario" key="VMX-KEY-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Audit the default `Ctrl+B` key catalogue against a Linux/Windows terminal profile (non-macOS, non-Konsole) and a macOS terminal profile (macOS, non-Konsole), and separately check `Ctrl+Left`, `Ctrl+Space`, `Alt+x` (macOS), and `F11` (macOS).</item>
+          <item>**THEN** Default catalogue reports 0 errors on all platforms; `Ctrl+Left`, `Ctrl+Space`, macOS `Alt+x`, and macOS `F11` are rejected as reserved.</item>
+        </list>
+      </VMX-KEY-001-S1>
+    </VMX-KEY-001>
+    <VMX-KEY-002 title="Exclusive leader key (Ctrl+B or F12), first-run key check, and literal passthrough" kind="req" key="VMX-KEY-002">
+      <p><VMX-KEY-002-RULE fact="true" status="impl/work">The default leader key MUST be `Ctrl+B` and the alternate leader MUST be `F12`, selectable in Settings and in the first-run tour after a live key-receipt test confirming the terminal delivers `F12`. Both leaders MUST NEVER be active at the same time; the inactive leader passes through to the focused window. Pressing the active leader once enters the `Prefix` table and reveals the auto-hide ribbon; pressing the active leader twice in a row MUST transmit a literal `Ctrl+B` (`0x02`) or literal `F12` (`\x1b[24~`) to the focused window. Today, Ctrl+B and F12 exclusive leader switching from settings, F12 byte decoding, double-leader literal passthrough, and collision auditing run in production, while the first-run key-check tour is not yet implemented.</VMX-KEY-002-RULE></p>
+      <VMX-KEY-002-S1 title="Double leader forwards literal byte while inactive leader passes through" kind="scenario" key="VMX-KEY-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Key router configured with `Ctrl+B` as active leader receives (a) `Ctrl+B` then `Ctrl+B`; (b) `F12`.</item>
+          <item>**THEN** (a) transmits literal `0x02` to the pane and returns to the root table; (b) forwards `F12` directly to the pane without opening the prefix table.</item>
+        </list>
+      </VMX-KEY-002-S1>
+    </VMX-KEY-002>
+    <VMX-KEY-003 title="Core navigation bindings, repeat window, and tmux clash resolutions" kind="req" key="VMX-KEY-003">
+      <p><VMX-KEY-003-RULE fact="true" status="impl/work">The prefix key map MUST bind: `Ctrl+B ←` and `Ctrl+B →` to desktop left/right (repeatable within `repeat-time`, default 500 ms, without re-pressing the leader), `Ctrl+B 1..9` (and `Ctrl+B 0` when `base-index` is 0) to desktop by number, `Ctrl+B ↑` to "All desktops" / «Все столы», `Ctrl+B ↓` to "All windows" / «Все окна», `Ctrl+B Tab` to "Switcher" / «Переключатель», `Ctrl+B Space` to "Search everywhere" / «Поиск везде», and `Ctrl+B a` to "Launch" / «Запуск». Where these clash with tmux defaults, the conflicts MUST resolve as follows: (a) pane directional focus moves from prefix arrows to `Ctrl+B Shift+←/→/↑/↓` (with `Ctrl+B o`, `Ctrl+B ;`, and mouse click retained), while tmux viewport pan moves to the ribbon; (b) layout cycling moves from `Ctrl+B Space` to the "Layout" / «Раскладка» ribbon tab and grid keys; (c) `Ctrl+B g` keeps tmux's `move` table while `Ctrl+B G` opens grid/slot placement; (d) `Ctrl+B h` minimizes and `Ctrl+B H` restores the last minimized window; (e) `Ctrl+B &gt;` opens the macOS-style green window menu instead of tmux's plain `display-menu` (which stays reachable on the CLI); (f) `Ctrl+B F` and `Ctrl+B @` toggle floating; (g) `Ctrl+B !` pops a window to its own desktop (`break-pane`); and (h) `Ctrl+B [` (scroll view / `copy-mode`), `Ctrl+B f` (`find-window`), `Ctrl+B m` (mark), `Ctrl+B r` (`refresh-client`), `Ctrl+B d` (detach), `Ctrl+B s` (sessions), plus standard tmux keys double-quote (`split-window -v`), `Ctrl+B %`, `Ctrl+B c`, `Ctrl+B x`, `Ctrl+B z`, `Ctrl+B ,`, `Ctrl+B &amp;`, `Ctrl+B :`, `Ctrl+B ?`, `Ctrl+B q`, `Ctrl+B {`, and `Ctrl+B }` keep their tmux meanings. Today, arrows, 1-9, Tab, Space, a, [, o, ;, g, G, h, H, &gt;, @, F, r, d, s, double-quote, %, c, x, z, comma, &amp;, :, ?, q, {, and } are bound with a configurable repeat-time window (default 500 ms), Shift+Arrow decoding, live interactive command-prompt execution, and live move-table arrow and Shift+arrow dispatch running in production (with = equalize and tiled resize previews working only once keyboard-move mode is active via an arrow, Shift+arrow, or the green menu, whereas pressing = directly after Ctrl+B g is consumed without equalizing), while Ctrl+B !, Ctrl+B 0, Ctrl+B f, Ctrl+B m, and live dispatch for directional focus and move-table desktop (1-9) and grid-slot (a-z) targets are not yet wired.</VMX-KEY-003-RULE></p>
+      <VMX-KEY-003-S1 title="Arrow repeat within 500 ms advances desktops without re-pressing leader" kind="scenario" key="VMX-KEY-003-S1">
+        <list ordered="false">
+          <item>**WHEN** User presses `Ctrl+B` then `→` at t=0 ms, `→` at t=200 ms, and `→` at t=800 ms (600 ms after the second arrow).</item>
+          <item>**THEN** t=0 ms and t=200 ms switch to the next desktop; t=800 ms falls outside the 500 ms repeat window and forwards the right-arrow bytes to the focused pane.</item>
+        </list>
+      </VMX-KEY-003-S1>
+    </VMX-KEY-003>
+    <VMX-KEY-004 title="Physical-position command-key pairing versus localized visual hint letters" kind="req" key="VMX-KEY-004">
+      <p><VMX-KEY-004-RULE fact="true" status="impl/work">For command shortcuts (leader `Ctrl+B` / `Ctrl+И`, prefix bindings, move table, and shifted punctuation `" : &lt; &gt; { }`), Russian and English keyboard layouts MUST pair strictly by physical "QWERTY" / «ЙЦУКЕН» key position through the shared keymap bridge so shortcuts work regardless of active keyboard layout. Ribbon tab KeyTips display the letter for the active interface language from the authoritative mnemonic table (`D`/`W`/`L`/`C`/`S`/`V`/`T` in EN, `С`/`О`/`Л`/`К`/`Е`/`В`/`Н` in RU, where `Л` sits on the physical `K` key); no KeyTip badge may collide with a prefix binding, either by its letter or by its physical key, in either interface language. Input matches by the character of the active keyboard layout, and when the active keyboard layout's language differs from the interface language, the key at the same physical position MUST be accepted through the keymap bridge. By contrast, on-screen localized visual hint badges (such as card hints in "All windows" / «Все окна» and slot letters in the move-to-slot picker, where the displayed letters are localized alphabet indices like `а, б, в` in RU and `a, b, c` in EN) MUST match the displayed localized letter directly (and accept the corresponding English letter when typed in EN layout), while raw text input forwarded to panes or search inputs MUST keep the user's original typed characters untouched. Today, the keymap bridge, prefix-over-KeyTip priority in the key router, and ribbon tab KeyTips pair Russian and English keys by physical position and active layout with zero prefix collisions across both languages, while modal key handlers in All desktops, Grids gallery, Grid Editor, and Sessions still match ASCII characters directly without physical-key pairing.</VMX-KEY-004-RULE></p>
+      <VMX-KEY-004-S1 title="Russian physical keys trigger Ctrl+B, shifted colon, and prefix commands" kind="scenario" key="VMX-KEY-004-S1">
+        <list ordered="false">
+          <item>**WHEN** With Russian layout active, user presses `Ctrl+и` then Russian letter в (physical key d) and separately `Ctrl+и` then `Shift+ж` (physical key :).</item>
+          <item>**THEN** `Ctrl+и` activates the `Ctrl+B` prefix, physical d detaches, and `Shift+ж` invokes the command prompt.</item>
+        </list>
+      </VMX-KEY-004-S1>
+    </VMX-KEY-004>
+    <VMX-KEY-005 title="Collision checker and Konsole Shift+Arrows advisory" kind="req" key="VMX-KEY-005">
+      <p><VMX-KEY-005-RULE fact="true" status="impl/done">The key catalogue MUST be audited by `audit_catalogue` against platform collision rules. On Konsole, where the terminal emulator intercepts `Shift+Arrows` by default, `audit_catalogue` MUST emit a single non-blocking advisory naming the active leader fallback (`Konsole may intercept Shift+Arrows. Use Ctrl+B o / Ctrl+B ; / click.` or `F12` equivalent; Settings displays "Konsole may intercept Shift+Arrows" / «Konsole перехватывает Shift+стрелки»), guaranteeing `Ctrl+B o`, `Ctrl+B ;`, mouse click, and the green window menu as reliable fallbacks.</VMX-KEY-005-RULE></p>
+      <VMX-KEY-005-S1 title="Konsole terminal produces Shift+Arrows advisory with zero hard errors" kind="scenario" key="VMX-KEY-005-S1">
+        <list ordered="false">
+          <item>**WHEN** Audit the `Ctrl+B` catalogue against a Linux Konsole terminal profile (non-macOS, Konsole enabled).</item>
+          <item>**THEN** Hard errors are empty and the advisory warning equals `Konsole may intercept Shift+Arrows. Use Ctrl+B o / Ctrl+B ; / click.`.</item>
+        </list>
+      </VMX-KEY-005-S1>
+    </VMX-KEY-005>
+    <VMX-KEY-006 title="Opt-in Direct keys profile under enhanced keyboard protocol" kind="req" key="VMX-KEY-006">
+      <p><VMX-KEY-006-RULE fact="true" status="impl/work">`vibemux` MUST ship with no leaderless chords enabled by default. An opt-in "Direct keys" / «Прямые клавиши» profile MAY enable leaderless navigation chords ONLY when the outer terminal negotiates the enhanced keyboard protocol and ONLY for chords verified safe across Linux, macOS, and Windows (deferred until after the MVP). Today, no leaderless chords are enabled by default, opting into vibemux.direct_keys via standalone Settings Keys, embedded Settings, or All tmux options enables Super+Shift+Left/Right desktop switching gated on enhanced keyboard protocol negotiation in TTY mode, while the broader cross-OS direct-key chord set is not yet wired.</VMX-KEY-006-RULE></p>
+      <VMX-KEY-006-S1 title="Direct keys stays off by default and requires enhanced keyboard protocol" kind="scenario" key="VMX-KEY-006-S1">
+        <list ordered="false">
+          <item>**WHEN** Fresh `vibemux` session starts on a plain terminal without enhanced keyboard protocol; user opens Settings → Keys (deferred until after the MVP).</item>
+          <item>**THEN** "Direct keys" / «Прямые клавиши» reads "disabled" / «выключены» and zero leaderless shortcuts intercept pane input (deferred until after the MVP).</item>
+        </list>
+      </VMX-KEY-006-S1>
+    </VMX-KEY-006>
+    <VMX-KEY-007 title="Cross-platform key matrix and 8 ms p95 input latency budget" kind="req" key="VMX-KEY-007">
+      <p><VMX-KEY-007-RULE fact="true" status="impl/work">Every default binding MUST be verified to reach `vibemux` on Linux (GNOME Terminal, Konsole per fallback, kitty), macOS (Terminal.app, iTerm2, Ghostty), and Windows (Windows Terminal, conhost), including Russian layout. Keystroke-to-screen frame latency with 20 open windows MUST remain under 8 ms p95. Today, router and compositor latency stay under 8 ms p95 on 20 windows, while the acceptance benchmark does not include ANSI frame encoding and the 8-terminal 3-OS hardware key matrix has not yet been fully verified.</VMX-KEY-007-RULE></p>
+      <VMX-KEY-007-S1 title="Keystroke-to-frame p95 stays under 8 ms with 20 windows" kind="scenario" key="VMX-KEY-007-S1">
+        <list ordered="false">
+          <item>**WHEN** Release build routes keystrokes through input routing, composition, and ANSI frame encoding across a 20-window desktop on Linux, macOS, and Windows.</item>
+          <item>**THEN** 95th-percentile keystroke-to-encoded-frame latency is strictly below 8 ms.</item>
+        </list>
+      </VMX-KEY-007-S1>
+    </VMX-KEY-007>
+    <VMX-KEY-008 title="Wave 1 minimal per-client scroll view" kind="req" key="VMX-KEY-008">
+      <p><VMX-KEY-008-RULE fact="true" status="impl/done">In Wave 1, `vibemux` MUST provide a minimal scroll view entered by `Ctrl+B [` (or the tmux `copy-mode` command) and by mouse wheel scrolling up. Inside scroll view, `PgUp`, `PgDn`, and vertical arrow keys (plus `k`/`j`/`g`/`G`/`Home`/`End`) MUST scroll the pane's scrollback history, and `q` or `Esc` MUST exit back to live output. The scroll position MUST be per client so scrolling on one client never moves another client's view, and incoming PTY output MUST NEVER jump or move a scrolled-back viewport. Full copy mode (selection and paste buffers) remains Wave 2 (deferred until after the MVP), and until it lands, the ribbon command MUST name only what exists ("Scroll [" / «Прокрутка [»).</VMX-KEY-008-RULE></p>
+      <VMX-KEY-008-S1 title="Client scrolls back independently with Ctrl+B [ while new output leaves viewport still" kind="scenario" key="VMX-KEY-008-S1">
+        <list ordered="false">
+          <item>**WHEN** Pane `%1` has 200 lines of scrollback; client A presses `Ctrl+B [` and presses `PgUp` twice while client B stays live and the process prints 10 new lines, then client A presses q (deferred until after the MVP) for full selection and paste buffers.</item>
+          <item>**THEN** Client A views older scrollback rows and stays pinned on the same rows as the 10 new lines arrive while client B follows live output; pressing q returns client A to the live bottom.</item>
+        </list>
+      </VMX-KEY-008-S1>
+    </VMX-KEY-008>
+  </VMX-KEY-SEC>
+</spec>

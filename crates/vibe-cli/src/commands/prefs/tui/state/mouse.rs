@@ -41,11 +41,11 @@ impl PrefsApp {
     }
 
     fn mouse_blocked(&self) -> bool {
-        self.dialog.is_some() || self.search.is_some() || self.lint.is_some()
+        self.danger_open() || self.dialog.is_some() || self.search.is_some() || self.lint.is_some()
     }
 
     pub(crate) fn mouse_focus(&mut self, pane: u8) -> bool {
-        if self.mouse_blocked() || pane > 1 {
+        if self.mouse_blocked() || pane > 1 || (pane == 0 && self.has_unsaved_changes()) {
             return false;
         }
         self.form_focused = pane == 1;
@@ -61,10 +61,7 @@ impl PrefsApp {
             return false;
         }
         self.table.select(Some(index));
-        if self.selected_row().is_some_and(|row| row.is_openable()) {
-            self.open_selected();
-        }
-        self.form_focused = false;
+        self.preview_leaf();
         true
     }
 

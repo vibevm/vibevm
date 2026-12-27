@@ -12,6 +12,7 @@ pub(in super::super) enum FileManagerAction {
     OpenInDualFiles(PathBuf),
     LaunchAgentHere(PathBuf),
     RunExternalEditor(PathBuf),
+    LaunchApp(std::process::Command),
     #[allow(dead_code)]
     EditFile(PathBuf, Option<usize>),
     #[allow(dead_code)]

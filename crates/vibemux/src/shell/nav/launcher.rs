@@ -10,6 +10,7 @@ use vibe_tui_kit::{
     theme::{mix_color, palette::*},
 };
 
+mod entries;
 mod first_run;
 mod gallery;
 pub use super::launch_action::LaunchAction;
@@ -22,7 +23,6 @@ pub struct Details {
     pub tui: bool,
     pub description: String,
 }
-
 #[derive(Default)]
 pub struct Launcher {
     entries: Arc<[Entry]>,
@@ -38,10 +38,10 @@ pub struct Launcher {
     pub recent_commands: HashMap<String, String>,
     pub accelerators: HashMap<String, char>,
     pub alternate_versions: HashMap<String, String>,
+    pub(crate) overrides: std::collections::BTreeMap<String, String>,
     show_all: bool,
     pub(crate) picking: bool,
 }
-
 impl Launcher {
     /// Request discovery once; the first paint uses the last published rows.
     pub fn open(service: &mut LauncherService) -> Self {
@@ -105,126 +105,6 @@ impl Launcher {
         } else {
             l.tr("show all", "показать все")
         }
-    }
-
-    pub(super) fn append(&self, hits: &mut Vec<Hit>, l: UiLang, needle: &str, gallery: bool) {
-        let mut recent = Vec::new();
-        let mut installed = Vec::new();
-        let mut system = Vec::new();
-        for entry in self.entries.iter().filter(|e| {
-            (!self.picking || !e.favorite)
-                && (self.show_all
-                    || e.terminal
-                    || e.favorite
-                    || e.last_started.is_some()
-                    || (e.path_command() && !needle.is_empty()))
-        }) {
-            let info = self.details.get(&entry.key);
-            let description = info.map_or("", |d| d.description.as_str());
-            if !needle.is_empty()
-                && !entry.name.to_lowercase().contains(needle)
-                && !description.to_lowercase().contains(needle)
-            {
-                continue;
-            }
-            let local = !matches!(entry.target, Target::System(_))
-                && !self.providers.contains_key(&entry.key);
-            let source = if local {
-                "vibe"
-            } else if entry.path_command() {
-                l.tr("system · PATH", "система · PATH")
-            } else {
-                self.providers
-                    .get(&entry.key)
-                    .map_or("system", String::as_str)
-            };
-            let kind = if !entry.terminal && !entry.path_command() {
-                "GUI"
-            } else if entry.is_tui() || info.is_some_and(|d| d.tui) {
-                "tui"
-            } else {
-                l.tr("command", "команда")
-            };
-            let version = info.and_then(|d| d.version.as_deref()).unwrap_or("");
-            let version = if gallery {
-                version.to_owned()
-            } else {
-                version.split('.').take(2).collect::<Vec<_>>().join(".")
-            };
-            let label = entry.name.clone();
-            let group = if !gallery {
-                l.tr("Launch", "Запуск")
-            } else if local {
-                l.tr("Installed with vibe", "Установлено через vibe")
-            } else {
-                l.tr("Found on system", "В системе")
-            };
-            let hit = Hit {
-                group,
-                label,
-                kind,
-                local,
-                badge: format!("{source} {version}").trim_end().into(),
-                preview: description.into(),
-                intent: Intent::Launch(
-                    entry.key.clone(),
-                    if self.picking {
-                        LaunchAction::Favorite(true)
-                    } else {
-                        LaunchAction::NewWindow
-                    },
-                ),
-                pinned: entry.favorite,
-            };
-            if gallery && entry.favorite {
-                hits.push(Hit {
-                    group: l.tr("Favorites", "Избранное"),
-                    ..hit.clone()
-                });
-            }
-            if gallery && let Some(time) = &entry.last_started {
-                recent.push((
-                    time,
-                    Hit {
-                        group: l.tr("Recent", "Недавние"),
-                        label: self
-                            .recent_commands
-                            .get(&entry.key)
-                            .unwrap_or(&entry.name)
-                            .clone(),
-                        badge: self
-                            .recent_labels
-                            .get(&entry.key)
-                            .cloned()
-                            .unwrap_or_else(|| {
-                                crate::services::launcher::recent_label(
-                                    time,
-                                    self.desktop.max(1),
-                                    l,
-                                )
-                            }),
-                        ..hit.clone()
-                    },
-                ));
-            }
-            if gallery
-                && (entry.favorite
-                    || (!local && (entry.last_started.is_some() || source.ends_with("PATH"))))
-            {
-                continue;
-            }
-            if local {
-                installed.push(hit);
-            } else {
-                system.push(hit);
-            }
-        }
-        if gallery && !hits.is_empty() {
-            gallery::add_tile(hits, l);
-        }
-        recent.sort_by(|a, b| b.0.cmp(a.0));
-        hits.extend(recent.into_iter().map(|(_, hit)| hit));
-        gallery::populate(hits, l, gallery, installed, system);
     }
 
     pub(super) fn filter(&self, l: UiLang) -> &'static str {

@@ -39,6 +39,23 @@ impl Theme {
             _ => self.surface(),
         }
     }
+    pub fn hint_bg(&self, picked: bool) -> Style {
+        if self.tier() == Tier::T0 {
+            return Style::default();
+        }
+        let role = if picked { Role::Success } else { Role::Iris };
+        match self.section_color(role) {
+            Color::Rgb(r, g, b) => {
+                let Rgb(x, y, z) = self.role_rgb(Role::Base);
+                let weight = if picked { 28 } else { 22 };
+                let mix = |a: u8, b: u8| {
+                    (((100 - weight) * u16::from(a) + weight * u16::from(b)) / 100) as u8
+                };
+                Style::default().bg(Color::Rgb(mix(x, r), mix(y, g), mix(z, b)))
+            }
+            _ => self.section_tint(role),
+        }
+    }
     pub fn section_badge(&self, role: Role) -> Style {
         let style = if self.tier() == Tier::T0 {
             Style::new()

@@ -1,5 +1,9 @@
 #![deny(unsafe_code)]
 use super::*;
+mod formatter;
+mod legacy;
+mod options;
+pub(super) use options::Options;
 
 impl FileEditSession {
     pub(super) fn open(
@@ -19,17 +23,25 @@ impl FileEditSession {
                 (Some(stamp), Some(raw))
             }
         };
+        let options = Options::load(&app.root);
+        let mut prefs = app.editor_prefs;
+        if let Some(value) = options.flag("minimap") {
+            prefs.minimap_visible = value;
+        }
+        if let Some(value) = options.flag("word_wrap") {
+            prefs.page.soft_wrap = value;
+        }
         let (mut editor, md_encoding, md_eol, _) = reload::decode(
             &path,
             saved_raw.as_deref().unwrap_or_default(),
             markdown,
             lang,
-            app.editor_prefs,
+            prefs,
         )?;
         if let Some(raw) = &saved_raw {
             history::opened(app.history_sink.as_ref(), &path, raw.clone());
         }
-        let p = &app.editor_prefs.page;
+        let p = &prefs.page;
         match (&mut editor, &app.layout) {
             (Markdown(e), Some(l)) => e.set_page_with_layout(p, Some(&path), l),
             (Markdown(e), None) => e.set_page(p, Some(&path), None),
@@ -42,6 +54,8 @@ impl FileEditSession {
         if let Markdown(e) = &mut editor {
             e.preview_path = transfer::relative(&path);
         }
+        options.configure(&mut editor);
+        let reload_prefs = prefs;
         let (prefs, spec) = editor.geometry(&app.theme);
         let mut shell = editor.contribute(|c| EditorShell::new(lang, prefs, spec, c, &app.actions));
         if let Some(pos) = pos {
@@ -87,7 +101,7 @@ impl FileEditSession {
             external_conflict: None,
             external_error: None,
             compare_request: None,
-            reload_prefs: app.editor_prefs,
+            reload_prefs,
             md_encoding,
             md_eol,
             zen: None,
@@ -98,6 +112,8 @@ impl FileEditSession {
             prompt: None,
             buttons: Default::default(),
         };
+        session.blame.enabled = options.flag("inline_blame") == Some(true);
+        session.review_view.options = options;
         session.review_view.lang = Some(lang);
         session.refresh_git_changes();
         Ok(session)
@@ -105,7 +121,8 @@ impl FileEditSession {
     pub(super) fn save(&mut self, busy: bool, sink: &dyn HistorySink, lang: UiLang) -> Result<()> {
         ensure!(!self.original(), "Read-only");
         ensure!(!busy, "Worktree operation in progress; save refused");
-        let bytes = self.buffer_bytes(lang)?;
+        self.prepare_save()?;
+        let bytes = self.save_bytes(lang)?;
         let mut temp = tempfile::NamedTempFile::new_in(parent(&self.path)?)?;
         temp.write_all(&bytes)?;
         temp.flush()?;
@@ -147,3 +164,7 @@ impl FileEditSession {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "../source_editor/effects.rs"]
+mod effects;

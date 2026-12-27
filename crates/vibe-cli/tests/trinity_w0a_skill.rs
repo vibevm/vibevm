@@ -1,4 +1,6 @@
+#![deny(unsafe_code)]
 mod common;
+mod foreign_consent;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -29,14 +31,16 @@ fn snapshot(root: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
 }
 
 fn check_reports(user: &UserScratch, root: &Path, verb: &str, mode: &str, status: &str) {
-    let output = user
-        .vibe()
-        .args([
-            "skill", verb, "--scope", "project", "--agent", "all", "--json", mode, "--path",
-        ])
-        .arg(root)
-        .output()
-        .unwrap();
+    let output = foreign_consent::approve(
+        &mut user
+            .vibe()
+            .args([
+                "skill", verb, "--scope", "project", "--agent", "all", "--json", mode, "--path",
+            ])
+            .arg(root),
+    )
+    .output()
+    .unwrap();
     assert!(output.status.success(), "{output:?}");
     let document: Value = serde_json::from_slice(&output.stdout).unwrap();
     let rows = document["results"].as_array().unwrap();

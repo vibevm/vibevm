@@ -2,68 +2,40 @@
 //! Typed projection of the user, shared project and local project layers.
 use crate::{
     loader::LayeredRaw,
-    schema::{KeyMeta, KeyType, Schema, SchemaError, Scope},
+    schema::{KeyMeta, Schema, SchemaError, Scope},
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod layers;
+mod model;
+mod save;
+use crate::schema::register::{Access, Platform, REGISTER};
+pub use layers::{Problem, SettingsIssue};
+pub use model::*;
+pub use save::{
+    ProxyUrlError, SaveError, Writer, redact_proxy_url, save_setting, validate_proxy_url,
+};
+
 pub fn register(schema: &mut Schema) -> Result<(), SchemaError> {
-    for (key, kind, scope, description) in [
-        (
-            "osc52_policy",
-            KeyType::Enum,
-            Scope::User,
-            "Terminal clipboard requests: ask, allow or deny",
-        ),
-        (
-            "osc52_allow_providers",
-            KeyType::Array,
-            Scope::Project,
-            "Local workspace provider grants",
-        ),
-        (
-            "delivery.large_text_threshold_bytes",
-            KeyType::Int,
-            Scope::User,
-            "Text offload threshold in bytes",
-        ),
-        (
-            "delivery.settle_ms",
-            KeyType::Table,
-            Scope::User,
-            "Quiet period by provider in milliseconds",
-        ),
-        (
-            "karman.ring_capacity",
-            KeyType::Int,
-            Scope::User,
-            "Number of recent fragments",
-        ),
-        (
-            "presets",
-            KeyType::Array,
-            Scope::User,
-            "Pinned shell commands and prompts",
-        ),
-        (
-            "links.click_mode",
-            KeyType::Enum,
-            Scope::User,
-            "Link action: menu, open or none",
-        ),
-        (
-            "links.load_preview",
-            KeyType::Bool,
-            Scope::User,
-            "Fetch web link title and description",
-        ),
-    ] {
-        schema.register(KeyMeta::new(
-            format!("agents.{key}"),
-            kind,
-            scope,
-            description,
-        )?)?;
+    let portable = crate::portable::defaults();
+    for row in REGISTER.iter() {
+        if row.access == Access::External || portable.contains_key(row.relative()) {
+            continue;
+        }
+        let scope = match row.access {
+            Access::Shared => Scope::User,
+            Access::Local => Scope::Project,
+            _ => Scope::Machine,
+        };
+        let mut meta = KeyMeta::new(&row.key, row.kind(), scope, &row.description_en)?;
+        if row.access != Access::Shared || row.relative() == "presets" {
+            meta = meta.restricted();
+        }
+        if let Some(v) = row.default_for(Platform::current()) {
+            meta = meta.with_default(v);
+        }
+        schema.register(meta)?;
     }
     Ok(())
 }
@@ -79,6 +51,7 @@ pub enum Osc52Policy {
 #[serde(rename_all = "lowercase")]
 pub enum ClickMode {
     #[default]
+    #[serde(alias = "actions")]
     Menu,
     Open,
     None,
@@ -155,6 +128,8 @@ impl Preset {
 }
 #[derive(Debug)]
 pub struct AgentSettings {
+    pub preferences: Preferences,
+    pub values: toml::Table,
     pub osc52_policy: Osc52Policy,
     pub osc52_allow_providers: BTreeSet<String>,
     pub large_text_threshold_bytes: usize,
@@ -167,6 +142,8 @@ pub struct AgentSettings {
 impl Default for AgentSettings {
     fn default() -> Self {
         Self {
+            preferences: Preferences::default(),
+            values: layers::defaults(Platform::current()),
             osc52_policy: Osc52Policy::Ask,
             osc52_allow_providers: BTreeSet::new(),
             large_text_threshold_bytes: 32768,
@@ -222,6 +199,9 @@ impl AgentSettings {
         }
     }
     pub fn resolve(raw: &LayeredRaw) -> Result<Self, &'static str> {
+        Self::resolve_checked(raw).map_err(|e| e.message())
+    }
+    fn legacy(raw: &LayeredRaw) -> Result<Self, &'static str> {
         let mut out = Self::default();
         for (i, table) in [&raw.l1, &raw.l2, &raw.l3].into_iter().enumerate() {
             let Some(value) = table.get("agents") else {
@@ -287,7 +267,7 @@ impl AgentSettings {
 fn layers() {
     let mut schema = Schema::new();
     register(&mut schema).unwrap();
-    assert_eq!(schema.len(), 8);
+    assert!(schema.len() > 400);
     let mut raw = LayeredRaw::new();
     let defaults = AgentSettings::resolve(&raw).unwrap();
     assert_eq!(

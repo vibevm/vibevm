@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The schema-first preference surface — `KeyMeta`, `Scope`, the enumerable
 //! registry, and validation (PROP-040 §6 `#schema`, §7 `#scope-meta`,
 //! §10 `#applies`, §4 `#merge-strategy-opt-in`).
@@ -36,3 +37,5 @@ mod validate;
 pub use registry::Schema;
 pub use types::{Applies, Deprecation, KeyMeta, KeyType, MergeStrategy, SchemaError, Scope};
 pub use validate::{Diagnostic, DiagnosticKind, unknown_keys, validate};
+
+pub mod register;

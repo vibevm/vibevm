@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Pre-launch scope checks and post-operation recovery (including partial removal).
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES");
 use super::{actions::*, *};
@@ -17,7 +18,10 @@ impl WorktreeJobRequest {
                         .any(|i| !i.keep && i.worktree_path.as_ref() == Some(&t.canonical_path))
                 })
                 .collect(),
-            Operation::Create { .. } | Operation::Merge { keep: true, .. } => vec![],
+            Operation::Sleep
+            | Operation::Wake
+            | Operation::Create { .. }
+            | Operation::Merge { keep: true, .. } => vec![],
             Operation::Remove(Removal::Recursive) => std::iter::once(&self.target)
                 .chain(&self.descendants)
                 .collect(),
@@ -31,7 +35,9 @@ impl WorktreeJobRequest {
         );
         Ok(())
     }
-    fn verified_survivor(&self) -> Result<(&WorktreeTargetRef, Vec<vibe_wt::WorktreeInfo>)> {
+    pub(super) fn verified_survivor(
+        &self,
+    ) -> Result<(&WorktreeTargetRef, Vec<vibe_wt::WorktreeInfo>)> {
         let t = self
             .survivor
             .as_ref()

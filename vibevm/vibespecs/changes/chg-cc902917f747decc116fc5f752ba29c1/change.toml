@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-cc902917f747decc116fc5f752ba29c1"
+selected_node = "."
+slug = "land-r14-settings-register-jsonl"
+title = "Land R14 round-4 SETTINGS-REGISTER.jsonl in vibe-settings specs"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

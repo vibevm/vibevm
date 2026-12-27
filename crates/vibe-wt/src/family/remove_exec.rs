@@ -1,4 +1,5 @@
 //! Execute a preflighted family plan without holding the store lock over hooks or Git mutations.
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-FAMILY");
 use super::{
     remove_plan::{Item, Plan},
@@ -12,6 +13,8 @@ use crate::{git::canonicalize_with_parents, ops_remove::unmerged::*};
 use std::{cell::RefCell, collections::BTreeSet, path::Path};
 
 pub(crate) struct Guard<'a> {
+    pub(crate) direct: bool,
+    pub(crate) remaining_paths: Vec<std::path::PathBuf>,
     store: &'a FamilyStore,
     pub(crate) revision: u64,
     pub(crate) item: &'a Item,
@@ -65,6 +68,7 @@ pub(crate) fn run(
         approved,
         controls,
         RemovalPolicy {
+            direct: false,
             purge_now: false,
             confirm_kill: false,
         },
@@ -74,6 +78,7 @@ pub(crate) fn run(
     )
 }
 pub(crate) struct RemovalPolicy {
+    pub(crate) direct: bool,
     pub(crate) purge_now: bool,
     pub(crate) confirm_kill: bool,
 }
@@ -81,6 +86,7 @@ pub(crate) struct RemovalPolicy {
 impl From<bool> for RemovalPolicy {
     fn from(purge_now: bool) -> Self {
         Self {
+            direct: false,
             purge_now,
             confirm_kill: false,
         }
@@ -102,6 +108,7 @@ pub(crate) fn run_with_options(
     on_removed: Option<&crate::ops_remove::OnRemoved>,
 ) -> WtResult<RemoveReport> {
     let RemovalPolicy {
+        direct,
         purge_now,
         confirm_kill,
     } = policy.into();
@@ -135,6 +142,9 @@ pub(crate) fn run_with_options(
         }
         Err(e) => return Err(e),
     };
+    if direct {
+        refuse_current_worktrees(cwd, &pre.removing_paths)?;
+    }
     if let Some(h) = guarded.first()
         && pre.removing_paths.as_slice() != std::slice::from_ref(h)
     {
@@ -169,6 +179,9 @@ pub(crate) fn run_with_options(
         &guarded,
         false,
     )?;
+    if direct {
+        refuse_current_worktrees(cwd, &plan.removing_paths)?;
+    }
     if pre.removing_paths != plan.removing_paths
         || !plan
             .items
@@ -208,6 +221,11 @@ pub(crate) fn run_with_options(
             }
             item.verify(repo, &plan.default)?;
             let guard = Guard {
+                direct,
+                remaining_paths: plan.items[i..]
+                    .iter()
+                    .map(|item| item.wt.path.clone())
+                    .collect(),
                 store: &store,
                 revision,
                 item,

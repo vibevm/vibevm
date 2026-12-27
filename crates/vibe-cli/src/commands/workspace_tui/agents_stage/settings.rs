@@ -6,6 +6,12 @@ use vibe_agents::{Tier1Agent, daemon::admission::Limit};
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
 pub struct Settings {
+    #[serde(skip)]
+    pub teams_mode: usize,
+    #[serde(skip)]
+    pub notifications: bool,
+    #[serde(skip)]
+    pub outside_set: usize,
     pub grants: std::collections::BTreeSet<String>,
     pub settle: std::collections::BTreeMap<String, u64>,
     pub threshold: usize,
@@ -15,13 +21,15 @@ pub struct Settings {
     pub load_link_preview: bool,
     pub shell: String,
     pub args: String,
+    #[serde(skip)]
+    pub terminal: super::terminal_options::Options,
     pub windows: String,
     pub powershell: String,
     pub history: bool,
     pub bell: bool,
     pub wrap: bool,
     pub scrollback: usize,
-    pub speed: usize,
+    pub speed: f64,
     pub appearance: Appearance,
     pub copy_on_select: bool,
     pub trim: bool,
@@ -29,9 +37,12 @@ pub struct Settings {
     pub middle: bool,
     pub follow: bool,
     pub separators: String,
-    pub plain_links: bool,
+    pub unc_hosts: String,
+    pub ssh_hosts: Vec<String>,
+    pub launch_host: String,
     pub guard: bool,
     pub sleep: usize,
+    pub sleep_minutes: usize,
     pub awake: usize,
     pub screen: bool,
     pub limit: usize,
@@ -39,9 +50,13 @@ pub struct Settings {
     pub effective: Option<Limit>,
     pub launch: Vec<(String, bool)>,
 }
+const HAS_MIDDLE: bool = cfg!(any(target_os = "linux", target_os = "macos"));
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            teams_mode: 0,
+            notifications: true,
+            outside_set: 0,
             grants: Default::default(),
             settle: Default::default(),
             threshold: 32768,
@@ -50,24 +65,32 @@ impl Default for Settings {
             click: 0,
             load_link_preview: true,
             shell: String::new(),
-            args: String::new(),
-            windows: String::new(),
-            powershell: String::new(),
+            args: if cfg!(windows) {
+                String::new()
+            } else {
+                "-l".into()
+            },
+            terminal: super::terminal_options::Options::initial(),
+            windows: "powershell.exe".into(),
+            powershell: "auto".into(),
             history: true,
-            bell: true,
+            bell: false,
             wrap: true,
             scrollback: 10000,
-            speed: 3,
+            speed: 1.15,
             appearance: Default::default(),
             copy_on_select: false,
             trim: true,
             right: cfg!(windows),
-            middle: true,
+            middle: HAS_MIDDLE,
             follow: false,
-            separators: " /\\()[]{}<>\"'".into(),
-            plain_links: false,
+            separators: " ()[]{}',\"`".into(),
+            unc_hosts: String::new(),
+            ssh_hosts: vec![],
+            launch_host: String::new(),
             guard: true,
             sleep: 0,
+            sleep_minutes: 30,
             awake: 0,
             screen: false,
             limit: 256,
@@ -81,6 +104,11 @@ impl Default for Settings {
     }
 }
 impl Settings {
+    pub const TEAMS: [&'static str; 3] = ["off", "in-process", "native-panes-shim"];
+    pub const OUTSIDE: [&'static str; 3] = ["failures", "never", "always"];
+    pub fn history_capacity(&self) -> usize {
+        self.scrollback
+    }
     pub fn normalize(&mut self) {
         let mut seen = std::collections::BTreeSet::new();
         self.launch.retain_mut(|(name, on)| {
@@ -96,7 +124,7 @@ impl Settings {
         }
         self.awake = self.awake.min(2);
         self.limit = self.limit.clamp(1, 4096);
-        self.scrollback = self.scrollback.clamp(1, 100000);
+        self.scrollback = self.scrollback.clamp(1, 100_000);
         self.appearance.cursor = self.appearance.cursor.clamp(1, 6);
     }
     pub fn providers(&self) -> Vec<usize> {
@@ -157,8 +185,8 @@ impl Page {
                 format!(
                     "Скорость прокрутки: {} ({})",
                     match s.speed {
-                        1 => "медленная",
-                        3 => "обычная",
+                        v if v < 1.15 => "медленная",
+                        1.15 => "обычная",
                         _ => "быстрая",
                     },
                     s.speed
@@ -180,12 +208,12 @@ impl Page {
                 format!("Копировать при выделении: {}", on(s.copy_on_select)),
                 format!("Убирать общий отступ: {}", on(s.trim)),
                 format!("Правая кнопка вставляет: {}", on(s.right)),
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
                 format!("Средняя кнопка вставляет: {}", on(s.middle)),
                 format!("Фокус за мышью: {}", on(s.follow)),
                 format!(
                     "Открывать ссылки: {}",
-                    if s.plain_links {
+                    if s.click == 1 {
                         "щелчок"
                     } else {
                         "Ctrl+щелчок"
@@ -317,7 +345,7 @@ impl Page {
                 "Copy on select",
                 "Trim common gutter",
                 "Right click pastes",
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
                 "Middle click pastes",
                 "Focus follows mouse",
                 "Open links",
@@ -354,8 +382,8 @@ impl Page {
                     return format!(
                         "Scroll speed: {} ({})",
                         match s.speed {
-                            1 => "slow",
-                            3 => "normal",
+                            v if v < 1.15 => "slow",
+                            1.15 => "normal",
                             _ => "fast",
                         },
                         s.speed
@@ -445,7 +473,7 @@ impl Page {
                 (0, 0) => self.edit = Some(s.shell.clone()),
                 (0, 1) if k == K::Enter => self.edit = Some(String::new()),
                 (0, 1) => s.scrollback = next(&[5000, 10000, 25000, 50000], s.scrollback),
-                (0, 2) => s.speed = next(&[1, 3, 6], s.speed),
+                (0, 2) => s.cycle_speed(k == K::Left),
                 (0, 3) => {
                     s.appearance.cursor = next(&[2, 6, 4], s.appearance.cursor as usize) as u16
                 }
@@ -461,12 +489,10 @@ impl Page {
                 (0, 7) => s.copy_on_select = !s.copy_on_select,
                 (0, 8) => s.trim = !s.trim,
                 (0, 9) => s.right = !s.right,
-                (0, 10) if cfg!(target_os = "linux") => s.middle = !s.middle,
-                (0, i) if i == 10 + usize::from(cfg!(target_os = "linux")) => s.follow = !s.follow,
-                (0, i) if i == 11 + usize::from(cfg!(target_os = "linux")) => {
-                    s.plain_links = !s.plain_links
-                }
-                (0, i) if i == 12 + usize::from(cfg!(target_os = "linux")) => s.guard = !s.guard,
+                (0, 10) if HAS_MIDDLE => s.middle = !s.middle,
+                (0, i) if i == 10 + usize::from(HAS_MIDDLE) => s.follow = !s.follow,
+                (0, i) if i == 11 + usize::from(HAS_MIDDLE) => s.click = usize::from(s.click != 1),
+                (0, i) if i == 12 + usize::from(HAS_MIDDLE) => s.guard = !s.guard,
                 (0, 13) => self.edit = Some(s.windows.clone()),
                 (0, 14) => self.edit = Some(s.powershell.clone()),
                 (2, 0) => s.awake = next(&[0, 1, 2], s.awake),

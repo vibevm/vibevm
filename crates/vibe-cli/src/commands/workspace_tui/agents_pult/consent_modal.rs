@@ -3,8 +3,11 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A08-pult-and-sets#consent"
 );
 use super::*;
+use crate::commands::tree::tui::ui::system::modal::*;
+use sha2::{Digest, Sha256};
 use vibe_agents::hooks::installer::{Batch, ConsentPlan};
 pub struct ConsentModal {
+    approve: bool,
     plan: ConsentPlan,
     batch: Option<Batch>,
     row: usize,
@@ -14,6 +17,7 @@ impl ConsentModal {
     pub fn new(plan: ConsentPlan) -> Self {
         Self {
             plan,
+            approve: false,
             batch: None,
             row: 0,
             scroll: 0,
@@ -31,6 +35,8 @@ impl ConsentModal {
                 }
             }
             K::Enter if self.batch.is_some() => return false,
+            K::Enter if !self.approve => return false,
+            K::Tab | K::Left | K::Right if self.batch.is_none() => self.approve = !self.approve,
             _ if self.batch.is_some() => {}
             K::Enter
                 if k.kind == KeyEventKind::Press
@@ -51,10 +57,11 @@ impl ConsentModal {
                     return true;
                 }
                 match k.code {
-                    K::Down | K::Tab => self.row = (self.row + 1) % detected.len(),
+                    K::Down => self.row = (self.row + 1) % detected.len(),
                     K::Up => self.row = (self.row + detected.len() - 1) % detected.len(),
                     K::Char(' ') => {
                         let (provider, on) = detected[self.row];
+                        self.approve = false;
                         self.plan.select(provider, !on)
                     }
                     _ => return true,
@@ -65,6 +72,10 @@ impl ConsentModal {
         true
     }
     pub(super) fn draw(&self, p: &mut Paint, a: Rect) {
+        if self.batch.is_none() {
+            self.preview(p, a);
+            return;
+        }
         p.clear(a);
         let iris = p.style(Role::Iris);
         let h = a.height as usize;
@@ -118,58 +129,7 @@ impl ConsentModal {
                 p.tr("Esc Dismiss", "Esc Закрыть")
             }
         } else {
-            p.line(
-                a,
-                0,
-                p.tr(
-                    "Install hooks?   Space toggle   PgUp/PgDn details",
-                    "Установить хуки?   Пробел выбор   PgUp/PgDn детали",
-                ),
-                iris,
-            );
-            let detected: Vec<_> = self.plan.targets().iter().filter(|t| t.detected).collect();
-            for (i, t) in detected.iter().enumerate() {
-                p.line(
-                    a,
-                    y,
-                    format!(
-                        "[{}] {} {}",
-                        if t.selected { "x" } else { " " },
-                        t.provider.slug(),
-                        t.path.display()
-                    ),
-                    if i == self.row {
-                        p.theme.row_selection()
-                    } else {
-                        p.theme.text()
-                    },
-                );
-                y += 1
-            }
-            if detected.iter().any(|t| t.provider == Tier1Agent::Qwen) {
-                p.line(a, y, "Qwen: QWEN_CODE_SYSTEM_SETTINGS_PATH", iris);
-                y += 1;
-                p.line(
-                    a,
-                    y,
-                    p.tr(
-                        "State directory only; no worktree writes",
-                        "Только каталог состояния, без записи в рабочее дерево",
-                    ),
-                    iris,
-                );
-                y += 1
-            }
-            if let Some(t) = detected.get(self.row) {
-                lines.push(t.path.display().to_string());
-                lines.push(serde_json::to_string_pretty(&t.entries).unwrap())
-            } else {
-                lines.push(p.tr("None detected", "Не найдены").into())
-            }
-            p.tr(
-                "Enter Install   Esc Cancel",
-                "Enter Установить   Esc Отмена",
-            )
+            return;
         };
         let mut wrapped = vec![];
         for l in lines.join("\n").lines() {
@@ -185,3 +145,6 @@ impl ConsentModal {
         p.line(a, h - 1, foot, iris)
     }
 }
+
+mod review;
+pub use review::Review;

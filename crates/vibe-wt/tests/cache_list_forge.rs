@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -320,6 +321,15 @@ fn statusline_never_invokes_git() {
 #[test]
 fn large_inventory_filters_before_limit() {
     let d = tempfile::tempdir().unwrap();
+    let settings = d.path().join("settings");
+    fs::create_dir(&settings).unwrap();
+    fs::write(
+        settings.join("settings.toml"),
+        "[agents.general.external_worktrees]\nexternal = \"show\"\n",
+    )
+    .unwrap();
+    let mut env = WtEnv::empty();
+    env.vibe_settings = Some(settings);
     let root = d.path().join("main");
     fs::create_dir(&root).unwrap();
     let git = |args: &[&str]| {
@@ -377,16 +387,14 @@ fn large_inventory_filters_before_limit() {
         expected >= 1450,
         "expected ~1501 worktrees from git, got {expected}"
     );
-    let report =
-        progressive_list(&root, &WtEnv::empty(), &args, DisplayPolicy::Json, None).unwrap();
+    let report = progressive_list(&root, &env, &args, DisplayPolicy::Json, None).unwrap();
     let rows = report["worktrees"].as_array().unwrap();
     assert_eq!(rows.len(), expected);
     assert_eq!(rows[0]["dirty"], true);
     assert!(rows[1].get("dirty").is_none());
     args.limit = Some(1);
     args.only_dirty = true;
-    let report =
-        progressive_list(&root, &WtEnv::empty(), &args, DisplayPolicy::Json, None).unwrap();
+    let report = progressive_list(&root, &env, &args, DisplayPolicy::Json, None).unwrap();
     assert_eq!(report["unknown_filter_rows"], expected - 1);
     assert_eq!(report["worktrees"].as_array().unwrap().len(), 1);
 }

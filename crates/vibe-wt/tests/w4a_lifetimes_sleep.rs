@@ -148,9 +148,43 @@ fn lifetime_policies_grammar_reused_path_reset_and_offline_vs_mock_forge_evaluat
     assert!(matches!(eval(t), UnknownOffline { .. }));
     let mut online = env.clone();
     online.offline = false;
+    struct Injected;
+    impl HttpTransport for Injected {
+        fn get(
+            &self,
+            _: &url::Url,
+            _: &str,
+            _: Option<&vibe_wt::env::SecretToken>,
+        ) -> Result<Reply, ForgeError> {
+            panic!("mock provider does not use HTTP")
+        }
+    }
+    let missing = evaluate_worktree_lifetime_with_forge(
+        &repo,
+        &online,
+        &wt,
+        "main",
+        t,
+        Some(&Mock(ReviewState::Open)),
+        None,
+        None,
+    )
+    .unwrap();
+    assert!(
+        matches!(missing, UnknownOffline{summary,..} if summary.contains("vibe-net transport unavailable"))
+    );
     let probe = |p: Option<&dyn ForgeProvider>| {
-        evaluate_worktree_lifetime_with_forge(&repo, &online, &wt, "main", t, p, None, None)
-            .unwrap()
+        evaluate_worktree_lifetime_with_forge(
+            &repo,
+            &online,
+            &wt,
+            "main",
+            t,
+            p,
+            None,
+            Some(&Injected),
+        )
+        .unwrap()
     };
     assert!(
         matches!(probe(None),UnknownOffline{summary,..} if summary.contains("unbound or untrusted forge origin"))

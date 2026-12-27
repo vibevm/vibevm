@@ -1,0 +1,15 @@
+schema = 1
+change = "chg-a04870f21844acff4b618469719e16c7"
+delta_identity = "sha256:54ad41499d070adc8d66e2d32d781867d196922df9bbd64e94718eaa8e7914ca"
+
+[[operation]]
+id = "op-001"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A20-terminal-links-and-network#SEC-W3-LNK-DET"
+base = "sha256:0c87d87fadc4a77bc20e48962433968b1a105922fef69b95596b6cf3261e153f"
+result = "sha256:e4c10e9fb81d53efe806dc1205f32ff4a8a9ba6f7f8395c51bc9ebad85badce2"
+
+[[operation]]
+id = "op-002"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A23-workspaces#W4-CARD-SEC"
+base = "sha256:40922627cdcf72994fa36496734eda43439db6469f0db708d7bdeebc92db12fd"
+result = "sha256:86acfab08d97aa6f96ce6d0be5d106785c5573f51e7890943964eda800b08ef8"

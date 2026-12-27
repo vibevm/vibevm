@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use ratatui_core::{
     buffer::Buffer,
     layout::Rect,
@@ -487,5 +488,84 @@ fn export(name: &str, l: UiLang, t: UiTier, b: &Buffer, bytes: &[u8]) {
         write(dir.clone());
         fs::remove_file(dir.join(file)).unwrap();
         fs::remove_dir(dir).unwrap();
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn settings_cli_shows_saved_motion_on_fresh_and_existing_sessions() {
+    use std::{
+        fs,
+        io::Write,
+        process::{Command, Stdio},
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let home = root.join("user");
+    fs::create_dir(&home).unwrap();
+    for enabled in [true, false] {
+        let run = |socket: &str, locale: &str, command: &str, keys: &[u8]| {
+            let mut child = Command::new(env!("CARGO_BIN_EXE_vibemux"))
+                .current_dir(root)
+                .env_clear()
+                .env("HOME", root)
+                .env("VIBE_SETTINGS", &home)
+                .env("SHELL", "/bin/sh")
+                .env("PATH", "/usr/bin:/bin")
+                .env("LC_ALL", locale)
+                .arg("-S")
+                .arg(root.join(format!("run/{socket}-{enabled}.sock")))
+                .arg(command)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            child.stdin.take().unwrap().write_all(keys).unwrap();
+            child.wait_with_output().unwrap()
+        };
+        // Appearance: Theme -> Ribbon -> Dock -> Reduce motion, then save.
+        let edit = run("edit", "en_US.UTF-8", "settings", b"\x1b[B\x1b[B\x1b[B\r");
+        let stop = run("edit", "C", "kill-server", &[]);
+        assert!(edit.status.success(), "{edit:?}");
+        assert!(stop.status.success(), "{stop:?}");
+        let fresh = run("read", "en_US.UTF-8", "settings", &[]);
+        let existing = run("read", "ru_RU.UTF-8", "settings", &[]);
+        let stopped = run("read", "C", "kill-server", &[]);
+        for (out, title, label, value) in [
+            (
+                fresh,
+                "Settings ▸ Appearance",
+                "Reduce motion",
+                if enabled { "On" } else { "Off" },
+            ),
+            (
+                existing,
+                "Настройки ▸ Внешний вид",
+                "Меньше движения",
+                if enabled { "Вкл." } else { "Выкл." },
+            ),
+        ] {
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            let mut term = vibe_mux::term::Terminal::new(120, 36, 0);
+            term.feed(&out.stdout);
+            let text = term.grid().screen_copy(false);
+            assert!(
+                text.contains(title)
+                    && text
+                        .lines()
+                        .any(|row| row.contains(label) && row.trim_end().ends_with(value)),
+                "{text}"
+            );
+        }
+        assert!(
+            stopped.status.success(),
+            "{}",
+            String::from_utf8_lossy(&stopped.stderr)
+        );
     }
 }

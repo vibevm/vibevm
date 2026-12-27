@@ -71,8 +71,19 @@ fn every_default_has_metadata_and_round_trips() {
             );
         }
         let policy = match a.scope().id {
+            _ if register_keymap::fixed(addr.group(), addr.name()) => BindingPolicy::ReadOnly,
             _ if super::tests::PROTECTED.contains(&(addr.group(), addr.name())) => {
                 BindingPolicy::Protected
+            }
+            "agents" if matches!(addr.name(), "pane.find.next" | "pane.find.prev") => {
+                BindingPolicy::ReadOnly
+            }
+            "editor.source" if matches!(addr.name(), "copy" | "paste") => BindingPolicy::ReadOnly,
+            "editor.markdown" if matches!(addr.name(), "link" | "strike") => {
+                BindingPolicy::ReadOnly
+            }
+            _ if addr.group() == "vibe.files.viewer" && addr.name() == "find" => {
+                BindingPolicy::Rebindable
             }
             _ if b.is_two_key_chord(addr) => BindingPolicy::ReadOnly,
             "agents"

@@ -15,6 +15,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 use tempfile::TempDir;
+mod live;
 
 fn temp_root() -> (TempDir, std::path::PathBuf) {
     let tmp = TempDir::new().unwrap();
@@ -559,4 +560,25 @@ fn failed_live_drains_preserve_spool_for_retry() {
         assert!(rx.try_recv().unwrap().is_replay);
         assert!(fs::read(path).unwrap().is_empty());
     }
+}
+
+#[test]
+fn exact_plan_rejects_drift_without_writes() {
+    let d = tempfile::tempdir().unwrap();
+    let p = plan_install(d.path(), &d.path().join("state"), &[Claude]);
+    let before = p.preview(installer::Action::Install).unwrap();
+    assert!(!d.path().join(".claude").exists());
+    assert_eq!(
+        before.plan_hash,
+        p.preview(installer::Action::Install).unwrap().plan_hash
+    );
+    fs::create_dir(d.path().join(".claude")).unwrap();
+    let file = d.path().join(".claude/settings.json");
+    fs::write(&file, "{\"changed\": true}").unwrap();
+    assert!(
+        !p.apply(installer::Action::Install, &before.plan_hash)
+            .unwrap()
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), "{\"changed\": true}");
+    assert!(!file.with_extension("json.bak").exists());
 }

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Explicit builtin registration is distinct from observation and toggling.
 use super::*;
 #[test]
@@ -169,80 +170,38 @@ fn known_standalone_owner_retains_off_intent_on_foreign_projection_conflict() {
     assert_eq!(status.observed, "changed");
 }
 
-/// A stale unreceipted builtin skill (written by a pre-receipt vibe) is a
-/// typed ownership refusal without `force`, and is replaced and receipted
-/// only under an explicit forced adoption.
+/// Neither preview nor apply may force replacement of unreceipted skill bytes.
 #[test]
-#[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-073#MANAGED-ACTIVATION")]
-fn stale_unreceipted_builtin_is_replaced_only_by_forced_adoption() {
+fn stale_unreceipted_builtin_refuses_force() {
     use crate::activation::BuiltinAdoption;
     let root = tempfile::tempdir().unwrap();
-    let (agent, scope) = (Agent::ClaudeCode, Scope::Project);
     let target = root.path().join(".claude/skills/vibevm");
     fs::create_dir_all(&target).unwrap();
     fs::write(target.join("SKILL.md"), "stale content").unwrap();
     let desired = BTreeMap::from([("SKILL.md".into(), b"canonical builtin".to_vec())]);
     let receipt = standalone_receipt_path(target.parent().unwrap(), "vibevm");
-
-    let refusal = register_builtin_skill_snapshot(agent, scope, Some(root.path()), &desired, false)
-        .unwrap_err();
-    assert!(matches!(
-        refusal.downcast_ref::<PackageSkillError>(),
-        Some(PackageSkillError::Unowned { .. })
-    ));
-    assert!(
-        refusal.to_string().contains("vibe mcp install --force"),
-        "{refusal}"
-    );
-    assert_eq!(
-        fs::read_to_string(target.join("SKILL.md")).unwrap(),
-        "stale content"
-    );
-    assert!(!receipt.exists());
-
-    let forced = BuiltinAdoption::forced("vibe mcp install");
-    let preview =
-        adopt_builtin_skill_snapshot(agent, scope, Some(root.path()), &desired, forced, true)
-            .unwrap();
-    assert_eq!(preview.status, "would-adopt");
-    assert!(!receipt.exists());
-    assert_eq!(
-        fs::read_to_string(target.join("SKILL.md")).unwrap(),
-        "stale content"
-    );
-
-    let applied =
-        adopt_builtin_skill_snapshot(agent, scope, Some(root.path()), &desired, forced, false)
-            .unwrap();
-    assert_eq!(applied.status, "adopted");
-    let note = applied.note.unwrap();
-    assert!(
-        note.contains(&digest_bytes(b"stale content")),
-        "replaced digest reported: {note}"
-    );
-    assert_eq!(
-        fs::read(target.join("SKILL.md")).unwrap(),
-        desired["SKILL.md"]
-    );
-    let saved = read_standalone_receipt(&receipt, "vibevm")
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        saved.activation.unwrap().provenance,
-        "vibe mcp install:forced-adoption"
-    );
-    assert_eq!(
-        managed_skill_status(
-            agent,
-            scope,
-            Some(root.path()),
-            "org.vibevm.core/vibevm",
-            "vibevm"
-        )
-        .unwrap()
-        .observed,
-        "enabled"
-    );
+    for dry_run in [true, false] {
+        for adoption in [
+            BuiltinAdoption::explicit("vibe mcp install"),
+            BuiltinAdoption::forced("vibe mcp install"),
+        ] {
+            let error = adopt_builtin_skill_snapshot(
+                Agent::ClaudeCode,
+                Scope::Project,
+                Some(root.path()),
+                &desired,
+                adoption,
+                dry_run,
+            )
+            .unwrap_err();
+            assert!(matches!(
+                error.downcast_ref::<PackageSkillError>(),
+                Some(PackageSkillError::Unowned { .. })
+            ));
+            assert_eq!(fs::read(target.join("SKILL.md")).unwrap(), b"stale content");
+            assert!(!receipt.exists());
+        }
+    }
 }
 
 /// Forced adoption never claims a file the builtin skill does not ship.

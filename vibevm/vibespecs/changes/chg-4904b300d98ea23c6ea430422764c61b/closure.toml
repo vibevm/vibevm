@@ -1,0 +1,45 @@
+schema = 1
+change = "chg-4904b300d98ea23c6ea430422764c61b"
+delta_identity = "sha256:579e08fa38a913cdd57d8a8824e586dc172ab3486a6304719b64331562ef53c3"
+
+[[operation]]
+id = "op-001"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#GRIDS"
+base = "sha256:3013b98b3ba8124ade1a83bdb4cfac56b5aa6bcf6e1282d1e38697b2f0428443"
+result = "sha256:5c24a13e8f44311e82636aa068c17bc03de2fdb1902ea6a93619a18794fc8a64"
+
+[[operation]]
+id = "op-002"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#SYSTEM-CATALOG"
+base = "sha256:a5f701b12eabc1dd25476c6370d9ecd99265d3855f80fc7c30e87b2658d00c03"
+result = "sha256:27cdc53b0efc2b52b30a64a909529dc30ef8fcc2d9fe0fba49f05533fc2da735"
+
+[[operation]]
+id = "op-003"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M02-keys-and-ribbon#VMX-RIB-SEC"
+base = "sha256:87ce2032a8ff266fbca42b034a2ea0e9c2bf7e01c7c15c262dfa9040a43a0704"
+result = "sha256:8b014c93a0726451446ab5102dbd2960f167f78a01716191807c70c30f3f4087"
+
+[[operation]]
+id = "op-004"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M05-launcher#VMX-LNC-SEC"
+base = "sha256:c740d57eb714fc9de55ebc287e2cf8520890a1744e8880501bad0ba2bb5e567e"
+result = "sha256:da807a14bbe03677ceffe0f9fcb177f68050346e2a23b6d18427270d1ad9770c"
+
+[[operation]]
+id = "op-005"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M07-settings#VMX-SET-SEC"
+base = "sha256:edc69c62296dfc1d16568e42cf776a7bec8f66783acc770d0c82480131f207e3"
+result = "sha256:e64f94a248ac90d1121699132d350367653c8847ba40fee0270721c2b965db50"
+
+[[operation]]
+id = "op-006"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M08-sessions-and-return#VMX-SES-SEC"
+base = "sha256:f4567192a5624d113c117e80d223401d6515a6b83b90cceffc6dca31807d0ade"
+result = "sha256:83839e447cbb5aef3cb8e97289f2575d2321704348a5d0f8e308c9df804f3986"
+
+[[operation]]
+id = "op-007"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M09-tmux-parity#VMX-TMX-SEC"
+base = "sha256:7771384230f3429c342ed8d6656a67ad797b670dedf85d1765bcba44acaee06d"
+result = "sha256:6b2bdd0f2141484e1edfa14ea9d6220ecbbfed6474b9a120eecdb52a1cfb3883"

@@ -1,9 +1,28 @@
+#![deny(unsafe_code)]
 use super::*;
 use crate::bus::formats::FormatContext;
 impl Actor {
     fn format(&self, id: ClientId, t @ Target(s, w, p): Target, f: &str) -> String {
         let mut ctx = FormatContext::from_snapshot(&self.state.snapshot(), s, w, p, Some(id));
         let win = &self.state.windows[&w];
+        ctx.set(
+            "window_activity_flag",
+            u8::from(
+                win.intention
+                    .ids()
+                    .iter()
+                    .any(|p| self.state.panes[&PaneId(*p)].activity),
+            ),
+        );
+        ctx.set(
+            "window_silence_flag",
+            u8::from(
+                win.intention
+                    .ids()
+                    .iter()
+                    .any(|p| self.runtime.silent.contains(&PaneId(*p))),
+            ),
+        );
         let area = self.area(w);
         ctx.set("window_width", area.width);
         ctx.set("window_height", area.height);
@@ -138,5 +157,27 @@ impl Actor {
             }
         }
         Ok(text)
+    }
+}
+
+impl runtime::Runtime {
+    // One bounded, non-replayable write per attached viewer and pane.
+    pub(super) fn publish(
+        writes: &mut BTreeMap<(ClientId, PaneId), String>,
+        clients: &BTreeMap<ClientId, crate::model::Client>,
+        sessions: &BTreeMap<SessionId, crate::model::Session>,
+        w: WindowId,
+        p: PaneId,
+        text: &str,
+    ) {
+        if let Ok(sequence) = crate::clipboard::text::osc52(text, false) {
+            for (&id, client) in clients {
+                if !client.capabilities.read_only
+                    && sessions[&client.session].active_window == Some(w)
+                {
+                    writes.entry((id, p)).or_insert_with(|| sequence.clone());
+                }
+            }
+        }
     }
 }

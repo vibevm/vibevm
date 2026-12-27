@@ -1,4 +1,6 @@
+#![deny(unsafe_code)]
 //! Consumer-side witnesses for the 1.0.16 delivery skills and pre-fold citations.
+mod foreign_consent;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
@@ -53,7 +55,7 @@ fn run(user: &UserScratch, root: &Path, args: &[&str]) -> Output {
             cmd.env_remove(k);
         }
     }
-    cmd.output().unwrap()
+    foreign_consent::approve(&mut cmd).output().unwrap()
 }
 fn ok(out: Output) -> Vec<u8> {
     assert!(
@@ -122,6 +124,18 @@ fn assert_bounded_rules(slot: &Path) {
             );
         }
     }
+    let addressed_routes: Vec<_> = cards
+        .iter()
+        .filter(|(_, body)| {
+            body.contains("Select the pinned recipient")
+                && body.contains("--body-file` on every send")
+        })
+        .collect();
+    assert_eq!(addressed_routes.len(), 1);
+    assert_eq!(
+        addressed_routes[0].0.parent(),
+        Some(Path::new("rules/routing"))
+    );
     // Search all installed cards, including routing adapters, for each instruction's owner.
     for (owner, cues) in [
         (
@@ -159,10 +173,6 @@ fn assert_bounded_rules(slot: &Path) {
                 "Bind sender and scope independently of subject text",
                 "Only the pinned hub",
             ],
-        ),
-        (
-            "routing/orca.md",
-            &["Select the pinned recipient", "--body-file` on every send"],
         ),
         (
             "routing/subagents.md",

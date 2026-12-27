@@ -23,6 +23,7 @@ enum Picker {
     History(Vec<bases::HistoryBaseEntry>, usize),
 }
 pub(super) struct ReviewViewState {
+    pub(super) options: io::Options,
     pub lang: Option<UiLang>,
     pub view: View,
     pub base_kind: Base,
@@ -41,6 +42,7 @@ pub(super) struct ReviewViewState {
 impl Default for ReviewViewState {
     fn default() -> Self {
         Self {
+            options: Default::default(),
             lang: None,
             view: View::Final,
             base_kind: Base::Disk,
@@ -205,6 +207,9 @@ impl FileEditSession {
                     p.scroll_top = ReviewProjection::top(&s.widget);
                 }
                 (Markdown(o), Markdown(m)) => {
+                    if m.mode() != crate::commands::tree::tui::ui::PreviewMode::Source {
+                        o.set_reading_locked(true);
+                    }
                     o.set_page(&m.page_prefs(), Some(&self.path), None);
                     o.column_width = m.column_width;
                     o.width_mode = m.width_mode;

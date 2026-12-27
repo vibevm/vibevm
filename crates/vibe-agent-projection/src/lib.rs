@@ -21,6 +21,7 @@
 //! (`agent_config.rs`, `pkg_servers.rs`), the agentic relay, and the
 //! SKILL.md template writer all stay in `vibe-mcp`.
 
+#![deny(unsafe_code)]
 #![forbid(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-018#vibe-skill");
 use specmark::spec;
@@ -28,6 +29,8 @@ use specmark::spec;
 pub mod activation;
 pub mod agents;
 pub mod pkgskill;
+pub mod skills;
+pub mod transaction;
 
 /// Project a diff outcome (`created` / `updated` / `unchanged`) onto its
 /// dry-run preview: a create or update becomes its `would-*` form; anything

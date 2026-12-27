@@ -37,6 +37,35 @@ pub const LLM_PROVIDER: u8 = 6;
 /// conflict): a collision is a naming ambiguity the operator clears by
 /// qualifying the pkgref, not a dependency-graph failure.
 pub const AMBIGUOUS_PACKAGE: u8 = 7;
+/// W4 pre-start ruling: modifying another program's files requires explicit
+/// operator consent (interactive TTY confirmation defaulting to No, or
+/// `--apply <plan-hash>` in non-TTY / automated runs).
+pub const CONSENT_REQUIRED: u8 = 8;
+/// W4 pre-start ruling: running a repository setup script requires explicit
+/// trust recorded for its exact SHA-256 text.
+#[allow(dead_code)]
+pub const TRUST_REQUIRED: u8 = 9;
+
+/// Refusal returned when a command would write to another program's files
+/// without explicit operator consent for the planned change.
+#[allow(dead_code)]
+#[derive(Debug, Error)]
+#[error("{message}")]
+pub(crate) struct ForeignConsentRequired {
+    pub(crate) plan_hash: String,
+    pub(crate) apply_hint: String,
+    pub(crate) message: String,
+}
+
+/// Refusal returned when a command would execute an untrusted repository script.
+#[allow(dead_code)]
+#[derive(Debug, Error)]
+#[error("{message}")]
+pub(crate) struct ScriptTrustRequired {
+    pub(crate) script_hash: String,
+    pub(crate) apply_hint: String,
+    pub(crate) message: String,
+}
 
 /// A structured `vibe install` / `vibe uninstall` failure the CLI maps to
 /// a specific process exit code (`VIBEVM-SPEC.md` §9.4).
@@ -250,5 +279,38 @@ mod tests {
             },
         ));
         assert_eq!(as_exit_code(&err), ExitCode::from(TYPE_MISMATCH));
+    }
+
+    #[test]
+    fn foreign_consent_and_script_trust_exit_codes_and_json_fields() {
+        let consent = anyhow::Error::from(ForeignConsentRequired {
+            plan_hash: "sha256:abc".into(),
+            apply_hint: "vibe agents hooks install --apply sha256:abc".into(),
+            message: "consent required".into(),
+        });
+        assert_eq!(as_exit_code(&consent), ExitCode::from(CONSENT_REQUIRED));
+        let mut payload = serde_json::json!({"ok": false});
+        stamp_classification(&mut payload, &consent);
+        assert_eq!(payload["code"], "foreign_consent_required");
+        assert_eq!(payload["plan_hash"], "sha256:abc");
+        assert_eq!(
+            payload["apply_hint"],
+            "vibe agents hooks install --apply sha256:abc"
+        );
+
+        let trust = anyhow::Error::from(ScriptTrustRequired {
+            script_hash: "sha256:def".into(),
+            apply_hint: "vibe agents doctor --run-setup --approved-hash sha256:def".into(),
+            message: "trust required".into(),
+        });
+        assert_eq!(as_exit_code(&trust), ExitCode::from(TRUST_REQUIRED));
+        let mut tpayload = serde_json::json!({"ok": false});
+        stamp_classification(&mut tpayload, &trust);
+        assert_eq!(tpayload["code"], "trust_required");
+        assert_eq!(tpayload["script_hash"], "sha256:def");
+        assert_eq!(
+            tpayload["apply_hint"],
+            "vibe agents doctor --run-setup --approved-hash sha256:def"
+        );
     }
 }

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The `vibe app` argument surface (PROP-059 `#launcher-operations`,
 //! PROP-065 `#plan`, `#describe`, `#runs`, `#work`, `#error-codes`) and
 //! the structured-installation flags of `install` / `update`.
@@ -389,6 +390,9 @@ pub enum AppCommand {
     #[command(group = clap::ArgGroup::new("override").required(true).multiple(false))]
     Launcher {
         key: String,
+        /// Override how terminal launchers classify this entry.
+        #[arg(long, group="override",value_parser=["gui","tui","command"])]
+        kind: Option<String>,
         /// Keep it out of a client's menus; it stays in the catalog marked
         /// `hidden_by: "user"`.
         #[arg(long, group = "override")]

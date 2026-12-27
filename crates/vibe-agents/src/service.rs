@@ -9,7 +9,7 @@ use crate::{
     *,
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     fs::File,
     io,
     path::PathBuf,
@@ -30,7 +30,7 @@ struct Live {
     sync: BTreeMap<HostId, DirectSync>,
     revisions: BTreeMap<EventId, u64>,
     contexts: BTreeMap<AgentId, Context>,
-    deliveries: Vec<Delivery>,
+    deliveries: VecDeque<Delivery>,
     dir: PathBuf,
     started: Instant,
     epoch: u64,
@@ -39,6 +39,13 @@ struct Live {
     _lease: File,
 }
 impl Live {
+    // Effects are transient; status and unread marks remain authoritative.
+    fn enqueue(&mut self, delivery: Delivery) {
+        if self.deliveries.len() == 256 {
+            self.deliveries.pop_front();
+        }
+        self.deliveries.push_back(delivery);
+    }
     fn transaction<T>(
         &mut self,
         apply: impl FnOnce(&mut StatusEngine, &mut Normalizer, u64) -> T,
@@ -117,14 +124,18 @@ impl Live {
                 );
             }
             let context = self.contexts.get(id).copied().unwrap_or_default();
-            let delivery =
+            let mut delivery =
                 marks.record_event(&mut self.router, &event, key.3.clone(), context, t, &path)?;
+            // Use the FIFO for local effects, not both copies of the notification.
+            let pending = self.router.drain_deliveries().pop();
+            delivery.bell = pending.as_ref().and_then(|d| d.bell);
+            delivery.osc = pending.and_then(|d| d.osc);
             if delivery.unread
                 || delivery.bell.is_some()
                 || delivery.osc.is_some()
                 || delivery.phone.is_some()
             {
-                self.deliveries.push(delivery)
+                self.enqueue(delivery)
             }
         }
         if !store.flush(&self.engine, t) {
@@ -138,6 +149,7 @@ impl Live {
 /// endpoint private; only supply it to consented launch overlays.
 pub struct AgentsService {
     server: HookServer,
+    subscription: String,
     live: Arc<Mutex<Live>>,
 }
 impl AgentsService {
@@ -155,7 +167,9 @@ impl AgentsService {
             return Err(io::Error::other("status cache busy or invalid"));
         }
         let mut router = Router::default();
+        router.apply_preferences(&crate::sessions::history::global_agents().unwrap_or_default());
         router.seed(&engine.snapshot(), t);
+        let config = std::mem::take(&mut router.config);
         for owner in owners {
             if engine
                 .get(&owner.id)
@@ -172,6 +186,15 @@ impl AgentsService {
         }
         drop(store);
         engine.drain_events();
+        let subscription = engine
+            .hook_events()
+            .subscribe(
+                "workspace",
+                state_api::rpc::Caller::Owner,
+                &serde_json::Value::Null,
+                |_| serde_json::Value::Null,
+            )
+            .map_err(io::Error::other)?;
         let server = HookServer::held(dir.clone());
         let live = Arc::new(Mutex::new(Live {
             engine,
@@ -182,7 +205,7 @@ impl AgentsService {
             epoch: t,
             serial: 0,
             current: BTreeMap::new(),
-            deliveries: vec![],
+            deliveries: VecDeque::new(),
             contexts: BTreeMap::new(),
             sync: BTreeMap::new(),
             revisions: BTreeMap::new(),
@@ -194,12 +217,65 @@ impl AgentsService {
                 .map_err(|_| io::Error::other("status service unavailable"))?
                 .transaction(|engine, n, now| n.ingest(engine, e, now))
         })?;
-        Ok(Self { server, live })
+        let service = Self {
+            server,
+            live,
+            subscription,
+        };
+        service.configure(config, BTreeMap::new())?;
+        Ok(service)
     }
     fn lock(&self) -> io::Result<std::sync::MutexGuard<'_, Live>> {
         self.live
             .lock()
             .map_err(|_| io::Error::other("status service unavailable"))
+    }
+    /// Subscribe or dequeue under the same lock as ingress. Do not block or reenter.
+    pub fn with_hook_events<T>(
+        &self,
+        f: impl FnOnce(&mut state_api::events::Events) -> T,
+    ) -> io::Result<T> {
+        Ok(f(self.lock()?.engine.hook_events()))
+    }
+    pub fn poll_events(&self) -> io::Result<serde_json::Value> {
+        self.with_hook_events(|events| {
+            let mut frames = Vec::new();
+            let mut dropped = 0;
+            let mut bytes = 0;
+            while let Some((frame, lost)) = events.next("workspace", &self.subscription) {
+                bytes += frame.to_string().len();
+                frames.push(frame);
+                dropped += lost;
+                if bytes >= 256 * 1024 {
+                    break;
+                }
+            }
+            serde_json::json!({"frames":frames,"dropped":dropped})
+        })
+    }
+    pub fn last_notified(&self) -> io::Result<Option<NotifiedTarget>> {
+        Ok(self.lock()?.router.last_notified().cloned())
+    }
+    pub fn acknowledge(&self, seen: &NotifiedTarget) -> io::Result<bool> {
+        Ok(self.lock()?.router.acknowledge(seen))
+    }
+    pub fn take_waiting_target(&self, scope: Option<&SetScope>) -> io::Result<Option<Target>> {
+        let mut live = self.lock()?;
+        let Some(last) = live.router.last_notified().cloned() else {
+            return Ok(None);
+        };
+        let snapshot = live.engine.snapshot();
+        // Leave ordinary forward/backward cycling to the workspace.
+        Ok(live
+            .router
+            .take_waiting_target(&snapshot, scope)
+            .filter(|target| {
+                *target == last.target
+                    && snapshot
+                        .rows
+                        .iter()
+                        .any(|r| r.owner.id == target.agent_id && r.attention_state == last.state)
+            }))
     }
     pub fn open(&mut self) -> io::Result<()> {
         self.server.open()
@@ -218,10 +294,50 @@ impl AgentsService {
                 .is_some_and(|r| !r.ended && r.attention_state == AttentionState::Working)
         })
     }
+    #[cfg(test)]
+    pub(crate) fn seed_test_bells(&self, ids: &[&str]) {
+        let mut live = self.lock().unwrap();
+        live.router
+            .apply_preferences(&toml::from_str("attention.notify.shell-bell=true").unwrap());
+        for id in ids {
+            live.router
+                .terminal_bell(&(*id).into(), Context::default(), 0);
+        }
+    }
     pub(crate) fn bell(&self, id: &AgentId) {
         if let Ok(mut l) = self.lock() {
             let context = l.contexts.get(id).copied().unwrap_or_default();
             l.router.terminal_bell(id, context, wall());
+        }
+    }
+    pub(crate) fn poll_bell(&self, id: &str, title: &str) {
+        let Ok(mut l) = self.lock() else { return };
+        let id = AgentId::from(id);
+        let context = l.contexts.get(&id).copied().unwrap_or_default();
+        let pending = l.engine.get(&id).is_some_and(|r| {
+            matches!(
+                r.attention_state,
+                AttentionState::Asking | AttentionState::Review | AttentionState::Failed
+            )
+        });
+        if let Some(text) = l
+            .router
+            .poll_bell(&id, title, context, pending, false, wall())
+            && !context.local_muted
+        {
+            let config = l.router.config;
+            let osc = config.osc.map(|protocol| {
+                let text = text.replace(";", ",");
+                match protocol {
+                    Osc::Nine => format!("\x1b]9;{text}\x1b\\"),
+                    Osc::SevenSevenSeven => format!("\x1b]777;notify;vibevm;{text}\x1b\\"),
+                }
+            });
+            l.enqueue(Delivery {
+                bell: (config.bell || osc.is_none()).then_some(char::from(7)),
+                osc,
+                ..Default::default()
+            });
         }
     }
     pub fn tick(&self) -> io::Result<()> {
@@ -238,7 +354,7 @@ impl AgentsService {
         Ok(())
     }
     pub fn deliveries(&self) -> io::Result<Vec<Delivery>> {
-        Ok(std::mem::take(&mut self.lock()?.deliveries))
+        Ok(std::mem::take(&mut self.lock()?.deliveries).into())
     }
     pub fn sync<T>(
         &self,
@@ -255,6 +371,13 @@ impl AgentsService {
                 .or_insert_with(|| DirectSync::new(host)),
             now,
         ))
+    }
+    pub(crate) fn window_title(&self) -> Option<String> {
+        if !self.lock().ok()?.router.config.title {
+            return None;
+        }
+        let (_, counts) = self.snapshot().ok()?;
+        self.lock().ok()?.router.window_title(&counts)
     }
     pub fn snapshot(&self) -> io::Result<(StatusSnapshot, BadgeSummary)> {
         let l = self.lock()?;

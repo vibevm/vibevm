@@ -56,12 +56,19 @@ impl From<Event> for AppEvent {
     }
 }
 
+mod agents_activity;
+#[cfg(test)]
+mod agents_activity_tests;
+mod agents_host_key;
 mod agents_pages_state;
 mod agents_render;
 mod agents_render_more;
+mod agents_security;
+mod confirmation;
 mod settings_agents_pages;
 mod spot_pages;
 mod spot_render;
+mod start;
 #[cfg(test)]
 mod vis1a_ext_settings_frames;
 #[cfg(test)]
@@ -72,3 +79,8 @@ mod w2_settings_syntax_tests;
 
 #[cfg(test)]
 mod terminal_keys_tests;
+pub(crate) mod vibemux_pages;
+pub(crate) mod vibemux_render;
+
+#[cfg(test)]
+pub(crate) mod vis2_settings_frames;

@@ -24,57 +24,13 @@ pub(crate) struct Pending {
     pub script: Option<String>,
     pub detach: bool,
     pub refresh: bool,
+    pub prompt: bool,
 }
-#[derive(Default)]
-pub(super) struct Mail {
-    pub key: Vec<u8>,
-    pub blocked: bool,
-    pub read_only: bool,
-    pub opening: Option<String>,
-    pub color: bool,
-    pub russian: bool,
-    pub frame: String,
-    pub effects: Pending,
-    pub name: String,
-    pub counts: (usize, usize),
-}
-pub(super) type Mailbox = Arc<Mutex<Mail>>;
-#[derive(Clone, Default)]
-pub(super) struct Factory(
-    Arc<Mutex<BTreeMap<u64, Weak<Mutex<Mail>>>>>,
-    Arc<Mutex<super::views::History>>,
-);
-impl Factory {
-    pub fn lookup(&self, id: u64) -> io::Result<Mailbox> {
-        self.0
-            .lock()
-            .unwrap()
-            .get(&id)
-            .and_then(Weak::upgrade)
-            .ok_or_else(|| io::Error::other("display unavailable"))
-    }
-}
-impl ClientHostFactory for Factory {
-    fn create(&mut self, client: ClientId) -> Box<dyn ClientHost> {
-        let mailbox = Mailbox::default();
-        let mut map = self.0.lock().unwrap();
-        map.retain(|_, m| m.strong_count() != 0);
-        map.insert(client.0, Arc::downgrade(&mailbox));
-        Box::new(Host {
-            client,
-            history: self.1.clone(),
-            mailbox,
-            shell: ShellHost::default(),
-            input: InputRouter::new(LeaderKey::CtrlB),
-            input_lang: None,
-            compositor: Compositor::new(UiTier::T0),
-            views: Views::default(),
-            previous: None,
-            started: false,
-        })
-    }
-}
+#[path = "host_mail.rs"]
+mod host_mail;
+pub(super) use host_mail::{Factory, Mailbox};
 struct Host {
+    clipboard: host_mail::Clipboard,
     history: Arc<Mutex<super::views::History>>,
     client: ClientId,
     mailbox: Mailbox,
@@ -87,6 +43,20 @@ struct Host {
     started: bool,
 }
 impl ClientHost for Host {
+    fn clipboard(
+        &mut self,
+        pane: vibe_mux::protocol::PaneId,
+        enabled: bool,
+        write: Option<String>,
+    ) {
+        self.clipboard.receive(pane, enabled, write);
+    }
+    fn event(&mut self, input: &[u8], model: Arc<ModelSnapshot>, surfaces: Surfaces) -> Effects {
+        if input.starts_with(b"\x1b[<") {
+            self.mailbox.lock().unwrap().key = input.to_vec();
+        }
+        self.render(model, surfaces)
+    }
     fn render(&mut self, model: Arc<ModelSnapshot>, surfaces: Surfaces) -> Effects {
         let mut m = self.mailbox.lock().unwrap();
         if m.opening.is_some() {
@@ -106,6 +76,9 @@ impl ClientHost for Host {
             lang: if m.russian { UiLang::Ru } else { UiLang::En },
         };
         self.views.load_config(d);
+        if let Some(text) = m.options.take() {
+            self.views.config.options.load(&text);
+        }
         self.history
             .lock()
             .unwrap()
@@ -119,7 +92,12 @@ impl ClientHost for Host {
         if std::mem::take(&mut m.blocked) {
             self.views.local.blocked();
         }
-        let key = std::mem::take(&mut m.key);
+        if let Some(error) = m.command_error.take() {
+            self.views.local.command_error(error);
+        }
+        let mut key = std::mem::take(&mut m.key);
+        self.clipboard
+            .confirm(&mut key, &mut m.frame, &mut self.previous);
         let opening = m.opening.take();
         let mut pending = Pending::default();
         let before = self.shell.restart_count();
@@ -149,6 +127,7 @@ impl ClientHost for Host {
             m.frame.push_str(&String::from_utf8_lossy(&bytes));
             self.previous = Some(scene);
         }
+        self.clipboard.prompt(d.lang, &mut m.frame);
         let s = &model.sessions[&client.session];
         m.counts = (
             s.links.len(),
@@ -193,7 +172,7 @@ pub(super) fn dispatch(
     use crate::{
         compositor::{CompositorLayer, LayerSurface},
         input::{InputRoute, KeyCode as K, KeyTable, ShellAction as A},
-        shell::desktop::{dock, resize_ui, slim_bar},
+        shell::desktop::{dock, resize_ui},
     };
     use ratatui_core::layout::Rect;
     use vibe_mux::{
@@ -207,12 +186,15 @@ pub(super) fn dispatch(
         let client = &m.clients[&id];
         let sid = client.session;
         let session = &m.sessions[&sid];
+        router.repeat_time = session.options.repeat_time;
         let wid = session.active_window.unwrap();
         let window = &m.windows[&wid];
         let rect = Rect::new(0, 0, d.width, d.height);
         let mut mouse = super::terminal::pointer(bytes);
         let mut key =
             (!bytes.is_empty() && mouse.is_none()).then(|| super::terminal::decode(bytes));
+        mouse = mouse.filter(|e| views.captures(e.0));
+        let take = (!bytes.is_empty() && key.is_some()) || mouse.is_some_and(|e| e.0 & !28 == 0);
         if let Some((_, x, y)) = mouse {
             views.pointer.hover = Some((x, y));
         }
@@ -230,7 +212,7 @@ pub(super) fn dispatch(
             }
         }
         views.local.update(
-            m,
+            (m, &session.options, surfaces.get(&pane).map(|g| g.as_ref())),
             pane,
             len,
             usize::from(d.height / 2).max(1),
@@ -248,7 +230,9 @@ pub(super) fn dispatch(
             && router.table() == KeyTable::Root
             && let Some(k) = key
         {
-            let script = views.desktop_key(k, m, window, pane);
+            let script = views
+                .direct(bytes)
+                .or_else(|| views.desktop_key(k, m, window, pane));
             if script.is_some() {
                 key = None;
                 out.script = script;
@@ -278,7 +262,11 @@ pub(super) fn dispatch(
                 k.modifiers = crate::input::KeyModifiers::NONE;
             }
             match router.key(k, std::time::Instant::now(), id, wid, bytes) {
-                InputRoute::Command(_) | InputRoute::PaneBytes(_) if readonly => {
+                InputRoute::Command(_)
+                | InputRoute::PaneBytes(_)
+                | InputRoute::Shell(A::CommandPrompt)
+                    if readonly =>
+                {
                     views.local.blocked()
                 }
                 InputRoute::Shell(A::Move(dir)) => {
@@ -296,7 +284,7 @@ pub(super) fn dispatch(
                     views.local.enter(pane, len)
                 }
                 InputRoute::Command(cmd) => f.commands.push(cmd),
-                InputRoute::PaneBytes(b) => out.bytes = b,
+                InputRoute::PaneBytes(b) => views.route_bytes(m, pane, b, out),
                 InputRoute::Shell(A::GreenMenu(w)) => {
                     state.green_menu = Some(w);
                     state.selected = 0;
@@ -313,33 +301,7 @@ pub(super) fn dispatch(
         views.pointer.layers.clear();
         let hovered_action = views.pointer.hovered_action();
         views.pointer.ribbon.clear();
-        let floating = m
-            .panes
-            .values()
-            .any(|p| p.window == wid && p.floating && !p.minimized);
-        let mut bar = slim_bar::live(
-            d,
-            m,
-            slim_bar::Context {
-                session: sid,
-                client: id,
-                time: &{
-                    let minutes = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_secs()
-                        / 60;
-                    format!("{:02}:{:02}", minutes / 60 % 24, minutes % 60)
-                },
-            },
-            None,
-            &mut views.pointer.layers,
-        );
-        if floating {
-            crate::shell::desktop::floating::mode_chip(&mut bar.cells, d.tier, d.lang, true);
-        }
-        f.zones = bar.exclusive_zone;
-        f.layers.push(bar);
+        views.status(d, m, id, f);
         let ribbon_area = if views.draft().ribbon.reserved_rows() == 0 {
             rect
         } else {
@@ -374,7 +336,10 @@ pub(super) fn dispatch(
         }
         let previous_focus = views.pointer.dock_focus.take();
         if let Some(mut v) = dock::dock_with_badges(
-            rect,
+            Rect {
+                height: d.height.saturating_sub(f.zones.bottom),
+                ..rect
+            },
             d.tier,
             d.lang,
             intention,
@@ -390,7 +355,7 @@ pub(super) fn dispatch(
                 views.pointer.dock_focus = v.focus(mouse, previous_focus, d.tier);
             }
             views.pointer.layers.extend(v.hits);
-            f.zones.bottom = v.surface.exclusive_zone.bottom;
+            f.zones.bottom += v.surface.exclusive_zone.bottom;
             f.layers.push(v.surface);
         }
         let sizing = window.sizing();
@@ -418,6 +383,10 @@ pub(super) fn dispatch(
         }
         if remote {
             zones.top = 1;
+        }
+        if Views::needs_strip(size, intention) {
+            zones.bottom = zones.bottom.max(1);
+            f.zones.bottom = zones.bottom;
         }
         let local_layers = f.layers.len();
         let mut projection = vibe_mux::wm::project(
@@ -452,7 +421,14 @@ pub(super) fn dispatch(
             && !readonly
             && (!remote || event.2 == 0)
         {
-            views.pointer_event(event, &projection, state, out, d);
+            if event.0 == 35
+                && session.options.value("focus-follows-mouse") == "on"
+                && state.green_menu.is_none()
+            {
+                views.hover_focus(event, &projection, pane, out);
+            } else {
+                views.pointer_event(event, &projection, state, out, d);
+            }
         }
         if fix
             && let Some(t) = projection.tiles.iter().find(|t| match t {
@@ -492,7 +468,11 @@ pub(super) fn dispatch(
                 Rect::new(0, 0, canvas.width, canvas.height),
                 d.tier,
                 d.lang,
-                &window.name,
+                if m.panes[&pane].title.is_empty() {
+                    &window.name
+                } else {
+                    &m.panes[&pane].title
+                },
                 projection.summary.tiny_hidden_count,
             ));
         }
@@ -507,7 +487,7 @@ pub(super) fn dispatch(
                 compositor,
                 &desktop,
                 None,
-                views.local.offset(pane),
+                views.local.viewport(pane, &session.options),
             );
             let work = Rect::new(
                 0,
@@ -544,7 +524,7 @@ pub(super) fn dispatch(
                 compositor,
                 &f.layers,
                 views.pointer.snap_rect(),
-                views.local.offset(pane),
+                views.local.viewport(pane, &session.options),
             )
         };
         views.pointer.decorate(
@@ -573,10 +553,17 @@ pub(super) fn dispatch(
         if std::mem::take(&mut views.enter_move_table) {
             router.enter_move();
         }
+        if !readonly {
+            views.child_path(out);
+            if take {
+                views.take_size(out);
+            }
+        }
         if readonly && out.script.take().is_some() {
             views.local.blocked();
         }
         views.local.paint(d, pane, &mut scene);
+        views.appearance(&mut scene, d);
         out.refresh = out.script.is_some();
         f.layers = vec![LayerSurface {
             id: 0,

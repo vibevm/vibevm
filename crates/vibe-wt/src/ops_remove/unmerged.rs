@@ -4,6 +4,26 @@ specmark::scope!(
 );
 use super::*;
 use crate::{family::FamilyDocument, git::integration::IntegrationCheck, ops_trash::*};
+
+pub(crate) fn refuse_current_worktrees(cwd: &Path, roots: &[PathBuf]) -> WtResult<()> {
+    let process = std::env::current_dir().map_err(|e| WtError::io(cwd, e))?;
+    let effective = cwd.canonicalize().map_err(|e| WtError::io(cwd, e))?;
+    let process = process
+        .canonicalize()
+        .map_err(|e| WtError::io(&process, e))?;
+    for root in roots {
+        let root = root.canonicalize().map_err(|e| WtError::io(root, e))?;
+        if effective.starts_with(&root) || process.starts_with(&root) {
+            return Err(WtError::SafetyGate {
+                gate: "current-worktree".into(),
+                path: root,
+                reason: "cannot remove the current worktree; change directory outside it first"
+                    .into(),
+            });
+        }
+    }
+    Ok(())
+}
 /// Local evidence and recovery commands for a retained branch.
 /// ```
 /// let _ = std::mem::size_of::<vibe_wt::ops_remove::UnmergedBranchNotice>();
@@ -39,7 +59,7 @@ pub(crate) fn notice(
     target: &str,
     force: bool,
 ) -> WtResult<Option<UnmergedBranchNotice>> {
-    if force || proof.is_integrated() {
+    if force || proof.removal_safe() {
         return Ok(None);
     }
     let branch = &proof.branch;
@@ -235,10 +255,7 @@ pub(crate) fn fallback_cd_target(
 }
 
 pub(crate) fn load_approvals(env: &WtEnv) -> WtResult<ApprovalsStore> {
-    match env.approvals_path() {
-        Some(path) => ApprovalsStore::load(&path),
-        None => Ok(ApprovalsStore::default()),
-    }
+    ApprovalsStore::for_env(env)
 }
 
 pub(crate) fn encode_backup_branch(branch: &str) -> String {

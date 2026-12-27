@@ -58,6 +58,11 @@ impl WorkspaceApp {
         self.embedded_files.set_owner_banner(banner);
         if w.dual.quick_preview && w.preview_cache.as_ref().map(|p| &p.key) != w.selected.as_ref() {
             self.refresh_place_preview();
+            // Enrich the display snapshot only, never the clean-leaf removal probe.
+            let w = &mut self.worktrees;
+            if let Some(report) = w.preview_cache.as_mut().and_then(|c| c.report.as_mut()) {
+                w.sidebar.enrich_snapshot(report, self.lang);
+            }
         }
     }
     pub(in crate::commands::workspace_tui) fn notify_embedded_navigated(

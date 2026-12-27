@@ -1,4 +1,7 @@
 //! Exercise VibeSDD as an offline consumer, not as the registry host.
+#![deny(unsafe_code)]
+mod foreign_consent;
+use foreign_consent::ConsentCommand;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -84,6 +87,7 @@ version = "1.0.0"
             .args([
                 "--json", "skill", "install", "--agent", "claude", "--scope", "project", "--yes",
             ])
+            .approve()
             .assert()
             .success();
         serde_json::from_slice(&result.get_output().stdout).unwrap()
@@ -396,6 +400,7 @@ fn w1_flagship_contrasts() {
         .args([
             "--json", "skill", "install", "--agent", "all", "--scope", "project", "--yes",
         ])
+        .approve()
         .assert()
         .success();
     let report: serde_json::Value = serde_json::from_slice(&output.get_output().stdout).unwrap();
@@ -2043,6 +2048,7 @@ process = "vibesdd"
         .args([
             "--json", "skill", "install", "--agent", "all", "--scope", "project", "--yes",
         ])
+        .approve()
         .assert()
         .success();
     let report: serde_json::Value = serde_json::from_slice(&output.get_output().stdout).unwrap();

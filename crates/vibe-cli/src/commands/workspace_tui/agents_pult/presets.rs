@@ -143,7 +143,7 @@ pub(super) fn presets(p: &mut Paint, r: Rect, d: &Dialog, name: &str, st: &Stage
     let box_h = if compact { 5 } else { 7 };
     let body_rect = Rect::new(b.x, b.y + top, b.width, box_h);
     p.buf.set_style(body_rect, t.row_selection());
-    for (i, line) in body.lines().enumerate() {
+    for (i, line) in body.lines().take(box_h as usize).enumerate() {
         p.line(
             Rect {
                 x: b.x + 1,
@@ -154,6 +154,23 @@ pub(super) fn presets(p: &mut Paint, r: Rect, d: &Dialog, name: &str, st: &Stage
             line,
             t.text(),
         );
+        use unicode_width::UnicodeWidthStr;
+        for token in ["<selection>", "<выделенное>"] {
+            for (offset, _) in line.match_indices(token) {
+                let x = line[..offset].width();
+                if x + token.width() < b.width as usize {
+                    p.buf.set_style(
+                        Rect::new(
+                            b.x + 1 + x as u16,
+                            body_rect.y + i as u16,
+                            token.width() as u16,
+                            1,
+                        ),
+                        t.role_fg_bold(Role::Iris),
+                    );
+                }
+            }
+        }
     }
     let dest = if compact { 6 } else { 10 };
     let mode = if compact { 8 } else { 13 };
@@ -181,7 +198,7 @@ pub(super) fn presets(p: &mut Paint, r: Rect, d: &Dialog, name: &str, st: &Stage
         );
     }
     p.line(b, mode, l.tr("Mode", "Как"), t.dim());
-    let insert = l.tr("Insert in input", "Вставить в ввод");
+    let insert = l.tr("Insert", "Вставить в ввод");
     let send = l.tr("Send now", "Отправить сразу");
     p.line(
         right,

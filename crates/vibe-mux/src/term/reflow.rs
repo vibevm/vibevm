@@ -119,6 +119,7 @@ impl Grid {
         self.saved_back = split.saturating_sub(saved.y).min(self.limit);
         all.drain(..all.len().saturating_sub(self.limit));
         self.history = all;
+        self.recount_history();
         self.cols = cols;
         self.top = 0;
         self.bottom = height - 1;

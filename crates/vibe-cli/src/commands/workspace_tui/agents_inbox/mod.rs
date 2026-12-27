@@ -2,6 +2,7 @@
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A09-inbox-and-search#inbox"
 );
+pub(super) mod decisions;
 mod input;
 mod render;
 mod render_zero;

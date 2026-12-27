@@ -1,4 +1,7 @@
 //! Classic delivery is a decision card, not an embedded copy of the external CLI.
+#![deny(unsafe_code)]
+mod foreign_consent;
+use foreign_consent::ConsentCommand;
 
 use std::{collections::BTreeSet, fs, path::Path};
 
@@ -179,6 +182,7 @@ fn w2_classic_setup_respects_external_ownership() {
                 SETUP,
                 "--yes",
             ])
+            .approve()
             .assert()
             .success();
     };
@@ -2474,7 +2478,9 @@ mod family {
         cmd
     }
     fn report(user: &UserScratch, root: &Path, args: &[&str]) -> Value {
-        let out = cli(user, root).args(args).assert().success();
+        let out = crate::foreign_consent::approve(cli(user, root).args(args))
+            .assert()
+            .success();
         serde_json::from_slice(&out.get_output().stdout).unwrap()
     }
     fn skill_owner(name: &str) -> Option<&'static str> {
@@ -3678,6 +3684,7 @@ fn eco03_vibeopenspec_1_0_15_elevation_routing_and_portable() {
         .args([
             "skill", "install", "--scope", "project", "--agent", "codex", "--yes",
         ])
+        .approve()
         .output()
         .unwrap();
     assert!(

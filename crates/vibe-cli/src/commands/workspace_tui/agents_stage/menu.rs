@@ -20,9 +20,11 @@ impl Quick {
         }
         let mut s = self
             .text
-            .trim_end()
-            .replace("\r\n", " ")
-            .replace(['\r', '\n'], " ");
+            .split(['\r', '\n'])
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect::<Vec<_>>()
+            .join("; ");
         if self.enter {
             s.push('\r')
         }
@@ -36,6 +38,8 @@ pub enum Item {
     Quit(Vec<Target>),
     Consent(Target, u64, &'static str),
     Slot(char),
+    Recipient(Target, String, String),
+    EditPreset(char),
     Pocket(usize),
     Pick(Id),
     Rail(&'static str, Target),
@@ -342,6 +346,13 @@ impl Stage {
     pub fn perform(&mut self, item: Item) {
         match item {
             Item::Cancel => (),
+            Item::Recipient(target, title, text) if self.valid(&target) => {
+                self.compose(Some((title, text)));
+                if let Some(m) = &mut self.message {
+                    m.recipient = Some(target);
+                    m.mode = 1;
+                }
+            }
             Item::Consent(t, n, key) => self.consent_choice = Some((t, n, key)),
             Item::Slot(slot) => self.run_slot(slot),
             Item::Pocket(index) => {
@@ -475,6 +486,9 @@ impl Stage {
             }
             return;
         }
+        if self.preset_key(&mut d, k) {
+            return;
+        }
         if let Some(text) = &mut d.rename {
             match k.code {
                 K::Char(c) if !c.is_control() && text.len() < 256 => text.push(c),
@@ -534,4 +548,21 @@ impl Stage {
         }
         self.dialog = Some(d)
     }
+}
+
+#[test]
+fn multiline_quick() {
+    let session = Session {
+        shell: true,
+        terminal: Some(Arc::new(Mutex::new(Terminal::new(40, 8, 1)))),
+        ..Default::default()
+    };
+    let q = Quick {
+        id: String::new(),
+        project: None,
+        label: String::new(),
+        text: "  a \r\n \n\t\rb   \n".into(),
+        enter: true,
+    };
+    assert_eq!(q.bytes(&session).unwrap(), b"a; b\r");
 }

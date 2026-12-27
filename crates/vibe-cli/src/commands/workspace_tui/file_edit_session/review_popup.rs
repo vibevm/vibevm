@@ -156,18 +156,28 @@ impl FileEditSession {
             .iter()
             .position(|v| v == h)
             .ok_or_else(|| anyhow::anyhow!("Stale change"))?;
+        self.review_anchor = n;
+        self.compare =
+            Some(self.review_pair(l, &self.live.base_text, &self.live.snapshot.to_string()));
+        Ok(())
+    }
+    pub(super) fn review_pair(
+        &self,
+        l: UiLang,
+        base: &str,
+        buffer: &str,
+    ) -> file_manager::PairViewer {
         let side = |name: &str, text: &str| file_manager::DiffSideSpec::Snapshot {
             label: name.into(),
-            bytes: Arc::from(text.as_bytes()),
+            bytes: self.review_view.options.diff_bytes(text),
         };
-        let view = file_manager::PairViewer::start_pair(
-            side(l.tr("Base", "База"), &self.live.base_text),
-            side(l.tr("Buffer", "Буфер"), &self.live.snapshot.to_string()),
-            Default::default(),
-        );
-        self.review_anchor = n;
-        self.compare = Some(view);
-        Ok(())
+        let mut prefs = self.review_view.options.diff_prefs();
+        prefs.wrap = self.review_view.options.flag("diff_word_wrap") == Some(true);
+        file_manager::PairViewer::start_pair(
+            side(l.tr("Base", "База"), base),
+            side(l.tr("Buffer", "Буфер"), buffer),
+            prefs,
+        )
     }
     fn review_result(&mut self, result: Result<()>, l: UiLang) {
         if let Err(err) = result {

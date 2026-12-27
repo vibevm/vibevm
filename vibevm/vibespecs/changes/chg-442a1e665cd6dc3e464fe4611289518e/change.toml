@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-442a1e665cd6dc3e464fe4611289518e"
+selected_node = "."
+slug = "fold-fold24-s4-agents-status-round-at-89c3342da"
+title = "Fold FOLD24-S4 agents status round at 89c3342da"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

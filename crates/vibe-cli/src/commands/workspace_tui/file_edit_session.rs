@@ -185,7 +185,7 @@ impl WorkspaceApp {
     }
 
     pub(super) fn file_edit_open(&self) -> bool {
-        self.file_edit.is_some()
+        self.media.is_some() || self.file_edit.is_some()
     }
     fn file_edit_is_dirty(&self) -> bool {
         self.file_edit.as_ref().is_some_and(|s| s.editor.is_dirty())
@@ -205,7 +205,11 @@ impl WorkspaceApp {
                 .set_notice("Save or discard changes before navigating");
             return false;
         }
-        match FileEditSession::open(path, origin, pos, self, md) {
+        let opened = media_card::Card::load(&path).and_then(|card| match card {
+            Some(card) => Ok((None, Some(card))),
+            None => FileEditSession::open(path, origin, pos, self, md).map(|s| (Some(s), None)),
+        });
+        match opened {
             Ok(s) => {
                 if let Some(old) = &mut self.file_edit {
                     if push {
@@ -213,7 +217,7 @@ impl WorkspaceApp {
                     }
                     old.detach(&mut self.editor_nav);
                 }
-                self.file_edit = Some(s);
+                (self.file_edit, self.media) = s;
                 true
             }
             Err(e) => {
@@ -287,7 +291,9 @@ impl WorkspaceApp {
                     return false;
                 }
             }
-            let s = self.file_edit.as_mut().unwrap();
+            let Some(s) = self.file_edit.as_mut() else {
+                return true;
+            };
             let pos = if direction == Outcome::NavigateLastEdit {
                 self.edit_locations = edits;
                 nav.push_anchored(here.location, here.anchor_id, here.fingerprint);
@@ -325,6 +331,13 @@ impl WorkspaceApp {
         moved
     }
     pub(super) fn edit_event(&mut self, e: &Event, busy: bool) {
+        if let Some(card) = &mut self.media {
+            if card.input(e, self.lang, media_card::local()) {
+                self.media = None;
+                self.back_to_pane();
+            }
+            return;
+        }
         let Some(s) = self.file_edit.as_mut() else {
             return;
         };
@@ -377,8 +390,85 @@ impl WorkspaceApp {
             return;
         }
         s.shell.notice = None;
+        if let Some(message) = s.review_view.options.formatter.confirm(e) {
+            s.shell.set_notice(message);
+            return;
+        }
+        let vim_event;
+        let e = if s.prompt.is_none()
+            && !s.original()
+            && !s.editor.inner()
+            && matches!(s.editor, Source(_))
+            && s.review_view.options.text("keybindings") == Some("vim")
+        {
+            use ratatui_crossterm::crossterm::event::{KeyEvent, KeyEventKind, KeyModifiers as M};
+            let insert = &mut s.review_view.options.insert;
+            if let Event::Key(key) = e
+                && key.kind != KeyEventKind::Release
+                && !key.modifiers.intersects(M::CONTROL | M::ALT)
+            {
+                if key.code == K::Esc {
+                    *insert = false;
+                    s.shell.set_notice("NORMAL");
+                    return;
+                }
+                if *insert {
+                    s.shell.set_notice("INSERT");
+                    e
+                } else {
+                    s.shell.set_notice("NORMAL");
+                    let code = match key.code {
+                        K::Char('i') => {
+                            *insert = true;
+                            s.shell.set_notice("INSERT");
+                            return;
+                        }
+                        K::Char('a') => {
+                            *insert = true;
+                            s.shell.set_notice("INSERT");
+                            K::Right
+                        }
+                        K::Char('h') => K::Left,
+                        K::Char('j') => K::Down,
+                        K::Char('k') => K::Up,
+                        K::Char('l') => K::Right,
+                        K::Char('0') => K::Home,
+                        K::Char('$') => K::End,
+                        K::Char('x') => K::Delete,
+                        K::Char(_) | K::Backspace | K::Enter | K::Tab => return,
+                        other => other,
+                    };
+                    vim_event = Event::Key(KeyEvent::new(code, M::NONE));
+                    &vim_event
+                }
+            } else {
+                e
+            }
+        } else {
+            e
+        };
         let action = if s.prompt.is_none() && !s.editor.inner() {
-            s.blame_key(e).unwrap_or_else(|| s.shell.handle(e))
+            use crate::commands::tree::tui::ui::editor_chrome::shell::ShellFocus;
+            if s.shell.active_modal.is_none()
+                && matches!(s.shell.focus, ShellFocus::Editor)
+                && !s.shell.ribbon.focused()
+                && matches!(s.editor, Source(_))
+                && let Event::Key(k) = e
+                && k.kind == ratatui_crossterm::crossterm::event::KeyEventKind::Press
+                && let Some((addr, _)) = super::actions_catalog::editor_action_for(
+                    self.user_keymap.effective_keymap(),
+                    *k,
+                )
+                && matches!(
+                    addr.name(),
+                    "copy.with.context" | "review.next" | "review.prev"
+                )
+            {
+                A::Invoke(addr)
+            } else {
+                s.blame_key(e)
+                    .unwrap_or_else(|| s.shell.handle(e, self.user_keymap.effective_keymap()))
+            }
         } else {
             A::Pass
         };
@@ -393,6 +483,9 @@ impl WorkspaceApp {
         self.apply_edit_action(A::Invoke(addr), None, self.worktree_job_running());
     }
     pub(super) fn draw_edit(&mut self, area: Rect, buf: &mut Buffer) {
+        if let Some(card) = &self.media {
+            return card.draw(area, buf, self.lang, media_card::local());
+        }
         self.poll_external_editor();
         let Some(s) = &mut self.file_edit else { return };
         let t = &self.theme;
@@ -443,3 +536,62 @@ mod word_shell_tests;
 mod w2_integration_tests;
 
 mod actions;
+
+#[test]
+fn source_editor_register_keys_dispatch_context_and_hunks() {
+    use super::actions_catalog::user_keymap::UserKeymapState;
+    use ratatui_crossterm::crossterm::event::{KeyEvent, KeyModifiers as M};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let path = root.join("sample.rs");
+    std::fs::write(&path, "zero\nnew\n2\n3\n4\n5\n6\n7\n8\n9\nnew\n").unwrap();
+    let mut settings = String::new();
+    for (id, key) in [
+        ("KEY-EDITOR-COPY-CONTEXT", 8),
+        ("KEY-EDITOR-NEXT-CHANGE", 10),
+        ("KEY-EDITOR-PREV-CHANGE", 11),
+    ] {
+        let row = vibe_settings::schema::register::inventory()
+            .find(|r| r.id == id)
+            .unwrap();
+        settings.push_str(&format!("{}='Ctrl+Alt+F{key}'\n", row.key));
+    }
+    std::fs::write(root.join("settings.toml"), settings).unwrap();
+    let mut app = WorkspaceApp::new(Screen::Files, None, root.into(), None, true);
+    app.user_keymap = UserKeymapState::from_path(root.join("keymap.toml"), &app.actions);
+    assert!(app.install_editor(Origin::Files, path, None, false, false));
+    let s = app.file_edit.as_mut().unwrap();
+    s.live.switch(
+        s.live.base.clone(),
+        "zero\nold\n2\n3\n4\n5\n6\n7\n8\n9\nold\n".into(),
+        "",
+    );
+    s.refresh_line_map_now();
+    s.jump_line(5);
+    assert_eq!(s.map_ready().unwrap().next_hunk_line(5, true), Some(10));
+    let press = |app: &mut WorkspaceApp, code| {
+        let mods = if matches!(code, K::F(_)) {
+            M::CONTROL | M::ALT
+        } else {
+            M::CONTROL
+        };
+        let event = KeyEvent::new(code, mods);
+        if matches!(code, K::F(_)) {
+            assert!(
+                super::actions_catalog::editor_action_for(
+                    app.user_keymap.effective_keymap(),
+                    event
+                )
+                .is_some()
+            );
+        }
+        app.edit_event(&Event::Key(event), false)
+    };
+    press(&mut app, K::F(10));
+    assert_eq!(app.file_edit.as_ref().unwrap().location().position.line, 10);
+    press(&mut app, K::F(11));
+    assert_eq!(app.file_edit.as_ref().unwrap().location().position.line, 1);
+    press(&mut app, K::Char('a'));
+    press(&mut app, K::F(8));
+    assert!(app.file_edit.as_ref().unwrap().shell.notice.is_some());
+}

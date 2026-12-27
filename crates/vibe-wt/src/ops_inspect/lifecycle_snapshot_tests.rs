@@ -84,7 +84,16 @@ fn repo_lifecycle_snapshot_loads_lifetime_and_sleep_ledgers_once_across_both_lis
         store_reads_for(&common, "lifetimes"),
         store_reads_for(&common, "sleep"),
     );
-    let r1 = super::run_list(&root, &WtEnv::empty(), false).unwrap();
+    let settings = base.join("settings");
+    fs::create_dir(&settings).unwrap();
+    fs::write(
+        settings.join("settings.toml"),
+        "[agents.general.external_worktrees]\nexternal = \"show\"\n",
+    )
+    .unwrap();
+    let mut env = WtEnv::empty();
+    env.vibe_settings = Some(settings);
+    let r1 = super::run_list(&root, &env, false).unwrap();
     let (l1, s1) = (
         store_reads_for(&common, "lifetimes"),
         store_reads_for(&common, "sleep"),
@@ -105,7 +114,7 @@ fn repo_lifecycle_snapshot_loads_lifetime_and_sleep_ledgers_once_across_both_lis
     }
     let r2 = crate::list::progressive_list(
         &root,
-        &WtEnv::empty(),
+        &env,
         &crate::cli::ListArgs {
             limit: None,
             sort: None,

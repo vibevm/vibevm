@@ -97,7 +97,7 @@ pub(crate) fn render_with_hits(
         let mut virtual_buf = Buffer::empty(virtual_area);
         virtual_buf.set_style(virtual_area, theme.panel());
         let mut virtual_hits = Vec::new();
-        let (actual_end, actual_start, actual_focus_end) = render_body(
+        let (actual_end, bounds, actual_focus_end) = render_body(
             buf.area.width,
             virtual_area,
             &mut virtual_buf,
@@ -109,15 +109,13 @@ pub(crate) fn render_with_hits(
         );
         let indicators = body_height >= 4;
         let visible = body_height.saturating_sub(if indicators { 2 } else { 0 }) as usize;
-        let (focus_start, focus_end) = if actual_focus_end.saturating_sub(actual_start) > visible {
-            (actual_focus_end.saturating_sub(1), actual_focus_end)
-        } else {
-            (actual_start, actual_focus_end)
-        };
-        let offset = focus_end.saturating_sub(visible).min(focus_start);
+        let offset = field_offset(&bounds, form.focus, actual_focus_end, visible);
+        // Oversized radio lists pin their heading while options scroll underneath.
+        let skip = actual_focus_end.saturating_sub(offset + visible);
         for (rect, target) in virtual_hits {
             let y = usize::from(rect.y);
-            if y >= offset && y < offset + visible {
+            if y == offset || y > offset + skip && y < offset + skip + visible {
+                let y = if y == offset { y } else { y - skip };
                 hits.push(
                     Rect::new(
                         area.x + rect.x,
@@ -130,7 +128,7 @@ pub(crate) fn render_with_hits(
             }
         }
         for row in 0..visible as u16 {
-            let source_y = offset + row as usize;
+            let source_y = offset + row as usize + if row == 0 { 0 } else { skip };
             if source_y >= virtual_area.height as usize {
                 break;
             }
@@ -144,7 +142,11 @@ pub(crate) fn render_with_hits(
             }
         }
         if offset > 0 && indicators {
-            let text = lang.tr("▲ more", "▲ выше");
+            let n = bounds.iter().filter(|(_, end)| *end <= offset).count();
+            let text = format!(
+                "▲ {}",
+                lang.tr(&format!("{n} more above"), &format!("выше ещё {n}"))
+            );
             buf.set_stringn(
                 area.x,
                 area.y,
@@ -153,8 +155,15 @@ pub(crate) fn render_with_hits(
                 SystemStyle(theme).heading(),
             );
         }
-        if actual_end > offset + visible && indicators {
-            let text = lang.tr("▼ more", "▼ ниже");
+        if actual_end > offset + skip + visible && indicators {
+            let n = bounds
+                .iter()
+                .filter(|(_, end)| *end > offset + visible)
+                .count();
+            let text = format!(
+                "▼ {}",
+                lang.tr(&format!("{n} more below"), &format!("ниже ещё {n}"))
+            );
             buf.set_stringn(
                 area.x,
                 area.y + body_height - 1,
@@ -197,9 +206,9 @@ fn render_body(
     theme: &Theme,
     lang: UiLang,
     hits: &mut Vec<(Rect, HitTarget)>,
-) -> (usize, usize, usize) {
+) -> (usize, Vec<(usize, usize)>, usize) {
     let mut y = body.y;
-    let mut focus_start = 0;
+    let mut bounds = vec![];
     let mut focus_end = 0;
 
     // Page description (dim, one row — wrapped/truncated to the pane width).
@@ -221,9 +230,7 @@ fn render_body(
     let diagnostics = form.diagnostics();
     for (idx, field) in form.fields.iter().enumerate() {
         let focused = idx == form.focus;
-        if focused {
-            focus_start = y as usize;
-        }
+        let start = y as usize;
         if field.key == "vibe.editor.column-width" && form.fields[0].key == super::PRESET {
             use crate::commands::tree::tui::ui::editor_chrome::{
                 ruler::DocLayoutDelta,
@@ -355,14 +362,16 @@ fn render_body(
                 &field.key,
                 &iv,
                 form.focused_layer(),
+                lang,
                 theme,
                 buf,
             );
             y = advance(y, body);
         }
+        bounds.push((start, y as usize));
     }
     // The spacer after the final control is not another row of settings.
-    (y.saturating_sub(1) as usize, focus_start, focus_end)
+    (y.saturating_sub(1) as usize, bounds, focus_end)
 }
 
 /// Render an inline validation warning line under a field (PROP-041 §6
@@ -556,3 +565,25 @@ fn advance(y: u16, area: Rect) -> u16 {
 #[cfg(test)]
 #[path = "render_tests.rs"]
 mod tests;
+
+fn field_offset(bounds: &[(usize, usize)], focus: usize, end: usize, visible: usize) -> usize {
+    let min = end.saturating_sub(visible);
+    if min == 0 {
+        return 0;
+    }
+    bounds
+        .iter()
+        .take(focus + 1)
+        .find(|(start, _)| *start >= min)
+        .or_else(|| bounds.get(focus))
+        .map_or(0, |(start, _)| *start)
+}
+#[test]
+fn scroll_keeps_controls_with_their_labels() {
+    let fields = [(2, 7), (7, 10), (10, 18)];
+    for height in 1..18 {
+        let offset = field_offset(&fields, 2, 17, height);
+        assert!([0, 2, 7, 10].contains(&offset));
+    }
+    assert_eq!(field_offset(&fields, 2, 17, 9), 10);
+}

@@ -9,6 +9,7 @@ use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyModifiers as M};
 pub(super) enum MenuDispatch {
     Key(K, M),
     Shell(K, M),
+    Launch(std::process::Command),
 }
 use super::super::slot_engine::actions::{ActionContext, resolve_actions};
 const PANEL: &str = "Full Brief Long Name Ext Size MTime Unsorted Reverse";
@@ -64,6 +65,11 @@ pub(super) fn labels_for_lang(
 impl FileManagerWidget {
     pub(super) fn menu(&mut self, tab: usize) {
         let paths = match tab {
+            5 => self
+                .launchers
+                .iter()
+                .map(|l| PathBuf::from(&l.label))
+                .collect(),
             6 => self.panes[self.focus].history.clone(),
             7 => hotlist::load(TuiStoreLayout::discover(), None).unwrap_or_default(),
             _ => vec![],
@@ -97,6 +103,11 @@ impl FileManagerWidget {
                 }];
                 let path = paths.get(r.saturating_sub(usize::from(t == 7))).cloned();
                 self.modal = Modal::None;
+                if t == 5
+                    && let Some(l) = self.launchers.get(r.wrapping_sub(4))
+                {
+                    return Some(MenuDispatch::Launch(l.command(&p.selected()?.0)?));
+                }
                 if t == 8 {
                     let key = resolve_actions(ActionContext::default())[r].id.key();
                     return Some(

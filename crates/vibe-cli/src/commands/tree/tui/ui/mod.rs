@@ -127,6 +127,7 @@ pub use data_table::{Align, Column, DataTable, TableGeometry, Width};
 pub mod button;
 pub mod card;
 pub mod coming_soon;
+pub mod csv_table;
 pub mod group;
 pub(crate) mod modal_frame;
 #[cfg(test)]

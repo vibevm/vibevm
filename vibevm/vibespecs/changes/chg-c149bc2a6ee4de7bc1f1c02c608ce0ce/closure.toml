@@ -1,0 +1,63 @@
+schema = 1
+change = "chg-c149bc2a6ee4de7bc1f1c02c608ce0ce"
+delta_identity = "sha256:a2b430b8bb5e48f8b5409e9b93f9748a887ee1beb66831c0dcc93421f21f9e91"
+
+[[operation]]
+id = "op-001"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M02-keys-and-ribbon#VMX-KEY-SEC"
+base = "sha256:c120ad5bc1ceb4bbfe75bf87ab9bbf9960a48473e0ab74e9e6b99b6c6edbb7f1"
+result = "sha256:5c511b9f0551519c2d14f3ffcfaa62b82ddad6a37c346c87e31aa65dd64b4619"
+
+[[operation]]
+id = "op-002"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M02-keys-and-ribbon#VMX-RIB-SEC"
+base = "sha256:dd37d34a56fde67aea805b84a55d9c9da5c7f939e33c00c46b177410eb4b45b3"
+result = "sha256:93e22169abb822cac6ec1493eb87f6d22c0aeb1620dd7ffa7129e6f8f750dbb4"
+
+[[operation]]
+id = "op-003"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M03-desktops-and-overviews#VMX-DSK-SEC"
+base = "sha256:151f721d9770946a71ed9049f805c1b98ca1e78311201f9aad38619f3ab10710"
+result = "sha256:a1525aaf1ebe687bbe7bbbf070af87a782370646e2e68d5c008c7025a8113924"
+
+[[operation]]
+id = "op-004"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M03-desktops-and-overviews#VMX-OVR-SEC"
+base = "sha256:228b2112efb01221fc659bbd17df96d136414ac24670c7d829d83ba84f69334a"
+result = "sha256:b779735400202f73917d08b1565f3fb5e99b3924c2d55664eb8f8fda80a2acb2"
+
+[[operation]]
+id = "op-005"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M04-search-everywhere#VMX-SRC-SEC"
+base = "sha256:9152101a7649fde1fce63844e579f506965169d7e25a60e0658c6ddca73c5464"
+result = "sha256:0ada64210ad270ea7cf372cf80516462c449e446c6e47dc81d1f70f519d448c2"
+
+[[operation]]
+id = "op-006"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M05-launcher#VMX-LNC-SEC"
+base = "sha256:ba89afb64fe2fc09155357d8cbad04447057d40d3b8850111598853e3723e8bf"
+result = "sha256:b5497dacc7f26c4ee38b4e411cfa2e65531571fec7f9cbb1c0d4a302a96b262d"
+
+[[operation]]
+id = "op-007"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M06-windows-dock-and-floating#VMX-WIN-SEC"
+base = "sha256:043ec7b30fad1a2298cc8ee5b7cbaadd6876778d60047e192a656de5cfe41edf"
+result = "sha256:962e7aeba474b8e10412a44000310ba3fc2403018b5deb7931839cd7bce43084"
+
+[[operation]]
+id = "op-008"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M06-windows-dock-and-floating#VMX-DCK-SEC"
+base = "sha256:89ed1020d69561695f24c0258a6b6b5c3e5c6ddd67c727ec8a75dd925f8f0717"
+result = "sha256:1b0b737d10ce7f1f7b7343bad525693fd062e1b5c457e9e65bdca89f85bd4e2e"
+
+[[operation]]
+id = "op-009"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M07-settings#VMX-SET-SEC"
+base = "sha256:e29f4796fb8103bd2d6c54cb6fe08df4790d1fdbf96ddbfdcacd724fc0b5187d"
+result = "sha256:c79719ce0885360cfebc66f8c715981125198c59eb35b0af5ca6cfb1a2f06dc7"
+
+[[operation]]
+id = "op-010"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M08-sessions-and-return#VMX-SES-SEC"
+base = "sha256:693338df449a318458f249df9f1054c65aa11c871049c5634b970d2fa5522dcb"
+result = "sha256:75a1cb8c1e92f83e03e1b4457d36967fd79717148c8093792db0377a11c9686d"

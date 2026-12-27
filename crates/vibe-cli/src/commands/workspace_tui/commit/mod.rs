@@ -132,6 +132,8 @@ pub(crate) struct CommitScreenState {
     snapshot: Option<Snapshot>,
     focus: CommitFocus,
     grouping: CommitGrouping,
+    preferred_tree: Option<bool>,
+    staged_first: bool,
     message: CommitMessageBuf,
     marks: selection::Marks,
     selection: SelectionSet,
@@ -297,6 +299,22 @@ impl CommitScreenState {
             self.focus = CommitFocus::Tree;
         }
         self.restore_row = self.current_diff_key().map(|k| (k.path, k.pair, k.list));
+        let git: vibe_wt::forge::preferences::GitPreferences = crate::commands::prefs::load(&root)
+            .ok()
+            .and_then(|p| vibe_settings::agents::AgentSettings::resolve_checked(&p.raw).ok())
+            .and_then(|r| r.values.get("git")?.clone().try_into().ok())
+            .unwrap_or_default();
+        let tree = git.source_control_tree();
+        // Preserve the interactive grouping override across snapshot reloads.
+        if self.root.as_ref() != Some(&root) || self.preferred_tree != Some(tree) {
+            self.grouping = if tree {
+                CommitGrouping::Directory
+            } else {
+                CommitGrouping::Flat
+            };
+            self.preferred_tree = Some(tree);
+        }
+        self.staged_first = git.staged_first();
         self.diff_key = None;
         self.requested = None;
         self.preview = None;

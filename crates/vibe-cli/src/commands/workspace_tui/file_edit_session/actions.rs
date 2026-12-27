@@ -63,6 +63,34 @@ impl WorkspaceApp {
             let Some(e) = e else {
                 return;
             };
+            let paste;
+            let e = if !closing
+                && !s.editor.inner()
+                && matches!(e,Event::Mouse(m) if matches!(m.kind,ratatui_crossterm::crossterm::event::MouseEventKind::Down(ratatui_crossterm::crossterm::event::MouseButton::Middle)) && matches!(&s.editor,Source(ed) if ed.last_body_rect.contains((m.column,m.row).into())))
+            {
+                paste = s.review_view.options.paste(|| {
+                    #[cfg(target_os = "linux")]
+                    if clipboard::ClipboardMode::current() == clipboard::ClipboardMode::Local {
+                        use arboard::{GetExtLinux, LinuxClipboardKind};
+                        if let Some(text) = arboard::Clipboard::new()
+                            .ok()
+                            .and_then(|mut c| {
+                                c.get().clipboard(LinuxClipboardKind::Primary).text().ok()
+                            })
+                            .filter(|s| !s.is_empty())
+                        {
+                            return Some(text);
+                        }
+                    }
+                    s.editor
+                        .selected()
+                        .or_else(|| s.review_view.options.selection.clone())
+                });
+                let Some(event) = paste.as_ref() else { return };
+                event
+            } else {
+                e
+            };
             let remapped;
             let e = if !closing
                 && s.editor.inner()
@@ -106,6 +134,14 @@ impl WorkspaceApp {
             && let Some(r) = e.take_markdown_request()
         {
             s.shell.request(r);
+        }
+        if s.review_view.options.flag("middleClickPaste") == Some(true)
+            && let Some(text) = s
+                .editor
+                .selected()
+                .filter(|v| v.len() <= clipboard::MAX_COPY_BYTES)
+        {
+            s.review_view.options.selection = Some(text);
         }
         let (p, spec) = s.editor.geometry(&self.theme);
         s.shell.refresh(p, spec);

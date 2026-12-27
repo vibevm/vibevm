@@ -360,6 +360,7 @@ fn dispatch(
         WtCommand::List(cmd) => commands::list(&cwd, effective_env, &cmd, policy),
         WtCommand::Remove(cmd) => {
             let opts = RemoveOptions {
+                apply: cmd.apply,
                 reparent: cmd.reparent,
                 recursive: cmd.recursive,
                 target: cmd.target,

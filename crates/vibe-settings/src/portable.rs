@@ -1,5 +1,7 @@
 #![deny(unsafe_code)]
 //! One instance per layer. Call poll on focus and on the host's periodic tick.
+mod nested;
+use crate::loader::Layer;
 use crate::persist::patch::{self, Revision};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, io, path::PathBuf};
@@ -8,21 +10,23 @@ use toml::{Table, Value};
 pub fn defaults() -> Table {
     let mut defaults: Table = toml::from_str(
         r#"
-shell="default"
+shell=""
 scrollback=10000
-scrollSpeed=1
+scrollSpeed=1.15
 cursorStyle="block"
 cursorBlink=true
-inactiveDim=20
+bell=false
+wrap=true
+inactiveDim=0.9
 boldBright=true
 copyOnSelect=false
 trimGutter=true
 focusFollowsMouse=false
-wordSeparators=" ,:;()[]{}"
+wordSeparators=" ()[]{}',\"`"
 linkOpenMode="ask"
 closeGuard=true
-keepAwake="off"
-keepDisplayOn=false
+keep_awake="off"
+keep_display_on=false
 hibernation="off"
 terminalLimit=256
 terminalFontSize=14
@@ -35,10 +39,21 @@ quickCommands=[]
     )
     .expect("static defaults");
     defaults.insert("rightClickPaste".into(), Value::Boolean(cfg!(windows)));
-    defaults.insert("middleClickPaste".into(), Value::Boolean(!cfg!(windows)));
+    defaults.insert(
+        "middleClickPaste".into(),
+        Value::Boolean(cfg!(any(target_os = "linux", target_os = "macos"))),
+    );
     defaults
 }
 /// Quick commands reference built-in actions, never shell text.
+pub(crate) fn awake(v: &Value) -> Value {
+    match (v.as_str(), v.as_bool()) {
+        (Some("while-working"), _) | (_, Some(true)) => "auto".into(),
+        (Some("always"), _) => "on".into(),
+        (_, Some(false)) => "off".into(),
+        _ => v.clone(),
+    }
+}
 pub fn valid(key: &str, v: &Value) -> bool {
     let range = |a, b| v.as_integer().is_some_and(|n| (a..=b).contains(&n));
     let one = |list: &[&str]| v.as_str().is_some_and(|s| list.contains(&s));
@@ -50,6 +65,17 @@ pub fn valid(key: &str, v: &Value) -> bool {
             })
         }),
         "osc52_policy" | "delivery" | "links" | "karman" => {
+            if let Some(t) = v.as_table() {
+                let allowed: &[&str] = match key {
+                    "links" => &["click_mode", "load_preview", "load_link_preview"],
+                    "delivery" => &["large_text_threshold_bytes", "settle_ms"],
+                    "karman" => &["ring_capacity"],
+                    _ => &[],
+                };
+                if t.keys().any(|k| !allowed.contains(&k.as_str())) {
+                    return false;
+                }
+            }
             let mut raw = crate::loader::LayeredRaw::new();
             raw.l1.insert(
                 "agents".into(),
@@ -57,32 +83,26 @@ pub fn valid(key: &str, v: &Value) -> bool {
             );
             crate::agents::AgentSettings::resolve(&raw).is_ok()
         }
-        "shell" => one(&[
-            "default",
-            "bash",
-            "zsh",
-            "fish",
-            "sh",
-            "pwsh",
-            "cmd",
-            "powershell",
-        ]),
-        "scrollback" => range(0, 1_000_000),
-        "scrollSpeed" => range(1, 100),
+        "shell" | "scrollback" | "scrollSpeed" | "inactiveDim" | "wordSeparators" => {
+            crate::schema::register::descriptor(&format!("agents.{key}"))
+                .is_some_and(|d| d.rule.valid(v))
+        }
         "terminalLimit" => range(1, 4096),
         "terminalFontSize" => range(6, 96),
-        "inactiveDim" => range(0, 100),
+
         "cursorStyle" => one(&["block", "bar", "underline"]),
         "theme" | "paneTheme" => one(&["light", "dark", "system"]),
         "hibernation" => one(&["off"]) || range(1, 1440),
         "linkOpenMode" => one(&["ask", "external", "internal", "off"]),
-        "wordSeparators" => v.as_str().is_some_and(|s| {
-            s.len() <= 64
-                && s.chars().all(|c| {
-                    c == ' ' || c.is_ascii_punctuation() && !matches!(c, '/' | '\\' | '$' | '`')
+        "newMenuOrder" | "newMenuHidden" => v.as_array().is_some_and(|a| {
+            a.len() <= 128
+                && a.iter().all(|x| {
+                    x.as_str().is_some_and(|id| {
+                        !id.is_empty() && id.len() <= 80 && !id.chars().any(char::is_control)
+                    })
                 })
         }),
-        "newMenuOrder" | "newMenuHidden" | "quickCommands" => v.as_array().is_some_and(|a| {
+        "quickCommands" => v.as_array().is_some_and(|a| {
             a.len() <= 32
                 && a.iter().all(|x| {
                     matches!(
@@ -101,9 +121,10 @@ pub fn valid(key: &str, v: &Value) -> bool {
                     )
                 })
         }),
-        "boldBright" | "copyOnSelect" | "trimGutter" | "rightClickPaste" | "middleClickPaste"
-        | "focusFollowsMouse" | "closeGuard" | "keepDisplayOn" | "cursorBlink" => v.is_bool(),
-        "keepAwake" => v.is_bool() || one(&["off", "while-working", "always"]),
+        "bell" | "wrap" | "boldBright" | "copyOnSelect" | "trimGutter" | "rightClickPaste"
+        | "middleClickPaste" | "focusFollowsMouse" | "closeGuard" | "keep_display_on"
+        | "cursorBlink" => v.is_bool(),
+        "keep_awake" => one(&["off", "auto", "on"]),
         _ => false,
     }
 }
@@ -147,6 +168,7 @@ struct Pending {
     unknown_base: bool,
 }
 pub struct LayerFile {
+    layer: Layer,
     status: Status,
     queue: PathBuf,
     revision: Option<Revision>,
@@ -155,22 +177,44 @@ pub struct LayerFile {
     observed: Table,
     dir_stamp: Option<std::time::SystemTime>,
 }
+fn merge(t: &mut Table, key: &str, v: &Value) {
+    if let (Some(Value::Table(prev)), Value::Table(next)) = (t.get_mut(key), v) {
+        for (k, item) in next {
+            merge(prev, k, item)
+        }
+    } else {
+        t.insert(key.to_owned(), v.clone());
+    }
+}
+fn permitted(layer: Layer, key: &str, v: &Value) -> bool {
+    valid(key, v)
+        && match key {
+            "osc52_allow_providers" => layer == Layer::L3,
+            "osc52_policy" if layer == Layer::L2 => v.as_str() == Some("deny"),
+            _ => crate::schema::register::descriptor(&format!("agents.{key}"))
+                .is_none_or(|r| r.access.layers().contains(&layer)),
+        }
+}
 impl LayerFile {
     /// Queue must be a distinct private path in the state directory for each layer.
     pub fn open(path: PathBuf, queue: PathBuf) -> io::Result<Self> {
+        let layer = crate::loader::classify(&path);
+        Self::open_at(path, queue, layer)
+    }
+    pub fn open_at(path: PathBuf, queue: PathBuf, layer: Layer) -> io::Result<Self> {
         if path == queue {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let pending: BTreeMap<String, Pending> =
             toml::from_str(patch::read(&queue)?.0.as_deref().unwrap_or_default())
                 .map_err(io::Error::other)?;
-        if pending
-            .iter()
-            .any(|(k, p)| !valid(k, &p.value) || p.base.as_ref().is_some_and(|v| !valid(k, v)))
-        {
+        if pending.iter().any(|(k, p)| {
+            !permitted(layer, k, &p.value) || p.base.as_ref().is_some_and(|v| !valid(k, v))
+        }) {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let mut this = Self {
+            layer,
             status: Status {
                 path,
                 ..Status::default()
@@ -191,7 +235,9 @@ impl LayerFile {
     pub fn resolve(layers: &[&Self]) -> Table {
         let mut result = defaults();
         for l in layers {
-            result.extend(l.values.clone());
+            for (key, value) in &l.values {
+                merge(&mut result, key, value);
+            }
         }
         result
     }
@@ -209,7 +255,7 @@ impl LayerFile {
         Ok(())
     }
     pub fn set(&mut self, key: &str, value: Value) -> io::Result<()> {
-        if !valid(key, &value) {
+        if !permitted(self.layer, key, &value) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let base = self.observed.get(key).filter(|v| valid(key, v)).cloned();
@@ -277,18 +323,50 @@ impl LayerFile {
                     .and_then(Value::as_table)
                     .cloned()
                     .unwrap_or_default();
+                for (old, new) in [
+                    ("keepAwake", "keep_awake"),
+                    ("keepDisplayOn", "keep_display_on"),
+                ] {
+                    if let Some(v) = self.observed.remove(old) {
+                        self.observed.entry(new).or_insert(v);
+                    }
+                }
+                if let Some(v) = self.observed.get_mut("keep_awake") {
+                    *v = awake(v);
+                }
                 if !missing {
                     self.values.retain(|k, _| self.observed.contains_key(k));
                     let keys = defaults();
+                    for key in ["links", "delivery", "karman"] {
+                        if let Some(Value::Table(t)) = self.observed.get_mut(key) {
+                            t.retain(|name, _| {
+                                let allowed = match key {
+                                    "links" => matches!(
+                                        name,
+                                        "click_mode" | "load_preview" | "load_link_preview"
+                                    ),
+                                    "delivery" => {
+                                        matches!(name, "settle_ms" | "large_text_threshold_bytes")
+                                    }
+                                    _ => name == "ring_capacity",
+                                };
+                                if !allowed {
+                                    s.ignored_keys.push(format!("{key}.{name}"));
+                                }
+                                allowed
+                            })
+                        }
+                    }
                     for (k, v) in &self.observed {
-                        if !keys.contains_key(k)
+                        if !(k == "osc52_allow_providers" && self.layer == Layer::L3)
+                            && !keys.contains_key(k)
                             && !matches!(
                                 k.as_str(),
                                 "osc52_policy" | "delivery" | "links" | "karman"
                             )
                         {
                             s.ignored_keys.push(k.clone())
-                        } else if !valid(k, v) {
+                        } else if !permitted(self.layer, k, v) {
                             s.invalid_keys.push(k.clone())
                         } else {
                             self.values.insert(k.clone(), v.clone());
@@ -307,15 +385,17 @@ impl LayerFile {
                         .iter()
                         .map(|(k, p)| (k.clone(), p.value.clone()))
                         .collect::<Table>();
-                    match patch::patch(path, self.revision.as_ref().unwrap(), "agents", &changes) {
+                    match nested::write(path, self.revision.as_ref().unwrap(), &changes) {
                         Ok(next) => {
                             self.revision = Some(next);
                             s.last_good_revision += 1;
                             s.present = true;
                             s.writable = true;
                             s.state = "ok".into();
-                            self.values.extend(changes.clone());
-                            self.observed.extend(changes);
+                            for (k, v) in changes {
+                                merge(&mut self.values, &k, &v);
+                                merge(&mut self.observed, &k, &v);
+                            }
                             self.pending.clear();
                         }
                         Err(e) => s.write_error = Some(e.to_string()),
@@ -324,7 +404,7 @@ impl LayerFile {
             }
         }
         for (k, p) in &self.pending {
-            self.values.insert(k.clone(), p.value.clone());
+            merge(&mut self.values, k, &p.value);
         }
         self.status = s;
         self.save_queue()?;
@@ -333,23 +413,22 @@ impl LayerFile {
 }
 /// Register the portable namespace in the ordinary three-layer resolver.
 pub fn register(schema: &mut crate::schema::Schema) -> Result<(), crate::schema::SchemaError> {
-    use crate::schema::{KeyMeta, KeyType, Scope};
+    use crate::schema::{
+        KeyMeta, Scope,
+        register::{Access, descriptor},
+    };
     for (key, value) in defaults() {
-        let kind = match value {
-            Value::Boolean(_) => KeyType::Bool,
-            Value::Integer(_) => KeyType::Int,
-            Value::Array(_) => KeyType::Array,
-            _ => KeyType::String,
-        };
-        schema.register(
-            KeyMeta::new(
-                format!("agents.{key}"),
-                kind,
-                Scope::User,
-                format!("Portable terminal preference: {key}"),
-            )?
-            .with_default(value),
-        )?;
+        let path = format!("agents.{key}");
+        let row = descriptor(&path).expect("registered portable key");
+        let shared = row.access == Access::Shared;
+        let meta = KeyMeta::new(
+            path,
+            row.kind(),
+            if shared { Scope::User } else { Scope::Machine },
+            format!("Portable terminal preference: {key}"),
+        )?
+        .with_default(value);
+        schema.register(if shared { meta } else { meta.restricted() })?;
     }
     Ok(())
 }
@@ -391,8 +470,11 @@ mod tests;
 fn platform_paste_and_explicit_preferences() -> io::Result<()> {
     let d = defaults();
     assert_eq!(d["rightClickPaste"].as_bool(), Some(cfg!(windows)));
-    assert_eq!(d["middleClickPaste"].as_bool(), Some(!cfg!(windows)));
-    assert_eq!(d["keepDisplayOn"].as_bool(), Some(false));
+    assert_eq!(
+        d["middleClickPaste"].as_bool(),
+        Some(cfg!(any(target_os = "linux", target_os = "macos")))
+    );
+    assert_eq!(d["keep_display_on"].as_bool(), Some(false));
     let root = tempfile::tempdir()?;
     let path = root.path().join("settings.toml");
     std::fs::write(
@@ -403,23 +485,23 @@ fn platform_paste_and_explicit_preferences() -> io::Result<()> {
             cfg!(windows)
         ),
     )?;
-    let layer = LayerFile::open(path, root.path().join("queue"))?;
+    let layer = LayerFile::open_at(path, root.path().join("queue"), Layer::L1)?;
     let result = LayerFile::resolve(&[&layer]);
     assert_eq!(result["rightClickPaste"].as_bool(), Some(!cfg!(windows)));
     assert_eq!(result["middleClickPaste"].as_bool(), Some(cfg!(windows)));
-    assert_eq!(result["keepAwake"].as_str(), Some("always"));
-    assert_eq!(result["keepDisplayOn"].as_bool(), Some(true));
+    assert_eq!(result["keep_awake"].as_str(), Some("on"));
+    assert_eq!(result["keep_display_on"].as_bool(), Some(true));
     Ok(())
 }
 #[test]
 fn awake_modes_and_legacy_booleans() {
     for flag in [true, false] {
-        assert!(valid("keepAwake", &Value::Boolean(flag)));
-        assert!(valid("keepDisplayOn", &Value::Boolean(flag)));
+        assert!(valid("keep_awake", &awake(&Value::Boolean(flag))));
+        assert!(valid("keep_display_on", &Value::Boolean(flag)));
     }
     for mode in ["off", "while-working", "always"] {
-        assert!(valid("keepAwake", &Value::String(mode.into())));
+        assert!(valid("keep_awake", &awake(&Value::String(mode.into()))));
     }
-    assert!(!valid("keepAwake", &Value::String("sometimes".into())));
-    assert!(!valid("keepDisplayOn", &Value::String("true".into())));
+    assert!(!valid("keep_awake", &Value::String("sometimes".into())));
+    assert!(!valid("keep_display_on", &Value::String("true".into())));
 }

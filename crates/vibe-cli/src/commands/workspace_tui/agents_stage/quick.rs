@@ -91,3 +91,22 @@ fn bounds_and_scope() {
     stage.remove_command("two");
     assert_eq!(stage.commands.len(), 1)
 }
+
+#[test]
+fn multiline_shell_command_is_separated() {
+    let session = super::Session {
+        shell: true,
+        terminal: Some(std::sync::Arc::new(std::sync::Mutex::new(
+            vibe_agents::term::Terminal::new(80, 24, 100),
+        ))),
+        ..Default::default()
+    };
+    let q = Quick {
+        id: "check".into(),
+        label: "check".into(),
+        project: None,
+        text: "one\r\ntwo\nthree".into(),
+        enter: true,
+    };
+    assert_eq!(q.bytes(&session).unwrap(), b"one; two; three\r");
+}

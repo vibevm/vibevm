@@ -25,9 +25,11 @@ mod s1_acceptance_frames;
 mod surface;
 pub(crate) use surface::panes;
 mod config;
+mod filters;
 mod history;
 mod launch;
 mod local;
+pub(super) mod options;
 mod pointer;
 pub(super) use history::History;
 mod overlays;
@@ -37,9 +39,12 @@ pub(crate) struct Views {
     pub tab: char,
     pub open_green_menu: bool,
     pub enter_move_table: bool,
+    filtering: bool,
     picker: sessions::SessionPicker,
     search: search::Search,
     query: String,
+    search_navigated: bool,
+    replace_query: bool,
     catalog: Option<crate::services::launcher::LauncherService>,
     launching: bool,
     filter_key: bool,
@@ -61,22 +66,18 @@ impl Views {
         !self.page.is_empty()
     }
     pub fn close(&mut self) {
+        self.config.requested_origins = false;
+        if let Some(page) = &mut self.settings {
+            page.leave_sidebar();
+        }
         if self.page == "search" {
             self.search.reset();
+            self.search_navigated = false;
+            self.replace_query = false;
             self.launching = false;
         }
+        self.clear_filter();
         self.page = "";
-        self.query.clear();
-        self.cycle = 0;
-    }
-    pub fn open(&mut self, opening: Option<&str>) {
-        if let Some(mode) = opening {
-            self.page = match mode {
-                "sessions" => "sessions",
-                "welcome" => "welcome",
-                _ => "",
-            }
-        }
     }
     pub fn action(&mut self, a: A, out: &mut Pending) {
         use A::*;
@@ -142,6 +143,10 @@ impl Views {
                     GridPicker | RibbonAction("grid-picker") => "grids",
                     RibbonAction("settings") => "settings",
                     RibbonAction("buffers") => "buffers",
+                    CommandPrompt => {
+                        self.query.clear();
+                        "command"
+                    }
                     DisplayPanes => "slots",
                     RibbonAction("launch") => {
                         self.launching = true;
@@ -170,6 +175,7 @@ impl Views {
         if !self.modal() {
             return;
         }
+        let key = self.filter_input(key, d.lang);
         self.filter_key =
             key.is_some_and(|k| k.modifiers.contains(crate::input::KeyModifiers::CONTROL));
         let code = key.map(|k| k.code);
@@ -179,6 +185,10 @@ impl Views {
         } else {
             code
         };
+        if self.settings_surface(d, key, code, b, out) {
+            self.filter_footer(d, b);
+            return;
+        }
         if code == Some(K::Esc) && self.page == "search" && self.search.actions_open() {
             self.search.tab();
             return;
@@ -368,8 +378,12 @@ impl Views {
                         detached_since: self.history.since.get(&id).map_or("", String::as_str),
                         activity: self.history.activity.get(&id).map_or("", String::as_str),
                     })
+                    .filter(|row| !self.filtering || filters::matches(row, &self.query, d.lang))
                     .collect();
-                if let Some(intent) = code.and_then(|k| self.picker.key(k, &rows)) {
+                if let Some(intent) = code
+                    .filter(|_| !self.filtering || !rows.is_empty())
+                    .and_then(|k| self.picker.key(k, &rows))
+                {
                     out.script = Some(match intent {
                         sessions::SessionIntent::Attach { id, view_only } => format!(
                             "switch-client {} -t {id}",
@@ -381,6 +395,19 @@ impl Views {
                     return;
                 }
                 self.picker.render(&rows, d.lang, d.tier, area, b);
+                if self.filtering && rows.is_empty() && area.height > 5 && area.width > 2 {
+                    b.reset();
+                    b.set_stringn(
+                        2,
+                        1,
+                        d.lang.tr(
+                            "⌕ Find session · No matches",
+                            "⌕ Найти сессию · Нет совпадений",
+                        ),
+                        (area.width - 2) as usize,
+                        vibe_tui_kit::UiTokens::for_tier(d.tier).ribbon,
+                    );
+                }
             }
             "search" => {
                 self.search.launcher.desktop = s
@@ -403,6 +430,8 @@ impl Views {
                         )
                     })
                     .collect();
+                let code =
+                    self.inline_setting(code, d.lang, m.clients[&client].capabilities.read_only);
                 self.search_items(&mut items, m, sid, d.lang);
                 if code == Some(K::Enter)
                     && let Some(search::Intent::Command(action)) = self.search.activate()
@@ -469,9 +498,16 @@ impl Views {
                     );
                 }
             }
-            "settings" | "quick" => self.settings_page(d, key, b),
-            _ => self.grids(d, b, key, out, &w.name),
+            _ => {
+                let targets: Vec<_> = m
+                    .panes
+                    .iter()
+                    .filter_map(|(id, p)| (Some(p.window) == s.active_window).then_some(*id))
+                    .collect();
+                self.grids(d, b, key, out, &w.name, &targets)
+            }
         }
+        self.filter_footer(d, b);
     }
 }
 

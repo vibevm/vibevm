@@ -349,12 +349,11 @@ pub(super) fn project(
         d.tool_name = (!tool.is_empty()).then(|| line(tool, 60));
         d.tool_input = preview(tool, input).or_else(|| {
             v["patterns"].as_array().map(|a| {
-                line(
+                safe(
                     &a.iter()
                         .filter_map(Value::as_str)
                         .collect::<Vec<_>>()
                         .join(", "),
-                    160,
                 )
             })
         });

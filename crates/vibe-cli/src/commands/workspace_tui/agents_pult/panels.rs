@@ -205,7 +205,10 @@ pub(super) fn draw(
                     focus,
                     p.ascii,
                     st.ru,
-                )
+                );
+                if live && !focus && matches!(st.layout.view.preset, Preset::Grid(_)) {
+                    p.dim_backdrop(body);
+                }
             } else {
                 p.line(
                     cell,
@@ -263,7 +266,7 @@ pub(super) fn draw(
         };
     }
     let pause = if st.paused.is_some() {
-        p.tr("‖ automation paused", "‖ автоматика на паузе")
+        p.tr("‖ automation paused", "‖ автоматизации на паузе")
     } else {
         ""
     };
@@ -380,7 +383,7 @@ pub(super) fn network(
     pane: &str,
     time: Option<&str>,
     anchor: (u16, u16),
-    yes: bool,
+    _yes: bool,
 ) -> crate::commands::tree::tui::ui::DangerModal {
     use crate::commands::tree::tui::ui::{DangerModal, danger_modal_rich::ConfirmTone};
     let host = vibe_agents::term::links::unc::host(path).unwrap_or_default();
@@ -392,27 +395,18 @@ pub(super) fn network(
     if let Some(time) = time {
         source.push_str(&format!(", {time}"));
     }
-    let footer = if yes {
-        l.tr(
-            "Enter — open · Esc — cancel · C — copy address",
-            "Enter — открыть · Esc — отмена · С — копировать адрес",
-        )
-    } else {
-        l.tr(
-            "Enter — cancel · Tab — switch · Esc",
-            "Enter — отмена · Tab — к кнопке · Esc",
-        )
-    };
+    let footer = l.tr("C — copy address", "С — копировать адрес");
     let note = if l == UiLang::Ru {
-        format!("Не спрашивать для {host} (0 Настройки ▸ Агенты ▸ Доставка)")
+        format!("Не спрашивать для {host} (0 Настройки ▸ Агенты ▸ Ссылки)")
     } else {
-        format!("Do not ask for {host} (0 Settings ▸ Agents ▸ Delivery)")
+        format!("Do not ask for {host} (0 Settings ▸ Agents ▸ Links)")
     };
     DangerModal::new("", vec![], footer, l)
         .with_tone(ConfirmTone::Normal)
         .with_icon("⇄")
         .with_title(Stage::unc_question(l == UiLang::Ru))
-        .with_buttons(l.tr("Cancel", "Отмена"), l.tr("Open", "Открыть"))
+        .with_buttons(l.tr("Cancel", "Отмена"), l.tr("Allow once", "Один раз"))
+        .with_alternate(l.tr("Always allow", "Разрешать всегда"), false)
         .with_highlighted_headline(
             l.tr(
                 "vibevm will contact this computer over the network:",
@@ -438,8 +432,8 @@ pub(super) fn network(
             String::new(),
             Role::Muted,
             l.tr(
-                "The agent wrote this address. Cancel if the host is unfamiliar.",
-                "Адрес написал агент. Если сервер незнакомый — отмените.",
+                "Windows may send sign-in credentials to this server. C — copy address",
+                "Windows может передать серверу учётные данные для входа. С — копировать адрес",
             )
             .into(),
         )])
@@ -501,7 +495,7 @@ pub(super) fn batch(
             Role::Success,
             l.tr(
                 "Inbox, Pocket and automations will remain.",
-                "Входящие, Карман и автоматика сохранятся.",
+                "Входящие, Карман и автоматизации сохранятся.",
             )
             .into(),
         ));
@@ -519,7 +513,11 @@ pub(super) fn batch(
             )
             .into(),
         ));
-        m = m.with_secondary_summary().with_offset(0, 1);
+        // 67 columns of Russian text, two for the icon and six for padding.
+        m = m
+            .with_max_width(75)
+            .with_secondary_summary()
+            .with_offset(0, 1);
     }
     m.with_unaffected(notes)
 }

@@ -1,0 +1,21 @@
+schema = 1
+change = "chg-bccc8e215f18a13a900dbcc7cde74c8c"
+delta_identity = "sha256:99b155f4de48166e450251aa66848442a5be9aa76304033b22804326d89ccb10"
+
+[[operation]]
+id = "op-001"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#GRIDS"
+base = "sha256:5c24a13e8f44311e82636aa068c17bc03de2fdb1902ea6a93619a18794fc8a64"
+result = "sha256:09e40494a7ac26bbd746bc8348a404617d9eca57639b47d7e8f5b4444d5a2666"
+
+[[operation]]
+id = "op-002"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M07-settings#VMX-SET-SEC"
+base = "sha256:e64f94a248ac90d1121699132d350367653c8847ba40fee0270721c2b965db50"
+result = "sha256:534c33f018efb1cf00b9a57ac25949612018479c2a417315e82d7718a6d1a018"
+
+[[operation]]
+id = "op-003"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M08-sessions-and-return#VMX-SES-SEC"
+base = "sha256:83839e447cbb5aef3cb8e97289f2575d2321704348a5d0f8e308c9df804f3986"
+result = "sha256:8dcb7f19cb24fd9e4aa2eaf1708ac71ed4424d6f321b30893bd6ddc36749f29c"

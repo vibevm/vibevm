@@ -1,0 +1,7 @@
+schema = 1
+[[operation]]
+id = "op-001"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M07-settings#VMX-SET-SEC"
+base = "sha256:f256ca5a76cb18653cff1afbb18fd021bb0f7839a4bc79b738e84854ddabacfa"
+payload = "payload/op-001.xml"

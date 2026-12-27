@@ -1,11 +1,8 @@
 #![deny(unsafe_code)]
+mod clicks;
 use super::{hint_mode::Hit, *};
-use vibe_agents::term::links::{safety, unc};
-impl Hit {
-    pub fn web(&self) -> bool {
-        self.raw.starts_with("https://") || self.raw.starts_with("http://")
-    }
-}
+pub(super) use clicks::click_mode;
+use vibe_agents::term::links::safety;
 const WEB_LABELS_RU: [&str; 5] = [
     "Enter Открыть в браузере",
     "В Взять в Карман",
@@ -17,7 +14,7 @@ const WEB_LABELS_EN: [&str; 5] = [
     "Enter Open in browser",
     "D Add to Pocket",
     "W Quote in Message",
-    "C Copy URL",
+    "C Copy address",
     "Tab next link · Esc",
 ];
 const FILE_LABELS_RU: [&str; 8] = [
@@ -41,6 +38,38 @@ const FILE_LABELS_EN: [&str; 8] = [
     "Tab next link · Esc",
 ];
 
+fn preview_env() -> std::collections::BTreeMap<String, String> {
+    let mut env = std::collections::BTreeMap::new();
+    let host = vibe_core::settings::settings_dir()
+        .filter(|p| p.is_absolute())
+        .and_then(|d| vibe_agents::sessions::history::agents_at(&d.join("settings.toml")));
+    let get = |section: &str, key: &str| {
+        let v = host.as_ref()?.get(section)?.get(key)?.as_str()?.trim();
+        (!v.is_empty()).then_some(v)
+    };
+    for key in ["https_proxy", "http_proxy", "no_proxy", "all_proxy"] {
+        let saved = match key {
+            "all_proxy" => None,
+            "no_proxy" => {
+                get("network", key).or_else(|| get("advanced", "http_proxy_bypass_rules"))
+            }
+            _ => get("network", key).or_else(|| get("advanced", "http_proxy_url")),
+        };
+        for k in [key.to_owned(), key.to_ascii_uppercase()] {
+            if let Some(v) = saved {
+                let value = if key == "no_proxy" {
+                    v.replace([';', '\n'], ",")
+                } else {
+                    v.into()
+                };
+                env.insert(k, value);
+            } else if let Ok(v) = std::env::var(&k) {
+                env.insert(k, v);
+            }
+        }
+    }
+    env
+}
 impl Stage {
     pub fn unc_question(ru: bool) -> &'static str {
         if ru {
@@ -89,10 +118,7 @@ impl Stage {
         }
     }
     pub fn link_status_line(&self) -> Option<&'static str> {
-        if self.agent {
-            return None;
-        }
-        if self.link_popup && self.unc {
+        if self.agent || (self.link_popup && self.unc) {
             None
         } else if self.link_popup {
             Some(if self.ru {
@@ -111,36 +137,33 @@ impl Stage {
         }
     }
     pub(super) fn open_hit(&mut self, hit: Hit, confirmed: bool) {
+        self.open_modified(hit, confirmed, false);
+    }
+    pub(super) fn open_modified(&mut self, hit: Hit, confirmed: bool, modified: bool) {
         if !self.valid(&hit.target) {
             return;
         }
-        if !confirmed && unc::host(&hit.raw).is_some() {
-            self.preview = None;
-            self.link = Some(hit);
-            self.link_popup = true;
-            self.unc = true;
-            self.normal_focus = Some(DangerModalState::normal());
+        if !self.check_share(&hit, confirmed) {
             return;
         }
         let s = &self.sessions[&hit.target.0];
         if let Some(target) = links::resolve(&hit.raw, &s.cwd, &s.root, hit.slot) {
+            let root = s.link_root();
             if let links::Target::Editor { path, .. } = &target
-                && !confirmed
-                && safety::inspect(
-                    path,
-                    if s.root.as_os_str().is_empty() {
-                        &s.cwd
-                    } else {
-                        &s.root
-                    },
-                ) == safety::Action::Reveal
+                && !unc_prompt::network(&hit.raw)
+                && safety::inspect(path, root) == safety::Action::Reveal
             {
+                if let Some(local) = links::reveal_path(root, path) {
+                    self.requests.push_back(Request::Reveal(local));
+                }
                 self.status = if self.ru {
                     "Файл недоступен для открытия"
                 } else {
                     "Cannot open this file"
                 }
                 .into();
+                self.link = None;
+                self.link_popup = false;
                 return;
             }
             if matches!(target, links::Target::Editor { .. })
@@ -150,7 +173,14 @@ impl Stage {
                 let top = t.grid().history.len().saturating_sub(s.display.scroll);
                 self.log_anchor = Some((hit.target.clone(), top));
             }
-            self.requests.push_back(Request::Navigate(target));
+            if self.route_browser(&target, &hit, modified) {
+                return;
+            }
+            if matches!(target, links::Target::Browser(_)) && !super::super::media_card::local() {
+                self.status = super::super::media_card::refusal(self.ru).into();
+            } else {
+                self.requests.push_back(Request::Navigate(target));
+            }
         }
         self.link = None;
         self.link_popup = false;
@@ -174,18 +204,7 @@ impl Stage {
                 if !session.apply(Policy::default(), |_| true) {
                     return;
                 }
-                let env = std::env::vars_os()
-                    .filter_map(|(k, v)| {
-                        let k = k.into_string().ok()?;
-                        if !matches!(
-                            k.to_ascii_lowercase().as_str(),
-                            "https_proxy" | "http_proxy" | "no_proxy" | "all_proxy"
-                        ) {
-                            return None;
-                        }
-                        Some((k, v.into_string().ok()?))
-                    })
-                    .collect();
+                let env = preview_env();
                 if let Ok(url) = raw.parse()
                     && let Some(data) = Previews::new(session, env).page(url)
                     && let Ok(mut slot) = result.lock()
@@ -200,29 +219,7 @@ impl Stage {
     }
     pub(super) fn link_key(&mut self, k: KeyEvent) -> bool {
         if self.unc {
-            if let K::Char(c) = k.code
-                && "сСcC".contains(c)
-                && let Some(h) = &self.link
-            {
-                self.copy_text(h.raw.clone());
-                return true;
-            }
-            match self
-                .normal_focus
-                .get_or_insert_with(DangerModalState::normal)
-                .handle_key(k)
-            {
-                DangerOutcome::Confirmed => {
-                    if let Some(h) = self.link.clone() {
-                        self.open_hit(h, true);
-                    }
-                }
-                DangerOutcome::Cancelled => {
-                    self.unc = false;
-                    self.link_popup = false;
-                }
-                DangerOutcome::Pending => (),
-            }
+            self.unc_key(k);
             return true;
         }
         if self.layout.rail {
@@ -263,15 +260,16 @@ impl Stage {
             K::Right => self.menu_link(),
             K::Enter => {
                 self.adjacent = k.modifiers.contains(M::ALT).then(|| h.target.clone());
-                self.open_hit(h, false);
+                self.open_modified(h, false, k.modifiers.contains(M::CONTROL));
             }
             K::Char(c) if self.link_popup => {
                 match c.to_lowercase().next().unwrap_or(c) {
                     'в' | 'd' => self.take_hit(h, false),
                     'ц' | 'w' => self.take_hit(h, true),
-                    'с' | 'c' => self.copy_text(h.raw),
+                    'с' if self.ru => self.copy_text(h.raw),
+                    'c' if !self.ru => self.copy_text(h.raw),
                     'ф' | 'a' | 'ж' | ';' => {
-                        if unc::host(&h.raw).is_some() {
+                        if unc_prompt::network(&h.raw) {
                             self.open_hit(h, false);
                             return true;
                         }
@@ -280,11 +278,7 @@ impl Stage {
                             if let Some(links::Target::Editor { path, line, .. }) =
                                 links::resolve(&h.raw, &s.cwd, &s.root, h.slot)
                             {
-                                let root = if s.root.as_os_str().is_empty() {
-                                    &s.cwd
-                                } else {
-                                    &s.root
-                                };
+                                let root = s.link_root();
                                 if let Ok(path) = path.canonicalize()
                                     && let Ok(root) = root.canonicalize()
                                     && path.starts_with(&root)
@@ -320,6 +314,9 @@ use unicode_width::UnicodeWidthStr;
 impl Stage {
     pub fn draw_link_overlay(&self, b: &mut Buffer, area: Rect, t: &Theme) {
         let Some(h) = &self.link else { return };
+        if self.draw_browser(h, b, area, t) {
+            return;
+        }
         let pane = self
             .sizes
             .get(&h.target.0)
@@ -419,6 +416,17 @@ mod panel_tests {
         tree::tui::theme::{PaletteName, Theme, Tier},
     };
     use ratatui_core::buffer::Buffer;
+    #[test]
+    fn saved_preview_proxy() {
+        super::super::super::prefs_effects_tests::World::run(|w| {
+            w.set("advanced.http_proxy_url", "socks5h://proxy.test:1080");
+            w.set("advanced.http_proxy_bypass_rules", "localhost");
+            let env = preview_env();
+            assert_eq!(env["HTTP_PROXY"], "socks5h://proxy.test:1080");
+            assert_eq!(env["https_proxy"], env["HTTP_PROXY"]);
+            assert_eq!(env["no_proxy"], "localhost");
+        });
+    }
     fn fixture() -> Pult {
         let mut p = Pult::default();
         let id = Id::Agent(vibe_agents::sets::HostQualifiedId {
@@ -476,12 +484,12 @@ mod panel_tests {
         assert!(text.contains("| To: "));
     }
     #[test]
-    fn hints_reveal_full_target_and_use_blank_prefix() {
+    fn hints_place_badge_on_first_cell_and_preserve_surrounding_spaces() {
         let mut p = fixture();
         p.stage.hint_key(KeyEvent::new(K::Char(';'), M::NONE));
         let text = render(&mut p);
-        assert!(text.contains("[a] src/main.rs:88:5"));
-        assert!(text.contains("[b]https://example.org"));
+        assert!(text.contains(" arc/main.rs:88:5"), "{text}");
+        assert!(text.contains(" bttps://example.org"), "{text}");
     }
     #[test]
     fn unc_question_link_labels_footer_and_preview_gate() {
@@ -490,24 +498,33 @@ mod panel_tests {
         let hits = p.stage.hits(false);
         let file_hit = hits[0].clone();
         let web_hit = hits[1].clone();
-
         p.stage.ru = true;
-        assert_eq!(Stage::unc_question(true), "Открыть сетевой путь?");
-        assert_eq!(
-            display_text(Stage::unc_question(true), true, UiLang::Ru),
-            "Открыть сетевой путь?"
-        );
-        assert_eq!(Stage::unc_question(false), "Open network path?");
-        assert_eq!(
-            display_text(Stage::unc_question(false), true, UiLang::En),
-            "Open network path?"
-        );
-
+        for (ru, lang, text) in [
+            (true, UiLang::Ru, "Открыть сетевой путь?"),
+            (false, UiLang::En, "Open network path?"),
+        ] {
+            assert_eq!(Stage::unc_question(ru), text);
+            assert_eq!(display_text(text, true, lang), text);
+        }
         let mut unc_hit = file_hit.clone();
+        for host in ["WSL$", "Wsl.Localhost"] {
+            unc_hit.raw = format!(r"\\{host}\share\main.rs");
+            p.stage.open_hit(unc_hit.clone(), false);
+            assert!(!p.stage.unc);
+        }
         unc_hit.raw = r"\\server\share\main.rs".into();
         p.stage.open_hit(unc_hit, false);
         assert!(p.stage.unc && p.stage.link_popup);
         let link = p.stage.link.clone().unwrap();
+        p.stage.ru = true;
+        for c in "КкСсCc".chars() {
+            p.stage.clipboard = None;
+            assert!(p.stage.link_key(KeyEvent::new(K::Char(c), M::NONE)));
+            assert_eq!(
+                p.stage.clipboard.as_deref(),
+                "Сс".contains(c).then_some(link.raw.as_str())
+            );
+        }
         assert!(p.stage.link_key(KeyEvent::new(K::Esc, M::NONE)));
         let after = p.stage.link.as_ref().unwrap();
         assert_eq!((&after.raw, after.x, after.y), (&link.raw, link.x, link.y));
@@ -524,7 +541,6 @@ mod panel_tests {
         assert!(file_rows.contains(&"Ф Показать в Файлах (2)".to_string()));
         assert!(file_rows.contains(&"Ж История строки в Журнале (4)".to_string()));
         assert!(!p.stage.status_line().is_empty());
-
         p.stage.ru = false;
         let en_file_rows: Vec<String> = p
             .stage
@@ -534,12 +550,10 @@ mod panel_tests {
             .collect();
         assert!(en_file_rows.contains(&"A Show in Files (2)".to_string()));
         assert!(en_file_rows.contains(&"; Line history in Log (4)".to_string()));
-
         p.stage.settings.load_link_preview = false;
         p.stage.link = Some(web_hit);
         p.stage.menu_link();
         assert!(p.stage.preview.is_none());
-
         p.stage.ru = true;
         let ru_web_rows: Vec<String> = p
             .stage
@@ -548,7 +562,6 @@ mod panel_tests {
             .map(|(_, _, s)| s)
             .collect();
         assert!(ru_web_rows.contains(&"С Копировать адрес".to_string()));
-
         p.stage.ru = false;
         let en_web_rows: Vec<String> = p
             .stage
@@ -556,9 +569,8 @@ mod panel_tests {
             .into_iter()
             .map(|(_, _, s)| s)
             .collect();
-        assert!(en_web_rows.contains(&"C Copy URL".to_string()));
+        assert!(en_web_rows.contains(&"C Copy address".to_string()));
     }
-
     #[test]
     fn physical_copy_key() {
         for c in "cCсСкКrR".chars() {
@@ -571,10 +583,14 @@ mod panel_tests {
             assert!(st.link_key(KeyEvent::new(K::Char(c), M::NONE)));
             assert_eq!(
                 st.clipboard.as_deref(),
-                "cCсС".contains(c).then_some(h.raw.as_str())
+                (if st.ru { "сС" } else { "cC" })
+                    .contains(c)
+                    .then_some(h.raw.as_str())
             );
         }
     }
+    mod network;
+    mod refusal;
     #[test]
     fn fold21_frames() {
         super::super::vis1b_m4_m9_frames::fold21(fixture);

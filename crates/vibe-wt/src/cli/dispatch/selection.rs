@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Adapt host capabilities and verified lock observations for the native picker.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 use super::*;
@@ -59,6 +60,7 @@ pub(super) fn pick(
                 cwd,
                 env,
                 &RemoveOptions {
+                    apply: None,
                     reparent: false,
                     recursive: false,
                     target: Some(path.to_string_lossy().into_owned()),
@@ -100,29 +102,18 @@ pub(super) fn pick(
 }
 
 pub(super) struct OwnedRuntime {
+    cli: crate::forge::preferences::GitPreferences,
     offline: bool,
-    #[cfg(feature = "forge-http")]
-    transport: Option<crate::forge::ConfiguredReqwestTransport>,
 }
 pub(super) fn build_runtime(
     offline: bool,
     env: &WtEnv,
-    has_host_transport: bool,
+    _has_host_transport: bool,
 ) -> crate::WtResult<OwnedRuntime> {
-    let prefs = crate::config::load_user_prefs(env)?;
-    let effective_offline = offline || env.offline;
-    #[cfg(not(feature = "forge-http"))]
-    let _ = (&prefs, has_host_transport);
+    crate::config::load_user_prefs(env)?;
     Ok(OwnedRuntime {
-        offline: effective_offline,
-        #[cfg(feature = "forge-http")]
-        transport: (!has_host_transport).then(|| {
-            crate::forge::ConfiguredReqwestTransport::from_env_and_prefs(
-                env,
-                &prefs,
-                effective_offline,
-            )
-        }),
+        cli: crate::forge::preferences::GitPreferences::host(env)?,
+        offline: offline || env.offline,
     })
 }
 impl OwnedRuntime {
@@ -131,22 +122,56 @@ impl OwnedRuntime {
         display: DisplayPolicy,
         host: &'a HostHooks<'a>,
     ) -> SwitchRuntime<'a> {
-        let http = host.transport;
-        #[cfg(feature = "forge-http")]
-        let http = http.or_else(|| {
-            self.transport
-                .as_ref()
-                .map(|t| t as &dyn crate::forge::HttpTransport)
-        });
+        let offline = self.offline || host.offline;
         SwitchRuntime {
             display,
-            offline: self.offline || host.offline,
-            http,
-            cli: host
-                .transport
-                .is_none()
-                .then_some(&crate::forge::ProcessCli),
+            offline,
+            http: host.transport,
+            cli: (!offline).then_some(&self.cli),
             provider: None,
         }
     }
+}
+
+#[test]
+fn dispatch_uses_host_cli_deadline_only_online() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut env = WtEnv::empty();
+    env.vibe_settings = Some(tmp.path().into());
+    std::fs::write(
+        tmp.path().join("settings.toml"),
+        "[agents.git]\ngithub_cli_timeout=4512\n",
+    )
+    .unwrap();
+    let runtime = build_runtime(false, &env, false).unwrap();
+    if std::env::var_os("VIBE_GITHUB_CLI_TIMEOUT").is_none()
+        && std::env::var_os("VIBE_GITHUB_CLI_TIMEOUT_MS").is_none()
+    {
+        assert_eq!(
+            runtime.cli.dispatch_cli("gh", &[], |_, _, d| d),
+            Duration::from_millis(4512)
+        );
+    }
+    let mut host = HostHooks::default();
+    assert!(
+        runtime
+            .as_switch_runtime(DisplayPolicy::Quiet, &host)
+            .cli
+            .is_some()
+    );
+    host.offline = true;
+    assert!(
+        runtime
+            .as_switch_runtime(DisplayPolicy::Quiet, &host)
+            .cli
+            .is_none()
+    );
+    host.offline = false;
+    assert!(
+        build_runtime(true, &env, false)
+            .unwrap()
+            .as_switch_runtime(DisplayPolicy::Quiet, &host)
+            .cli
+            .is_none()
+    );
 }

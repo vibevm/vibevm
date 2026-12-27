@@ -1,7 +1,8 @@
+#![deny(unsafe_code)]
 use super::{Forge, ForgeError, HttpTransport, Project, Route, oid, segment, transport};
 use crate::env::resolve_forge_token;
 use serde_json::Value;
-const V1: &str = "application/vnd.gitverse.object+json;version=1";
+pub(super) const V1: &str = "application/vnd.gitverse.object+json;version=1";
 const ACTIONS: &str = "application/vnd.gitverse.object+json;version=latest";
 pub(super) fn route(p: &Project, n: u32) -> Route {
     (
@@ -99,3 +100,5 @@ impl Project {
         })
     }
 }
+
+pub use super::gitea::{Scan, combined, status};

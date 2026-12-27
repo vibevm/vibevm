@@ -1,5 +1,18 @@
 #![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-106-vibevm-agentic#surfaces");
+pub(super) mod automations;
+mod history;
+mod stream;
+mod tasks;
+#[cfg(test)]
+mod vis1c_screens_frames;
+#[derive(Default, PartialEq, Eq)]
+enum Tab {
+    #[default]
+    Other,
+    History,
+    Automation,
+}
 use super::*;
 use crate::commands::agents::{state_dir, status::State};
 use agents_inbox::{Inbox, InboxAction as I};
@@ -21,12 +34,23 @@ pub(super) struct Roster {
     pub pult: Pult,
     pub inbox: Inbox,
     pub inbox_active: bool,
+    pub pocket_active: bool,
+    pub tasks_active: bool,
+    tasks: tasks::ViewState,
+    tab: Tab,
+    stream: stream::Consumer,
+    history: history::ViewState,
+    automation: automations::StateView,
+    decisions: agents_inbox::decisions::Queue,
+    pub pocket_view: agents_pocket::PocketView,
     pub snapshot: StatusSnapshot,
     pub marks: ActivityMarksStore,
     pending_launch: Option<(Vec<String>, bool, Tier1Agent)>,
     pub(super) last: Option<Instant>,
     #[cfg(test)]
     pub fixture: bool,
+    #[cfg(test)]
+    fixture_counts: Option<[usize; 6]>,
 }
 impl Roster {
     pub fn refresh(&mut self) {
@@ -42,6 +66,8 @@ impl Roster {
         if !path.is_dir() {
             return;
         }
+        self.poll_stream();
+        tasks::refresh(self, &path);
         if let Ok(s) = State::open() {
             let mut snapshot = s.engine.snapshot();
             let ids: std::collections::BTreeSet<_> =
@@ -61,6 +87,9 @@ impl Roster {
                     .cloned(),
             );
             self.snapshot = snapshot;
+            if self.tab == Tab::History {
+                self.history.refresh(&self.snapshot, &path);
+            }
             self.marks = s.marks;
             self.pult.now_ms = s.now;
         }
@@ -93,6 +122,59 @@ impl Roster {
         )
     }
     pub fn draw(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
+        if self.tab == Tab::Automation && self.pult.stage.page.is_none() {
+            let stage = &mut self.pult.stage;
+            stage.ru = lang == UiLang::Ru;
+            automations::draw(
+                area,
+                buf,
+                &self.automation,
+                theme,
+                lang,
+                stage.paused.as_ref().map(|_| {
+                    (
+                        stage.pause_reason(),
+                        stage.paused_since.as_deref(),
+                        stage.paused_pending,
+                    )
+                }),
+            );
+            return;
+        }
+        if self.tab == Tab::History && self.pult.stage.page.is_none() {
+            history::draw(area, buf, &self.history, theme, lang);
+            return;
+        }
+        if self.tasks_active
+            && !self.inbox_active
+            && !self.pocket_active
+            && self.pult.stage.page.is_none()
+        {
+            self.tasks.program = self
+                .pult
+                .stage
+                .settings
+                .providers()
+                .first()
+                .map(|i| Tier1Agent::ALL[*i]);
+            tasks::draw(area, buf, &self.tasks, theme, lang);
+            return;
+        }
+        if self.pocket_active && self.pult.stage.page.is_none() {
+            self.pult.stage.ru = lang == UiLang::Ru;
+            let body =
+                agents_pult::overlays::workspace(&mut self.pult.stage, area, buf, theme, lang);
+            agents_pocket::draw(body, buf, &self.pocket_view, &self.pult.stage, theme, lang);
+            agents_pult::overlays::confirmations(
+                &self.pult,
+                area,
+                buf,
+                theme,
+                lang,
+                &self.snapshot.rows,
+            );
+            return;
+        }
         if self.inbox_active {
             self.inbox.refresh(
                 &self.snapshot,
@@ -130,7 +212,8 @@ impl Roster {
             st.ru = matches!(lang, UiLang::Ru);
             let body = agents_pult::overlays::workspace(st, area, buf, theme, lang);
             agents_inbox::draw(body, buf, &self.inbox, theme, lang, preview);
-            if st.confirm_resume {
+            self.decisions.draw(body, buf, theme, lang);
+            if st.confirm_resume || st.pause_details {
                 agents_pult::overlays::confirmations(
                     &self.pult,
                     area,
@@ -141,6 +224,7 @@ impl Roster {
                 );
             }
         } else {
+            self.observe_focus();
             self.pult
                 .render(buf, area, theme, lang, &self.snapshot.rows)
         }
@@ -148,6 +232,7 @@ impl Roster {
 }
 mod input;
 mod search;
+mod tabs;
 pub(super) fn format_agent_detail(raw: &str, lang: UiLang) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -204,7 +289,6 @@ pub(super) fn format_agent_detail(raw: &str, lang: UiLang) -> String {
     }
     strip_inline_json(raw, lang)
 }
-
 fn first_clean_line(s: &str) -> String {
     s.lines()
         .map(str::trim)
@@ -212,7 +296,6 @@ fn first_clean_line(s: &str) -> String {
         .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
         .unwrap_or_default()
 }
-
 fn pick_str<'a>(v: &'a serde_json::Value, keys: &[&str]) -> Option<&'a str> {
     keys.iter()
         .filter_map(|k| v.get(*k).and_then(serde_json::Value::as_str))

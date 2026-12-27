@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-c8ddacaeaa3a88a462a04771d64b192a"
+selected_node = "."
+slug = "fold-23-link-settings-and-workspace-card-rulings"
+title = "Fold FOLD-23 link settings and workspace card rulings"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

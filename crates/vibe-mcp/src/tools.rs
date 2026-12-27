@@ -1,8 +1,10 @@
+#![deny(unsafe_code)]
 //! Built-in MCP tools (PROP-015 §2.2). Each tool is a cell behind the
 //! [`McpTool`] seam — it describes itself and runs against parsed
 //! arguments plus the read-only [`ServerContext`]. The server registers
 //! them at one point ([`default_tools`]) and dispatches by name.
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#tools");
+pub mod host;
 use crate::{ServerContext, ToolDescriptor, ToolError};
 use serde_json::{Value, json};
 use specmark::{cell, spec};

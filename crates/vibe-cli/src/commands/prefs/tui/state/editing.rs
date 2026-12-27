@@ -7,15 +7,14 @@ use crate::commands::tree::tui::theme::{SyntaxTheme, Tier};
 use rat_salsa::Control;
 use ratatui_crossterm::crossterm::event::KeyCode;
 pub(super) fn language(prefs: &ResolvedPrefs) -> UiLang {
-    if prefs.get("vibe.ui.language").and_then(toml::Value::as_str) == Some("ru") {
-        UiLang::Ru
-    } else {
-        UiLang::En
-    }
+    crate::commands::tg_i18n::configured_lang(
+        prefs.get("vibe.ui.language").and_then(toml::Value::as_str),
+    )
 }
 impl PrefsApp {
     pub(crate) fn captures_keys(&self) -> bool {
-        self.agent_captures()
+        self.danger_open()
+            || self.agent_captures()
             || self.dialog.is_some()
             || self.search.is_some()
             || self.lint.is_some()
@@ -27,7 +26,9 @@ impl PrefsApp {
                 }))
     }
     pub(crate) fn has_unsaved_changes(&self) -> bool {
-        self.agents.dirty > 0 || self.form.as_ref().is_some_and(|f| f.is_modified())
+        self.vibemux.dirty() > 0
+            || self.agents.dirty > 0
+            || self.form.as_ref().is_some_and(|f| f.is_modified())
     }
     pub(crate) fn mouse_unsaved_choice(&mut self, choice: usize) -> bool {
         if let Some((_, i)) = &mut self.dialog
@@ -43,10 +44,7 @@ impl PrefsApp {
         self.dialog.map(|(_, i)| i)
     }
     pub(crate) fn preview_leaf(&mut self) {
-        let id = self
-            .selected_row()
-            .filter(|r| r.is_openable())
-            .map(|r| r.id.clone());
+        let id = self.selected_leaf();
         match id {
             Some(id) if self.open_page.as_ref() != Some(&id) => self.open_page_by_id(&id),
             None => self.close_page(),
@@ -80,7 +78,7 @@ impl PrefsApp {
 
     pub(in crate::commands::prefs::tui) fn refresh_appearance(&mut self) {
         self.theme = build_theme(&self.prefs);
-        self.lang = language(&self.prefs);
+
         let Some(form) = self.form.as_mut() else {
             return;
         };
@@ -113,11 +111,7 @@ impl PrefsApp {
                     }
                 }
                 "vibe.ui.language" => {
-                    self.lang = if v.as_str() == Some("ru") {
-                        UiLang::Ru
-                    } else {
-                        UiLang::En
-                    }
+                    self.lang = crate::commands::tg_i18n::configured_lang(v.as_str())
                 }
                 _ => {}
             }
@@ -133,6 +127,9 @@ impl PrefsApp {
         }
     }
     pub(in crate::commands::prefs::tui) fn save(&mut self) -> bool {
+        if self.vibemux.dirty() > 0 {
+            return self.save_mux();
+        }
         let Some(f) = self.form.as_mut() else {
             return true;
         };
@@ -153,6 +150,11 @@ impl PrefsApp {
             .and_then(|_| f.reload(&self.schema));
         match result {
             Ok(prefs) => {
+                if f.is_modified() {
+                    self.recent
+                        .insert(0, self.open_page.clone().unwrap_or_default());
+                    self.recent.truncate(3);
+                }
                 self.prefs = prefs;
                 f.reset(&self.prefs);
                 self.bodies.clear();
@@ -207,10 +209,11 @@ impl PrefsApp {
                 if i == 0 && !self.save() {
                     return Control::Changed;
                 }
-                if i == 0 {
-                    self.agents.save();
+                if i == 0 && !self.save_agents() {
+                    return Control::Changed;
                 }
                 if i == 1 {
+                    self.vibemux.discard();
                     self.agents.discard();
                     if let Some(form) = self.form.as_mut() {
                         form.reset(&self.prefs);

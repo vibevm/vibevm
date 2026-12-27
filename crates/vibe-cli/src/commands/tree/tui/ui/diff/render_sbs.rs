@@ -95,6 +95,10 @@ impl DiffViewState {
                 };
                 let runs = self.syntax.runs(old, i, text);
                 let words = spans.map_or(&[][..], |w| w[usize::from(!old)].as_slice());
+                painter.fragment = self
+                    .segments
+                    .get(self.scroll + usize::from(rect.y - self.area.y))
+                    .map(|pair| pair[usize::from(!old)].clone());
                 painter.body(Rect::new(x, rect.y, code, 1), kind, old, text, runs, words);
             }
             x += code;

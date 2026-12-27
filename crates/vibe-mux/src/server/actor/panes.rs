@@ -3,10 +3,7 @@ use super::*;
 use crate::wm::{
     FloatingEntry,
     floating::FloatingAnchor,
-    split::{
-        Axis::{self, *},
-        Direction, DividerMode, TiledPolicy,
-    },
+    split::{Axis::*, Direction, DividerMode, TiledPolicy},
 };
 use geometry::{pair, wide};
 fn replace(tree: &mut SplitNode, p: u64, next: &SplitNode) {
@@ -20,7 +17,7 @@ fn replace(tree: &mut SplitNode, p: u64, next: &SplitNode) {
     }
 }
 impl Actor {
-    fn focus(&mut self, w: WindowId, p: PaneId, keep: bool) {
+    pub(super) fn focus(&mut self, w: WindowId, p: PaneId, keep: bool) {
         let x = self.state.windows.get_mut(&w).unwrap();
         if x.active_pane != p {
             self.cli.last.insert(w, x.active_pane);

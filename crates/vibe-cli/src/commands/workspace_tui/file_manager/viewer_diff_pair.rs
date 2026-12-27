@@ -47,6 +47,7 @@ impl DiffSideSpec {
         }
     }
     pub(crate) fn read(&self, limit: usize) -> Result<git::RevisionBlob> {
+        let limit = limit.min(HARD_DIFF_MAX_BYTES);
         match self {
             Self::Snapshot { bytes, .. } => Some(git::RevisionBlob {
                 bytes: bytes[..bytes.len().min(limit)].to_vec(),
@@ -63,6 +64,20 @@ impl DiffSideSpec {
                 is_protected_secret: false,
             }),
             Self::File(p) => {
+                if fs::symlink_metadata(p)?.is_symlink() {
+                    let mut bytes = link_text(p)?;
+                    let total_bytes = bytes.len() as u64;
+                    bytes.truncate(limit);
+                    return Ok(git::RevisionBlob {
+                        bytes,
+                        total_bytes,
+                        truncated: total_bytes > limit as u64,
+                        is_binary: false,
+                        is_protected_secret: vibe_wt::ops_trash::is_protected_secret_or_config_path(
+                            p,
+                        ),
+                    });
+                }
                 let (root, name) = parts(p)?;
                 git::read_worktree_file_bounded(root, name, limit)?
             }
@@ -94,7 +109,69 @@ struct Loaded {
     bytes: Bytes,
     writable: bool,
 }
+fn comparison(pair: &[DiffSideSpec; 2]) -> Result<Option<ComparisonSummary>> {
+    let [
+        DiffSideSpec::Revision {
+            worktree_root,
+            rev: base,
+            ..
+        },
+        right,
+    ] = pair
+    else {
+        return Ok(None);
+    };
+    if let DiffSideSpec::Revision {
+        worktree_root: other,
+        ..
+    } = right
+        && other != worktree_root
+    {
+        return Ok(None);
+    }
+    let repo = vibe_wt::RepoContext::discover(worktree_root)?;
+    let resolves = |rev: &str| -> Result<bool> {
+        let output = repo.git(
+            worktree_root,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                "--end-of-options",
+                &format!("{rev}^{{commit}}"),
+            ],
+        )?;
+        match output.status_code {
+            Some(0) => Ok(true),
+            Some(1) => Ok(false),
+            _ => anyhow::bail!(
+                "Cannot resolve revision: {}",
+                sanitize(&String::from_utf8_lossy(&output.stderr))
+            ),
+        }
+    };
+    let valid = resolves(base)?;
+    let against_head = matches!(right, DiffSideSpec::Revision {rev,..} if rev == "HEAD");
+    if valid && !against_head {
+        return Ok(None);
+    }
+    Ok(match (valid, resolves("HEAD")?) {
+        (true, true) => None,
+        (false, true) => Some(ComparisonSummary::InvalidBase(sanitize(base))),
+        (false, false) => Some(ComparisonSummary::UnbornHead),
+        (true, false) => Some(ComparisonSummary::ReadyEmpty),
+    })
+}
 fn load(pair: &[DiffSideSpec; 2], prefs: DiffPrefs, show: bool) -> Result<Loaded> {
+    if let Some(summary) = comparison(pair)? {
+        let mut view = DiffViewState::new(DiffLimitState::Empty(String::new()), prefs, None);
+        view.summary = Some(summary);
+        return Ok(Loaded {
+            view,
+            bytes: Default::default(),
+            writable: false,
+        });
+    }
     let limit = if show {
         HARD_DIFF_MAX_BYTES
     } else {
@@ -103,19 +180,24 @@ fn load(pair: &[DiffSideSpec; 2], prefs: DiffPrefs, show: bool) -> Result<Loaded
     let a = pair[0].read(limit)?;
     let b = pair[1].read(limit)?;
     let size = a.total_bytes.max(b.total_bytes);
+    let mut summary = None;
     let source = if a.truncated || b.truncated {
         DiffLimitState::TooLarge {
             bytes: size as usize,
             lines: 0,
             hard_capped: size > HARD_DIFF_MAX_BYTES as u64,
         }
-    } else if let (Ok(l), Ok(r)) = (std::str::from_utf8(&a.bytes), std::str::from_utf8(&b.bytes)) {
-        DiffDocument::compare(l, r, prefs.whitespace, show)
+    } else if let Some(lfs) = ComparisonSummary::pointers(&a.bytes, &b.bytes) {
+        summary = Some(lfs);
+        DiffLimitState::Empty(String::new())
     } else {
-        DiffLimitState::Binary
+        compare_blobs(&a.bytes, &b.bytes, prefs.whitespace, show)
     };
-    let writable = matches!(&pair[1],DiffSideSpec::File(p) if fs::symlink_metadata(p).is_ok_and(|m|m.is_file()&&!m.permissions().readonly()));
-    let view = DiffViewState::new(source, prefs, Some(pair[1].path()));
+    let writable = matches!(source, DiffLimitState::Ready(_))
+        && !matches!(&pair[0], DiffSideSpec::File(p) if p.is_symlink())
+        && matches!(&pair[1],DiffSideSpec::File(p) if fs::symlink_metadata(p).is_ok_and(|m|m.is_file()&&!m.permissions().readonly()));
+    let mut view = DiffViewState::new(source, prefs, Some(pair[1].path()));
+    view.summary = summary;
     Ok(Loaded {
         view,
         bytes: Arc::new((a.bytes, b.bytes)),
@@ -225,7 +307,9 @@ impl PairViewer {
         );
         d.wait_ready();
         let v = d.view.get_mut();
-        if let DiffLimitState::Empty(s) = v.source() {
+        if v.summary.is_none()
+            && let DiffLimitState::Empty(s) = v.source()
+        {
             anyhow::bail!("{s}")
         };
         v.set_viewport(Rect::new(0, 0, 78, 20));

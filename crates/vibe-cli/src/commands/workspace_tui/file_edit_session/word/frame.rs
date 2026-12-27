@@ -3,9 +3,13 @@ use super::*;
 
 impl WorkspaceApp {
     pub(in super::super::super) fn poll_external_editor(&mut self) -> bool {
+        let busy = self.worktree_job_running();
         self.file_edit.as_mut().is_some_and(|s| {
             if let Some(view) = &mut s.compare {
                 let ready = view.poll();
+                if ready && s.review_view.options.flag("diff_collapse_unchanged") == Some(false) {
+                    view.view.get_mut().toggle_all_folds();
+                }
                 if !view.busy() {
                     use ratatui_crossterm::crossterm::event::{KeyEvent, KeyModifiers};
                     for _ in 0..std::mem::take(&mut s.review_anchor) {
@@ -18,7 +22,9 @@ impl WorkspaceApp {
             let pending = s.external_pending();
             let result =
                 s.check_external_change(ReloadTrigger::Poll, self.history_sink.as_ref(), self.lang);
+            let saved = s.autosave(Instant::now(), busy, self.history_sink.as_ref(), self.lang);
             changed
+                || saved
                 || pending != s.external_pending()
                 || matches!(
                     result,

@@ -17,6 +17,7 @@ pub(super) struct Mailbox {
     pub(super) armed_service_turn: Option<String>,
     pub(super) turn_seq: u64,
     staged: Vec<String>,
+    manual: std::collections::BTreeSet<String>,
 }
 
 fn engine_port_state(state: AttentionState) -> AttentionState {
@@ -160,7 +161,7 @@ impl Port for Live<'_> {
     }
     fn save(&mut self, r: &Receipt) -> Result<(), Refusal> {
         if let Some(dir) = &self.directory {
-            r.persist(&dir.join(format!("delivery-{}.json", r.request_id)))
+            r.persist(&receipt_path(dir, self.pane_id, &r.request_id))
                 .map_err(|_| Refusal::Storage)?;
         }
         *self.receipt = Some(serde_json::from_value(json!(r)).map_err(|_| Refusal::Storage)?);
@@ -219,8 +220,22 @@ impl Bridge {
         }
     }
     pub(super) fn flush_service_deliveries(&mut self) {
-        if self.service.is_none() {
-            return;
+        let Some(service) = &self.service else { return };
+        if let Err(e) = service.deliveries().and_then(|batch| {
+            if batch.is_empty() {
+                return Ok(());
+            }
+            service.with_hook_events(|events| {
+                for effect in batch {
+                    if effect.bell.is_some() || effect.osc.is_some() {
+                        events.emit(
+                            &json!({"type":"pty_attention", "bell":effect.bell, "osc":effect.osc}),
+                        );
+                    }
+                }
+            })
+        }) {
+            eprintln!("agent notifications: {e}");
         }
         let ids: Vec<String> = self
             .live
@@ -270,6 +285,14 @@ impl Bridge {
                 receipt: &mut entry.mail.receipt,
                 directory: self.receipts.clone(),
             };
+            if engine
+                .queue
+                .list()
+                .front()
+                .is_some_and(|r| entry.mail.manual.contains(&r.id))
+            {
+                continue;
+            }
             if let Ok(Some(r)) = engine.on_idle(&mut port, &self.stops)
                 && r.input_accepted
             {
@@ -283,12 +306,19 @@ impl Bridge {
             self.configure_transfer_store(&root)
                 .map_err(|_| "storage")?;
         }
+        if method == "delivery.observe"
+            && let Some(key) = p["request"].as_str()
+        {
+            return self.receipt(id, key);
+        }
         let requested_state: AttentionState =
             serde_json::from_value(p["state"].clone()).unwrap_or(AttentionState::Unknown);
         let (mut state, structured, turn) = self.resolve_delivery_context(id, requested_state);
         self.sync_service_turn_stop(id, state, turn.as_deref());
         let cancelled = p["cancelled"] == true;
-        if cancelled || p["interrupt"] == true {
+        let interrupt =
+            method == "delivery.send" && p["interrupt"] == true && state == AttentionState::Working;
+        if cancelled {
             self.arm_turn_stop(id);
         }
         if p["turnEnded"] == true || p["promptSettled"] == true {
@@ -331,13 +361,20 @@ impl Bridge {
                 .edit(index()?, text()?.into())
                 .ok_or("invalid_argument")?,
             "delivery.queue.remove" => {
-                engine.queue.cancel(index()?).ok_or("invalid_argument")?;
+                let removed = engine.queue.cancel(index()?).ok_or("invalid_argument")?;
+                mailbox.manual.remove(&removed.id);
             }
             "delivery.queue.reorder" => engine
                 .queue
                 .shift(index()?, p["up"] == true)
                 .ok_or("invalid_argument")?,
             "delivery.send" | "delivery.observe" => {
+                if method == "delivery.observe"
+                    && let Some(key) = p["release"].as_str()
+                    && !mailbox.manual.remove(key)
+                {
+                    return Err("invalid_argument");
+                }
                 if state == AttentionState::Asking {
                     let mut watch = ServicePermissionWatch {
                         service: self.service.as_ref(),
@@ -395,7 +432,21 @@ impl Bridge {
                         p["file"] == true,
                     );
                     let req = Request {
-                        id: super::nonce().map_err(|_| "storage")?,
+                        id: match p.get("request") {
+                            Some(v) => {
+                                let key = v.as_str().ok_or("invalid_argument")?;
+                                validate_key(key)?;
+                                if self
+                                    .receipts
+                                    .as_ref()
+                                    .is_some_and(|dir| receipt_path(dir, id, key).exists())
+                                {
+                                    return Err("request_conflict");
+                                }
+                                key.into()
+                            }
+                            None => super::nonce().map_err(|_| "storage")?,
+                        },
                         text: text()?.into(),
                         mode: if p["submit"] == true {
                             DeliveryMode::SubmitNow
@@ -405,15 +456,34 @@ impl Bridge {
                         human: p["human"] == true,
                     };
                     engine.deliver(&mut port, &self.stops, req).map(Some)
-                } else if ready && (!was_ready || !engine.queue.list().is_empty()) {
+                } else if ready
+                    && !engine
+                        .queue
+                        .list()
+                        .front()
+                        .is_some_and(|r| mailbox.manual.contains(&r.id))
+                    && (!was_ready || !engine.queue.list().is_empty())
+                {
                     engine.on_idle(&mut port, &self.stops)
                 } else {
                     Ok(None)
                 };
-                if let Some(r) = result.map_err(|_| "delivery_refused")?
-                    && r.input_accepted
-                {
-                    mailbox.staged.push(r.request_id);
+                if let Some(r) = result.map_err(|_| "delivery_refused")? {
+                    if r.held == Some(Hold::Unknown) {
+                        mailbox.manual.insert(r.request_id.clone());
+                    }
+                    if r.input_accepted {
+                        mailbox.staged.push(r.request_id);
+                    }
+                    if interrupt && r.held == Some(Hold::Working) {
+                        if session.write(b"\x03").map_err(|_| "interrupt_failed")? != 1 {
+                            return Err("interrupt_failed");
+                        }
+                        if let Some(service) = &self.service {
+                            let _ = service
+                                .update(|engine, now| engine.record_cancel_intent(&id.into(), now));
+                        }
+                    }
                 }
             }
             _ => return Err("method_not_supported"),
@@ -424,8 +494,97 @@ impl Bridge {
             .iter()
             .map(|r| json!({"id":r.id,"text":r.text,"submit":r.mode==DeliveryMode::SubmitNow}))
             .collect();
-        Ok(
-            json!({"queue":queue,"receipt":mailbox.receipt,"pendingTurn":!mailbox.staged.is_empty()}),
-        )
+        let response = json!({"queue":queue,"receipt":mailbox.receipt,"pendingTurn":!mailbox.staged.is_empty()});
+        if interrupt && response["receipt"]["held"] == "working" {
+            self.arm_turn_stop(id);
+        }
+        Ok(response)
     }
+}
+
+fn receipt_path(root: &std::path::Path, pane: &str, key: &str) -> PathBuf {
+    root.join(format!(
+        "delivery-{}.json",
+        crate::orchestration::hash(format!("{pane}\0{key}"))
+    ))
+}
+fn validate_key(s: &str) -> Result<(), Code> {
+    if s.is_empty()
+        || s.len() > 128
+        || !s
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"-_".contains(&c))
+    {
+        return Err("invalid_argument");
+    }
+    Ok(())
+}
+impl Bridge {
+    fn receipt(&self, id: &str, key: &str) -> Result<Value, Code> {
+        validate_key(key)?;
+        if let Some(r) = self
+            .live
+            .get(id)
+            .and_then(|e| e.mail.receipt.as_ref())
+            .filter(|r| r.request_id == key)
+        {
+            return Ok(json!({"receipt":r}));
+        }
+        let dir = self.receipts.as_ref().ok_or("receipt_missing")?;
+        let path = receipt_path(dir, id, key);
+        let file = std::fs::File::open(path).map_err(|_| "receipt_missing")?;
+        let r: Receipt = serde_json::from_reader(file).map_err(|_| "storage")?;
+        if r.request_id != key {
+            return Err("receipt_missing");
+        }
+        Ok(json!({"receipt":r}))
+    }
+}
+
+#[test]
+fn service_terminal_delivery_drains_once() {
+    use crate::attention::{DeliveryConfig, Osc};
+    let tmp = tempfile::tempdir().unwrap();
+    let mut b = Bridge::base("owner", super::Limit::resolve(None).unwrap()).unwrap();
+    let service = crate::AgentsService::held(tmp.path().into(), []).unwrap();
+    let id = service
+        .with_hook_events(|events| {
+            let id = events
+                .subscribe("desk", super::Caller::Owner, &Value::Null, |_| Value::Null)
+                .unwrap();
+            events.next("desk", &id).unwrap();
+            id
+        })
+        .unwrap();
+    service.seed_test_bells(&["nine", "seven"]);
+    for (agent, protocol) in [("nine", Osc::Nine), ("seven", Osc::SevenSevenSeven)] {
+        service
+            .configure(
+                DeliveryConfig {
+                    bell: true,
+                    osc: Some(protocol),
+                    ..Default::default()
+                },
+                Default::default(),
+            )
+            .unwrap();
+        service.poll_bell(agent, "ready");
+    }
+    b.service = Some(service);
+    b.flush_service_deliveries();
+    b.flush_service_deliveries();
+    let service = b.service.as_ref().unwrap();
+    assert!(service.deliveries().unwrap().is_empty());
+    service
+        .with_hook_events(|events| {
+            for prefix in ["9;", "777;notify;vibevm;"] {
+                let (event, dropped) = events.next("desk", &id).unwrap();
+                assert_eq!(dropped, 0);
+                assert_eq!(event["type"], "pty_attention");
+                assert_eq!(event["bell"], "\x07");
+                assert_eq!(event["osc"], format!("\x1b]{prefix}ready\x1b\\"));
+            }
+            assert!(events.next("desk", &id).is_none());
+        })
+        .unwrap();
 }

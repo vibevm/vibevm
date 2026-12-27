@@ -216,7 +216,8 @@ pub(super) fn still_eligible(
     };
     let time = lifetime::now_epoch_secs();
     let eval = evaluate(repo, env, wt, target, time)?;
-    Ok(eligible(&eval)
+    Ok(cleanup_hold(env, repo, wt, target, time, min).is_none()
+        && eligible(&eval)
         && (!age_applies(&eval) || worktree_age_secs(repo, &wt.path, b, time) >= min)
         && family::merge_target::omitted(repo, &wt.path, default).is_ok_and(|v| v == target)
         && crate::git::integration::check_branch_integration(repo, b, target)?
@@ -340,6 +341,78 @@ pub(crate) fn auto(cwd: &Path, env: &WtEnv, exclude: &[PathBuf]) -> WtResult<()>
     Ok(())
 }
 use std::{fs, time::UNIX_EPOCH};
+pub(super) fn cleanup_hold(
+    env: &WtEnv,
+    repo: &RepoContext,
+    wt: &WorktreeInfo,
+    target: &str,
+    time: u64,
+    min: u64,
+) -> Option<String> {
+    use lifetime::cleanup::*;
+    // A recorded creation time takes precedence over Git marker rewrites.
+    let stored = match lifetime::get_worktree_lifetime_readonly(&repo.git_common_dir, &wt.path) {
+        Ok(v) => v,
+        Err(_) => return Some("cannot verify creation time".into()),
+    };
+    let created_ms = if min == 0 {
+        0
+    } else if let Some(record) = stored {
+        record.created_at_epoch_secs.saturating_mul(1000)
+    } else {
+        fs::metadata(wt.path.join(".git"))
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map_or(time * 1000, |t| t.as_millis() as u64)
+    };
+    let Ok(mut policy) = Policy::for_prune(env, &repo.repo_root) else {
+        return Some("cleanup: invalid host policy".into());
+    };
+    // WorkspaceEvidence identifies a member by its common Git directory, not its checkout.
+    if let Some(rule) = policy
+        .repositories
+        .remove(repo.repo_root.to_string_lossy().as_ref())
+    {
+        policy
+            .repositories
+            .insert(repo.git_common_dir.to_string_lossy().into_owned(), rule);
+    }
+    let retention = policy.global.inactive
+        || policy.global.unchanged
+        || policy
+            .repositories
+            .values()
+            .any(|v| matches!(v,Override::Custom{rules} if rules.inactive || rules.unchanged));
+    let c = super::prune_policy::WorkspaceEvidence {
+        id: wt.path.to_string_lossy().into_owned(),
+        created_ms,
+        active_ms: if retention {
+            time.saturating_sub(worktree_idle_age_secs(&wt.path, time).unwrap_or_default())
+                .saturating_mul(1000)
+        } else {
+            0
+        },
+        repo,
+        tree: wt,
+        target,
+        holds: Default::default(),
+    };
+    let Ok((pinned, dirty_buffers)) =
+        super::prune_policy::runtime_holds(&repo.git_common_dir, &wt.path)
+    else {
+        return Some("cleanup: cannot verify workspace protections".into());
+    };
+    match c
+        .preview_with_runtime(&policy, time * 1000, pinned, dirty_buffers)
+        .0
+        .decision
+    {
+        Ok(Action::Delete) => None,
+        Ok(Action::Archive) => Some("cleanup: archive required".into()),
+        Err(h) => Some(format!("cleanup: {h:?}")),
+    }
+}
 pub(super) fn worktree_age_secs(
     repo: &RepoContext,
     wt_path: &Path,
@@ -374,6 +447,7 @@ pub(super) fn worktree_age_secs(
 }
 pub(super) fn remove_options(opts: &PruneOptions, branch: &str) -> RemoveOptions {
     RemoveOptions {
+        apply: None,
         reparent: false,
         recursive: false,
         target: Some(branch.to_owned()),
@@ -438,6 +512,30 @@ mod tests {
         record_default_on_create(c, &f, None).unwrap();
         assert!(check(Some(id)));
         assert!(!check(None));
+        use crate::{metadata::Metadata, ops_remove::prune_policy::DirtyBuffer};
+        let first = DirtyBuffer::new(&f).unwrap();
+        let second = DirtyBuffer::new(&f).unwrap();
+        assert!(!check(Some(id)));
+        drop(first);
+        assert!(!check(Some(id)));
+        drop(second);
+        assert!(check(Some(id)));
+        let set_pin = |pinned| {
+            update_store(c, "workspace-metadata", |rows: &mut Vec<Metadata>| {
+                *rows = vec![Metadata {
+                    host: "local".into(),
+                    id: wt.path.to_string_lossy().into_owned(),
+                    pinned,
+                    ..Default::default()
+                }];
+                ((), true)
+            })
+            .unwrap()
+        };
+        set_pin(true);
+        assert!(!check(Some(id)));
+        set_pin(false);
+        assert!(check(Some(id)));
         crate::ops_inspect::run_status_set_until(&m, &env, Some("topic"), "manual").unwrap();
         assert!(!check(Some(id)));
         set_worktree_lifetime(c, &f, LifetimePolicy::AgentExit, now_epoch_secs()).unwrap();
@@ -461,3 +559,7 @@ mod tests {
         assert!(!check(Some(id)));
     }
 }
+
+#[cfg(test)]
+#[path = "cleanup_prune_tests.rs"]
+mod cleanup_prune_tests;

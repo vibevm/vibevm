@@ -119,15 +119,12 @@ impl Host {
                     .map(|s| &s.cwd)
                     .filter(|p| p.is_dir())
                     .unwrap_or(&app.root);
-                let shell = match st.settings.shell.as_str() {
-                    "" | "default" => "shell",
-                    other => other,
-                };
                 ensure_running()?;
-                let v = request(
-                    "pty.open",
-                    json!({"provider":shell,"client":self.client,"cwd":cwd}),
-                )?;
+                let launch = effects::shell(&st.settings, &self.client, cwd, cfg!(windows), || {
+                    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+                        .any(|p| p.is_absolute() && p.join("pwsh.exe").is_file())
+                });
+                let v = request("pty.open", launch)?;
                 ensure!(v["refused"] != true, "{}", v["message"]);
                 if let Some(id) = Self::register(app, &v) {
                     let st = &mut app.roster.pult.stage;
@@ -156,6 +153,16 @@ impl Host {
                 request("automation.resume", json!({}))?;
                 st.paused = None;
                 st.paused_pending = 0;
+            }
+            Request::Pin(id, preset) => {
+                let i = st
+                    .pocket
+                    .entries()
+                    .iter()
+                    .position(|e| e.id == id)
+                    .ok_or_else(|| anyhow::anyhow!("Missing fragment"))?;
+                self.karman_pin(st, i, &preferences::to_wire_preset(&preset))?;
+                st.status = app.lang.tr("Pinned", "Закреплено").into();
             }
             Request::SaveSettings => {
                 self.prefs.save(&st.settings)?;
@@ -208,14 +215,11 @@ impl Host {
                         || links::valid_mail(&url),
                     "Invalid URL"
                 );
-                let opener = if cfg!(windows) {
-                    "explorer.exe"
-                } else if cfg!(target_os = "macos") {
-                    "open"
-                } else {
-                    "xdg-open"
-                };
-                std::process::Command::new(opener).arg(url).spawn()?;
+                if !super::super::media_card::local() {
+                    st.status = super::super::media_card::refusal(st.ru).into();
+                    return Ok(());
+                }
+                super::super::media_card::open_default(url.as_ref())?;
             }
             Request::Wake(t) => {
                 ensure!(

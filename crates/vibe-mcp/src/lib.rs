@@ -33,6 +33,7 @@
 //! operation with invalid report evidence returns explicitly unvalidated text
 //! without structured content; this does not imply absence of effects.
 
+#![deny(unsafe_code)]
 #![forbid(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#server");
 
@@ -46,12 +47,17 @@ use thiserror::Error;
 pub mod agent_config;
 pub mod agentic;
 pub mod agents;
+pub mod bridge;
+pub mod catalog;
 pub mod context;
+pub mod discovery;
 mod dispatcher;
 pub mod install;
 pub mod jsonrpc;
+pub mod listener;
 pub mod pkg_servers;
 pub mod pkgskill;
+pub mod pool;
 mod progress_notify;
 mod prompts;
 pub mod tools;

@@ -1,0 +1,51 @@
+schema = 1
+change = "chg-bf9761dbfa7a6e43d6c263920dc9d59f"
+delta_identity = "sha256:42b13409d89634f2b88e88009c77a303bf11d17339d53de6222254a672904530"
+
+[[operation]]
+id = "op-001"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#CLI"
+base = "sha256:81ae722289d33292627789e473c1372ff288da75ef0a30c5026c556db4b34eb4"
+result = "sha256:f553d3bf8b4b6ba99352005ce08d4535b577609a6f36ba93963af1332ee4a7b9"
+
+[[operation]]
+id = "op-002"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M02-keys-and-ribbon#VMX-KEY-SEC"
+base = "sha256:139e1984f1c65dcadce2d38d5fd903220c9c800461ea33d47ad839ac11e414f0"
+result = "sha256:18c87260969a9d7f3362952fb1dd7dc0cdedc244aed6438144a0307356fc0460"
+
+[[operation]]
+id = "op-003"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M02-keys-and-ribbon#VMX-RIB-SEC"
+base = "sha256:8b014c93a0726451446ab5102dbd2960f167f78a01716191807c70c30f3f4087"
+result = "sha256:89d893ab8c3bffe56974ca336af598b63f5c6bd7525b45973ccb6fa32d67fab9"
+
+[[operation]]
+id = "op-004"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M04-search-everywhere#VMX-SRC-SEC"
+base = "sha256:b97dd3da1a20de9843a8ef5e602d83ebb6be7b0599af8d7197cf7bb1226801cc"
+result = "sha256:cf21b43211eddf4e0d04a03544007cbb726d71d9eea0e24f712ad2e354b6a54e"
+
+[[operation]]
+id = "op-005"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M06-windows-dock-and-floating#VMX-WIN-SEC"
+base = "sha256:aa1f3b0f57d2b939eef5ba74f593e252001f1bbaa5ac5bd32a28a81ab55673c6"
+result = "sha256:66856fdeb95c3538f4d9a3e7e032ce87f0a701a1456e1d4ea951de0b6db4e9c9"
+
+[[operation]]
+id = "op-006"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M07-settings#VMX-SET-SEC"
+base = "sha256:a7082deef238cd2ead06be22e9465b866dcd0a5e32c332e7a9fb0e52131ec51e"
+result = "sha256:8c8af9cbbb03d1d7fa43edaff44dc6047008b15518884a24ef79bac0e67b8225"
+
+[[operation]]
+id = "op-007"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M08-sessions-and-return#VMX-SES-SEC"
+base = "sha256:8dcb7f19cb24fd9e4aa2eaf1708ac71ed4424d6f321b30893bd6ddc36749f29c"
+result = "sha256:05fba26e62a0e54ee0010039c56c6a2aaffaadbec2cea9cacf1a6b1cd9ad27a0"
+
+[[operation]]
+id = "op-008"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M09-tmux-parity#VMX-TMX-SEC"
+base = "sha256:f07353fd438ed7146b49ab54f96b1928d3a2ce11f437dd604c655af2dc6ffc9c"
+result = "sha256:15fef814dae1d2e48380f4917625654cbddbacea1e344c73c5167308cf2a95cb"

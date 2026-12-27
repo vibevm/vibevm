@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 pub const LIMIT_ENV: &str = "VIBE_DAEMON_MAX_HOST_TERMINALS";
-pub const DEFERRED: &str = "в очереди · предел автоматики";
+pub const DEFERRED: &str = "в очереди · предел автоматизаций";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Intent {
     Interactive,
@@ -117,7 +117,7 @@ impl Admission {
     }
     pub fn pause(&mut self, reason: &str) -> String {
         self.pause = Some(reason.into());
-        format!("Автоматика на паузе: {reason}")
+        format!("Автоматизации на паузе: {reason}")
     }
     pub fn resume(&mut self) -> Option<String> {
         self.pressure = Pressure::default();
@@ -192,7 +192,8 @@ fn enforce() {
         a.charge(now, Intent::Automation, 1, 1, 0).unwrap()
     }
     assert!(a.charge(now, Intent::Automation, 1, 1, 0).is_err());
-    a.pause("pressure");
+    assert_eq!(DEFERRED, "в очереди · предел автоматизаций");
+    assert_eq!(a.pause("pressure"), "Автоматизации на паузе: pressure");
     a.charge(now, Intent::Interactive, 1, 8, 3).unwrap();
     let next = now + Duration::from_secs(2);
     assert!(a.charge(next, Intent::Automation, 1, 1, 0).is_err());

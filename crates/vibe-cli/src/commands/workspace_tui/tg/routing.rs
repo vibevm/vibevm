@@ -14,6 +14,7 @@ use ratatui_core::{buffer::Buffer, layout::Rect};
 pub(super) enum TransportKind {
     Telegram,
     Torrent,
+    Hosts,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum NetworkNode {
@@ -38,6 +39,7 @@ impl TgState {
         let filtering = !self.filter.is_empty();
         if self.provider_collapsed && !filtering {
             self.torrent_rows(&mut rows);
+            rows.push(NetworkNode::Provider(TransportKind::Hosts));
             return rows;
         }
         for (i, account) in self.snapshot.accounts.iter().enumerate() {
@@ -71,6 +73,7 @@ impl TgState {
             }
         }
         self.torrent_rows(&mut rows);
+        rows.push(NetworkNode::Provider(TransportKind::Hosts));
         rows
     }
     fn torrent_rows(&self, rows: &mut Vec<NetworkNode>) {
@@ -108,6 +111,7 @@ impl TgState {
     }
     pub(super) fn context_text(&self, lang: UiLang) -> &'static str {
         match self.selected_node() {
+            Some(NetworkNode::Provider(TransportKind::Hosts)) => lang.tr("Left/Right select · D default · + add · P test · F forget","Влево/вправо выбор · D по умолчанию · + добавить · П связь · F забыть"),
             Some(NetworkNode::Provider(TransportKind::Torrent)) => lang.tr(
                 "d DHT · u uTP · U UPnP · t add tracker · Space fold · R refresh",
                 "d DHT · u uTP · U UPnP · t добавить трекер · Пробел свернуть · R обновить"),

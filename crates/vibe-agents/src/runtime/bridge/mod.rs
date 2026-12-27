@@ -14,8 +14,14 @@ use vibe_mux::daemon::spawn::PaneContext;
 pub(super) use vibe_mux::nonce;
 mod delivery;
 mod dormant;
+mod methods;
 mod signals;
+mod stream;
 mod transfers;
+mod w5;
+mod w9_w10;
+mod work;
+mod worker_host;
 use super::lifecycle::{Awake, Mode, Power};
 struct Entry {
     mail: delivery::Mailbox,
@@ -28,6 +34,8 @@ struct Entry {
     automated: bool,
     pastes: vibe_mux::daemon::pastes::Pastes,
 }
+type SessionLauncher =
+    fn(&str, &Path, &str, Vec<String>, PaneContext) -> io::Result<Box<dyn Session>>;
 pub struct Bridge {
     service: Option<crate::AgentsService>,
     started: Instant,
@@ -39,6 +47,11 @@ pub struct Bridge {
     structured_transport: Option<delivery::StructuredTransport>,
     consent: super::osc52::Settings,
     rpc: Dispatcher,
+    extensions: Option<w9_w10::State>,
+    w5: Option<w5::State>,
+    work: Option<WorkApi>,
+    identities: BTreeMap<String, tempfile::NamedTempFile>,
+    snapshots: BTreeMap<String, tempfile::NamedTempFile>,
     declined: bool,
     skipped_while_paused: usize,
     awake: Awake,
@@ -47,16 +60,28 @@ pub struct Bridge {
     host: Daemon,
     live: BTreeMap<String, Entry>,
     sleeping: BTreeMap<String, dormant::Saved>,
-    launch_session: fn(&str, &Path, &str, Vec<String>, PaneContext) -> io::Result<Box<dyn Session>>,
+    launch_session: SessionLauncher,
     pub(super) stopping: bool,
 }
 impl Bridge {
+    fn launch_session_is_native(&self) -> bool {
+        // Only unit tests substitute a fake session without a PTY.
+        #[cfg(test)]
+        if !std::ptr::fn_addr_eq(self.launch_session, spawn as SessionLauncher) {
+            return false;
+        }
+        true
+    }
     pub fn new_with_state(dir: &Path, owner: &str, limit: Limit) -> io::Result<Self> {
-        let mut b = Self::new(owner, limit)?;
+        let mut b = Self::base(owner, limit)?;
+        b.configure_work(dir, owner)?;
+        b.receipts = Some(dir.into());
         let mut service = crate::AgentsService::held(dir.into(), [])?;
         service.open()?;
         b.service = Some(service);
         b.configure_transfer_store(dir)?;
+        b.extensions = Some(w9_w10::State::open(dir)?);
+        b.w5 = Some(w5::State::open(dir)?);
         Ok(b)
     }
     pub fn set_structured_transport(
@@ -118,6 +143,13 @@ impl Bridge {
         }
     }
     pub fn new(owner: &str, limit: Limit) -> io::Result<Self> {
+        let mut b = Self::base(owner, limit)?;
+        if let Some(dir) = std::env::var_os("VIBE_AGENTS_STATE_DIR") {
+            b.configure_work(Path::new(&dir), owner)?;
+        }
+        Ok(b)
+    }
+    fn base(owner: &str, limit: Limit) -> io::Result<Self> {
         if let Some(msg) = limit.configuration_warning() {
             eprintln!("{msg}");
         }
@@ -127,79 +159,8 @@ impl Bridge {
         rpc.tokens
             .register(owner, Caller::Owner)
             .map_err(io::Error::other)?;
-        for name in [
-            "delivery.send",
-            "delivery.observe",
-            "delivery.queue.list",
-            "delivery.queue.edit",
-            "delivery.queue.remove",
-            "delivery.queue.reorder",
-            "artifacts.grant",
-            "artifacts.read",
-            "artifacts.write",
-            "karman.list",
-            "karman.update_provenance",
-            "karman.push",
-            "karman.pin",
-            "karman.delete",
-            "presets.list",
-            "presets.upsert",
-            "presets.delete",
-            "service.health",
-            "vibe.limit.set",
-            "service.shutdown",
-            "service.handover",
-            "automation.pause",
-            "automation.resume",
-            "pty.open",
-            "pty.paste",
-            "pty.restart",
-            "power.reconcile",
-            "terminal.park",
-            "pty.wake",
-            "pty.roster",
-            "vibe.pty.bind",
-            "pty.ack",
-            "pty.snapshot",
-            "pty.geometry",
-            "pty.detach",
-            "pty.image",
-            "vibe.pty.label",
-            "pty.osc52.poll",
-            "pty.osc52.decide",
-            "pty.search",
-            "pty.links",
-            "pty.send_exit_chord",
-            "pty.send",
-            "pty.terminate",
-            "pairing.admin",
-        ] {
-            let scope = match name {
-                "pairing.admin" => Scope::PairingAdmin,
-                "pty.send"
-                | "pty.snapshot"
-                | "vibe.pty.bind"
-                | "vibe.pty.label"
-                | "pty.geometry"
-                | "pty.detach"
-                | "pty.search"
-                | "pty.links"
-                | "pty.send_exit_chord" => Scope::Workspace,
-                _ => Scope::HostAdmin,
-            };
-            rpc.register(
-                name,
-                Method {
-                    scope,
-                    mobile: false,
-                    streaming: false,
-                    phases: vec![Phase::UnshownPlacement],
-                },
-            )
-            .map_err(io::Error::other)?;
-        }
-        rpc.gates.open(Phase::Accounts);
-        rpc.gates.open(Phase::UnshownPlacement);
+        methods::register(&mut rpc)?;
+        stream::register(&mut rpc)?;
         let started = Instant::now();
         let epoch_ms = std::time::UNIX_EPOCH
             .elapsed()
@@ -216,10 +177,15 @@ impl Bridge {
             structured_transport: None,
             consent: Default::default(),
             rpc,
+            extensions: None,
+            w5: None,
+            work: None,
+            identities: BTreeMap::new(),
+            snapshots: BTreeMap::new(),
             declined: false,
             skipped_while_paused: 0,
             awake: Default::default(),
-            power: Default::default(),
+            power: Self::power_preferences(&crate::catalog::settings::global()),
             finished: Default::default(),
             host: Daemon::configured(started, limit, crate::daemon::service::config()),
             live: BTreeMap::new(),
@@ -239,11 +205,20 @@ impl Bridge {
         }
         self.drain_signals(tick);
         self.host.reap();
+        if let Some(w) = &self.work {
+            w.expire_waits();
+        }
         let stops = &mut self.stops;
         self.live.retain(|id, item| {
             if self.host.session(id).is_some() {
                 true
             } else {
+                if let Some(w) = &self.work
+                    && let Some(dispatch) = item.row["dispatch"].as_str()
+                    && w.engine.reaped(dispatch, id, &item.token).is_err()
+                {
+                    return true;
+                }
                 if item.row["kind"] == "agent"
                     && let Some(service) = &self.service
                 {
@@ -264,9 +239,14 @@ impl Bridge {
                         return true;
                     }
                 }
+                self.identities.remove(id);
+                self.snapshots.remove(id);
                 let _ = stops.retire(id);
                 item.mail.rescue(id, &mut self.transfers.pocket);
                 self.rpc.tokens.revoke(&item.token);
+                if let Some(w) = &mut self.work {
+                    w.revoke(&item.token);
+                }
                 if self.finished.len() >= 256 {
                     self.finished.pop_first();
                 }
@@ -280,14 +260,16 @@ impl Bridge {
             if let Err(e) = service.tick() {
                 eprintln!("agent tick: {e}");
             }
-            let _ = service.deliveries();
+            for (id, item) in &self.live {
+                service.poll_bell(id, item.row["name"].as_str().unwrap_or("vibevm"));
+            }
         }
         self.flush_service_deliveries();
         if allow_tick {
             self.update_power();
         }
     }
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     fn working(&self) -> bool {
         self.service.as_ref().is_some_and(|s| {
             self.live
@@ -316,6 +298,16 @@ impl Bridge {
             self.update_power();
         }
         let mut response = reply(&r.id, &self.rpc.runtime_id, result, false);
+        if r.method == "orch.send" && response["error"]["code"] == "dispatch_item_refused" {
+            response["error"]["code"] = json!("invalid_argument");
+            if let Some(message) = self
+                .work
+                .as_ref()
+                .and_then(|w| w.guidance.lock().ok()?.take())
+            {
+                response["error"]["message"] = json!(message);
+            }
+        }
         if response["error"]["code"] == "sleeping" && r.params["en"] != true {
             response["error"]["message"] = json!("спит");
         }
@@ -334,6 +326,18 @@ impl Bridge {
         )?;
         if caller != Caller::Owner && self.rpc.scope(&r.method) != Some(Scope::Workspace) {
             return Err("forbidden");
+        }
+        if stream::METHODS.contains(&r.method.as_str()) {
+            return self.stream_request(r);
+        }
+        if crate::state_api::w9_w10::METHODS.contains(&r.method.as_str()) {
+            return self.extension_call(r, caller);
+        }
+        if crate::state_api::w5::METHODS.contains(&r.method.as_str()) {
+            return self.w5_call(r);
+        }
+        if work::handles(&r.method) {
+            return self.work_request(r, caller);
         }
         if caller == Caller::Agent
             && !r.params["id"]
@@ -354,8 +358,11 @@ impl Bridge {
         }
         let p = &r.params;
         let n = self.live.len();
+        let severed = matches!(r.method.as_str(), "service.health" | "service.shutdown")
+            && self.live.keys().any(|id| self.host.session(id).is_none());
         let limit = self.host.admission.limit;
         match r.method.as_str() {
+            "session.call" => self.session_request(p),
             "power.reconcile" => {
                 self.power.mode = match p["mode"].as_u64() {
                     Some(1) => Mode::WhileWorking,
@@ -381,10 +388,17 @@ impl Bridge {
                 Ok(json!({"ceiling":self.host.admission.limit.count}))
             }
             "service.health" => Ok(
-                json!({"running":true,"declined":self.declined,"pid":std::process::id(),"count":n,"ceiling":limit.count,"source":limit.source,"warning":limit.warning(n),"paused":self.host.admission.paused(),"pending":self.skipped_while_paused,"badge":self.awake.badge(p["en"]==true),"recovery":"healthy"}),
+                json!({"running":true,"identity":worker_host::identity(),"severed":severed,"declined":self.declined,"pid":std::process::id(),"count":n,"ceiling":limit.count,"source":limit.source,"warning":limit.warning(n),"paused":self.host.admission.paused(),"pending":self.skipped_while_paused,"badge":self.awake.badge(p["en"]==true),"recovery":"healthy","windowTitle":self.service.as_ref().and_then(|s|s.window_title())}),
             ),
             "service.shutdown" => {
-                if n != 0 {
+                if let Some(plan) = p.get("restart") {
+                    if !severed
+                        || plan["live_terminals"] != n
+                        || worker_host::identity().is_none_or(|id| id != plan["identity"])
+                    {
+                        return Err("unverifiable");
+                    }
+                } else if n != 0 {
                     return Err("stop_live_sessions_first");
                 }
                 self.stopping = true;
@@ -409,6 +423,14 @@ impl Bridge {
                 let mut rows = vec![];
                 for e in self.live.values_mut() {
                     let mut row = e.row.clone();
+                    if row["kind"] == "agent"
+                        && let Some(s) = &self.service
+                        && let Some(id) = row["id"].as_str()
+                        && let Ok(Some(state)) =
+                            s.update(|engine, _| engine.get(&id.into()).map(|r| r.attention_state))
+                    {
+                        row["attention_state"] = json!(state);
+                    }
                     if p["roster"] == true && !e.announced {
                         row["badge"] = json!(if p["en"] == true {
                             "started outside vibevm"
@@ -480,6 +502,7 @@ impl Bridge {
         }
     }
 }
+pub mod proxy;
 mod rpc_pty;
 fn spawn(
     provider: &str,
@@ -502,7 +525,7 @@ fn launch_planned_agent(
     provider: &str,
     cwd: &Path,
     token: &str,
-    args: Vec<String>,
+    mut args: Vec<String>,
     context: PaneContext,
     mut env: BTreeMap<String, String>,
     exit: signals::Exit,
@@ -513,40 +536,26 @@ fn launch_planned_agent(
     } else {
         provider
     };
-    let file = if cfg!(windows) && !name.to_ascii_lowercase().ends_with(".exe") {
-        format!("{name}.exe")
-    } else {
-        name.to_owned()
-    };
-    let exe = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-        .filter(|p| p.is_absolute())
-        .map(|p| p.join(&file))
-        .find(|p| p.is_file())
-        .ok_or(io::ErrorKind::NotFound)?;
-    let keys = [
-        "PATH",
-        "HOME",
-        "USER",
-        "SHELL",
-        "TMPDIR",
-        "LANG",
-        "LC_ALL",
-        "XDG_CONFIG_HOME",
-        "XDG_RUNTIME_DIR",
-        "SSH_AUTH_SOCK",
-        "HTTPS_PROXY",
-        "HTTP_PROXY",
-        "NO_PROXY",
-        "https_proxy",
-        "http_proxy",
-        "no_proxy",
-    ];
+    let exe = rpc_pty::executable(name, cwd)?;
+    if let Some(agent) = crate::Tier1Agent::from_app(provider)
+        && agent.slug() == provider
+    {
+        use crate::catalog::settings;
+        let prefs = settings::for_workspace(cwd);
+        settings::update_policy(agent, &prefs, &exe, &mut args, &mut env);
+    }
+    if provider == "shell"
+        || crate::Tier1Agent::from_app(provider).is_some_and(|agent| agent.slug() == provider)
+    {
+        proxy::apply(cwd, &mut env);
+    }
+    let keys = rpc_pty::launch_env::INHERITED;
     if crate::Tier1Agent::from_app(provider).is_some() || env.contains_key("VIBE_HOOK_PROVIDER") {
         env.insert("VIBE_PANE_KEY".into(), context.pane.into());
         env.insert("VIBE_LAUNCH_TOKEN".into(), token.into());
     }
     env.extend(context.environment());
-    let spec = LaunchSpec {
+    let mut spec = LaunchSpec {
         program: exe.to_str().ok_or(io::ErrorKind::InvalidInput)?.into(),
         args,
         env,
@@ -561,6 +570,7 @@ fn launch_planned_agent(
             encoding: "utf-8".into(),
         },
     };
+    rpc_pty::plan_terminal(&mut spec)?;
     Ok(Box::new(signals::Tracked(
         TerminalExecutor { scrollback: 2000 }
             .open(spec)
@@ -568,7 +578,6 @@ fn launch_planned_agent(
         exit,
     )))
 }
-
 fn dimensions(p: &Value) -> Result<Size, Code> {
     let [w, h]: [u16; 2] =
         serde_json::from_value(json!([p["cols"], p["rows"]])).map_err(|_| "invalid_argument")?;

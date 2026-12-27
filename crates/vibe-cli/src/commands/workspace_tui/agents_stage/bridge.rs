@@ -17,6 +17,13 @@ impl WorkspaceApp {
         &mut self,
         event: &Event,
     ) -> Option<Control<AppEvent>> {
+        if self.active == Screen::Agents && self.roster.pult.stage.pause_details {
+            if matches!(event,Event::Key(k) if k.kind==KeyEventKind::Press && matches!(k.code,K::Esc|K::Enter))
+            {
+                self.roster.pult.stage.pause_details = false;
+            }
+            return Some(Control::Changed);
+        }
         if self.active == Screen::Agents && self.roster.pult.stage.confirm_resume {
             let stage = &mut self.roster.pult.stage;
             if let Event::Key(k) = event
@@ -40,6 +47,12 @@ impl WorkspaceApp {
             return Some(Control::Changed);
         }
         if self.active == Screen::Agents
+            && self.roster.pocket_active
+            && self.roster.pocket_view.editing()
+        {
+            return None;
+        }
+        if self.active == Screen::Agents
             && (self.roster.inbox_active
                 || (!self.roster.pult.captures()
                     && !self.roster.pult.stage.link_popup
@@ -52,12 +65,17 @@ impl WorkspaceApp {
             && !self.composer_open()
             && self.project_picker.is_none()
             && !self.is_selector()
-            && matches!(event,Event::Key(k) if matches!(k.code,K::Char('r'|'R'|'к'|'К')) && (k.modifiers-M::SHIFT).is_empty() && k.kind==KeyEventKind::Press)
+            && matches!(event,Event::Key(k) if matches!(k.code,K::Char('r'|'R'|'к'|'К'|'a'|'A'|'ф'|'Ф')) && (k.modifiers-M::SHIFT).is_empty() && k.kind==KeyEventKind::Press)
         {
-            self.roster.pult.stage.action("resume", None);
+            if matches!(event,Event::Key(k) if matches!(k.code,K::Char('a'|'A'|'ф'|'Ф'))) {
+                self.roster.pult.stage.pause_details = true;
+            } else {
+                self.roster.pult.stage.action("resume", None);
+            }
             return Some(Control::Changed);
         }
         if self.active != Screen::Agents
+            || self.roster.pocket_active
             || self.roster.inbox_active
             || self.navigation_open()
             || self.jobs_open()
@@ -71,6 +89,10 @@ impl WorkspaceApp {
         let p = &mut self.roster.pult;
         if p.other_modal() {
             return None;
+        }
+        if p.browser_active() && p.mapped_browser_event(event, self.user_keymap.effective_keymap())
+        {
+            return Some(Control::Changed);
         }
         let selected = p.selected().cloned();
         let stage = &mut p.stage;
@@ -158,4 +180,23 @@ impl WorkspaceApp {
         }
         Some(Control::Changed)
     }
+}
+
+#[test]
+fn desk_f6_opens_pocket_and_pause_details_are_read_only() {
+    use super::super::{Screen, WorkspaceApp};
+    let mut app = WorkspaceApp::new(Screen::Agents, None, std::env::temp_dir(), None, true);
+    app.roster.pult.stage.paused = Some("pressure".into());
+    for code in [K::F(6), K::Char('Ф')] {
+        let _ = app
+            .agent_input(KeyEvent::new(code, M::NONE), false)
+            .unwrap();
+    }
+    assert!(app.roster.pocket_active);
+    assert!(app.roster.pult.stage.pause_details);
+    let _ = app
+        .agent_input(KeyEvent::new(K::Esc, M::NONE), true)
+        .unwrap();
+    assert!(!app.roster.pult.stage.pause_details);
+    assert!(app.roster.pult.stage.requests.is_empty());
 }

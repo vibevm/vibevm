@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::{
     desktops::View,
     windows::{Details, Info, NavIntent, WindowCard},
@@ -14,6 +15,7 @@ pub struct Switcher<'a> {
     mru: &'a [WindowCard<'a>],
     index: usize,
     enhanced: bool,
+    query: Option<(&'a vibe_mux::model::OptionStore, &'a str)>,
 }
 impl<'a> Switcher<'a> {
     /// The opening Tab has already advanced once.
@@ -22,7 +24,23 @@ impl<'a> Switcher<'a> {
             mru,
             index: usize::from(mru.len() > 1),
             enhanced,
+            query: None,
         }
+    }
+    pub(crate) fn matching(
+        mut self,
+        options: &'a vibe_mux::model::OptionStore,
+        needle: &'a str,
+    ) -> Self {
+        self.query = Some((options, needle));
+        if let Some(i) = self
+            .mru
+            .iter()
+            .position(|c| options.switch_match(c.title, needle).is_some())
+        {
+            self.index = i;
+        }
+        self
     }
     pub fn key(&mut self, key: KeyEvent) -> Option<NavIntent> {
         let release = key.kind == KeyEventKind::Release;
@@ -114,6 +132,29 @@ impl<'a> Switcher<'a> {
             };
             let title = crate::shell::desktop::resize_ui::fit_title(item.title, tw - 2, v.tier);
             v.put(b, center(&title), 8, tw - 2, &title, style);
+            if let Some((options, needle)) = self.query
+                && let Some((range, spec)) = options.switch_match(&title, needle)
+            {
+                let x = center(&title) + Line::raw(&title[..range.start]).width() as u16;
+                let width = Line::raw(&title[range]).width() as u16;
+                let mut emphasis = ratatui_core::style::Style::default();
+                for part in spec.split(',') {
+                    emphasis = match part {
+                        "bold" => emphasis.add_modifier(Modifier::BOLD),
+                        "reverse" => emphasis.add_modifier(Modifier::REVERSED),
+                        "underscore" => emphasis.add_modifier(Modifier::UNDERLINED),
+                        "italics" => emphasis.add_modifier(Modifier::ITALIC),
+                        _ if part.starts_with("fg=") => {
+                            part[3..].parse().map_or(emphasis, |c| emphasis.fg(c))
+                        }
+                        _ if part.starts_with("bg=") => {
+                            part[3..].parse().map_or(emphasis, |c| emphasis.bg(c))
+                        }
+                        _ => emphasis,
+                    };
+                }
+                b.set_style(Rect::new(x, 8, width, 1), emphasis);
+            }
             if item.minimized {
                 let dock = "[Dock]";
                 v.put(b, center(dock), 9, tw - 2, dock, v.paint(TEAL, bg));

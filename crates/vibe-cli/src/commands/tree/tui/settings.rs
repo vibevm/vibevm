@@ -6,6 +6,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#settings");
 
+mod appearance_theme;
 use std::path::PathBuf;
 
 use vibe_settings::loader::{Layer, LayeredRaw, load_all};
@@ -272,6 +273,9 @@ impl TreeSettings {
         implements = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#settings"
     )]
     pub fn load(&self) -> ResolvedPrefs {
+        if let Err(error) = editor_migration::migrate(&self.l1) {
+            tracing::warn!(%error,"editor settings migration failed");
+        }
         let raw = match load_all(&self.l1, &self.l2, &self.l3) {
             Ok(raw) => raw,
             Err(err) => {
@@ -299,7 +303,7 @@ impl TreeSettings {
                     .and_then(tier_from_int)
             })
             .unwrap_or_else(detect_env_tier);
-        Theme::new_with_syntax(palette, syntax_theme(prefs), tier)
+        appearance_theme::resolve(prefs, palette, syntax_theme(prefs), tier)
     }
 
     /// Project the resolved prefs onto the typed UI snapshot ([`TreePrefs`]).
@@ -426,9 +430,9 @@ fn builtin_schema() -> Result<Schema, vibe_settings::schema::SchemaError> {
             KEY_UI_LANGUAGE,
             KeyType::String,
             Scope::User,
-            "CLI/TUI interface language (en, ru)",
+            "CLI/TUI interface language (system or registered locale)",
         )?
-        .with_default(toml::Value::String("en".into())),
+        .with_default(toml::Value::String("system".into())),
     )?;
     schema.register(
         KeyMeta::new(
@@ -580,6 +584,7 @@ fn repo_dot_vibe() -> PathBuf {
 #[cfg(test)]
 mod tests;
 
+pub(in crate::commands) mod editor_migration;
 pub(crate) mod page_prefs;
 mod store;
 pub mod ui_prefs;

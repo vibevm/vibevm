@@ -34,6 +34,7 @@ screen.tree 6,Alt+6
 screen.repos 7,Alt+7
 screen.network 8,Alt+8
 screen.settings 0,Alt+0
+palette unbound
 search F1,Ctrl+P,Ctrl+Shift+P,DoubleShift
 shortcuts ?
 settings F9

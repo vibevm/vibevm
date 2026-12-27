@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Verify language persistence, display-only translation and pipeline contracts.
 use serde_json::Value;
 use std::{
@@ -63,7 +64,7 @@ fn help_examples_and_language_setting() {
         assert!(f.ok(args).contains(example))
     }
     let key = "vibe.ui.language";
-    assert_eq!(f.json(&["prefs", "get", key])["value"], "en");
+    assert_eq!(f.json(&["prefs", "get", key])["value"], "system");
     assert!(
         !f.run(&["prefs", "set", key, "invalid"], "")
             .status

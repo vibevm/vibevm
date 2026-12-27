@@ -126,6 +126,13 @@ impl ShortcutsView {
                 name,
                 scope,
                 keys,
+                defaults: bundle
+                    .keymap
+                    .bindings_for(addr)
+                    .iter()
+                    .map(|b| format_chord(&b.chord))
+                    .collect::<Vec<_>>()
+                    .join("/"),
                 bindings,
                 group,
                 note,
@@ -135,7 +142,16 @@ impl ShortcutsView {
                     disabled
                 },
                 modified: false,
-                haystack: bundle.search_text_for(addr, map).to_lowercase(),
+                haystack: {
+                    let mut terms = bundle.search_text_for(addr, map);
+                    for &(id, group, name) in aliases::ACTIONS {
+                        if group == addr.group() && name == addr.name() {
+                            terms.push(' ');
+                            terms.push_str(id);
+                        }
+                    }
+                    terms.to_lowercase()
+                },
             });
         }
         view.entries.sort_by_key(|e| e.group);

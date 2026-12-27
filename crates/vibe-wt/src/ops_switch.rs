@@ -1,6 +1,7 @@
+#![deny(unsafe_code)]
 //! Worktree initialization (`vwt init`) and switching/creation (`vwt switch`).
 //!
-//! - `vwt init` hydrates any externally created worktree (Orca setup hooks, raw
+//! - `vwt init` hydrates any externally created worktree (external setup hooks, raw
 //!   `git worktree add`, bare or normal clones), registers the repo in
 //!   [`crate::slots::RepoRegistry`], allocates a deterministic monotonic
 //!   `VWT_SLOT` + `.env.vwt`, hydrates `.worktreeinclude` / `.vwt.toml` entries
@@ -8,12 +9,8 @@
 //! - `vwt switch` supports shorthands `^` (default branch), `@` (current worktree),
 //!   and `-` (previous worktree via `<common>/vwt/switch-history.json`), branch-first
 //!   then path resolution, overlap-safe `--path`, atomic non-destructive `--clobber`
-//!   (`<path>.bak.<timestamp>`), no destructive branch rollback on failed
-//!   `git worktree add`, direct TTY `-x` execution with `withdraw_missing_cd_target()`,
-//!   and raw-path `VWT_DIRECTIVE_CD_FILE` subdir + symlink preservation.
-
+//!   (`<path>.bak.<timestamp>`), and direct TTY execution.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
-
 mod child;
 mod in_place;
 pub(crate) mod in_place_tx;
@@ -27,14 +24,6 @@ pub(crate) mod init;
 pub(crate) mod review;
 #[cfg(test)]
 mod uwt_tests;
-pub use review::SwitchRuntime;
-
-use std::fs;
-use std::path::{Path, PathBuf};
-
-use serde::{Deserialize, Serialize};
-use vibe_reflink::LinkMode;
-
 use crate::config::{CliConfigOverrides, ResolvedConfig};
 use crate::env::WtEnv;
 use crate::error::{WtError, WtResult};
@@ -43,15 +32,20 @@ use crate::git::{
 };
 use crate::hooks::{HookContext, HookPhase, HookPlan};
 use crate::shell::{withdraw_missing_cd_target, write_cd_directive};
-
-pub use init::{InitHydratedEntry, InitOptions, InitReport, run_init, run_init_with_display};
-
+pub use review::SwitchRuntime;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+use vibe_reflink::LinkMode;
+mod stats;
 pub(crate) use history::branch_exists;
 use history::{
     atomic_clobber_backup, compute_cd_path, compute_destination_path, read_previous_worktree,
     record_switch_history, spawn_execute_command, strip_trailing_slash,
 };
+pub use init::{InitHydratedEntry, InitOptions, InitReport, run_init, run_init_with_display};
 use init::{init_worktree_without_post_init, load_approvals, register_repo_in_env};
+pub use stats::{CowFallback, HydrationStats};
 
 /// Options controlling [`run_switch`].
 ///
@@ -101,7 +95,6 @@ pub struct SwitchOptions {
     /// Whether stdin/stderr are attached to an interactive TTY.
     pub is_tty: bool,
 }
-
 /// Structured result returned by [`run_switch`].
 ///
 /// ```
@@ -112,11 +105,11 @@ pub struct SwitchOptions {
 ///     target_path: PathBuf::from("/ws/demo.feat"),
 ///     cd_path: Some(PathBuf::from("/ws/demo.feat")),
 ///     branch: Some("feat".to_owned()),
-///     created: true,
+///     created: true, request_trust: false,
 ///     branch_created: true,
 ///     clobbered_backup: None,
 ///     slot: Some(1),
-///     hydrated_count: 0,
+///     hydrated_count: 0, hydration:Default::default(),
 ///     skipped_dir_symlinks:Vec::new(),synced_source_mtimes:0,
 ///     executed_exit_code: None,
 ///     family_id:None,parent_family_id:None,parent_branch:None,parent_oid:None,
@@ -129,6 +122,11 @@ pub struct SwitchOptions {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct SwitchReport {
+    #[serde(flatten)]
+    pub hydration: HydrationStats,
+    /// Request a trust prompt for this destination; never permission to write trust.
+    #[serde(skip)]
+    pub request_trust: bool,
     /// Canonical destination worktree root.
     pub target_path: PathBuf,
     /// Directory written to `VWT_DIRECTIVE_CD_FILE` (preserving subdir & logical symlink prefix).
@@ -226,7 +224,6 @@ pub fn run_switch_with_options(
 ) -> WtResult<SwitchReport> {
     run_switch_observed(cwd, env, opts, runtime, &|| {})
 }
-
 /// Switch with an observation point after transfer and before source verification.
 /// ```
 /// let _switch=vibe_wt::ops_switch::run_switch_observed;
@@ -246,6 +243,11 @@ pub fn run_switch_observed(
     let mut effective_env = env.clone();
     effective_env.offline |= runtime.offline;
     let env = &effective_env;
+    if opts.create
+        && let Some(branch) = opts.target.strip_prefix("project:")
+    {
+        return target::project(cwd, env, opts, branch);
+    }
     let mut creation;
     let opts = if opts.child || opts.require_new_branch || opts.create {
         creation = opts.clone();
@@ -363,6 +365,11 @@ pub fn run_switch_observed(
         slot,
         port_offset,
     };
+    if cfg.recipe_snapshot
+        != ResolvedConfig::load(&repo, current_wt.as_deref(), env, &cli_ov)?.recipe_snapshot
+    {
+        return Err(crate::recipe::invalid("source recipe changed"));
+    }
     approved.run_phase(HookPhase::PreSwitch, &pre_ctx)?;
 
     let cwd_branch = worktrees
@@ -375,6 +382,7 @@ pub fn run_switch_observed(
     } else {
         (
             target::resolve_or_create_target(
+                env,
                 &repo,
                 cwd,
                 &cfg,
@@ -423,6 +431,7 @@ pub fn run_switch_observed(
             &cfg
         };
         let slot;
+        let mut hydration = Default::default();
         let mut hydrated_count = 0usize;
         let mut skipped_dir_symlinks = Vec::new();
         let mut synced_source_mtimes = 0;
@@ -453,6 +462,7 @@ pub fn run_switch_observed(
             slot = Some(init_rep.slot);
             skipped_dir_symlinks = init_rep.skipped_dir_symlinks;
             synced_source_mtimes = init_rep.synced_source_mtimes;
+            hydration = init_rep.hydration;
             hydrated_count = init_rep.hydrated_entries.len();
         } else {
             slot = crate::ops_remove::unmerged::resolve_slot_for_hooks(
@@ -484,6 +494,7 @@ pub fn run_switch_observed(
             slot,
             port_offset: slot.map(|s| s.saturating_mul(u32::from(cfg.port_stride))),
         };
+        let settings = crate::repo_settings::Settings::for_checkout(env, &repo.repo_root)?;
         crate::hooks::with_switch_reason(
             Some(if resolved.branch_created {
                 "worktree-create"
@@ -498,6 +509,7 @@ pub fn run_switch_observed(
                     plan.as_ref().filter(|_| resolved.created),
                     cfg,
                     runtime.display,
+                    target::wait(&settings, opts),
                 )
             },
         )?;
@@ -513,10 +525,9 @@ pub fn run_switch_observed(
         {
             write_cd_directive(cd_file, target_cd)?;
         }
-
         let executed_exit_code = if !opts.execute.is_empty() {
             let code = spawn_execute_command(
-                &opts.execute,
+                &target::execute_argv(&settings, &opts.execute)?,
                 &resolved.target_path,
                 slot,
                 slot.map(|s| s.saturating_mul(u32::from(cfg.port_stride))),
@@ -528,8 +539,8 @@ pub fn run_switch_observed(
         } else {
             None
         };
-
         Ok(SwitchReport {
+            request_trust: target::request_trust(env, &resolved.target_path),
             target_path: resolved.target_path,
             cd_path,
             branch: resolved.branch,
@@ -537,6 +548,7 @@ pub fn run_switch_observed(
             branch_created: resolved.branch_created,
             clobbered_backup: resolved.clobbered_backup,
             slot,
+            hydration,
             hydrated_count,
             skipped_dir_symlinks,
             synced_source_mtimes,
@@ -563,18 +575,18 @@ pub fn run_switch_observed(
         c.finish(&repo, opts.defer_family_publish, &mut report)?;
     }
     if report.created {
-        crate::lifetime::record_policy_on_create(
+        crate::lifetime::record_policy_with_origin(
             &repo.git_common_dir,
             &report.target_path,
             env,
             opts.until.as_deref(),
             review_number,
+            target::creation_origin(),
         )?;
         crate::ops_sleep::clear_sleep_record(&repo.git_common_dir, &report.target_path)?;
     }
     Ok(report)
 }
-
 struct SwitchResolution {
     target_path: PathBuf,
     branch: Option<String>,
@@ -582,6 +594,5 @@ struct SwitchResolution {
     branch_created: bool,
     clobbered_backup: Option<PathBuf>,
 }
-
 pub(crate) mod resources;
 pub(crate) use resources::preview_child_protection;

@@ -1,5 +1,7 @@
 #![deny(unsafe_code)]
 use super::*;
+mod history;
+pub(super) mod launch_env;
 impl Bridge {
     pub(super) fn rpc_pty(&mut self, method: &str, p: &Value) -> Result<Value, Code> {
         if method == "pty.send_exit_chord" {
@@ -24,13 +26,55 @@ impl Bridge {
             }
             let mut spec = self.finished.get(id).cloned().ok_or("pty_missing")?;
             spec["client"] = p["client"].clone();
-            let row = self.launch(&spec)?;
+            let mut row = self.launch(&spec)?;
+            if let (Some(d), Some(new)) = (spec["dispatch"].as_str(), row["id"].as_str()) {
+                let entry = self.live.get_mut(new).ok_or("pty_missing")?;
+                if self.work.as_ref().is_none_or(|api| {
+                    api.engine
+                        .rekey(d, id, new, &crate::orchestration::hash(&entry.token))
+                        .is_err()
+                }) {
+                    let _ = self.host.close(new, true);
+                    return Err("dispatch_inactive");
+                }
+                entry.row["dispatch"] = json!(d);
+                row = entry.row.clone();
+            }
             if row["id"].is_string() {
                 self.finished.remove(id);
             }
             return Ok(row);
         }
         if method == "terminal.park" {
+            // Never stop a session on the strength of a stale automatic idle decision.
+            if let Some(since) = p.get("idleSince") {
+                let queue = self.deliver_rpc("delivery.queue.list", p)?;
+                let (snapshot, _) = self
+                    .service
+                    .as_ref()
+                    .ok_or("status_busy")?
+                    .snapshot()
+                    .map_err(|_| "status_busy")?;
+                let current = snapshot.rows.iter().any(|r| {
+                    r.owner.id.0 == id
+                        && r.owner.local
+                        && !r.ended
+                        && !r.restored_unconfirmed
+                        && r.base_state == crate::BaseState::Done
+                        && r.received_ms == *since
+                        && r.resume_retired != Some(true)
+                        && r.owner
+                            .session_id
+                            .as_ref()
+                            .is_some_and(|s| p["verifiedLocator"] == s.0)
+                });
+                if !current
+                    || queue["pendingTurn"] != false
+                    || !queue["queue"].as_array().is_some_and(Vec::is_empty)
+                {
+                    return Err("not_resumable");
+                }
+            }
             return self.park(id, p);
         }
         if method == "pty.wake" {
@@ -143,7 +187,7 @@ impl Bridge {
                 let frame = t.frame();
                 let used = serde_json::to_vec(&frame).map_or(usize::MAX, |v| v.len());
                 let history = t.recent_history(1_000_000usize.saturating_sub(used));
-                let mut out = json!({"lineCount":lines,"image":t.image(),"frame":frame,"history":history,"wrapped":g.rows.iter().map(|r|r.wrapped).collect::<Vec<_>>(),"cols":g.cols,"rows":g.rows.len(),"process":process,"cropped":e.size.banner(client,false).is_some()});
+                let mut out = json!({"bellSerial":e.row["bellSerial"],"lineCount":lines,"image":t.image(),"frame":frame,"history":history,"wrapped":g.rows.iter().map(|r|r.wrapped).collect::<Vec<_>>(),"cols":g.cols,"rows":g.rows.len(),"process":process,"cropped":e.size.banner(client,false).is_some()});
                 if let Some(id) = e.signals.take_pocket_offloaded() {
                     out["entry_id"] = json!(id);
                     out["pocket"] = json!(true);
@@ -222,18 +266,38 @@ impl Bridge {
         Ok(json!({"banner":e.size.banner(client,p["en"]==true)}))
     }
     pub(super) fn launch(&mut self, p: &Value) -> Result<Value, Code> {
-        let provider = p["provider"].as_str().ok_or("invalid_argument")?;
+        self.launch_prepared(p, Default::default())
+    }
+    pub(super) fn launch_prepared(
+        &mut self,
+        p: &Value,
+        prepared: crate::trust::Prepared,
+    ) -> Result<Value, Code> {
+        let split = if let Some(parent) = p["split_from"].as_str() {
+            let orientation = p["orientation"].as_str().unwrap_or("horizontal");
+            if !matches!(orientation, "horizontal" | "vertical") {
+                return Err("invalid_argument");
+            }
+            let row = &self.live.get(parent).ok_or("pty_missing")?.row;
+            Some((
+                parent,
+                orientation,
+                row["tab_id"].as_str().unwrap_or(parent).to_owned(),
+            ))
+        } else {
+            None
+        };
         let cwd = Path::new(p["cwd"].as_str().ok_or("invalid_argument")?);
         if !cwd.is_absolute() || !cwd.is_dir() {
             return Err("invalid_directory");
         }
-        let shell = matches!(
-            provider,
-            "shell" | "sh" | "bash" | "zsh" | "fish" | "pwsh" | "cmd"
-        );
-        if !shell && !crate::Tier1Agent::ALL.iter().any(|a| a.slug() == provider) {
-            return Err("unknown_provider");
-        }
+        let provider = crate::catalog::settings::provider(p, cwd)?;
+        let shell = !crate::Tier1Agent::ALL.iter().any(|a| a.slug() == provider);
+        let executable = if shell && provider != "shell" {
+            Some(shell_path(provider).ok_or("unknown_provider")?)
+        } else {
+            None
+        };
         let id = nonce().map_err(|_| "entropy_unavailable")?;
         let id = if shell { id } else { format!("local:{id}") };
         let token = nonce().map_err(|_| "entropy_unavailable")?;
@@ -246,8 +310,20 @@ impl Bridge {
         if title.len() > 256 || title.chars().any(char::is_control) {
             return Err("invalid_name");
         }
-        let mut args = Vec::new();
-        let mut env = BTreeMap::new();
+        let mut args = prepared.args;
+        if shell && let Some(values) = p.get("args") {
+            let extra: Vec<String> =
+                serde_json::from_value(values.clone()).map_err(|_| "invalid_argument")?;
+            if extra.iter().any(|arg| arg.contains('\0')) {
+                return Err("invalid_argument");
+            }
+            args.extend(extra);
+        }
+        let mut env = if shell {
+            history::validated(p, provider, cwd)?
+        } else {
+            BTreeMap::new()
+        };
         if let Some(agent) = crate::Tier1Agent::from_app(provider)
             && !shell
         {
@@ -259,22 +335,19 @@ impl Bridge {
                     );
                 }
             }
-            if let Some(values) = p.get("env") {
-                env = serde_json::from_value::<BTreeMap<String, String>>(values.clone())
-                    .map_err(|_| "invalid_argument")?;
-                if env.keys().any(|k| {
-                    !matches!(
-                        k.as_str(),
-                        "DISABLE_AUTOUPDATER"
-                            | "OPENCODE_DISABLE_AUTOUPDATE"
-                            | "AGY_CLI_DISABLE_AUTO_UPDATE"
-                            | "PI_SKIP_VERSION_CHECK"
-                    )
-                }) {
-                    return Err("invalid_argument");
-                }
+            use crate::catalog::settings;
+            let prefs = settings::for_workspace(cwd);
+            env = launch_env::validated(p, agent, &prefs)?;
+            if provider == "claude"
+                && let Some(state) = &self.w5
+                && let Some(path) = state.claude_home()?
+            {
+                env.insert(
+                    "CLAUDE_CONFIG_DIR".into(),
+                    path.to_str().ok_or("invalid_home")?.into(),
+                );
             }
-            if p["consented"] == true {
+            if settings::hooks(&prefs, agent) && p["consented"] == true {
                 let ep = self
                     .service
                     .as_ref()
@@ -287,9 +360,49 @@ impl Bridge {
                 env.extend(overlay.env);
             }
         }
+        let identity = if !shell && let Some(dir) = self.receipts.as_ref() {
+            let mut file = tempfile::Builder::new()
+                .prefix("session-")
+                .tempfile_in(dir)
+                .map_err(|_| "storage")?;
+            let state = self
+                .work
+                .as_ref()
+                .and_then(|w| w.trust.ledger.parent())
+                .unwrap_or_else(|| {
+                    if dir.ends_with("runtime") {
+                        dir.parent().unwrap_or(dir)
+                    } else {
+                        dir
+                    }
+                });
+            serde_json::to_writer(
+                &mut file,
+                &json!({"session":id,"token":token,"state_dir":state}),
+            )
+            .map_err(|_| "storage")?;
+            env.insert(
+                "VIBE_SESSION_TOOL_FILE".into(),
+                file.path().to_str().ok_or("invalid_directory")?.into(),
+            );
+            Some(file)
+        } else {
+            None
+        };
+        env.extend(prepared.env);
+        if provider == "codex" {
+            env.remove("CODEX_HOME");
+            let prefs = crate::catalog::settings::for_workspace(cwd);
+            if let Some(state) = &self.w5 {
+                state.codex_home(&prefs, &mut env)?;
+            } else {
+                crate::accounts::codex_home::configured(&prefs, &mut env)?;
+            }
+        }
         self.rpc.tokens.launched(&token)?;
         let service = self.host.service_identity.clone();
         let signals = signals::Signals::default();
+        let use_plan = !env.is_empty() && (shell || self.launch_session_is_native());
         if let Err(err) = self.host.attach_or_spawn(&id, intent, !shell, || {
             if !shell && let Some(live) = &self.service {
                 let owner = crate::PaneOwner {
@@ -321,11 +434,25 @@ impl Bridge {
                     signals.exit.clone(),
                 );
             }
+            if use_plan {
+                return super::launch_planned_agent(
+                    executable.as_deref().unwrap_or(provider),
+                    cwd,
+                    &token,
+                    args,
+                    PaneContext {
+                        service: &service,
+                        pane: &id,
+                    },
+                    env,
+                    signals.exit.clone(),
+                );
+            }
             (self.launch_session)(
-                provider,
+                executable.as_deref().unwrap_or(provider),
                 cwd,
                 &token,
-                vec![],
+                args,
                 PaneContext {
                     service: &service,
                     pane: &id,
@@ -351,7 +478,23 @@ impl Bridge {
             .elapsed()
             .unwrap_or_default()
             .as_secs();
-        let row = json!({"id":id,"startedAt":started_at,"provider":provider,"name":title,"cwd":cwd,"structured":p["structured"]==true,"external":p["client"].is_null(),"kind":if shell{"shell"}else{"agent"},"kindRu":if shell{"оболочка"}else{"агент"}});
+        if let Some(w) = &mut self.work {
+            w.bind(&token, &id, false);
+        }
+        let mut row = json!({"id":id,"tab_id":id,"startedAt":started_at,"provider":provider,"name":title,"cwd":cwd,"structured":p["structured"]==true,"external":p["client"].is_null(),"kind":if shell{"shell"}else{"agent"},"kindRu":if shell{"оболочка"}else{"агент"}});
+        if let Some((parent, orientation, tab)) = split {
+            row["split_from"] = json!(parent);
+            row["orientation"] = json!(orientation);
+            row["tab_id"] = json!(tab);
+            row["pane_id"] = json!(id);
+            row["quiet"] = json!(true);
+        }
+        if let Some(file) = identity {
+            self.identities.insert(id.clone(), file);
+        }
+        if let Some(file) = prepared.snapshot {
+            self.snapshots.insert(id.clone(), file);
+        }
         self.live.insert(
             id,
             Entry {
@@ -387,7 +530,6 @@ pub(super) fn set_meta(host: &mut Daemon, id: &str, shell: bool, p: &Value) {
         };
     }
 }
-
 pub(super) fn exited(n: usize, en: bool) -> String {
     let tail = if en {
         if n == 1 {
@@ -404,4 +546,43 @@ pub(super) fn exited(n: usize, en: bool) -> String {
         }
     };
     format!("{n} {tail}")
+}
+mod path;
+use path::shell_path;
+pub(super) fn executable(name: &str, cwd: &Path) -> io::Result<std::path::PathBuf> {
+    use crate::{Tier1Agent, catalog::preflight::Search, launch_seam::LocalProcessExecutor};
+    if let Some(agent) = Tier1Agent::from_app(name)
+        && agent.slug() == name
+    {
+        let search = Search::local().with_settings(&crate::catalog::settings::for_workspace(cwd));
+        if search.disabled.contains(&agent) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let check = search.check(&LocalProcessExecutor, cwd, agent);
+        if !check.launchable() {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        return check
+            .executable
+            .ok_or_else(|| io::ErrorKind::NotFound.into());
+    }
+    let file = if cfg!(windows) && !name.to_ascii_lowercase().ends_with(".exe") {
+        format!("{name}.exe")
+    } else {
+        name.to_owned()
+    };
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .filter(|p| p.is_absolute())
+        .map(|p| p.join(&file))
+        .find(|p| p.is_file())
+        .ok_or_else(|| io::ErrorKind::NotFound.into())
+}
+pub(super) fn plan_terminal(s: &mut crate::launch_seam::LaunchSpec) -> io::Result<()> {
+    crate::launch_seam::terminal::TerminalPlan::host()?.apply(s);
+    if s.program == "systemd-run" {
+        s.program = executable(&s.program, &s.cwd)?
+            .to_string_lossy()
+            .into_owned();
+    }
+    Ok(())
 }

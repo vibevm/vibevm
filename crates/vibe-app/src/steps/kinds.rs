@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! One step of each kind, run by reusing the installer modules
 //! (`PROP-065#kinds`). Every child streams its output live.
 
@@ -520,8 +521,8 @@ fn extract_into(
 ) -> Result<Vec<String>, InstallerError> {
     let empty = fs::read_dir(out).map_or(true, |mut entries| entries.next().is_none());
     if empty {
-        if out.exists() {
-            fs::remove_dir(out).map_err(|source| io("clearing", out, source))?;
+        if !out.exists() {
+            fs::create_dir(out).map_err(|source| io("creating", out, source))?;
         }
         return Ok(archive::extract(file, format, payload_root, out)?.notes);
     }
@@ -529,6 +530,7 @@ fn extract_into(
     if unpacked.exists() {
         fs::remove_dir_all(&unpacked).map_err(|source| io("clearing", &unpacked, source))?;
     }
+    fs::create_dir(&unpacked).map_err(|e| io("creating", &unpacked, e))?;
     let notes = archive::extract(file, format, payload_root, &unpacked)?.notes;
     let entries = fs::read_dir(&unpacked).map_err(|source| io("reading", &unpacked, source))?;
     for entry in entries {

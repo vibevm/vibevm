@@ -54,7 +54,11 @@ pub(super) fn message(s: &str) -> String {
     }
     cap(result.trim(), 8000)
 }
-fn safe(s: &str) -> String {
+fn path_field(v: &Value, keys: &[&str]) -> Option<String> {
+    let raw = text(v, keys)?;
+    (!raw.chars().any(char::is_control)).then(|| cap(raw.trim(), 4096))
+}
+pub(super) fn safe(s: &str) -> String {
     let lower = s.to_ascii_lowercase();
     if [
         "token",
@@ -88,6 +92,7 @@ pub fn preview(tool: &str, input: &Value) -> Option<String> {
                 .iter()
                 .find_map(|p| s.strip_prefix(p))
         })?,
+        "Agent" | "Task" | "agent" => input["description"].as_str()?,
         "skill" | "Skill" => input["skill"].as_str()?,
         _ if input["questions"].is_array() => {
             let questions = input["questions"]
@@ -191,17 +196,27 @@ impl Normalizer {
         let Some(name) = text(v, &["hook_event_name", "event", "type"]) else {
             return false;
         };
-        let sid = text(
-            v,
-            &[
-                "session_id",
-                "sessionID",
-                "conversation_id",
-                "conversationId",
-                "thread_id",
-            ],
-        )
-        .and_then(session);
+        let sid = match [
+            "session_id",
+            "sessionID",
+            "conversation_id",
+            "conversationId",
+            "thread_id",
+        ]
+        .iter()
+        .find_map(|key| v.get(key))
+        {
+            None => None,
+            Some(raw) => {
+                let Some(id) = raw.as_str().and_then(session) else {
+                    return false;
+                };
+                if p == Claude && id.0.starts_with("ses_") {
+                    return false;
+                }
+                Some(id)
+            }
+        };
         let mut mem = self
             .memory
             .get(&id)
@@ -261,7 +276,22 @@ impl Normalizer {
             edge,
             lead,
         };
-        if engine.ingest_hook(input, now) {
+        let (transcript, cwd) = if provider_session
+            && !child
+            && (p != Claude
+                || name == "SessionStart"
+                    && matches!(v["source"].as_str(), Some("startup" | "resume")))
+        {
+            let keys: &[&str] = if p == Pi {
+                &["session_file"]
+            } else {
+                &["transcript_path", "transcriptPath"]
+            };
+            (path_field(v, keys), path_field(v, &["launch_cwd", "cwd"]))
+        } else {
+            (None, None)
+        };
+        if engine.ingest_with_paths(input, now, transcript, cwd) {
             self.memory.insert(id, (e.launch_token, mem));
             true
         } else {

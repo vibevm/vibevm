@@ -205,7 +205,11 @@ impl Peer {
                 if let Some(size) = resize {
                     frame!(self.client.resize(dimensions(size)));
                 }
-                self.mail()?.lock().unwrap().key = key;
+                if matches!(key.as_slice(), b"\x1b[I" | b"\x1b[O") || key.starts_with(b"\x1b[<") {
+                    frame!(self.client.input(&key));
+                } else {
+                    self.mail()?.lock().unwrap().key = key;
+                }
             }
             Request::Detach => {
                 return Ok(Reply {
@@ -226,7 +230,49 @@ impl Peer {
             frame!(self.client.input(bytes));
         }
         if let Some(script) = effects.script {
-            self.client.execute(&script)?;
+            if effects.prompt {
+                // User commands must bypass the option inspector’s metadata requests.
+                if let Err(e) = self.client.execute(&script) {
+                    self.mail()?.lock().unwrap().command_error = Some(e.to_string());
+                }
+            } else if matches!(script.as_str(), "show-options" | "show-options -H")
+                || [
+                    "-g", "-gu", "-s", "-su", "-w", "-wu", "-p", "-pu", "-gw", "-gp", "-gwu",
+                    "-gpu",
+                ]
+                .iter()
+                .any(|flag| script.starts_with(&format!("set-option {flag} ")))
+            {
+                if script == "show-options -H" {
+                    self.mail()?.lock().unwrap().metadata = true;
+                }
+                let result = if matches!(script.as_str(), "show-options" | "show-options -H") {
+                    Ok(String::new())
+                } else {
+                    self.client.execute(&script)
+                };
+                let text = match result.and_then(|_| {
+                    if !self.mail()?.lock().unwrap().metadata {
+                        return self.client.execute("show-options");
+                    }
+                    // Runtime-only names are enumerated only at their own scope.
+                    // Append scoped results last so inherited rows yield to overrides.
+                    let mut text = self.client.execute("show-options -H")?;
+                    for query in ["show-options -Hw", "show-options -Hp", "show-options -Hs"] {
+                        if let Ok(rows) = self.client.execute(query) {
+                            text.push('\n');
+                            text.push_str(&rows);
+                        }
+                    }
+                    Ok(text)
+                }) {
+                    Ok(text) => text,
+                    Err(e) => format!("Error: {e}"),
+                };
+                self.mail()?.lock().unwrap().options = Some(text);
+            } else {
+                self.client.execute(&script)?;
+            }
             if script.starts_with("switch-client") {
                 self.defaults(false)?;
             }
@@ -294,7 +340,13 @@ pub(super) fn serve(path: &Path, config: Option<&String>) -> io::Result<()> {
         .open(path.with_extension("vmx-lock"))?;
     lock.try_lock().map_err(io::Error::other)?;
     let factory = Factory::default();
-    let server = Server::start(root, vec![], Box::new(factory.clone()))?;
+    let server = Server::start_relay(
+        root,
+        vec![],
+        Box::new(factory.clone()),
+        vibe_mux::model::options::config_path(),
+        Some(path.into()),
+    )?;
     if let Some(file) = config {
         let mut c = Client::connect(&server.endpoint)?;
         for line in fs::read_to_string(file)?
@@ -348,7 +400,12 @@ pub(super) fn serve(path: &Path, config: Option<&String>) -> io::Result<()> {
             });
         }
     });
-    let _ = rx.recv();
+    while !server.is_finished() {
+        match rx.recv_timeout(std::time::Duration::from_millis(100)) {
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            _ => break,
+        }
+    }
     drop(server);
     #[cfg(unix)]
     let _ = Listener::connect(path);

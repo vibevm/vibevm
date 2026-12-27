@@ -148,14 +148,7 @@ pub(crate) fn evaluate_loaded_worktree_lifetime(
             LifetimePolicy::Manual => active("manual".into()),
             LifetimePolicy::Merged => {
                 if let Some(branch) = wt.branch.as_deref()
-                    && branch != effective_target
-                    && crate::git::integration::check_branch_integration(
-                        repo,
-                        branch,
-                        effective_target,
-                    )?
-                    .reason
-                    .is_some()
+                    && super::cleanup::merged(repo, branch, effective_target)?
                 {
                     expired(format!(
                         "branch `{branch}` is merged into `{effective_target}`"
@@ -207,21 +200,11 @@ pub(crate) fn evaluate_loaded_worktree_lifetime(
                     project = bound;
                     &project
                 };
-                #[cfg(feature = "forge-http")]
-                let owned_http = if http.is_none() {
-                    let prefs = crate::config::load_user_prefs(env)?;
-                    Some(
-                        crate::forge::ConfiguredReqwestTransport::from_env_and_prefs(
-                            env,
-                            &prefs,
-                            env.offline,
-                        ),
-                    )
-                } else {
-                    None
-                };
-                #[cfg(feature = "forge-http")]
-                let http = http.or_else(|| owned_http.as_ref().map(|t| t as &dyn HttpTransport));
+                if http.is_none() {
+                    return unknown(format!(
+                        "pr-closed (review #{n}: vibe-net transport unavailable)"
+                    ));
+                }
                 match provider.review_state(n, false, cli, http) {
                     Ok(ReviewState::ClosedOrMerged) => {
                         expired(format!("review #{n} is closed or merged"))

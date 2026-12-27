@@ -28,7 +28,7 @@ impl Message {
     pub fn action(&self, ru: bool) -> &'static str {
         match (self.delivery(), ru) {
             (Delivery::Paste, true) => "Вставить в ввод",
-            (Delivery::Paste, false) => "Paste into input",
+            (Delivery::Paste, false) => "Insert",
             (Delivery::SendNow, true) => "Отправить сразу",
             (Delivery::SendNow, false) => "Send now",
             (Delivery::File, true) => "Передать файлом",
@@ -472,7 +472,7 @@ mod compose_tests {
         for (ru, mode, summary, action, wrong) in [
             (true, 0, "вставить в ввод", "Вставить в ввод", "отправ"),
             (true, 1, "отправлю сразу", "Отправить сразу", "встав"),
-            (false, 0, "paste into input", "Paste into input", "send"),
+            (false, 0, "paste into input", "Insert", "send"),
             (false, 1, "will send immediately", "Send now", "paste"),
         ] {
             let (mut st, id) = demo_stage(ru);

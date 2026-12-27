@@ -9,10 +9,17 @@ impl Mux {
     fn new() -> Self {
         Self(tempfile::tempdir().unwrap())
     }
-    fn cmd(&self) -> Command {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_vibemux"));
+    fn process(&self) -> std::process::Command {
+        let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_vibemux"));
         c.env("XDG_RUNTIME_DIR", self.0.path())
-            .env("LC_ALL", "ru_RU.UTF-8")
+            .env("VIBEMUX_CONFIG_DIR", self.0.path())
+            .env("VIBE_SETTINGS", self.0.path().join("settings"))
+            .env("XDG_CONFIG_HOME", self.0.path().join("config"));
+        c
+    }
+    fn cmd(&self) -> Command {
+        let mut c = Command::from_std(self.process());
+        c.env("LC_ALL", "ru_RU.UTF-8")
             .args(["-L", "test"])
             .timeout(Duration::from_secs(10));
         c
@@ -133,15 +140,15 @@ fn readonly_input_is_local_and_does_not_detach() {
 
 #[test]
 fn idle_clients_receive_remote_end_reasons() {
-    use std::process::{Command as Process, Stdio};
+    use std::process::Stdio;
     let m = Mux::new();
     m.run(&["new-session", "-d", "-s", "app"]);
     for (command, expected) in [
         ("detach-client", "[detached (from session app)]"),
         ("kill-session", "[session app closed]"),
     ] {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_vibemux"))
-            .env("XDG_RUNTIME_DIR", m.0.path())
+        let mut child = m
+            .process()
             .env("LC_ALL", "C")
             .args(["-L", "test", "attach"])
             .stdin(Stdio::piped())
@@ -199,16 +206,12 @@ fn marked_target_follows_the_mark_not_focus() {
 
 #[test]
 fn cli_copy_mode_targets_one_display() {
-    use std::{
-        io::Read,
-        process::{Command as Process, Stdio},
-        sync::mpsc,
-    };
+    use std::{io::Read, process::Stdio, sync::mpsc};
     let m = Mux::new();
     m.run(&["new-session", "-d", "-s", "app"]);
     let attach = || {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_vibemux"))
-            .env("XDG_RUNTIME_DIR", m.0.path())
+        let mut child = m
+            .process()
             .env("LC_ALL", "C")
             .args(["-L", "test", "attach", "-t", "app"])
             .stdin(Stdio::piped())

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 #[cfg(unix)]
 use crate::daemon::unix::Pty;
 #[cfg(windows)]
@@ -23,6 +24,7 @@ impl Child {
         pane: PaneId,
         mut spec: PtyCommandSpec,
         size: Size,
+        history: usize,
     ) -> io::Result<Self> {
         let service = format!("{},{},{}", path.display(), std::process::id(), session.0);
         let pane = pane.to_string();
@@ -39,7 +41,7 @@ impl Child {
         }
         let cmd = spec.command();
         #[cfg(unix)]
-        let pty = Pty::spawn(cmd, size.cols, size.rows, 2000)?;
+        let pty = Pty::spawn(cmd, size.cols, size.rows, history)?;
         #[cfg(windows)]
         let pty = {
             let env = cmd
@@ -56,7 +58,7 @@ impl Child {
                 &line,
                 size.cols,
                 size.rows,
-                2000,
+                history,
                 cmd.get_current_dir(),
                 Default::default(),
                 Some(&env),

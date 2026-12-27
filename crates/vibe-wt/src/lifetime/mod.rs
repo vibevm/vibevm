@@ -1,10 +1,13 @@
 //! Per-checkout lifecycle policy and atomic repository-local records.
 #![deny(unsafe_code)]
+pub mod cleanup;
 mod eval;
+pub mod retention;
 use crate::{
     WtError, WtResult,
     git::{audit::without_preview_writes, canonicalize_with_parents as canon},
 };
+pub use cleanup::evaluate_cleanup_plan;
 pub(crate) use eval::evaluate_loaded_worktree_lifetime;
 pub use eval::{
     LifetimeEvalStatus, evaluate_worktree_lifetime, evaluate_worktree_lifetime_with_forge,
@@ -102,6 +105,15 @@ impl fmt::Display for LifetimePolicy {
     }
 }
 
+/// Recorded by the creating workflow, never inferred from a branch or path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WorktreeOrigin {
+    AutomationRun,
+    BotWorkspace,
+    OrchestrationWorker,
+}
+
 /// Timestamps belong to this creation, not the history of the path.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 /// ```
@@ -117,6 +129,20 @@ pub struct WorktreeLifetimeRecord {
     pub updated_at_epoch_secs: u64,
     #[serde(default)]
     pub agent_choice_recorded: bool,
+}
+#[derive(Clone, Serialize, Deserialize)]
+struct StoredLifetime {
+    #[serde(flatten)]
+    record: WorktreeLifetimeRecord,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    origin: Option<WorktreeOrigin>,
+}
+pub(crate) fn cleanup_origin(common: &Path, path: &Path) -> WtResult<Option<WorktreeOrigin>> {
+    let p = canon(path);
+    Ok(read_store::<StoredLifetime>(common, "lifetimes")?
+        .into_iter()
+        .find(|r| r.record.worktree_path == p)
+        .and_then(|r| r.origin))
 }
 #[derive(Serialize, Deserialize)]
 struct Store<T> {
@@ -227,9 +253,10 @@ pub fn get_worktree_lifetime_readonly(
         .find(|r| r.worktree_path == p))
 }
 
+#[derive(Clone, Copy)]
 enum WriteMode {
     Update,
-    Create,
+    Create(Option<WorktreeOrigin>),
     IfAbsent,
 }
 fn write(
@@ -240,37 +267,40 @@ fn write(
     mode: WriteMode,
 ) -> WtResult<WorktreeLifetimeRecord> {
     let p = canon(path);
-    update_store(
-        common,
-        "lifetimes",
-        |rows: &mut Vec<WorktreeLifetimeRecord>| {
-            let mut rec = WorktreeLifetimeRecord {
+    update_store(common, "lifetimes", |rows: &mut Vec<StoredLifetime>| {
+        let mut rec = StoredLifetime {
+            record: WorktreeLifetimeRecord {
                 worktree_path: p,
                 policy,
                 created_at_epoch_secs: time,
                 updated_at_epoch_secs: time,
                 agent_choice_recorded: false,
-            };
-            if let Some(old) = rows
-                .iter_mut()
-                .find(|r| r.worktree_path == rec.worktree_path)
-            {
-                match mode {
-                    WriteMode::IfAbsent => return (old.clone(), false),
-                    WriteMode::Create => {}
-                    WriteMode::Update => {
-                        rec.created_at_epoch_secs = old.created_at_epoch_secs;
-                        rec.agent_choice_recorded =
-                            old.agent_choice_recorded && rec.policy != LifetimePolicy::AgentExit;
-                    }
+            },
+            origin: match mode {
+                WriteMode::Create(origin) => origin,
+                _ => None,
+            },
+        };
+        if let Some(old) = rows
+            .iter_mut()
+            .find(|r| r.record.worktree_path == rec.record.worktree_path)
+        {
+            match mode {
+                WriteMode::IfAbsent => return (old.record.clone(), false),
+                WriteMode::Create(_) => {}
+                WriteMode::Update => {
+                    rec.origin = old.origin;
+                    rec.record.created_at_epoch_secs = old.record.created_at_epoch_secs;
+                    rec.record.agent_choice_recorded = old.record.agent_choice_recorded
+                        && rec.record.policy != LifetimePolicy::AgentExit;
                 }
-                *old = rec.clone();
-            } else {
-                rows.push(rec.clone());
             }
-            (rec, true)
-        },
-    )
+            *old = rec.clone();
+        } else {
+            rows.push(rec.clone());
+        }
+        (rec.record, true)
+    })
 }
 /// Change policy without extending the original lifetime.
 /// ```
@@ -304,7 +334,7 @@ pub fn record_default_on_create(
     } else {
         LifetimePolicy::Merged
     };
-    write(common, path, policy, now(), WriteMode::Create)
+    write(common, path, policy, now(), WriteMode::Create(None))
 }
 /// Initialize an adopted checkout without replacing a policy.
 /// ```
@@ -331,18 +361,14 @@ pub fn ensure_manual_if_absent(common: &Path, path: &Path) -> WtResult<WorktreeL
 )]
 pub fn mark_agent_exit_choice_recorded(common: &Path, path: &Path) -> WtResult<()> {
     let p = canon(path);
-    update_store(
-        common,
-        "lifetimes",
-        |rows: &mut Vec<WorktreeLifetimeRecord>| {
-            if let Some(r) = rows.iter_mut().find(|r| r.worktree_path == p) {
-                r.agent_choice_recorded = true;
-                ((), true)
-            } else {
-                ((), false)
-            }
-        },
-    )
+    update_store(common, "lifetimes", |rows: &mut Vec<StoredLifetime>| {
+        if let Some(r) = rows.iter_mut().find(|r| r.record.worktree_path == p) {
+            r.record.agent_choice_recorded = true;
+            ((), true)
+        } else {
+            ((), false)
+        }
+    })
 }
 /// Forget a deleted checkout.
 /// ```
@@ -353,16 +379,12 @@ pub fn mark_agent_exit_choice_recorded(common: &Path, path: &Path) -> WtResult<(
 )]
 pub fn remove_worktree_lifetime(common: &Path, path: &Path) -> WtResult<bool> {
     let p = canon(path);
-    update_store(
-        common,
-        "lifetimes",
-        |rows: &mut Vec<WorktreeLifetimeRecord>| {
-            let n = rows.len();
-            rows.retain(|r| r.worktree_path != p);
-            let changed = n != rows.len();
-            (changed, changed)
-        },
-    )
+    update_store(common, "lifetimes", |rows: &mut Vec<StoredLifetime>| {
+        let n = rows.len();
+        rows.retain(|r| r.record.worktree_path != p);
+        let changed = n != rows.len();
+        (changed, changed)
+    })
 }
 
 /// Unix time used by the policy evaluator.
@@ -389,6 +411,17 @@ pub fn record_policy_on_create(
     explicit_until: Option<&str>,
     review_number: Option<u32>,
 ) -> WtResult<WorktreeLifetimeRecord> {
+    record_policy_with_origin(common, path, env, explicit_until, review_number, None)
+}
+/// Start a fresh lifetime with an explicit cleanup origin.
+pub fn record_policy_with_origin(
+    common: &Path,
+    path: &Path,
+    env: &crate::WtEnv,
+    explicit_until: Option<&str>,
+    review_number: Option<u32>,
+    origin: Option<WorktreeOrigin>,
+) -> WtResult<WorktreeLifetimeRecord> {
     let policy = match explicit_until {
         Some(s) => LifetimePolicy::parse(s)?,
         None if review_number.is_some() => LifetimePolicy::PrClosed {
@@ -401,6 +434,6 @@ pub fn record_policy_on_create(
         path,
         policy.with_review_number(review_number),
         now(),
-        WriteMode::Create,
+        WriteMode::Create(origin),
     )
 }

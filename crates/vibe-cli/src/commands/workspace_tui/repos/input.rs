@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use super::{Pane, ReposState, actions::ActionKind, forms::FormEvent, menu};
@@ -64,6 +65,9 @@ pub(super) fn handle(state: &mut ReposState, key: KeyEvent, lang: UiLang) -> boo
         state.restore_selection(selected.as_deref());
         state.package_selection = 0;
         state.load_selected(false);
+        return false;
+    }
+    if state.forge.handle(key, &state.root, state.offline, lang) {
         return false;
     }
     let Some(key) = state.translate(key) else {

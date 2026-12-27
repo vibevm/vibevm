@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use std::{
     sync::mpsc,
     time::{Duration, Instant},
@@ -10,38 +11,46 @@ use vibemux::services::{
     clipboard::ClipboardShelf, launcher::*, notifications::Notifications, sessions::*, settings::*,
 };
 
+#[path = "../src/prefs_test.rs"]
+mod prefs_test;
+// effect-witness: vibemux.grids
+// effect-witness: vibemux.trusted_repos
 #[test]
 fn grid_round_trip_and_revocation() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("settings.toml");
-    let shared = "vibemux.trusted_repos=['repo']\n[vibemux.grids.dev]\nstart_cmd='repo-command'";
-    let mut prefs = VibemuxSettings::load("[other]\nkey=42", shared, "", "repo").unwrap();
-    assert_eq!(prefs.start_cmd("dev"), None);
-    prefs
-        .put_grid(
-            "dev".into(),
-            Grid {
-                start_cmd: Some("personal".into()),
-                ..Default::default()
-            },
-        )
-        .unwrap();
-    assert_eq!(prefs.start_cmd("dev"), Some("personal"));
-    prefs.edit(|p| p.trusted_repos.push("repo".into())).unwrap();
-    assert_eq!(prefs.start_cmd("dev"), Some("repo-command"));
-    prefs.save(&path).unwrap();
-    let saved = std::fs::read_to_string(path).unwrap();
+    let root = dir.path();
+    let home = root.join("user");
+    let path = home.join("settings.toml");
+    let layers = root.join(".vibe");
+    std::fs::create_dir(root.join(".git")).unwrap();
+    let set = |key: &str, value: &str, layer: &str| prefs_test::set(root, &home, key, value, layer);
+    set("vibemux.grids", r#"{dev={start_cmd="repo-command"}}"#, "L2");
+    let read = || {
+        VibemuxSettings::load_for_dir(&std::fs::read_to_string(&path).unwrap_or_default(), root)
+            .unwrap()
+    };
+    assert_eq!(read().start_cmd("dev"), None);
+    set("other.key", "42", "L1");
+    set("vibemux.grids", r#"{dev={start_cmd="personal"}}"#, "L1");
+    assert_eq!(read().start_cmd("dev"), Some("personal"));
+    set(
+        "vibemux.trusted_repos",
+        &serde_json::json!([root.canonicalize().unwrap()]).to_string(),
+        "L1",
+    );
+    assert_eq!(read().start_cmd("dev"), Some("repo-command"));
+    let saved = std::fs::read_to_string(&path).unwrap();
     assert!(
         saved.contains("[vibemux.grids.dev]")
             && saved.contains("[other]")
             && !saved.contains("repo-command")
     );
-    let mut reloaded = VibemuxSettings::load(&saved, shared, "", "repo").unwrap();
+    let reloaded = VibemuxSettings::load_for_dir(&saved, &layers).unwrap();
     assert_eq!(reloaded.start_cmd("dev"), Some("repo-command"));
-    reloaded.edit(|p| p.trusted_repos.clear()).unwrap();
-    assert_eq!(reloaded.start_cmd("dev"), Some("personal"));
-    reloaded.remove_grid("dev").unwrap();
-    assert_eq!(reloaded.start_cmd("dev"), None);
+    set("vibemux.trusted_repos", "[]", "L1");
+    assert_eq!(read().start_cmd("dev"), Some("personal"));
+    set("vibemux.grids", "{}", "L1");
+    assert_eq!(read().start_cmd("dev"), None);
 }
 #[test]
 fn away_and_alerts() {

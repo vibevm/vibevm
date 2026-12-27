@@ -30,18 +30,9 @@ pub(super) fn populate(
     system: Vec<Hit>,
 ) {
     if gallery && hits.is_empty() {
-        hits.push(Hit {
-            group: l.tr("Start with", "Начните с"),
-            label: l.tr("New terminal window", "Новое окно терминала").into(),
-            preview: String::new(),
-            intent: Intent::Command(crate::input::ShellAction::SplitVertical),
-            pinned: false,
-            kind: "shell",
-            badge: String::new(),
-            local: false,
-        });
         hits.extend(system);
         hits.extend(installed);
+        add_tile(hits, l);
     } else {
         hits.extend(installed);
         hits.extend(system);
@@ -49,6 +40,13 @@ pub(super) fn populate(
 }
 pub(super) fn sections(l: UiLang, hits: &[Hit]) -> (u16, Vec<(Section, &'static str, u16)>) {
     use Section::*;
+    if hits
+        .last()
+        .is_some_and(|h| h.intent == super::Intent::AddFavorite)
+        && !hits.iter().any(|h| h.pinned)
+    {
+        return (28, vec![]);
+    }
     let favorites = l.tr("Favorites", "Избранное");
     let recent = l.tr("Recent", "Недавние");
     let mut y = if hits
@@ -75,14 +73,7 @@ pub(super) fn sections(l: UiLang, hits: &[Hit]) -> (u16, Vec<(Section, &'static 
             y += height;
         }
     }
-    (
-        if hits.first().is_some_and(|r| r.kind == "shell") {
-            if hits.len() == 1 { 29 } else { 28 }
-        } else {
-            y.min(28)
-        },
-        rows,
-    )
+    (y.min(28), rows)
 }
 
 pub(super) fn plural(
@@ -211,6 +202,13 @@ impl super::Launcher {
         width: u16,
         l: UiLang,
     ) -> Option<Rect> {
+        if hits
+            .last()
+            .is_some_and(|h| h.intent == super::Intent::AddFavorite)
+            && !hits.iter().any(|h| h.pinned)
+        {
+            return Some(Rect::new(57, 8, 12, 1));
+        }
         let (_, group, y) = sections(l, hits)
             .1
             .into_iter()

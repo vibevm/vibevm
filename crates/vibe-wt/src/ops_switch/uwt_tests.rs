@@ -1,4 +1,6 @@
+#![deny(unsafe_code)]
 //! Real Git fixtures for branch ownership and launch-tip checks.
+
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-AGENT");
 use crate::*;
 use std::{path::Path, process::Command};
@@ -86,4 +88,47 @@ fn uwt_pinned_oid_integration_checks_ancestor_without_staging() {
         repo.git_checked(&root, &["status", "--porcelain"]).unwrap(),
         ""
     );
+}
+
+#[test]
+fn switch_reports_destination_trust_without_granting_it() {
+    let dir = fixture();
+    let home = dir.path().canonicalize().unwrap();
+    let root = home.join("repo");
+    git(&root, &["worktree", "add", "-b", "topic", "../topic"]);
+    let dest = home.join("topic/.vibe");
+    std::fs::create_dir(&dest).unwrap();
+    let mut env = WtEnv::empty();
+    env.vibe_settings = Some(home.clone());
+    let opts = SwitchOptions {
+        target: "topic".into(),
+        ..Default::default()
+    };
+    for (global, host, local, expected) in [
+        ("ask", "pre-trust", "pre-trust", true),
+        ("ask", "pre-trust", "agent-asks", false),
+        ("ask", "agent-asks", "pre-trust", false),
+        ("do-not-touch", "pre-trust", "pre-trust", false),
+    ] {
+        std::fs::write(
+            home.join("settings.toml"),
+            format!(
+                "agents.workspace_trust={global:?}\nagents.repo.agent_workspace_trust={host:?}"
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            dest.join("settings.local.toml"),
+            format!("agents.repo.agent_workspace_trust={local:?}"),
+        )
+        .unwrap();
+        let report = run_switch(&root, &env, &opts).unwrap();
+        assert_eq!(report.request_trust, expected, "{global}/{host}/{local}");
+        assert!(
+            serde_json::to_value(report)
+                .unwrap()
+                .get("request_trust")
+                .is_none()
+        );
+    }
 }

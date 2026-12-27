@@ -11,6 +11,8 @@ mod id;
 mod mutations;
 mod references;
 mod roster;
+pub mod runtime;
+pub mod vault;
 pub use id::SecretId;
 pub use mutations::{Expected, MetadataSnapshot, ReferenceGuard, ReferenceInventory};
 pub use references::{
@@ -24,8 +26,7 @@ const VALUE_LIMIT: usize = 1024 * 1024;
 const INDEX_LIMIT: usize = 4 * 1024 * 1024;
 
 /// The keyring layer's one error enum. Messages name the violated rule and a
-/// fix; only a witnessed selected-root mode refusal carries a safely quoted
-/// public path. No error carries a protected value.
+/// fix. No error carries a protected value.
 ///
 /// ```
 /// use vibe_secrets::{Error, SecretId};
@@ -46,7 +47,8 @@ pub enum Error {
            only the current user owns and can access)"
     )]
     Unavailable,
-    /// Current-user directory mode witnessed by the rejecting held handle.
+    /// Legacy mode-refusal diagnostic retained for API compatibility.
+    /// Store reads now repair owned directory drift and record a notice.
     #[error(
         "keyring_unprotected: private keyring directory {path} has mode {mode:04o}; requires 0700 \
          (violates spec://org.vibevm.core/vibevm/common/PROP-000#TS-USER-KEYRING; \
@@ -213,6 +215,7 @@ impl Default for Index {
 #[derive(Debug)]
 pub struct Store {
     root: PathBuf,
+    notices: std::sync::Mutex<Vec<u32>>,
 }
 impl Store {
     /// Select exactly `<effective user settings>/secrets`; no fallback or discovery.
@@ -223,9 +226,18 @@ impl Store {
         }
         Ok(Self {
             root: settings.join("secrets"),
+            notices: std::sync::Mutex::new(Vec::new()),
         })
     }
 
+    /// Bind host credentials to the same settings root as the revision store.
+    pub fn credentials<'a>(
+        &self,
+        native: Option<(vault::Backend, &'a dyn vault::Keyring)>,
+        cipher: &'a dyn vault::Cipher,
+    ) -> vault::Vault<'a> {
+        vault::Vault::new(self.root.parent().expect("settings root"), native, cipher)
+    }
     fn open(&self, create: bool) -> Result<Option<(Project, Pinned)>, Error> {
         Ok(self
             .open_recording(create)?
@@ -240,18 +252,20 @@ impl Store {
             .map_err(|_| Error::Unavailable)?
             .verify_user_owned_parent()
             .map_err(|_| Error::Unavailable)?;
-        let Some((root, created)) = settings
+        let Some((root, created, repaired)) = settings
             .root_dir()
             .map_err(|_| Error::Unavailable)?
-            .private_child_recording("secrets", create)
-            .map_err(|error| {
-                self.selected_directory_refusal(
-                    error.downcast_ref::<vibe_safefs::PrivateDirectoryMode>(),
-                )
-            })?
+            .private_child_rehardening("secrets", create)
+            .map_err(|_| Error::Unavailable)?
         else {
             return Ok(None);
         };
+        if let Some(mode) = repaired {
+            self.notices
+                .lock()
+                .map_err(|_| Error::Unavailable)?
+                .push(mode);
+        }
         let project = Project::open(root.path()).map_err(|_| Error::Unavailable)?;
         if project.root_identity().map_err(|_| Error::Unavailable)?
             != root.identity().map_err(|_| Error::Unavailable)?
@@ -261,33 +275,12 @@ impl Store {
         Ok(Some((project, root, created)))
     }
 
-    fn selected_directory_refusal(
-        &self,
-        witness: Option<&vibe_safefs::PrivateDirectoryMode>,
-    ) -> Error {
-        let Some(witness) = witness else {
-            return Error::Unavailable;
-        };
-        let Some(path) = self.root.to_str() else {
-            return Error::Unavailable;
-        };
-        // Keep the inline diagnostic and its shell argument unambiguous. Reject
-        // control characters and renderer delimiters rather than guessing.
-        if path.chars().any(|c| c.is_control() || c == '`') {
-            return Error::Unavailable;
-        }
-        let path = if path
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"/_-.".contains(&b))
-        {
-            path.to_owned()
-        } else {
-            format!("'{}'", path.replace('\'', "'\\''"))
-        };
-        Error::DirectoryMode {
-            path,
-            mode: witness.mode(),
-        }
+    /// Drain permission-repair notices; each value is the witnessed previous mode.
+    /// No protected value or caller-controlled path enters this diagnostic surface.
+    pub fn take_rehardening_notices(&self) -> Result<Vec<u32>, Error> {
+        Ok(std::mem::take(
+            &mut *self.notices.lock().map_err(|_| Error::Unavailable)?,
+        ))
     }
 
     fn load(_project: &Project, root: &Pinned) -> Result<Index, Error> {
@@ -319,7 +312,8 @@ impl Store {
         Ok(index)
     }
 
-    /// Read-only metadata snapshot; never creates a root, lock or last-used file.
+    /// Metadata snapshot; repairs owned root mode drift but never creates a root,
+    /// lock or last-used file.
     #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-000#TS-USER-KEYRING")]
     pub fn list(&self) -> Result<BTreeMap<SecretId, ItemMetadata>, Error> {
         let Some((project, root)) = self.open(false)? else {

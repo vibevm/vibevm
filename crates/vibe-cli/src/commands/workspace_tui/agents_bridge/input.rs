@@ -23,6 +23,9 @@ impl WorkspaceApp {
             return Control::Changed;
         }
         self.roster.inbox_active = false;
+        self.roster.pocket_active = false;
+        self.roster.tasks_active = false;
+        self.roster.tab = Tab::Other;
         if self.roster.scope().is_some_and(|s| !s.contains(&id)) {
             self.roster.pult.view = View::All;
         }
@@ -31,6 +34,7 @@ impl WorkspaceApp {
         let st = &mut self.roster.pult.stage;
         st.sync(&self.roster.snapshot.rows);
         st.place(member, st.layout.view.focus, enter);
+        self.roster.acknowledge_focus(&id);
         if enter
             && self
                 .roster
@@ -51,6 +55,9 @@ impl WorkspaceApp {
             return;
         }
         self.roster.inbox_active = false;
+        self.roster.pocket_active = false;
+        self.roster.tasks_active = false;
+        self.roster.tab = Tab::Other;
         let mut dialog = NewDialog::default();
         dialog.choices = self.roster.pult.stage.settings.providers();
         dialog.provider = provider;
@@ -67,6 +74,11 @@ impl WorkspaceApp {
         self.roster.pult.new_dialog = Some(dialog);
     }
     pub(in super::super) fn waiting(&mut self, step: agents_nav::Direction) -> Control<AppEvent> {
+        if step == agents_nav::Direction::Forward
+            && let Some(id) = self.roster.take_waiting_target()
+        {
+            return self.focus_agent(id, false);
+        }
         let r = &self.roster;
         let current = r
             .pult
@@ -92,14 +104,83 @@ impl WorkspaceApp {
         k: KeyEvent,
         captures: bool,
     ) -> Option<Control<AppEvent>> {
+        if self.active == Screen::Agents && self.roster.pult.bot.is_some() {
+            return self.roster_key(k);
+        }
+        if self.active == Screen::Agents
+            && !captures
+            && self.roster.tab == Tab::Other
+            && !self.roster.tasks_active
+            && !self.roster.inbox_active
+            && !self.roster.pocket_active
+            && k.code == K::Char('b')
+            && k.modifiers == M::ALT
+            && let Ok(dir) = state_dir()
+            && let Some(chat) = agents_pult::bot_chat::Chat::open(&self.root, &dir)
+        {
+            self.roster.pult.bot = Some(chat);
+            return Some(Control::Changed);
+        }
         // Resolve ambiguous terminal punctuation before the stage's quote prefix.
         if self.active == Screen::Agents && !captures {
             use crate::commands::tree::tui::settings::physical_input::shifted_digit;
-            if let Some(d @ 1..=3) = shifted_digit(k) {
-                if d != 3 {
-                    self.roster.inbox_active = d == 2;
+            if self.roster.tab == Tab::Other
+                && !self.roster.tasks_active
+                && !self.roster.inbox_active
+                && !self.roster.pocket_active
+                && self.roster.pult.crew_key(k)
+            {
+                self.roster.last = None;
+                return Some(Control::Changed);
+            }
+            if self.roster.tab == Tab::History
+                && self.roster.pult.stage.page.is_none()
+                && matches!(k.code, K::Char('Ж' | 'ж' | 'О' | 'о' | 'П' | 'п'))
+            {
+                return history::input(self, k);
+            }
+            if let Some(d @ 1..=6) = shifted_digit(k)
+                .or_else(|| (k.code == K::Char('6') && k.modifiers == M::SHIFT).then_some(6))
+                && !(self.roster.inbox_active && self.roster.decisions.editing())
+                && !(self.roster.tab == Tab::History && self.roster.history.editing)
+                && !(self.roster.tasks_active && self.roster.tasks.search)
+                && !(self.roster.pocket_active && self.roster.pocket_view.editing())
+            {
+                self.roster.last = None;
+                self.roster.tasks_active = d == 3;
+                self.roster.inbox_active = d == 2;
+                self.roster.pocket_active = d == 4;
+                self.roster.tab = match d {
+                    5 => {
+                        self.roster.history.workspace = self.root.clone();
+                        Tab::History
+                    }
+                    6 => {
+                        self.roster.automation.load(&self.root, self.lang);
+                        Tab::Automation
+                    }
+                    _ => Tab::Other,
+                };
+                if d >= 3 {
+                    self.roster.pult.stage.agent = false;
                 }
                 return Some(Control::Changed);
+            }
+            if self.roster.tab == Tab::Automation && self.roster.pult.stage.page.is_none() {
+                return automations::input(self, k);
+            }
+            if self.roster.tab == Tab::History && self.roster.pult.stage.page.is_none() {
+                return history::input(self, k);
+            }
+            if self.roster.inbox_active && self.roster.decisions.key(k, self.lang) {
+                return Some(Control::Changed);
+            }
+            if self.roster.tasks_active
+                && !self.roster.inbox_active
+                && !self.roster.pocket_active
+                && self.roster.pult.stage.page.is_none()
+            {
+                return tasks::input(self, k);
             }
             if self.roster.inbox_active && self.roster.inbox.undo_key(k, self.roster.pult.now_ms) {
                 return self.roster_key(k);
@@ -117,6 +198,51 @@ impl WorkspaceApp {
             {
                 return self.roster_key(k);
             }
+        }
+        if self.active == Screen::Agents
+            && self.roster.pocket_active
+            && self.roster.pult.stage.page.is_none()
+            && !captures
+        {
+            let r = &mut self.roster;
+            if !r.pocket_view.editing() && k.modifiers.is_empty() {
+                match k.code {
+                    K::F(2) => {
+                        self.open_new_agent(0);
+                        return Some(Control::Changed);
+                    }
+                    K::F(6) => {
+                        r.pocket_active = false;
+                        return Some(Control::Changed);
+                    }
+                    K::F(8) => {
+                        let selected = r.pult.selected().cloned();
+                        r.pult.stage.action("agents.interrupt", selected);
+                        return Some(Control::Changed);
+                    }
+                    _ => {}
+                }
+            }
+            if r.pult.stage.paused.is_some()
+                && !r.pocket_view.editing()
+                && matches!(
+                    k.code,
+                    K::Char('a' | 'A' | 'ф' | 'Ф' | 'r' | 'R' | 'к' | 'К')
+                        | K::Esc
+                        | K::Enter
+                        | K::Tab
+                )
+                && let Some(result) =
+                    self.stage_event(&ratatui_crossterm::crossterm::event::Event::Key(k))
+            {
+                return Some(result);
+            }
+            let r = &mut self.roster;
+            let result = r.pocket_view.key(k, &mut r.pult.stage, self.lang);
+            if result == agents_pocket::Action::Desk {
+                r.pocket_active = false;
+            }
+            return (result != agents_pocket::Action::Ignored).then_some(Control::Changed);
         }
         if let Some(result) = self.stage_event(&ratatui_crossterm::crossterm::event::Event::Key(k))
         {
@@ -148,7 +274,13 @@ impl WorkspaceApp {
                         r.pult.stage.action("agents.shell.new", selected)
                     }
                 }
-                (K::F(6), M::NONE) if !r.inbox_active => {
+                (K::F(6), M::NONE) => {
+                    r.pocket_active = true;
+                    r.inbox_active = false;
+                    r.tasks_active = false;
+                    r.pult.stage.agent = false;
+                }
+                (K::F(6), M::SHIFT) if !r.inbox_active => {
                     let home = dirs::home_dir()?;
                     let dir = state_dir().ok()?;
                     let selected: Vec<_> = Search::local()
@@ -170,6 +302,16 @@ impl WorkspaceApp {
     fn roster_key(&mut self, k: KeyEvent) -> Option<Control<AppEvent>> {
         let r = &mut self.roster;
         if r.inbox_active {
+            if matches!(k.code, K::Char('w' | 'W' | 'ц' | 'Ц'))
+                && (k.modifiers - M::SHIFT).is_empty()
+                && let Some((id, quote)) = r.inbox.quote()
+            {
+                let _ = self.focus_agent(id, false);
+                if !self.roster.inbox_active {
+                    self.roster.pult.stage.compose(Some(quote));
+                }
+                return Some(Control::Changed);
+            }
             let scope = r.scope();
             let result = r.inbox.handle(
                 k,
@@ -192,6 +334,12 @@ impl WorkspaceApp {
                     serde_json::json!({"id": agent_id.0, "text": format!("{choice}\r"), "en": self.lang == UiLang::En}),
                 ).is_ok_and(|reply| reply["written"] == 2);
                 r.inbox.record_answer(choice, sent);
+                if sent && choice == 3 {
+                    let _ = self.focus_agent(agent_id, false);
+                    if !self.roster.inbox_active {
+                        self.roster.pult.stage.compose(None);
+                    }
+                }
                 return Some(Control::Changed);
             }
             if persist
@@ -260,8 +408,20 @@ impl WorkspaceApp {
         }
         Some(Control::Changed)
     }
-    fn new_hosted(&mut self, args: Vec<String>, enter: bool) -> anyhow::Result<()> {
+    pub(super) fn new_hosted(&mut self, args: Vec<String>, enter: bool) -> anyhow::Result<()> {
         use crate::commands::agents::runtime;
+        let stage = &self.roster.pult.stage;
+        let destination = launch_destination(
+            &stage.settings.launch_host,
+            &crate::commands::tree::tui::settings::TreeSettings::new().load(),
+        );
+        if !destination.is_empty() {
+            anyhow::bail!(
+                "{}: {destination}",
+                self.lang
+                    .tr("Remote launch unavailable", "Удалённый запуск недоступен")
+            );
+        }
         let provider = args
             .windows(2)
             .find(|a| a[0] == "--agent")
@@ -284,4 +444,40 @@ impl WorkspaceApp {
         let _ = self.focus_agent(id.key().id.as_str().into(), enter);
         Ok(())
     }
+}
+
+fn launch_destination(explicit: &str, prefs: &vibe_settings::resolver::ResolvedPrefs) -> String {
+    let host = if explicit.is_empty() {
+        prefs
+            .get("agents.hosts.default_host")
+            .and_then(toml::Value::as_str)
+            .unwrap_or_default()
+    } else {
+        explicit
+    };
+    if host == "local" {
+        String::new()
+    } else {
+        host.to_owned()
+    }
+}
+#[test]
+// effect-witness: SET-GENERAL-DEFAULT-WORKTREE-HOST
+fn shell_default_host() {
+    let target = |host: &str| {
+        launch_destination(
+            "",
+            &vibe_settings::resolver::resolve(
+                vibe_settings::loader::LayeredRaw {
+                    l1: toml::from_str(&format!("agents.hosts.default_host='{host}'")).unwrap(),
+                    ..Default::default()
+                },
+                &crate::commands::tree::tui::settings::build_schema(),
+                Default::default(),
+                Default::default(),
+            ),
+        )
+    };
+    assert_eq!(target("local"), "");
+    assert_eq!(target("remote"), "remote");
 }

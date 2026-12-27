@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The ordinary lines of a command — a heading, a created or kept file, a
 //! summary, a warning, the refusal that ends a failed run — written
 //! through the display language (PROP-067).
@@ -157,6 +158,19 @@ impl Context {
                 self.print_pending_trailer();
             }
             Mode::Json => {
+                if let Some(host) = err.chain().find_map(|cause| {
+                    cause
+                        .downcast_ref::<vibe_agents::runtime::local::HostFailure>()
+                        .or_else(|| {
+                            cause
+                                .downcast_ref::<std::io::Error>()?
+                                .get_ref()?
+                                .downcast_ref::<vibe_agents::runtime::local::HostFailure>()
+                        })
+                }) {
+                    self.suspend_progress(|| sink::envelope(&host.0.to_string()));
+                    return;
+                }
                 let mut payload = serde_json::json!({
                     "ok": false,
                     "error": format!("{err:#}"),

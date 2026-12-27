@@ -60,3 +60,79 @@ fn explicit_channels() {
         assert!(!h.alive().unwrap())
     }
 }
+
+// SET-CLI-TERMINAL-MAX-PROCESSES / SET-CLI-TERMINAL-MEMORY-LIMITS / SET-TERMINAL-WINDOWS-CONPTY-LIBRARY
+#[test]
+fn terminal_plan_applies_to_spec() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("settings.toml");
+    let launch = |os| {
+        let mut s = request();
+        s.args.push("argument".into());
+        terminal::TerminalPlan::read(&path, os)
+            .unwrap()
+            .apply_with(&mut s, |_, _| Some("/usr/bin/systemd-run"));
+        s
+    };
+    std::fs::write(&path, "").unwrap();
+    assert_eq!(launch("linux").program, "/bin/sh");
+    assert!(launch("windows").env.is_empty());
+    std::fs::write(
+        &path,
+        r#"[agents]
+cli.terminal_max_processes=88
+cli.terminal_memory_limits="1G:256M"
+terminal.windows_conpty_library='D:\host\conpty.dll'"#,
+    )
+    .unwrap();
+    let s = launch("linux");
+    assert_eq!(s.program, "/usr/bin/systemd-run");
+    assert!(s.args.iter().any(|a| a == "--expand-environment=no"));
+    let mut plain = request();
+    plain.args.push("$HOME".into());
+    terminal::TerminalPlan::read(&path, "linux")
+        .unwrap()
+        .apply_with(&mut plain, |tasks, memory| {
+            assert!(tasks && memory);
+            None
+        });
+    assert_eq!(plain.program, "/bin/sh");
+    assert_eq!(plain.args, ["$HOME"]);
+    assert!(
+        s.args
+            .ends_with(&["--".into(), "/bin/sh".into(), "argument".into()])
+    );
+    assert!(
+        s.args
+            .iter()
+            .any(|a| a == "--property=MemorySwapMax=268435456")
+    );
+    let s = launch("windows");
+    assert_eq!(s.env["VIBE_WINDOWS_CONPTY_LIBRARY"], r"D:\host\conpty.dll");
+    assert_eq!(s.env["VIBE_TERMINAL_MAX_PROCESSES"], "88");
+}
+
+#[test]
+fn terminal_zero_disables_process_ceiling_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
+    std::fs::write(
+        &path,
+        "[agents.cli]\nterminal_max_processes=0\nterminal_memory_limits='1G'",
+    )
+    .unwrap();
+    let linux = terminal::TerminalPlan::read(&path, "linux").unwrap();
+    assert_eq!(linux.scope.len(), 2);
+    assert!(
+        linux
+            .scope
+            .iter()
+            .all(|arg| arg.starts_with("--property=Memory"))
+    );
+    assert_eq!(
+        terminal::TerminalPlan::read(&path, "windows")
+            .unwrap()
+            .job_process_limit,
+        None
+    );
+}

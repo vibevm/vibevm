@@ -41,13 +41,7 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     composition::native_helper::install();
-    // clap's derived builders keep every subcommand's temporaries in one
-    // frame, and a debug build of a CLI this wide needs more than the 1 MiB
-    // a Windows main thread owns: `vibe --version` overflowed there the day
-    // the launcher catalog added its verbs (2026-10-31), while Linux's 8 MiB
-    // hid it. The work runs on a thread sized for it, as rustc does; the
-    // main thread only waits, so nothing observes the environment while
-    // `promote_user_config_env` sets it.
+    // Windows main stacks cannot hold debug clap builders. Only run promotes the environment.
     const STACK: usize = 32 << 20;
     let worker = std::thread::Builder::new()
         .name("vibe".into())
@@ -70,10 +64,8 @@ fn run() -> ExitCode {
         return exit;
     }
     output::language::draw_ascii(!terminal_vocabulary);
-    // Kit production is an explicit local-file operation. Do not discover an
-    // installed destination, promote user configuration, or enter network/remap
-    // composition merely to create or validate an authored recipe.
-    if let Command::Kit(args) = cli.command {
+    // Local-only commands skip destination discovery, promotion and network composition.
+    if matches!(cli.command, Command::Kit(_) | Command::Capabilities) {
         output::configure_language(false, !cli.plain && !cli.json && !cli.quiet);
         let ctx = output::Context::from_flags(
             cli.quiet,
@@ -83,25 +75,11 @@ fn run() -> ExitCode {
             cli.agent_mode,
         )
         .with_plain(cli.plain);
-        return match commands::kit::run(&ctx, args) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
-                ctx.error_with_suffix(&error, None);
-                as_exit_code(&error)
-            }
+        let result = match cli.command {
+            Command::Kit(args) => commands::kit::run(&ctx, args),
+            _ => commands::capabilities::run(&ctx),
         };
-    }
-    if matches!(cli.command, Command::Capabilities) {
-        output::configure_language(false, !cli.plain && !cli.json && !cli.quiet);
-        let ctx = output::Context::from_flags(
-            cli.quiet,
-            cli.json,
-            cli.invoked_by.as_deref(),
-            cli.unattended,
-            cli.agent_mode,
-        )
-        .with_plain(cli.plain);
-        return match commands::capabilities::run(&ctx) {
+        return match result {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 ctx.error_with_suffix(&error, None);
@@ -120,6 +98,7 @@ fn run() -> ExitCode {
     }
     let transfer_config = composition::promote_user_config_env();
     composition::init_tracing();
+    install_forge_vault();
     // VVM: derive the running version from the binary's own path, and warn
     // when the inherited $VIBEVM_HOME is stale (PROP-019 §2.5).
     let self_loc = commands::vvm::derive_self(std::env::current_exe().ok().as_deref());
@@ -192,10 +171,7 @@ fn run() -> ExitCode {
     }
     let mut network = vibe_net::enter(&cancellation, composition::network::route_for(&cli.command));
 
-    // PROP-066 `#locator`: this invocation's one Locator, built and
-    // installed before any command — it is write-once — and after the
-    // context, because `#consent`'s question needs to know whether anyone
-    // is there to answer it. A refusal stops the run here.
+    // PROP-066 `#locator`: install once after context so consent can be requested.
     if let Err(error) = composition::remap::install(
         &ctx,
         composition::remap::Inputs {
@@ -238,10 +214,7 @@ fn run() -> ExitCode {
         ctx.diagnostic(&format!("could not seed ~/.vibe/registry.toml: {e}"));
     }
 
-    // PROP-030: the embedded registry belongs to a source-*installed* `vibe`
-    // (`derive_self` resolves its VVM slot); a `cargo run` binary or a test
-    // harness has none and must NOT pick up the developer's `~/.vibe/opt` one.
-    // Shared by the install-family commands (install / update / reinstall).
+    // PROP-030: only a source-installed binary may use its own embedded registry.
     let discover_embedded_root = || -> Option<PathBuf> {
         // PROP-030 §5 (CI-off): CI resolves from declared registries only, so a
         // machine-local embedded lock cannot silently pass there.
@@ -266,6 +239,15 @@ fn run() -> ExitCode {
 
     let vvm_env = || composition::vvm_env(self_loc.as_ref(), cli.offline);
 
+    macro_rules! status {
+        ($result:expr) => {
+            match $result {
+                Ok(Some(code)) => return ExitCode::from(code),
+                Ok(None) => Ok(()),
+                Err(error) => Err(error),
+            }
+        };
+    }
     let result = if let Err(error) = cancellation.checkpoint() {
         Err(error.into())
     } else {
@@ -416,40 +398,20 @@ fn run() -> ExitCode {
             Command::Requirements(args) => commands::requirements::run(&ctx, args),
             Command::Units(args) => commands::units::run(&ctx, args),
             Command::Coverage(args) => commands::coverage::run(&ctx, args),
-            Command::Dialect(args) => match commands::dialect::run(&ctx, args) {
-                Ok(Some(code)) => return ExitCode::from(code),
-                Ok(None) => Ok(()),
-                Err(error) => Err(error),
-            },
-            Command::Change(args) => match commands::change::run(&ctx, args) {
-                Ok(Some(code)) => return ExitCode::from(code),
-                Ok(None) => Ok(()),
-                Err(error) => Err(error),
-            },
-            Command::Workflow(args) => match commands::workflow::run(&ctx, args, read_env_opt) {
-                Ok(Some(code)) => return ExitCode::from(code),
-                Ok(None) => Ok(()),
-                Err(error) => Err(error),
-            },
+            Command::Dialect(args) => status!(commands::dialect::run(&ctx, args)),
+            Command::Change(args) => status!(commands::change::run(&ctx, args)),
+            Command::Workflow(args) => status!(commands::workflow::run(&ctx, args, read_env_opt)),
             Command::Why(args) => commands::why::run(&ctx, args),
             Command::Derive(args) => commands::derive::run(&ctx, args),
             Command::Refactor(args) => commands::refactor::run(&ctx, args, cli.offline),
             Command::Friends(args) => commands::friends::run(&ctx, args),
-            Command::Flow(args) => match commands::flow::run(&ctx, args) {
-                Ok(Some(code)) => return ExitCode::from(code),
-                Ok(None) => Ok(()),
-                Err(error) => Err(error),
-            },
+            Command::Flow(args) => status!(commands::flow::run(&ctx, args)),
             Command::Process(args) => commands::process::run(&ctx, args),
             Command::Explain(args) => commands::explain::run(&ctx, args),
             Command::Query(args) => commands::query::run(&ctx, args),
             Command::Select(args) => commands::select::run(&ctx, args),
             Command::Where(args) => commands::where_cmd::run(&ctx, args),
-            Command::Spec(args) => match commands::spec::run(&ctx, args) {
-                Ok(Some(code)) => return ExitCode::from(code),
-                Ok(None) => Ok(()),
-                Err(error) => Err(error),
-            },
+            Command::Spec(args) => status!(commands::spec::run(&ctx, args)),
             Command::Specmap(args) => commands::specmap::run(&ctx, args),
             Command::Show(args) => commands::show::run(&ctx, args, cli.offline),
             Command::Ai(args) => commands::ai::run(&ctx, args, &cancellation),
@@ -459,25 +421,17 @@ fn run() -> ExitCode {
             Command::Prefs(args) => commands::prefs::run(&ctx, args, cli.offline),
             Command::Files(args) => commands::files::run(&ctx, args, cli.offline),
             Command::Tree(args) => commands::tree::run(&ctx, args, cli.offline),
-            Command::Publish(args) => match commands::registry::run(
+            Command::Publish(args) => status!(commands::registry::run(
                 &ctx,
                 cli::RegistryArgs {
                     command: Some(cli::RegistrySubcommand::Publish(args)),
                 },
                 cli.offline,
-            ) {
-                Ok(Some(code)) => return ExitCode::from(code),
-                Ok(None) => Ok(()),
-                Err(error) => Err(error),
-            },
+            )),
             Command::Repo(args) => commands::registry::browse(&ctx, args.repo, cli.offline),
             Command::Torrent(args) => commands::torrent::run(&ctx, args, cli.offline),
             Command::Contrib => commands::contrib::run(&ctx, cli.offline),
-            Command::Registry(args) => match commands::registry::run(&ctx, args, cli.offline) {
-                Ok(Some(code)) => return ExitCode::from(code),
-                Ok(None) => Ok(()),
-                Err(error) => Err(error),
-            },
+            Command::Registry(args) => status!(commands::registry::run(&ctx, args, cli.offline)),
             // `remap test` answers with a status (PROP-066 `#policy`).
             Command::Remap(args) => match commands::remap::dispatch(
                 &ctx,
@@ -587,4 +541,58 @@ use main_doc_env::doc_env;
 /// by the Phase-5 `ambient-env` rule.
 fn read_env_opt(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|s| !s.trim().is_empty())
+}
+
+use vibe_secrets::vault::{Cipher, Failure};
+struct HostCodec;
+impl Cipher for HostCodec {
+    fn seal_base64(&self, key: &[u8; 32], aad: &str, value: &[u8]) -> Result<String, Failure> {
+        vibe_registry::spot::accounts::seal_with_account_key(key, aad.as_bytes(), value)
+            .map_err(|_| Failure::Unavailable)
+    }
+    fn open_base64(&self, key: &[u8; 32], aad: &str, payload: &str) -> Result<Vec<u8>, Failure> {
+        vibe_registry::spot::accounts::unseal_with_account_key(key, aad.as_bytes(), payload)
+            .map_err(|_| Failure::Corrupt)
+    }
+}
+fn install_forge_vault() {
+    let _ = vibe_wt::forge::auth::install_vault(|id| {
+        let settings = commands::secrets::admitted_settings().ok()?;
+        let store = vibe_secrets::Store::at_settings(&settings).ok()?;
+        String::from_utf8(store.credentials(None, &HostCodec).get(id).ok()??).ok()
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn main_forge_vault() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    use vibe_wt::forge::{ForgeError as E, ForgeProvider, auth};
+    if std::env::var_os("VIBE_TEST_FORGE_CHILD").is_none() {
+        assert!(
+            std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "main_forge_vault"])
+                .env("VIBE_TEST_FORGE_CHILD", "1")
+                .status()
+                .unwrap()
+                .success()
+        );
+        return;
+    }
+    let dir = vibe_test_support::isolated_home().unwrap();
+    fs::create_dir_all(dir).unwrap();
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+    let store = vibe_secrets::Store::at_settings(dir).unwrap();
+    let vault = store.credentials(None, &HostCodec);
+    vault.put("work", b"fixture-token").unwrap();
+    install_forge_vault();
+    let env = vibe_wt::WtEnv::from_process();
+    // Only a valid credential reaches the missing transport.
+    for (id, expected) in [("work", E::Unavailable), ("missing", E::Unauthorized)] {
+        let url = "https://forge.example";
+        let doc = format!("[agents.integrations]\ngitea_url={url:?}\ngitea_token=\"vault:{id}\"");
+        fs::write(dir.join("settings.toml"), doc).unwrap();
+        let p = auth::remote("https://forge.example/a/b", &env).unwrap();
+        assert_eq!(p.review_state(1, false, None, None).unwrap_err(), expected);
+    }
 }

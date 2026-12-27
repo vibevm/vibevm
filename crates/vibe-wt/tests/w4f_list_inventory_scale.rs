@@ -139,13 +139,23 @@ fn large_offline_inventory_dense_lifetimes_and_merged_targets_scale_cleanly() {
     let bytes = serde_json::to_vec(&doc).unwrap().len();
     assert!(bytes <= 3 * 1_048_576 / 2, "family size: {bytes} bytes");
     assert!(!common.join("vwt").exists());
-    let report = vibe_wt::ops_inspect::run_list(&root, &vibe_wt::WtEnv::empty(), false).unwrap();
+    let settings = base.join("settings");
+    fs::create_dir(&settings).unwrap();
+    fs::write(
+        settings.join("settings.toml"),
+        "[agents.general.external_worktrees]\nexternal = \"show\"\n",
+    )
+    .unwrap();
+    let mut env = vibe_wt::WtEnv::empty();
+    env.vibe_settings = Some(settings.clone());
+    let report = vibe_wt::ops_inspect::run_list(&root, &env, false).unwrap();
     assert_eq!(report.worktrees.len(), 1501);
     assert!(!common.join("vwt").exists());
     let run = |cwd: &std::path::Path, args: &[&str]| {
         let out = Command::new(env!("CARGO_BIN_EXE_vwt"))
             .current_dir(cwd)
             .env("HOME", &base)
+            .env("VIBE_SETTINGS", &settings)
             .env("XDG_CONFIG_HOME", &base)
             .env_remove("VWT_CONFIG_PATH")
             .args(args)
@@ -250,6 +260,7 @@ fn large_offline_inventory_dense_lifetimes_and_merged_targets_scale_cleanly() {
         .env("VWT_W4F_REAL_GIT", real_git)
         .env("VWT_W4F_GIT_LOG", &log_path)
         .env("HOME", &base)
+        .env("VIBE_SETTINGS", &settings)
         .env("XDG_CONFIG_HOME", &base)
         .env_remove("VWT_CONFIG_PATH")
         .args(["--json", "list", "--disk"])
@@ -280,7 +291,7 @@ fn large_offline_inventory_dense_lifetimes_and_merged_targets_scale_cleanly() {
         assert_eq!(row["lifetime_expired"], *expired);
         assert_eq!(row["sleeping"], *sleeping);
     }
-    let report = vibe_wt::ops_inspect::run_list(&root, &vibe_wt::WtEnv::empty(), false).unwrap();
+    let report = vibe_wt::ops_inspect::run_list(&root, &env, false).unwrap();
     for (path, policy, expired, sleeping) in expected {
         let row = report.worktrees.iter().find(|r| r.path == path).unwrap();
         assert_eq!(row.lifetime_policy, policy);

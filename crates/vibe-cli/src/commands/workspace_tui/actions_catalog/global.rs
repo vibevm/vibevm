@@ -89,6 +89,7 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
     "screen.projects","Open Projects","Открыть проекты","Shift+1",Safe;
     "screen.bookmarks","Open Bookmarks","Открыть закладки","Shift+2",Safe;
     "screen.contributions","Open Contributions","Открыть публикации","Shift+3",Safe;
+    "palette","Command palette","Палитра команд","",Safe;
     "search","Search Everywhere","Поиск везде","F1,Ctrl+P,Ctrl+Shift+P,DoubleShift",Safe;
     "shortcuts","Keyboard Shortcuts","Сочетания клавиш","?",Safe;
     "settings","Open Settings","Открыть настройки","F9",Safe;

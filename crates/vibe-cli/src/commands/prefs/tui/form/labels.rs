@@ -18,6 +18,7 @@ pub(super) fn short_label(path: &str, lang: UiLang) -> &str {
         KEYBOARD_CUSTOM_SHIFT_DIGITS, KEYBOARD_HINT_DISMISSED, KEYBOARD_LAYOUTS,
     };
     match path {
+        "vibe.ui.language" => return lang.tr("Interface language", "Язык интерфейса"),
         super::PRESET => return lang.tr("Appearance preset", "Набор оформления"),
         "vibe.editor.shell.ribbon" => return lang.tr("Ribbon", "Лента"),
         "vibe.editor.shell.ruler" => return lang.tr("Ruler", "Линейка"),
@@ -44,7 +45,9 @@ pub(super) fn short_label(path: &str, lang: UiLang) -> &str {
         "vibe.editor.page.scroll-off-horizontal" => {
             return lang.tr("Scroll margin (columns)", "Запас прокрутки по горизонтали");
         }
-        "vibe.editor.page.soft-wrap" => return lang.tr("Soft wrap", "Перенос по словам"),
+        "agents.editor.word_wrap" | "vibe.editor.page.soft-wrap" => {
+            return lang.tr("Soft wrap", "Перенос по словам");
+        }
         "vibe.editor.page.special-chars" => {
             return lang.tr("Special characters", "Непечатаемые знаки");
         }
@@ -94,7 +97,23 @@ pub(super) fn message_key(path: &str) -> &str {
 
 pub(super) fn option_label<'a>(key: &str, option: &'a str, lang: UiLang) -> &'a str {
     use crate::commands::tree::tui::settings::ui_prefs::*;
-    if key == "vibe.editor.page.heading-rhythm" {
+    if key == "vibe.ui.language" {
+        match option {
+            "system" => lang.tr("System default", "как в системе"),
+            "en" => lang.tr("English", "английский"),
+            "zh" => lang.tr("Simplified Chinese", "китайский (упрощённый)"),
+            "zh-Hant" => lang.tr("Traditional Chinese", "китайский (традиционный)"),
+            "ko" => lang.tr("Korean", "корейский"),
+            "ja" => lang.tr("Japanese", "японский"),
+            "es" => lang.tr("Spanish", "испанский"),
+            "fr" => lang.tr("French", "французский"),
+            "pt" => lang.tr("Portuguese", "португальский"),
+            "ru" => lang.tr("Russian", "русский"),
+            "tr" => lang.tr("Turkish", "турецкий"),
+            "de" => lang.tr("German", "немецкий"),
+            _ => option,
+        }
+    } else if key == "vibe.editor.page.heading-rhythm" {
         match option {
             "even" => lang.tr("Even", "Ровный"),
             "by-level" => lang.tr("By level", "По уровням"),
@@ -164,8 +183,6 @@ pub(super) fn option_label<'a>(key: &str, option: &'a str, lang: UiLang) -> &'a 
             (DEFAULT_VIEW, "list") => "список",
             (DEFAULT_VIEW, "bricks") => "плитки",
             (DEFAULT_VIEW, "treemap") => "карта дерева",
-            ("vibe.ui.language", "ru") => "русский",
-            ("vibe.ui.language", "en") => "английский",
             ("vibe.tree.mode", "all") => "всё",
             ("vibe.tree.mode", "sub-tables") => "подтаблицы",
             ("vibe.tree.mode", "tabs") => "вкладки",
@@ -204,6 +221,9 @@ pub(super) fn page_description(form: &super::Form, lang: UiLang) -> &str {
         terminal_keys_description(lang)
     } else {
         match form.fields.first().map(|f| f.key.as_str()) {
+            Some("vibe.ui.language") => {
+                lang.tr("Interface and hints.", "Язык интерфейса и подсказок.")
+            }
             Some("vibe.editor.width") if lang == UiLang::Ru => "Лист по центру или по ширине окна.",
             Some("vibe.tree.palette") => lang.tr(
                 "The colour palette (rose-pine, …).",

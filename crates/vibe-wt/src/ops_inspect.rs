@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Inspection and orchestration operations: `vwt list`, `vwt df`, `vwt for-each`,
 //! and `vwt approvals`.
 
@@ -401,8 +402,7 @@ fn approvals_path(env: &WtEnv) -> WtResult<PathBuf> {
     env.approvals_path()
         .ok_or_else(|| crate::error::WtError::InvalidInput {
             field: "approvals_path".to_owned(),
-            reason: "cannot resolve `approvals.toml` path without HOME or XDG_CONFIG_HOME"
-                .to_owned(),
+            reason: "cannot resolve host settings path".to_owned(),
         })
 }
 

@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! `<home>/applications/launchers.toml`, the user's own arrangement over the
 //! launcher catalog (`PROP-059#launcher-catalog`): named ordered collections
 //! of launcher keys, the ordered pinned lists, and the per-launcher overrides
@@ -91,6 +92,8 @@ pub struct UserPins {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-catalog")]
 pub struct UserLauncher {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
     pub key: String,
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
@@ -104,7 +107,7 @@ impl UserLauncher {
     /// Whether the row still says anything; a row that says nothing is
     /// dropped instead of written.
     pub(crate) fn is_empty(&self) -> bool {
-        !self.hidden && self.name.is_none() && self.icon.is_none()
+        self.kind.is_none() && !self.hidden && self.name.is_none() && self.icon.is_none()
     }
 }
 
@@ -296,6 +299,7 @@ mod tests {
             }],
             launchers: vec![UserLauncher {
                 key: DOOM.into(),
+                kind: Some("tui".into()),
                 hidden: true,
                 name: Some("DOOM".into()),
                 icon: None,

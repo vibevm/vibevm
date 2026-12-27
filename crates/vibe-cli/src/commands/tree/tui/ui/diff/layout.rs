@@ -78,6 +78,63 @@ pub struct DiffProjection {
     pub rows: Vec<DiffRow>,
 }
 impl DiffProjection {
+    // Keep source indices for hit testing, blame and hunk navigation; byte ranges
+    // select the painted fragment independently on each side of a split diff.
+    pub(super) fn wrap(
+        &mut self,
+        doc: &DiffDocument,
+        width: u16,
+    ) -> Vec<[std::ops::Range<usize>; 2]> {
+        use unicode_segmentation::UnicodeSegmentation;
+        use unicode_width::UnicodeWidthStr;
+        let chunks = |text: &str| {
+            let mut out = Vec::new();
+            let mut start = 0;
+            let mut used = 0;
+            for (i, g) in text.grapheme_indices(true) {
+                let size = if g == "\t" {
+                    4
+                } else if g.chars().any(char::is_control) {
+                    1
+                } else {
+                    g.width()
+                };
+                if used > 0 && used + size > usize::from(width) {
+                    out.push(start..i);
+                    start = i;
+                    used = 0;
+                }
+                used += size;
+            }
+            out.push(start..text.len());
+            out
+        };
+        let mut segments = Vec::new();
+        for row in std::mem::take(&mut self.rows) {
+            if let DiffRow::CodePair {
+                old_idx, new_idx, ..
+            } = row
+            {
+                let left = old_idx
+                    .map(|i| chunks(&doc.old[i].text))
+                    .unwrap_or_default();
+                let right = new_idx
+                    .map(|i| chunks(&doc.new[i].text))
+                    .unwrap_or_default();
+                for i in 0..left.len().max(right.len()) {
+                    self.rows.push(row);
+                    segments.push([
+                        left.get(i).cloned().unwrap_or_default(),
+                        right.get(i).cloned().unwrap_or_default(),
+                    ]);
+                }
+            } else {
+                self.rows.push(row);
+                segments.push([0..0, 0..0]);
+            }
+        }
+        segments
+    }
     pub fn build(
         doc: &DiffDocument,
         layout: DiffLayout,

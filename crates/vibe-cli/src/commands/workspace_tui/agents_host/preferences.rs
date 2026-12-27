@@ -1,66 +1,47 @@
 #![deny(unsafe_code)]
 use super::*;
+mod menu;
 use crate::commands::workspace_tui::agents_stage::settings::Settings;
 use toml::{Table, Value as V};
 use vibe_settings::portable::LayerFile;
-pub(super) struct Preferences {
+pub(in super::super) struct Preferences {
     layers: Vec<LayerFile>,
     before: Table,
     grants: BTreeSet<String>,
     delivery: Table,
+    registered: Table,
+    unc: String,
 }
+mod migration;
+use migration::registered;
 fn values(s: &Settings) -> Table {
     let mut t = Table::new();
-    t.insert(
-        "keepAwake".into(),
-        V::String(
-            match s.awake {
-                1 => "while-working",
-                2 => "always",
-                _ => "off",
-            }
-            .into(),
-        ),
-    );
+    let power = ["off", "auto", "on"].get(s.awake).unwrap_or(&"off");
+    t.insert("keep_awake".into(), V::String((*power).into()));
     for (k, v) in [
+        ("bell", s.bell),
+        ("wrap", s.wrap),
         ("closeGuard", s.guard),
-        ("keepDisplayOn", s.screen),
+        ("keep_display_on", s.screen),
         ("copyOnSelect", s.copy_on_select),
         ("trimGutter", s.trim),
         ("rightClickPaste", s.right),
         ("middleClickPaste", s.middle),
         ("focusFollowsMouse", s.follow),
         ("cursorBlink", s.appearance.blink),
+        ("boldBright", s.appearance.bright.unwrap_or(true)),
     ] {
         t.insert(k.into(), V::Boolean(v));
     }
-    for (k, v) in [
-        ("scrollback", s.scrollback),
-        ("scrollSpeed", s.speed),
-        ("terminalLimit", s.limit),
-        (
-            "inactiveDim",
-            if s.appearance.inactive_dim { 20 } else { 0 },
-        ),
-    ] {
+    for (k, v) in [("scrollback", s.scrollback), ("terminalLimit", s.limit)] {
         t.insert(k.into(), V::Integer(v as i64));
     }
+    t.insert("scrollSpeed".into(), V::Float(s.speed));
     t.insert(
-        "hibernation".into(),
-        if s.sleep == 0 {
-            V::String("off".into())
-        } else {
-            V::Integer(s.sleep as i64)
-        },
+        "inactiveDim".into(),
+        V::Float(if s.appearance.inactive_dim { 0.9 } else { 1.0 }),
     );
-    t.insert(
-        "shell".into(),
-        V::String(if s.shell.is_empty() {
-            "default".into()
-        } else {
-            s.shell.clone()
-        }),
-    );
+    t.insert("shell".into(), V::String(s.shell.clone()));
     t.insert(
         "cursorStyle".into(),
         V::String(
@@ -87,7 +68,7 @@ impl Preferences {
             &state,
         )
     }
-    fn open_stage(
+    pub(in super::super) fn open_stage(
         stage: &mut crate::commands::workspace_tui::agents_stage::Stage,
         root: &std::path::Path,
         selector: bool,
@@ -96,14 +77,17 @@ impl Preferences {
     ) -> Result<Self> {
         let mut layers = vec![];
         if !selector && let Some(global) = global {
-            for (name, path) in [
-                ("user", global.join("settings.toml")),
-                ("repository", root.join(".vibe/settings.toml")),
-                ("local", root.join(".vibe/settings.local.toml")),
+            Settings::migrate(&global.join("settings.toml"), state)?;
+            use vibe_settings::loader::Layer;
+            for (name, path, level) in [
+                ("user", global.join("settings.toml"), Layer::L1),
+                ("repository", root.join(".vibe/settings.toml"), Layer::L2),
+                ("local", root.join(".vibe/settings.local.toml"), Layer::L3),
             ] {
-                layers.push(LayerFile::open(
+                layers.push(LayerFile::open_at(
                     path,
                     state.join(format!("{name}.pending.toml")),
+                    level,
                 )?);
             }
         }
@@ -114,8 +98,11 @@ impl Preferences {
                 &layers[1].status().path,
                 &layers[2].status().path,
             )?;
+            menu::load(&mut stage.settings, &raw, &layers);
             projection =
                 vibe_settings::agents::AgentSettings::resolve(&raw).map_err(anyhow::Error::msg)?;
+            stage.settings.load_terminal(&raw, &projection)?;
+            stage.settings.unc_hosts = projection.preferences.links.unc_hosts.join(", ");
         }
         stage.slots = projection.presets;
         stage.pocket = vibe_agents::transfer::KarmanStore::new(projection.ring_capacity);
@@ -129,6 +116,8 @@ impl Preferences {
         s.load_link_preview = projection.load_link_preview;
         let t = LayerFile::resolve(&layers.iter().collect::<Vec<_>>());
         for (k, v) in [
+            ("bell", &mut s.bell),
+            ("wrap", &mut s.wrap),
             ("closeGuard", &mut s.guard),
             ("copyOnSelect", &mut s.copy_on_select),
             ("trimGutter", &mut s.trim),
@@ -141,20 +130,30 @@ impl Preferences {
                 *v = b;
             }
         }
+        let w = &projection.preferences.workspaces;
+        s.sleep_minutes = w.sleep_minutes as usize;
+        s.sleep = if w.sleep { s.sleep_minutes } else { 0 };
+        s.launch_host = projection.preferences.hosts.default_host.clone();
         for (k, v) in [
             ("scrollback", &mut s.scrollback),
-            ("scrollSpeed", &mut s.speed),
             ("terminalLimit", &mut s.limit),
-            ("hibernation", &mut s.sleep),
         ] {
             if let Some(n) = t[k].as_integer() {
                 *v = n as usize;
             }
         }
         s.shell = t["shell"].as_str().unwrap_or_default().into();
-        s.awake = awake(t.get("keepAwake"));
-        s.screen = t.get("keepDisplayOn").and_then(V::as_bool).unwrap_or(false);
-        s.appearance.inactive_dim = t["inactiveDim"].as_integer() != Some(0);
+        s.awake = awake(t.get("keep_awake"));
+        s.screen = t
+            .get("keep_display_on")
+            .and_then(V::as_bool)
+            .unwrap_or(false);
+        s.appearance.bright = t["boldBright"].as_bool();
+        let decimal = |v: &V| v.as_float().or_else(|| v.as_integer().map(|n| n as f64));
+        s.speed = decimal(&t["scrollSpeed"])
+            .filter(|n| (0.5..=3.0).contains(n))
+            .unwrap_or(1.15);
+        s.appearance.inactive_dim = decimal(&t["inactiveDim"]).unwrap_or(0.9) < 1.0;
         s.appearance.cursor = match t["cursorStyle"].as_str() {
             Some("bar") => 6,
             Some("underline") => 4,
@@ -165,6 +164,8 @@ impl Preferences {
             before: values(s),
             grants: s.grants.clone(),
             delivery: delivery(s),
+            registered: registered(s),
+            unc: s.unc_hosts.clone(),
         })
     }
     pub fn save(&mut self, s: &Settings) -> Result<()> {
@@ -209,6 +210,37 @@ impl Preferences {
                 }
             }
         }
+        if let Some(layer) = self.layers.first()
+            && self.unc != s.unc_hosts
+        {
+            use vibe_settings::agents::{Writer, save_setting};
+            use vibe_settings::loader::Layer::L1;
+            let path = &layer.status().path;
+            let names = s
+                .unc_hosts
+                .split(',')
+                .map(str::trim)
+                .filter(|x| !x.is_empty());
+            let hosts = V::Array(names.map(|x| V::String(x.to_ascii_lowercase())).collect());
+            let key = "agents.links.unc_hosts";
+            save_setting(path, L1, Writer::InteractiveTui, key, hosts)?;
+            self.unc = s.unc_hosts.clone();
+        }
+        let next = registered(s);
+        if let Some(layer) = self.layers.first() {
+            for (key, value) in &next {
+                if self.registered.get(key) != Some(value) {
+                    vibe_settings::agents::save_setting(
+                        &layer.status().path,
+                        vibe_settings::loader::Layer::L1,
+                        vibe_settings::agents::Writer::InteractiveTui,
+                        key,
+                        value.clone(),
+                    )?;
+                }
+            }
+        }
+        self.registered = next;
         self.before = current;
         Ok(())
     }
@@ -238,7 +270,7 @@ fn delivery(s: &Settings) -> Table {
             V::Table(Table::from_iter([
                 (
                     "click_mode".into(),
-                    V::String(["menu", "open", "none"][s.click.min(2)].into()),
+                    V::String(["actions", "open", "none"][s.click.min(2)].into()),
                 ),
                 ("load_preview".into(), V::Boolean(s.load_link_preview)),
             ])),
@@ -255,8 +287,8 @@ fn delivery(s: &Settings) -> Table {
 
 fn awake(v: Option<&V>) -> usize {
     match v.and_then(V::as_str) {
-        Some("always") => 2,
-        Some("while-working") => 1,
+        Some("on") => 2,
+        Some("auto") => 1,
         _ => usize::from(v.and_then(V::as_bool) == Some(true)),
     }
 }
@@ -329,9 +361,10 @@ pub(super) fn from_wire_preset(
 fn power_survives_layer_reopen() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let open = || {
-        LayerFile::open(
+        LayerFile::open_at(
             dir.path().join("settings.toml"),
             dir.path().join("pending.toml"),
+            vibe_settings::loader::Layer::L1,
         )
     };
     let mut settings = Settings::default();
@@ -340,15 +373,17 @@ fn power_survives_layer_reopen() -> Result<()> {
         before: values(&settings),
         grants: settings.grants.clone(),
         delivery: delivery(&settings),
+        registered: registered(&settings),
+        unc: settings.unc_hosts.clone(),
     };
     settings.awake = 2;
     settings.screen = true;
     prefs.save(&settings)?;
     drop(prefs);
     let table = LayerFile::resolve(&[&open()?]);
-    assert_eq!(table["keepAwake"].as_str(), Some("always"));
-    assert_eq!(awake(table.get("keepAwake")), 2);
-    assert_eq!(table["keepDisplayOn"].as_bool(), Some(true));
+    assert_eq!(table["keep_awake"].as_str(), Some("on"));
+    assert_eq!(awake(table.get("keep_awake")), 2);
+    assert_eq!(table["keep_display_on"].as_bool(), Some(true));
     Ok(())
 }
 
@@ -359,8 +394,8 @@ fn power_roundtrip() {
         settings.awake = i;
         settings.screen = true;
         let t = values(&settings);
-        assert_eq!(awake(t.get("keepAwake")), i);
-        assert_eq!(t["keepDisplayOn"].as_bool(), Some(true));
+        assert_eq!(awake(t.get("keep_awake")), i);
+        assert_eq!(t["keep_display_on"].as_bool(), Some(true));
     }
     for b in [true, false] {
         assert_eq!(awake(Some(&V::Boolean(b))), usize::from(b));
@@ -415,7 +450,7 @@ fn load_link_preview_saves_under_links_and_survives_reopen() -> Result<()> {
             .and_then(|a| a.get("links"))
             .and_then(|l| l.get("click_mode"))
             .and_then(V::as_str),
-        Some("menu")
+        Some("actions")
     );
 
     let mut reopened = crate::commands::workspace_tui::agents_stage::Stage::default();
@@ -424,3 +459,87 @@ fn load_link_preview_saves_under_links_and_survives_reopen() -> Result<()> {
     assert!(!reopened.settings.load_link_preview);
     Ok(())
 }
+
+#[test]
+fn native_settings_screen_restart() -> Result<()> {
+    use super::super::settings_screen::{activate, handle};
+    use ratatui_crossterm::crossterm::event::{Event, KeyCode as K, KeyEvent, KeyModifiers};
+    super::apply::tests::isolated("native_settings_screen_restart", |home| {
+        let open = || -> Result<_> {
+            let mut app = WorkspaceApp::new(Screen::Settings, None, home.join("p"), None, false);
+            let host = Host::connect(&mut app, true)?;
+            activate(&mut app)?;
+            Ok((app, host))
+        };
+        let press = |app: &mut WorkspaceApp, k| {
+            handle(&Event::Key(KeyEvent::new(k, KeyModifiers::NONE)), app)
+        };
+        let drain = |app: &mut WorkspaceApp, host: &mut Host| {
+            assert!(matches!(
+                app.roster.pult.stage.requests.front(),
+                Some(Request::SaveSettings)
+            ));
+            assert!(host.drain(app));
+        };
+        let (mut app, mut host) = open()?;
+        let s = &mut app.roster.pult.stage.settings;
+        s.grants.insert("claude".into());
+        s.bell = false;
+        s.wrap = false;
+        s.history = false;
+        s.appearance.bright = Some(false);
+        s.unc_hosts = "files".into();
+        s.launch[0].1 = false;
+        s.args = "-l".into();
+        s.separators = ";".into();
+        s.windows = "cmd.exe".into();
+        s.powershell = "pwsh.exe".into();
+        let expected = registered(s);
+        host.prefs.save(s)?;
+        activate(&mut app)?;
+        for page in ["power", "delivery"] {
+            assert!(
+                app.settings
+                    .as_mut()
+                    .unwrap()
+                    .select_search_target(&format!("vibe.prefs.agents.{page}"), None)
+            );
+            let _ = press(&mut app, K::Right)?;
+            let _ = press(&mut app, K::F(2))?;
+            drain(&mut app, &mut host);
+        }
+        drop((host, app));
+        let (mut app, mut host) = open()?;
+        let s = &app.roster.pult.stage.settings;
+        assert_eq!((s.awake, s.threshold), (1, 65536));
+        assert_eq!(registered(s), expected);
+        assert_eq!(s.unc_hosts, "files");
+        let raw = vibe_settings::loader::load_layer(&host.prefs.layers[0].status().path)?;
+        assert_eq!(
+            raw["agents"]["links"]["unc_hosts"][0].as_str(),
+            Some("files")
+        );
+        assert!(!raw.contains_key("agents_native"));
+        assert_eq!(s.appearance.bright, Some(false));
+        assert!(s.grants.contains("claude"));
+        assert!(
+            app.settings
+                .as_mut()
+                .unwrap()
+                .select_search_target("vibe.prefs.agents.delivery", None)
+        );
+        for k in [K::End, K::Enter, K::Tab, K::Enter] {
+            let _ = press(&mut app, k)?;
+        }
+        drain(&mut app, &mut host);
+        drop((host, app));
+        assert!(open()?.0.roster.pult.stage.settings.grants.is_empty());
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+mod shell_effects;
+
+#[cfg(test)]
+mod migration_tests;

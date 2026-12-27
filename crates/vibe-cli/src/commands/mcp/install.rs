@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! `vibe mcp install` — detection-driven, two-pass (preview/confirm/apply)
 //! per-agent MCP-config + SKILL.md install (PROP-015 §2.7). Split out of
 //! the mcp god-file (CONVERT-PLAN v0.1 §7.3d).
@@ -175,13 +176,8 @@ pub(super) fn run_install(ctx: &output::Context, args: McpInstallArgs) -> Result
     //    making the project-leg unreachable).
     let project_leg_skipped_no_manifest = scope == Scope::Both && project_root.is_none();
 
-    // Two-pass walk so the operator's `--yes` / `--unattended` /
-    // `--auto` / `--json` / `--dry-run` flags actually gate a
-    // confirmation prompt (PROP-002 §2.3.1 hint about destructive
-    // operations). First pass is always dry-run — gathers the
-    // would-do/won't-do list without touching any config files.
-    // Second pass writes only when (a) the operator approved AND
-    // (b) the original invocation wasn't `--dry-run`.
+    // Preview first; foreign writes require consent for this exact plan.
+    consent::begin();
     let (preview_results, preview_skill) = walk_install(
         ctx,
         &targeted,
@@ -189,7 +185,7 @@ pub(super) fn run_install(ctx: &output::Context, args: McpInstallArgs) -> Result
         project_root.as_deref(),
         what,
         InstallPolicy {
-            assume_yes: args.yes || ctx.is_unattended(),
+            assume_yes: true,
             force: args.force,
             dry_run: true,
         },
@@ -202,44 +198,26 @@ pub(super) fn run_install(ctx: &output::Context, args: McpInstallArgs) -> Result
             .iter()
             .any(|r| matches!(r.status, "would-create" | "would-update" | "would-adopt"));
 
-    if !args.dry_run && needs_change {
-        // Confirmation gating: skip the prompt when the operator
-        // already signalled "go" via flag / env, OR when we are
-        // not attached to a TTY (CI / opencode harness — the
-        // pre-this-commit behaviour with no confirm at all is the
-        // baseline; we never break those scripts). Show the
-        // interactive prompt only on a real TTY without an
-        // explicit skip-flag.
-        let approved = if args.auto
-            || ctx.legacy_json_consent(args.yes, "vibe mcp install")
-            || !console::user_attended()
-        {
-            true
-        } else {
-            print_install_results(ctx, true, &preview_results, &preview_skill);
-            let mcp_count = preview_results
-                .iter()
-                .filter(|r| matches!(r.status, "would-create" | "would-update" | "would-adopt"))
-                .count();
-            let skill_count = preview_skill
-                .iter()
-                .filter(|r| matches!(r.status, "would-create" | "would-update" | "would-adopt"))
-                .count();
-            crate::output::prompts::confirm(
-                &format!(
-                    "Apply this plan? ({mcp_count} MCP entr{}, {skill_count} SKILL.md file{})",
-                    if mcp_count == 1 { "y" } else { "ies" },
-                    if skill_count == 1 { "" } else { "s" },
-                ),
-                false,
-            )
-            .context("reading user confirmation")?
-        };
-        if !approved {
-            return Err(InstallError::UserDeclined.into());
-        }
-    }
+    let consent = consent::finish("mcp:install", &preview_results, &preview_skill)?;
+    consent.authorize(ctx, args.dry_run, args.apply.as_deref(), needs_change)?;
 
+    if !args.dry_run && needs_change {
+        consent::begin();
+        let (fresh, skills) = walk_install(
+            ctx,
+            &targeted,
+            scope,
+            project_root.as_deref(),
+            what,
+            InstallPolicy {
+                assume_yes: true,
+                force: args.force,
+                dry_run: true,
+            },
+        )?;
+        consent.require_same(consent::finish("mcp:install", &fresh, &skills)?)?;
+        consent.revalidate_targets()?;
+    }
     let (results, skill_results) = if args.dry_run || !needs_change {
         (preview_results, preview_skill)
     } else {
@@ -250,7 +228,7 @@ pub(super) fn run_install(ctx: &output::Context, args: McpInstallArgs) -> Result
             project_root.as_deref(),
             what,
             InstallPolicy {
-                assume_yes: args.yes || ctx.is_unattended(),
+                assume_yes: true,
                 force: args.force,
                 dry_run: false,
             },
@@ -272,7 +250,7 @@ pub(super) fn run_install(ctx: &output::Context, args: McpInstallArgs) -> Result
     };
 
     if ctx.is_json() {
-        ctx.emit_json(&report)?;
+        consent.emit(ctx, &report)?;
         return Ok(());
     }
     if ctx.is_quiet() {
@@ -343,44 +321,42 @@ fn run_selected_install(ctx: &output::Context, args: McpInstallArgs) -> Result<(
     } else {
         None
     };
-    let mut preview = Vec::new();
-    for concrete in scope.expand() {
-        let root = if concrete == Scope::Project {
-            project
-                .as_deref()
-                .ok_or_else(|| anyhow::anyhow!("project scope requires a project root"))?
-        } else {
-            user_root
-                .as_deref()
-                .ok_or_else(|| anyhow::anyhow!("user scope requires a package inventory"))?
-        };
-        preview.extend(super::package_registration::register(
-            root,
-            package,
-            args.server.as_deref(),
-            &agents,
-            concrete,
-            args.yes || ctx.is_unattended(),
-            true,
-        )?);
-    }
+    consent::begin();
+    let preview_plan = || -> Result<Vec<AgentInstallReport>> {
+        let mut preview = Vec::new();
+        for concrete in scope.expand() {
+            let root = if concrete == Scope::Project {
+                project
+                    .as_deref()
+                    .ok_or_else(|| anyhow::anyhow!("project scope requires a project root"))?
+            } else {
+                user_root
+                    .as_deref()
+                    .ok_or_else(|| anyhow::anyhow!("user scope requires a package inventory"))?
+            };
+            preview.extend(super::package_registration::register(
+                root,
+                package,
+                args.server.as_deref(),
+                &agents,
+                concrete,
+                true,
+                true,
+            )?);
+        }
+        Ok(preview)
+    };
+    let preview = preview_plan()?;
     let changes = preview
         .iter()
         .any(|r| matches!(r.status, "would-create" | "would-update" | "would-adopt"));
-    if changes
-        && !args.dry_run
-        && !ctx.legacy_json_consent(args.yes, "vibe mcp install")
-        && console::user_attended()
-    {
-        for row in &preview {
-            ctx.step(&format!(
-                "{} {} ({}) → {}",
-                row.status, row.agent, row.scope, row.config_path
-            ));
-        }
-        if !crate::output::prompts::confirm("Register these MCP servers?", false)? {
-            return Err(InstallError::UserDeclined.into());
-        }
+    let consent = consent::finish("mcp:install", &preview, &[])?;
+    consent.authorize(ctx, args.dry_run, args.apply.as_deref(), changes)?;
+    if !args.dry_run && changes {
+        consent::begin();
+        let fresh = preview_plan()?;
+        consent.require_same(consent::finish("mcp:install", &fresh, &[])?)?;
+        consent.revalidate_targets()?;
     }
     let results = if args.dry_run || !changes {
         preview
@@ -409,7 +385,7 @@ fn run_selected_install(ctx: &output::Context, args: McpInstallArgs) -> Result<(
         applied
     };
     if ctx.is_json() {
-        ctx.emit_json(&serde_json::json!({ "ok": true, "command": "mcp:install", "package": package, "scope": scope.as_str(), "results": results, "dry_run": args.dry_run }))?;
+        consent.emit(ctx, &serde_json::json!({ "ok": true, "command": "mcp:install", "package": package, "scope": scope.as_str(), "results": results, "dry_run": args.dry_run }))?;
     } else if ctx.is_quiet() {
         let changed = results
             .iter()

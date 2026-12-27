@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The commands that edit the user layer (`PROP-059#launcher-catalog`):
 //! `vibe app collection create|rename|delete|add|remove|order|list`,
 //! `vibe app pin|unpin` and `vibe app launcher`. Every one of them takes the
@@ -25,6 +26,7 @@ pub use super::user::PinTarget;
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-catalog")]
 pub enum LauncherChange {
+    Kind(String),
     /// `--hide`: keep it out of a client's menus; it stays in the catalog
     /// marked `hidden_by: "user"`.
     Hide,
@@ -306,7 +308,13 @@ pub fn launcher_override(
         settings,
         &HomeEvent::about(EventKind::LaunchersChanged, key),
         |layer, index| {
-            if matches!(change, LauncherChange::Hide | LauncherChange::Show) {
+            if matches!(
+                change,
+                LauncherChange::Hide
+                    | LauncherChange::Show
+                    | LauncherChange::Kind(_)
+                    | LauncherChange::Reset
+            ) {
                 pin_or_visibility_key(index, settings, key)?;
             } else {
                 known(index, settings, &[key.to_owned()])?;
@@ -327,6 +335,7 @@ pub fn launcher_override(
             };
             let row = &mut layer.launchers[position];
             match change {
+                LauncherChange::Kind(kind) => row.kind = Some(kind),
                 LauncherChange::Hide => row.hidden = true,
                 LauncherChange::Show => row.hidden = false,
                 LauncherChange::Name(name) => row.name = Some(name),

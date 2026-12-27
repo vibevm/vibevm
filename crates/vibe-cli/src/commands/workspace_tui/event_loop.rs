@@ -141,6 +141,12 @@ pub(super) fn draw_framed_csi2026<W: Write>(
     } else {
         Ok(())
     };
+    let draw = draw.and_then(|_| {
+        if let Some(title) = app.view_prefs.title(app.roster.badges(), app.lang) {
+            write!(terminal.backend_mut(), "\x1b]2;{title}\x1b\\")?;
+        }
+        Ok(())
+    });
     let end = Write::write_all(terminal.backend_mut(), b"\x1b[?2026l");
     let flushed = Write::flush(terminal.backend_mut());
     begin.and(draw).and(end).and(flushed)

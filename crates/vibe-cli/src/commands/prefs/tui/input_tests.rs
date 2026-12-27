@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 use crate::commands::prefs::tui::state::{PrefsApp, PrefsCtx};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -41,7 +42,11 @@ fn press(code: KeyCode) -> Event {
 fn down_then_enter_opens_a_leaf_page() {
     let mut app = app();
     // Row 0 is the Appearance group; row 1 is the Palette leaf.
-    app.table.select(Some(1));
+    app.table.select(
+        app.rows
+            .iter()
+            .position(|r| r.id == "vibe.prefs.appearance.palette"),
+    );
     let ev = press(KeyCode::Enter);
     let ctrl = handle(&ev, &mut app).unwrap();
     assert!(matches!(ctrl, Control::Changed));
@@ -77,7 +82,11 @@ fn esc_on_an_open_page_closes_it() {
     let mut app = app();
     // Open the Palette leaf via Enter (builds the form — open_page + form are
     // set together by `open_selected`).
-    app.table.select(Some(1));
+    app.table.select(
+        app.rows
+            .iter()
+            .position(|r| r.id == "vibe.prefs.appearance.palette"),
+    );
     let _ = handle(&press(KeyCode::Enter), &mut app).unwrap();
     assert!(app.open_page.is_some());
     assert!(app.form.is_some(), "opening a page builds the form");
@@ -99,7 +108,11 @@ fn space_on_an_open_form_cycles_the_focused_selection() {
     // Open the Palette page (a closed-set string → Selection); Space cycles
     // the option; the form reads modified (PROP-041 §4 #form-per-type).
     let mut app = app();
-    app.table.select(Some(1)); // Palette leaf.
+    app.table.select(
+        app.rows
+            .iter()
+            .position(|r| r.id == "vibe.prefs.appearance.palette"),
+    ); // Palette leaf.
     let _ = handle(&press(KeyCode::Enter), &mut app).unwrap();
     let form = app.form.as_ref().unwrap();
     let before = form
@@ -123,7 +136,11 @@ fn space_on_an_open_form_cycles_the_focused_selection() {
 #[test]
 fn l_on_an_open_form_cycles_the_write_layer() {
     let mut app = app();
-    app.table.select(Some(1));
+    app.table.select(
+        app.rows
+            .iter()
+            .position(|r| r.id == "vibe.prefs.appearance.palette"),
+    );
     let _ = handle(&press(KeyCode::Enter), &mut app).unwrap();
     let before = app.form.as_ref().unwrap().write_layer;
     let ctrl = handle(&press(KeyCode::Char('l')), &mut app).unwrap();
@@ -137,7 +154,11 @@ fn l_on_an_open_form_cycles_the_write_layer() {
 #[test]
 fn question_mark_toggles_the_provenance_view() {
     let mut app = app();
-    app.table.select(Some(1)); // Palette leaf.
+    app.table.select(
+        app.rows
+            .iter()
+            .position(|r| r.id == "vibe.prefs.appearance.palette"),
+    ); // Palette leaf.
     let _ = handle(&press(KeyCode::Enter), &mut app).unwrap();
     let form = app.form.as_ref().unwrap();
     assert!(!form.provenance_open, "provenance starts closed");
@@ -171,7 +192,11 @@ fn c_at_the_base_opens_the_lint_modal() {
 #[test]
 fn c_on_an_open_form_also_opens_the_lint_modal() {
     let mut app = app();
-    app.table.select(Some(1));
+    app.table.select(
+        app.rows
+            .iter()
+            .position(|r| r.id == "vibe.prefs.appearance.palette"),
+    );
     let _ = handle(&press(KeyCode::Enter), &mut app).unwrap();
     let ctrl = handle(&press(KeyCode::Char('c')), &mut app).unwrap();
     assert!(matches!(ctrl, Control::Changed));
@@ -208,7 +233,11 @@ fn arrow_preview_and_unsaved_decisions_are_transactional() {
         dir.path().join("l2.toml"),
         path.clone(),
     );
-    app.table.select(Some(1));
+    app.table.select(
+        app.rows
+            .iter()
+            .position(|r| r.id == "vibe.prefs.appearance.palette"),
+    );
     app.open_selected();
     let drive = |a: &mut PrefsApp, code: KeyCode| handle(&press(code), a).unwrap();
     let _ = drive(&mut app, KeyCode::Right);
@@ -247,10 +276,14 @@ fn arrow_preview_and_unsaved_decisions_are_transactional() {
 #[test]
 fn lint_jump_cannot_hide_a_dirty_page() {
     let mut app = app();
-    app.table.select(Some(1));
+    app.table.select(
+        app.rows
+            .iter()
+            .position(|r| r.id == "vibe.prefs.appearance.palette"),
+    );
     app.open_selected();
     let _ = handle(&press(KeyCode::Right), &mut app).unwrap();
-    let _ = handle(&press(KeyCode::F(5)), &mut app).unwrap();
+    let _ = handle(&press(KeyCode::Char('c')), &mut app).unwrap();
     app.lint.as_mut().unwrap().entries = vec![super::super::lint::LintEntry {
         layer: vibe_settings::loader::Layer::L1,
         path: "vibe.ui.language".into(),
@@ -271,7 +304,11 @@ fn lint_jump_cannot_hide_a_dirty_page() {
 #[test]
 fn focused_text_keeps_printable_shortcuts() {
     let mut app = app();
-    app.table.select(Some(1));
+    app.table.select(
+        app.rows
+            .iter()
+            .position(|r| r.id == "vibe.prefs.appearance.palette"),
+    );
     app.open_selected();
     app.form
         .as_mut()
@@ -306,7 +343,11 @@ fn focused_text_keeps_printable_shortcuts() {
 #[test]
 fn provenance_shortcuts_toggle_on_non_text_fields() {
     let mut app = app();
-    app.table.select(Some(1));
+    app.table.select(
+        app.rows
+            .iter()
+            .position(|r| r.id == "vibe.prefs.appearance.palette"),
+    );
     app.open_selected();
     for code in [KeyCode::Char('p'), KeyCode::F(6)] {
         for open in [true, false] {

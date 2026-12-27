@@ -28,12 +28,25 @@ pub(super) fn activate(app: &mut WorkspaceApp) -> Result<()> {
         );
         settings.bind_paths(loaded.paths.l1, loaded.paths.l2, loaded.paths.l3);
         settings.select_first();
-        settings.preview_leaf();
         app.settings = Some(settings);
     } else if let Some(settings) = &mut app.settings {
         settings.refresh_inventory();
     }
     if let Some(settings) = &mut app.settings {
+        settings.sync_mux();
+        settings.focus_key = super::actions_catalog::sync::live_label(
+            &app.user_keymap,
+            &app.actions.keymap,
+            "vibe.prefs",
+            "focus",
+            "Tab",
+        );
+        settings.lang = app.lang;
+        settings.theme = Theme::new_with_syntax(
+            parse_palette(Some(app.theme.palette_name())),
+            app.theme.syntax_theme(),
+            app.theme.tier(),
+        );
         settings.agents.sync(&app.roster.pult.stage.settings);
     }
     Ok(())
@@ -75,11 +88,11 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
         return Ok(app.inspection_only());
     }
     let mapped;
-    let native_key = app.settings.as_ref().is_some_and(|s| {
-        s.open_page
-            .as_deref()
-            .is_some_and(|id| id.starts_with("vibe.prefs.agents."))
-    }) && matches!(event,Event::Key(k) if k.modifiers.is_empty() && matches!(k.code,KeyCode::F(1|2|3|5|7|10)|KeyCode::PageUp|KeyCode::PageDown|KeyCode::Home|KeyCode::End));
+    let native_key = app
+        .settings
+        .as_ref()
+        .is_some_and(|s| s.form_focused && s.mux_page().is_some())
+        || matches!(event,Event::Key(k) if k.modifiers.is_empty() && matches!(k.code,KeyCode::F(1|2|3|5|7|10)|KeyCode::PageUp|KeyCode::PageDown|KeyCode::Home|KeyCode::End));
     let event = if !native_key && !super::shell_dispatch::captures(app) {
         let Some(local) = app.local_event(event, "settings") else {
             return Ok(Control::Continue);
@@ -123,7 +136,12 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
     let previous_mode = git_mode(settings);
     let dirty = settings.has_unsaved_changes();
     let result = tui::input::handle(event, settings)?;
-    settings.agents.flush(&mut app.roster.pult.stage.settings);
+    let stage = &mut app.roster.pult.stage;
+    if settings.agents.flush(&mut stage.settings) {
+        stage
+            .requests
+            .push_back(super::agents_stage::Request::SaveSettings);
+    }
     let saved = dirty && !settings.has_unsaved_changes();
     // Clearing a repository override applies immediately, without a dirty draft.
     if previous_mode.is_some() && (saved || previous_mode != git_mode(settings)) {
@@ -178,6 +196,155 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
 }
 
 #[test]
+fn embedded_mouse_respects_checkout_overrides_on_revisit() {
+    use super::{NavIntent, prefs_effects_tests::World};
+    use crate::{
+        cli::{AgentModeArg, PrefsArgs, PrefsSetArgs, PrefsSubcommand},
+        output,
+    };
+    use ratatui_core::{buffer::Buffer, layout::Rect};
+    use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyEvent};
+    use std::fs;
+    use std::{path::PathBuf, process::Command};
+    use vibe_settings::loader::load_layer;
+
+    struct Live(PathBuf, PathBuf);
+    impl Live {
+        fn command(&self) -> Command {
+            let mut cmd = Command::new(&self.0);
+            cmd.env_remove("VIBEMUX_SETTINGS").arg("-S").arg(&self.1);
+            cmd
+        }
+        fn run(&self, args: &[&str]) -> String {
+            let out = self.command().args(args).output().unwrap();
+            assert!(out.status.success(), "{args:?}: {out:?}");
+            String::from_utf8(out.stdout).unwrap()
+        }
+    }
+    impl Drop for Live {
+        fn drop(&mut self) {
+            let _ = self.command().arg("kill-server").output();
+        }
+    }
+    fn press(app: &mut WorkspaceApp, key: K) {
+        let _ = handle(&Event::Key(KeyEvent::from(key)), app).unwrap();
+    }
+    fn check_row(app: &WorkspaceApp, value: &str) {
+        let s = app.settings.as_ref().unwrap();
+        let area = Rect::new(0, 0, 80, 20);
+        let mut buf = Buffer::empty(area);
+        tui::vibemux_render::body(
+            area,
+            &mut buf,
+            &s.vibemux,
+            s.mux_page().unwrap(),
+            &s.theme,
+            crate::commands::tg_i18n::UiLang::En,
+        );
+        let rows = buf
+            .content
+            .chunks(80)
+            .map(|row| row.iter().map(|c| c.symbol()).collect::<String>());
+        let mouse = rows.into_iter().find(|r| r.contains("▸ Mouse")).unwrap();
+        assert!(mouse.contains(&format!(" {value} ▾")), "{mouse}");
+    }
+    World::run_with_mux(|World(root), binary| {
+        fs::create_dir(root.join(".git")).unwrap();
+        let set_off = |layer: &str| {
+            let ctx = output::Context::from_flags(true, false, None, false, AgentModeArg::Auto);
+            let args = PrefsSetArgs {
+                key: "vibemux.mouse".into(),
+                value: "false".into(),
+                path: root.clone(),
+                layer: Some(layer.into()),
+            };
+            prefs::run(
+                &ctx,
+                PrefsArgs {
+                    command: Some(PrefsSubcommand::Set(args)),
+                },
+                true,
+            )
+            .unwrap();
+        };
+        set_off("L2");
+        let paths = prefs::load(&root).unwrap().paths;
+        let shared = fs::read(&paths.l2).unwrap();
+        let mouse = |path: &std::path::Path| {
+            load_layer(path)
+                .unwrap()
+                .get("vibemux")
+                .and_then(|v| v.get("mouse")?.as_bool())
+        };
+        assert_eq!(mouse(&paths.l2), Some(false));
+        assert!(!paths.l3.exists());
+        let server = Live(binary, root.join("run/mux.sock"));
+        server.run(&["start-server"]);
+        let verify = |local: Option<bool>| {
+            assert!(!paths.l1.exists());
+            assert_eq!(fs::read(&paths.l2).unwrap(), shared);
+            if let Some(on) = local {
+                assert_eq!(mouse(&paths.l3), Some(on));
+            }
+            let actual = server.run(&["show-options", "-gv", "mouse"]);
+            assert_eq!(
+                actual.trim(),
+                if local == Some(true) { "on" } else { "off" }
+            );
+        };
+        verify(None);
+        let mut app = WorkspaceApp::new(Screen::Repos, None, root.clone(), None, true);
+        for visit in 0..2 {
+            if visit == 1 {
+                set_off("L3");
+                verify(Some(false));
+            }
+            assert!(app.navigate(Screen::Settings, NavIntent::Plain));
+            assert!(
+                app.settings
+                    .as_mut()
+                    .unwrap()
+                    .select_search_target("vibe.prefs.vibemux.appearance", None)
+            );
+            for k in [K::Home, K::Down, K::Down, K::Down, K::Down] {
+                press(&mut app, k);
+            }
+            check_row(&app, "no");
+            press(&mut app, K::Enter);
+            check_row(&app, "yes");
+            press(&mut app, K::F(2));
+            verify(Some(true));
+            if visit == 1 {
+                press(&mut app, K::Enter);
+                press(&mut app, K::F(2));
+                verify(Some(false));
+            }
+            for layer in [&paths.l3, &paths.l1] {
+                for key in [K::Delete, K::Tab, K::Enter, K::F(2)] {
+                    press(&mut app, key);
+                }
+                assert_eq!(mouse(layer), None);
+                if layer == &paths.l1 {
+                    check_row(&app, "yes");
+                    assert_eq!(server.run(&["show-options", "-gv", "mouse"]).trim(), "on");
+                    break;
+                }
+                verify(None);
+                check_row(&app, "no");
+                if visit == 0 {
+                    break;
+                }
+                fs::remove_file(&paths.l2).unwrap();
+                set_off("L1");
+            }
+            press(&mut app, K::Esc);
+            assert!(!app.settings.as_ref().unwrap().form_focused);
+            assert!(app.navigate(Screen::Repos, NavIntent::Plain));
+        }
+    });
+}
+
+#[test]
 fn native_agent_settings_save_and_revoke() -> Result<()> {
     use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyEvent, KeyModifiers};
     let root = tempfile::tempdir()?;
@@ -206,6 +373,35 @@ fn native_agent_settings_save_and_revoke() -> Result<()> {
         let _ = press(&mut app, k)?;
     }
     assert!(app.roster.pult.stage.settings.grants.is_empty());
+    Ok(())
+}
+#[test]
+fn native_save_shortcut_and_save_on_leave_queue_once() -> Result<()> {
+    use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyEvent, KeyModifiers};
+    for keys in [vec![K::Char('a')], vec![K::Esc, K::Right, K::Enter]] {
+        let root = tempfile::tempdir()?;
+        let mut app = WorkspaceApp::new(Screen::Settings, None, root.path().into(), None, true);
+        activate(&mut app)?;
+        assert!(
+            app.settings
+                .as_mut()
+                .unwrap()
+                .select_search_target("vibe.prefs.agents.delivery", None)
+        );
+        for k in std::iter::once(K::Right).chain(keys) {
+            let _ = handle(&Event::Key(KeyEvent::new(k, KeyModifiers::NONE)), &mut app)?;
+        }
+        let stage = &app.roster.pult.stage;
+        assert_eq!(stage.settings.threshold, 65536);
+        assert_eq!(
+            stage
+                .requests
+                .iter()
+                .filter(|r| matches!(r, super::agents_stage::Request::SaveSettings))
+                .count(),
+            1
+        );
+    }
     Ok(())
 }
 #[test]
@@ -288,6 +484,7 @@ fn shortcuts_visible(app: &WorkspaceApp) -> bool {
     app.active == Screen::Settings
         && app.settings.as_ref().is_some_and(|s| {
             s.open_page.as_deref() == Some(tui::settings::PAGE_KEYBOARD_SHORTCUTS)
+                && (s.form_focused || app.help.page.editing())
                 && s.lint.is_none()
                 && s.search.is_none()
                 && s.unsaved_choice().is_none()
@@ -319,14 +516,33 @@ pub(super) fn draw_shortcuts(
         return;
     }
     super::shortcuts_view::refresh(app, false);
-    let left = (area.width / 3).clamp(16, 40).min(area.width);
+    let left = if area.width < 72 {
+        0
+    } else {
+        (area.width / 3).clamp(18, 34) + 1
+    };
     let pane = ratatui_core::layout::Rect::new(
         area.x + left,
         area.y + 1,
         area.width - left,
-        area.height.saturating_sub(2),
+        area.height.saturating_sub(4),
     );
     app.help.page.draw(pane, buf, &app.theme, app.lang);
+    if app.help.page.reset_open() && area.height > 3 {
+        let y = area.bottom() - 3;
+        let msg = app.lang.tr(
+            "Confirmation: dangerous action — Cancel focused by default",
+            "Подтверждение: опасное действие — фокус по умолчанию на «Отмена»",
+        );
+        buf.set_stringn(
+            area.x,
+            y,
+            format!("{msg:width$}", width = area.width as usize),
+            area.width as usize,
+            app.theme
+                .role_fg(crate::commands::tree::tui::theme::Role::Love),
+        );
+    }
     // The shared table reserves its penultimate row for its standalone hints.
     // Settings owns the actions; keep only the persistence notice here.
     if !app.help.page.editing() && pane.width >= 12 && pane.height >= 8 {
@@ -364,17 +580,12 @@ fn embedded_shortcuts_keep_notice_without_duplicate_actions() -> Result<()> {
             text.contains(lang.tr("Saves immediately", "Сохраняется сразу")),
             "{text}"
         );
-        assert_eq!(
-            text.matches(lang.tr("Enter: Edit", "Enter: правка"))
-                .count(),
-            1,
-            "{text}"
-        );
+        assert_eq!(text.matches("F2:").count(), 1, "{text}");
         assert!(
             !text.contains(lang.tr("Enter Edit", "Enter правка")),
             "{text}"
         );
-        assert!(text.ends_with(lang.tr("?: Help", "?: справка")));
+        assert!(text.ends_with(lang.tr("F10: Exit", "F10: Выход")));
     }
     Ok(())
 }

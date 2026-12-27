@@ -18,20 +18,10 @@ pub(crate) fn panes(
     compositor: &Compositor,
     layers: &[LayerSurface],
     snap: Option<(Rect, i32)>,
-    scroll_offset: usize,
+    viewport: local::Viewport,
 ) -> Buffer {
     paint_panes(
-        d,
-        m,
-        w,
-        surfaces,
-        p,
-        compositor,
-        layers,
-        snap,
-        scroll_offset,
-        None,
-        None,
+        d, m, w, surfaces, p, compositor, layers, snap, viewport, None, None,
     )
 }
 impl Views {
@@ -118,7 +108,7 @@ impl Views {
         compositor: &Compositor,
         layers: &[LayerSurface],
         snap: Option<(Rect, i32)>,
-        scroll_offset: usize,
+        viewport: local::Viewport,
     ) -> Buffer {
         paint_panes(
             d,
@@ -129,7 +119,7 @@ impl Views {
             compositor,
             layers,
             snap,
-            scroll_offset,
+            viewport,
             self.pointer.hover,
             self.pointer.moving.map(|(id, _)| id),
         )
@@ -145,7 +135,7 @@ fn paint_panes(
     compositor: &Compositor,
     layers: &[LayerSurface],
     snap: Option<(Rect, i32)>,
-    scroll_offset: usize,
+    viewport: local::Viewport,
     hover: Option<(u16, u16)>,
     moving: Option<PaneId>,
 ) -> Buffer {
@@ -162,6 +152,7 @@ fn paint_panes(
         };
         let pane = &m.panes[&pid];
         let r = t.rect();
+        let badge = pane.exit_code.filter(|c| *c != 0).map(|c| format!("× {c}"));
         let area = Rect::new(0, 0, r.width, r.height);
         let mut b = Buffer::empty(area);
         let title = if pane.title.is_empty() {
@@ -169,22 +160,34 @@ fn paint_panes(
         } else {
             &pane.title
         };
+        use vibe_mux::model::options::PaneBorderStatus::*;
+        let border = viewport.border;
+        let header;
+        let title = if border == Top {
+            header = format!("%{} {title}", pid.0);
+            &header
+        } else {
+            title
+        };
         if matches!(t, ProjectedTile::Stack { .. }) {
             let mut full = Buffer::empty(Rect::new(r.x, r.y, r.width, r.height));
             let mut content = Buffer::empty(area);
             blit_grid_at(
                 grid,
                 0,
-                active && pane.exit_code.is_none(),
+                active && viewport.cursor.is_none() && pane.exit_code.is_none(),
                 &mut content,
-                if active { scroll_offset } else { 0 },
+                if active { viewport.offset } else { 0 },
             );
             crate::shell::desktop::resize_ui::paint_stack(
                 &mut full,
                 t,
                 d.tier,
                 d.lang,
-                |id| &m.panes[&PaneId(id.0)].title,
+                |id| {
+                    let title = &m.panes[&PaneId(id.0)].title;
+                    if title.is_empty() { &w.name } else { title }
+                },
                 &content,
             );
             for y in 0..r.height {
@@ -217,9 +220,9 @@ fn paint_panes(
                         d.lang,
                         area,
                         &mut b,
-                        pane.exit_code
-                            .filter(|c| *c != 0)
-                            .map(|_| ("× 1", vibe_tui_kit::theme::palette::RED)),
+                        badge
+                            .as_deref()
+                            .map(|text| (text, vibe_tui_kit::theme::palette::RED)),
                     );
                 }
                 1
@@ -229,10 +232,19 @@ fn paint_panes(
             blit_grid_at(
                 grid,
                 margin,
-                active && pane.exit_code.is_none(),
+                active && viewport.cursor.is_none() && pane.exit_code.is_none(),
                 &mut b,
-                if active { scroll_offset } else { 0 },
+                if active { viewport.offset } else { 0 },
             );
+        }
+        if active
+            && let Some((x, y)) = viewport.cursor
+            && r.width > 4
+            && r.height > 3
+        {
+            let cell = &mut b[(1 + x.min(r.width - 3), 1 + y.min(r.height - 3))];
+            cell.modifier
+                .insert(ratatui_core::style::Modifier::REVERSED);
         }
         if !active
             && hover.is_some_and(|(x, y)| y == r.y && x > r.x && x - r.x <= 7 && x - r.x < r.width)
@@ -252,6 +264,15 @@ fn paint_panes(
             && r.height > 2
         {
             chrome::exit_footer(&mut b, d.tier, d.lang, code);
+        }
+        if border == Bottom && r.width > 4 && r.height > 3 {
+            b.set_stringn(
+                1,
+                r.height - 1,
+                format!(" %{} {title} ", pid.0),
+                (r.width - 2) as usize,
+                vibe_tui_kit::UiTokens::for_tier(d.tier).ribbon,
+            );
         }
         buffers.push((
             WindowPlacement {

@@ -1,0 +1,55 @@
+schema = 1
+[[operation]]
+id = "op-001"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A16-pane-interaction#W3-OSC52-SEC"
+base = "sha256:4c9f6ef606d8473d32dfba518ff757a3e3588f60d40a792fa9d15d935c9aee1a"
+payload = "payload/op-001.xml"
+[[operation]]
+id = "op-002"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A17-settings#W6-SET-GEN-SEC"
+base = "sha256:75f2134f98add659cce7f3068b947241ea777e14d119ca7de745833b3ecc1b7c"
+payload = "payload/op-002.xml"
+[[operation]]
+id = "op-003"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A20-terminal-links-and-network#SEC-W3-LNK-DET"
+base = "sha256:ab88db2094b0546250927d335b05a4e38bab1de6f803e9aa645dbeb31c4b766c"
+payload = "payload/op-003.xml"
+[[operation]]
+id = "op-004"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A22-cli#W4-CAGT"
+base = "sha256:37cad6f88077d7ab690498d3fc3dbfd1732a4da471bced27522a8975bf81ef65"
+payload = "payload/op-004.xml"
+[[operation]]
+id = "op-005"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A23-workspaces#W4-CARD-SEC"
+base = "sha256:df44305eccd8ac967d4ecf714d0a3256de933fae2aa0fabe5d55f3261a8c029e"
+payload = "payload/op-005.xml"
+[[operation]]
+id = "op-006"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A23-workspaces#W4-PREP-SEC"
+base = "sha256:39f2ad62ca476add2acacaf984b5c5116866a3a5e6aee516b244eb1c6892378a"
+payload = "payload/op-006.xml"
+[[operation]]
+id = "op-007"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A23-workspaces#W4-SIDEBAR-SEC"
+base = "sha256:fdbc76a9bdad63a439b0ce3d9a0abc813f13f42b47bbe797e37b3d4b8e35426b"
+payload = "payload/op-007.xml"
+[[operation]]
+id = "op-008"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A26-structured-sessions#W5-APR-SEC"
+base = "sha256:30849a8d66efcab15b62c1a24786fa712d2c715173c8c768ee21b23a616916a9"
+payload = "payload/op-008.xml"
+[[operation]]
+id = "op-009"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A33-provider-accounts-and-usage#W5-ACC-SET-SEC"
+base = "sha256:2d70c761fe643bcebefab388108ca77fc8cd790be85ea5053f1b3e9b82a54f23"
+payload = "payload/op-009.xml"

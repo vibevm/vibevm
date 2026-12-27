@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use super::{Family, digest};
@@ -58,7 +59,13 @@ fn publish<T: Serialize>(
     }
     for i in 0..2 {
         let tmp = dir.join(format!(".{tmp_prefix}{i}.tmp"));
-        let Ok(mut f) = OpenOptions::new().create_new(true).write(true).open(&tmp) else {
+        let mut opts = OpenOptions::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let Ok(mut f) = opts.create_new(true).write(true).open(&tmp) else {
             continue;
         };
         let ok = f.write_all(&bytes).is_ok();

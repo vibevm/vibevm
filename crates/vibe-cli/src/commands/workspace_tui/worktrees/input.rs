@@ -55,7 +55,11 @@ impl WorkspaceApp {
                 .iter()
                 .find(|(r, _)| r.contains(point))
         {
-            self.toggle_worktree_pref(c);
+            if c == 'g' {
+                self.sidebar_key(K::Char(c));
+            } else {
+                self.toggle_worktree_pref(c);
+            }
             return Some(Control::Changed);
         }
         if self.worktrees.layout.area.contains(point) {
@@ -194,6 +198,9 @@ impl WorkspaceApp {
         if self.embedded_focused() {
             return self.embedded_input(&Event::Key(KeyEvent { code, ..k }));
         }
+        if self.sidebar_key(code) {
+            return Control::Changed;
+        }
         if let Some(command) = actions::WorktreeCommand::from_key(code)
             && (code != K::F(8) || k.modifiers.is_empty())
         {
@@ -204,6 +211,14 @@ impl WorkspaceApp {
                     return Control::Changed;
                 }
                 return self.inspection_only();
+            }
+            if matches!(command, actions::WorktreeCommand::Remove)
+                && self
+                    .worktrees
+                    .sidebar
+                    .fast_remove(&self.worktrees.model, self.worktrees.cursor())
+            {
+                return self.remove_clean_leaf();
             }
             self.open_lifecycle(command);
             return Control::Changed;
@@ -327,7 +342,8 @@ fn left_pane_wheel_scrolls_worktrees_even_when_embedded_files_is_focused() {
     a.worktree_prefs.right_pane_visible = true;
     let buf = draw(&mut a, 100, 30);
     let left = a.worktrees.layout.area;
-    assert_eq!(
+    assert!(matches!(buf[(left.x, left.y)].symbol(), "▎" | ">"));
+    assert_ne!(
         buf[(left.right() - 1, left.y)].style().bg,
         a.theme.selection().bg
     );

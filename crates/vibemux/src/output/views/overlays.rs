@@ -7,6 +7,7 @@ use vibe_tui_kit::theme::palette::{AMBER, GREEN, RED};
 struct Preview {
     cells: Buffer,
     status: String,
+    badge: Option<String>,
 }
 fn snapshot(
     v: desktops::View,
@@ -21,7 +22,7 @@ fn snapshot(
     let l = v.lang;
     let status = if let Some(code) = p.exit_code {
         let msg = format!("{} {code}", l.tr("code", "код"));
-        let footer = l.tr("Restart · Remove", "Перезапустить · Убрать");
+        let footer = l.tr("Restart · Dismiss", "Перезапустить · Убрать");
         let used = cells
             .content
             .chunks(v.width.max(1) as usize)
@@ -47,23 +48,28 @@ fn snapshot(
     } else {
         l.tr("running", "идёт").into()
     };
-    Preview { cells, status }
+    Preview {
+        cells,
+        status,
+        badge: p.exit_code.filter(|c| *c != 0).map(|c| format!("× {c}")),
+    }
 }
 fn pane_info<'a>(
     m: &'a ModelSnapshot,
     p: &'a vibe_mux::model::Pane,
     s: &vibe_mux::model::Session,
-    status: &'a str,
+    preview: &'a Preview,
     l: UiLang,
 ) -> windows::Info<'a> {
+    let status = preview.status.as_str();
     let w = &m.windows[&p.window];
     let title = if p.title.is_empty() {
         &w.name
     } else {
         &p.title
     };
-    let mark = if p.exit_code.is_some_and(|c| c != 0) {
-        Some(("× 1", RED))
+    let mark = if let Some(badge) = preview.badge.as_deref() {
+        Some((badge, RED))
     } else if p.bell {
         Some(("!", RED))
     } else if p.activity {
@@ -140,7 +146,7 @@ impl Views {
                 .find(|(_, s)| s.links.iter().any(|a| a.window == p.window))
                 .unwrap()
                 .1;
-            pane_info(m, p, session, &previews[&pid].status, v.lang)
+            pane_info(m, p, session, &previews[&pid], v.lang)
         };
         let groups: BTreeMap<_, Vec<_>> = m
             .windows
@@ -214,7 +220,16 @@ impl Views {
                                 &compositor,
                                 &[],
                                 None,
-                                0,
+                                self.local.viewport(
+                                    w.active_pane,
+                                    &m.sessions
+                                        .values()
+                                        .find(|session| {
+                                            session.links.iter().any(|link| link.window == id)
+                                        })
+                                        .unwrap_or(s)
+                                        .options,
+                                ),
                             )),
                         )
                     })
@@ -247,7 +262,15 @@ impl Views {
                 )
             }
             _ => {
-                let mut view = switcher::Switcher::new(&cards, false);
+                match key.map(|k| k.code) {
+                    Some(K::Char(c)) if !c.is_control() => self.query.push(c),
+                    Some(K::Backspace) => {
+                        self.query.pop();
+                    }
+                    _ => (),
+                }
+                let mut view =
+                    switcher::Switcher::new(&cards, false).matching(&s.options, &self.query);
                 for _ in 0..self.cycle {
                     view.key(KeyEvent::from(K::Tab));
                 }
@@ -322,80 +345,8 @@ impl Views {
             *b = layer.cells;
         }
     }
-    pub(super) fn grids(
-        &mut self,
-        d: Display,
-        b: &mut Buffer,
-        key: Option<KeyEvent>,
-        out: &mut Pending,
-        name: &str,
-    ) {
-        let prefs = self
-            .preferences
-            .get_or_insert_with(|| VibemuxSettings::load("", "", "", "").unwrap());
-        let gallery = self
-            .gallery
-            .get_or_insert_with(|| grids::Gallery::load(prefs));
-        let mut changed = false;
-        if self.page == "editor"
-            && let Some(editor) = &mut self.editor
-        {
-            if let Some(effect) = key.and_then(|k| editor.key(k)) {
-                match effect {
-                    grid_editor::Effect::Save(layout) => {
-                        if layout.save(prefs).is_ok() {
-                            *gallery = grids::Gallery::load(prefs);
-                            changed = true;
-                        }
-                        self.page = "grids";
-                    }
-                    grid_editor::Effect::Cancel => self.page = "grids",
-                    grid_editor::Effect::Preview(_) => self.page = "slots",
-                }
-            }
-            editor.render(b, d.tier);
-        } else {
-            if let Some(action) = key.and_then(|k| gallery.key(k.code)) {
-                use grids::Action::*;
-                match action {
-                    Apply(spec) => {
-                        out.script = spec
-                            .to_vmx1()
-                            .map(|s| format!("select-layout '{}'", s.replace('\'', "'\\''")));
-                        self.close();
-                        return;
-                    }
-                    Edit(layout) => {
-                        self.editor = grid_editor::Editor::new(layout);
-                        self.page = "editor";
-                    }
-                    New => {
-                        let mut layout = gallery.grids[gallery.selected].clone();
-                        layout.spec.name = "New".into();
-                        layout.spec.id = "new".into();
-                        self.editor = grid_editor::Editor::new(layout);
-                        self.page = "editor";
-                    }
-                    Back => {
-                        self.close();
-                        return;
-                    }
-                    Delete(id) => {
-                        if prefs.remove_grid(&id).is_ok() {
-                            *gallery = grids::Gallery::load(prefs);
-                            changed = true;
-                        }
-                    }
-                    Default(_) => (),
-                }
-            }
-            gallery.render(b, d.tier, 1, name);
-        }
-        if changed && self.persist_preferences().is_err() {
-            self.config.error = true;
-        }
-    }
 }
+mod grid_controls;
 
 #[cfg(test)]
 pub(super) mod tests {

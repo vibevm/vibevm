@@ -133,6 +133,9 @@ impl CommitScreenState {
                 );
             }
             let mut view = diff.view.borrow_mut();
+            if diff.wrap {
+                view.pan = 0;
+            }
             view.draw(
                 area,
                 self.focus == CommitFocus::Diff && self.overlay.is_none(),
@@ -142,6 +145,9 @@ impl CommitScreenState {
             );
             if !self.staging() && !area.is_empty() {
                 self.draw_owners(&view, area, buf, theme, lang);
+            }
+            if diff.wrap {
+                reflow(&mut view, area, buf);
             }
         } else if self.diff_path.is_some() {
             EmptyState::paint(area, lang.tr("Loading…", "Загрузка…"), None, theme, buf);
@@ -245,6 +251,131 @@ mod polish_tests {
                 text.lines()
                     .any(|l| l.contains("LINE2_LINT_TOKEN") && !l.contains("LINE1_FAIL"))
             );
+        }
+    }
+}
+
+// Preserve logical row indices for staging. Expand only the visible rows after painting gutters.
+fn reflow(view: &mut dv::DiffViewState, area: Rect, buf: &mut Buffer) {
+    let Some(doc) = view.document() else { return };
+    let checks = if view
+        .selection_overlay()
+        .is_some_and(|o| o.hunks.values().any(|h| h.expanded))
+    {
+        4
+    } else {
+        0
+    };
+    let width = view.layout.code_each(area.width.saturating_sub(checks));
+    if width == 0 || area.is_empty() {
+        return;
+    }
+    let mut rows = Vec::new();
+    for (i, row) in view
+        .projection
+        .rows
+        .iter()
+        .enumerate()
+        .skip(view.scroll)
+        .take(area.height.into())
+    {
+        let mut panes = Vec::new();
+        if let dv::DiffRow::CodePair {
+            old_idx, new_idx, ..
+        } = *row
+        {
+            let split = view.layout.split();
+            let left = checks
+                + match view.layout {
+                    dv::DiffLayout::SideBySideCompact => 1,
+                    dv::DiffLayout::Unified => 11,
+                    _ => 6,
+                };
+            if let Some(idx) = old_idx
+                && (split || new_idx.is_none())
+            {
+                panes.push((left, &doc.old[idx].text));
+            }
+            if let Some(idx) = new_idx {
+                panes.push((
+                    if split { left + width + 7 } else { left },
+                    &doc.new[idx].text,
+                ));
+            }
+        }
+        let panes: Vec<_> = panes
+            .into_iter()
+            .map(|(x, text)| {
+                let mut lines = vec![String::new()];
+                let mut col = 0;
+                use unicode_segmentation::UnicodeSegmentation;
+                use unicode_width::UnicodeWidthStr;
+                for g in clean_text(text).graphemes(true) {
+                    let size = g.width();
+                    if col + size > width as usize && col > 0 {
+                        lines.push(String::new());
+                        col = 0;
+                    }
+                    lines.last_mut().unwrap().push_str(g);
+                    col += size;
+                }
+                (x, lines)
+            })
+            .collect();
+        let height = panes
+            .iter()
+            .map(|(_, lines)| lines.len())
+            .max()
+            .unwrap_or(1);
+        rows.push((i, panes, height));
+    }
+    let mut start = 0;
+    let mut used = 0;
+    for (i, _, h) in &rows {
+        if *i > view.cursor {
+            break;
+        }
+        used += h;
+        while used > area.height as usize && rows[start].0 < view.cursor {
+            used -= rows[start].2;
+            start += 1;
+        }
+    }
+    if rows.iter().all(|r| r.2 == 1) {
+        return;
+    }
+    let mut out = Buffer::empty(area);
+    let mut y = area.y;
+    for (i, panes, h) in rows.into_iter().skip(start) {
+        if y >= area.bottom() {
+            break;
+        }
+        let src = area.y + (i - view.scroll) as u16;
+        for x in area.x..area.right() {
+            out[(x, y)] = buf[(x, src)].clone();
+        }
+        let height = h.min((area.bottom() - y) as usize) as u16;
+        if h > 1 {
+            for (offset, lines) in panes {
+                let x = area.x + offset;
+                if x >= area.right() {
+                    continue;
+                }
+                let rect = Rect::new(x, y, width.min(area.right() - x), height);
+                let style = buf[(x, src)].style();
+                for col in x..rect.right() {
+                    out[(col, y)].reset();
+                }
+                Paragraph::new(lines.join("\n"))
+                    .style(style)
+                    .render(rect, &mut out);
+            }
+        }
+        y += height;
+    }
+    for y in area.y..area.bottom() {
+        for x in area.x..area.right() {
+            buf[(x, y)] = out[(x, y)].clone();
         }
     }
 }

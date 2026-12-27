@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Native prompt discovery and retrieval over the same store as the CLI.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-096#MCP-NATIVE-PROMPTS");
 
@@ -185,7 +186,8 @@ fn native_prompt_picker_is_read_only() -> Result<()> {
     let fresh = if let Some(target) = std::env::var_os("CARGO_TARGET_DIR") {
         tempfile::tempdir_in(target)?
     } else {
-        tempfile::tempdir()?
+        // A fresh CLI build can exceed the quota of a memory-backed temporary directory.
+        tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR"))?
     };
     let cli = build_cli(&fresh.path().canonicalize()?)?;
     let roots = temp.path();

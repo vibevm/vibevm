@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! `vibe prefs` plumbing — pure logic over the loader/resolver/schema cells
 //! (PROP-040 §8 `#prefs-command`). Frontend-agnostic: the host builds a
 //! [`PrefsOp`], hands it to [`run_prefs`], and receives a structured
@@ -264,6 +265,28 @@ pub fn check_writable(schema: &Schema, key: &str, layer: Layer) -> Result<(), Pr
         }
     }
     Ok(())
+}
+
+/// Validate typed mux input separately from the scope-only `PrefsError` API.
+pub fn validate_mux_value(schema: &Schema, key: &str, value: &toml::Value) -> Result<(), String> {
+    use crate::schema::KeyType;
+    if key.starts_with("vibemux.")
+        && let Some(meta) = schema.get(key)
+    {
+        let valid = match meta.key_type {
+            KeyType::Bool => value.is_bool(),
+            KeyType::Int => value.is_integer(),
+            KeyType::String | KeyType::Enum => value.is_str(),
+            KeyType::Array => value
+                .as_array()
+                .is_some_and(|a| a.iter().all(toml::Value::is_str)),
+            KeyType::Table => value.is_table(),
+        };
+        if !valid {
+            return Err(format!("invalid {key}: expected {}", meta.key_type));
+        }
+    }
+    crate::vibemux::validate_choice(key, value)
 }
 
 /// Scope-check `key` against `layer` (§7 `#scope-matrix`) and, when allowed,

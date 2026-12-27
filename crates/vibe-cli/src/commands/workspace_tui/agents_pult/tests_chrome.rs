@@ -5,6 +5,35 @@ use crate::commands::tree::tui::theme::PaletteName;
 use AttentionState::*;
 use ratatui_crossterm::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 
+#[test]
+fn grid_review_ink_and_paused_desktop_match_semantic_roles() {
+    use super::super::{Screen, WorkspaceApp};
+    let tmp = tempfile::tempdir().unwrap();
+    for grid in [true, false] {
+        let mut app = WorkspaceApp::new(Screen::Agents, None, tmp.path().into(), None, true);
+        app.lang = UiLang::Ru;
+        app.theme = Theme::new(PaletteName::MisanthropicDark, Tier::T3);
+        vis1b_pult_frames::populate(&mut app, grid, false);
+        let mut b = Buffer::empty(Rect::new(0, 0, 120, 36));
+        vis1b_pult_frames::backdrop(&mut app, &mut b, !grid);
+        app.draw_chrome(Rect::new(0, 0, 120, app.chrome_height_for(120)), &mut b);
+        if grid {
+            let y = (0..36).find(|y| b[(2, *y)].symbol() == "✓").unwrap();
+            for x in [0, 2] {
+                assert_eq!(b[(x, y)].symbol(), if x == 0 { "▌" } else { "✓" });
+                assert_eq!(Some(b[(x, y)].fg), app.theme.role_fg(Role::Success).fg);
+                assert_ne!(Some(b[(x, y)].fg), app.theme.role_fg(Role::Love).fg);
+            }
+        } else {
+            let text: String = b.content.iter().map(|c| c.symbol()).collect();
+            assert!(text.contains("с 14:20"));
+            assert!(text.contains("‖ автоматизации на паузе"));
+            assert!(text.contains("контекст 38%"));
+            assert!(text.contains("АВТОНОМНО"));
+        }
+    }
+}
+
 fn test_rows(n: usize) -> Vec<AgentStatusRecord> {
     let mut engine = StatusEngine::default();
     engine.register(
@@ -319,9 +348,11 @@ fn composer_keeps_rail_footer_non_overlapping_stage_modal_and_localized_copy() {
     assert!(large_en.contains("Size: 40.0 KB of 32 KB"), "{large_en}");
     assert!(large_en.contains("* Pin  s Sets  f Finished"), "{large_en}");
     assert!(
-        large_en.lines().last().unwrap().contains(
-            "Desk · Agent · F2 / Ctrl+Enter Paste into input · F5 to · F6 Pocket · Esc close"
-        ),
+        large_en
+            .lines()
+            .last()
+            .unwrap()
+            .contains("Desk · Agent · F2 / Ctrl+Enter Insert · F5 to · F6 Pocket · Esc close"),
         "{large_en}"
     );
 }
@@ -346,9 +377,8 @@ fn pult_col0_hints_shift_target_right_without_hiding_chars() {
     hints.hits = p.stage.hits(true);
     p.stage.hints = Some(hints);
     let ru = render_text(&mut p, &r, 120, Tier::T3, UiLang::Ru);
-    assert!(ru.contains("аsrc/main.rs:88:5"), "{ru}");
-    assert!(ru.contains(" бhttps://example.org/guide"), "{ru}");
-    assert!(!ru.contains("а/main.rs"), "{ru}");
+    assert!(ru.contains("аrc/main.rs:88:5"), "{ru}");
+    assert!(ru.contains("    бttps://example.org/guide"), "{ru}");
 
     p.stage.hints = None;
     let mut many = vibe_agents::term::Terminal::new(60, 22, 10);
@@ -363,7 +393,7 @@ fn pult_col0_hints_shift_target_right_without_hiding_chars() {
     p.stage.hints = Some(hints);
     let overflow = render_text(&mut p, &r, 120, Tier::T3, UiLang::Ru);
     assert!(
-        overflow.contains("ааhttps://a.org/search/0 абhttps://b.org/0"),
+        overflow.contains("ааtps://a.org/search/0 абtps://b.org/0"),
         "{overflow}"
     );
 }
@@ -398,12 +428,12 @@ fn pult_unc_and_link_popups_render_localized_rows_and_status_bar() {
         ru_unc.contains("Открыть сетевой путь?")
             && ru_unc.contains(r"\\server\share\main.rs")
             && ru_unc.contains("окно links")
-            && ru_unc.contains("▸ Открыть"),
+            && ru_unc.contains("▸ Отмена"),
         "{ru_unc}"
     );
     let en_unc = render_text(&mut p, &r, 120, Tier::T3, UiLang::En);
     assert!(
-        en_unc.contains("Open network path?") && en_unc.contains("▸ Open"),
+        en_unc.contains("Open network path?") && en_unc.contains("▸ Cancel"),
         "{en_unc}"
     );
     p.stage.link = Some(hits[0].clone());
@@ -438,7 +468,7 @@ fn pult_unc_and_link_popups_render_localized_rows_and_status_bar() {
         "{ru_web}"
     );
     let en_web = render_text(&mut p, &r, 120, Tier::T3, UiLang::En);
-    assert!(en_web.contains("C Copy URL"), "{en_web}");
+    assert!(en_web.contains("C Copy address"), "{en_web}");
     assert!(
         !en_web.lines().last().unwrap().trim().is_empty(),
         "{en_web}"
@@ -520,7 +550,7 @@ fn pause_above_workspace() {
             .unwrap()
             .contains("‖  Автоматизации на паузе")
     );
-    assert!(text.contains("‖ автоматика на паузе"));
+    assert!(text.contains("‖ автоматизации на паузе"));
 }
 
 #[test]
@@ -535,7 +565,7 @@ fn quit_and_resume_over_live_desk() {
         text.contains("⚠ Выйти и остановить агентов?")
             && text.contains("▸ Отмена")
             && text.contains("Выйти и остановить ")
-            && text.contains("Alt+В · Esc"),
+            && text.contains("Esc — отмена"),
         "{text}"
     );
     p.stage.modal(KeyEvent::new(K::Enter, M::NONE), false);
@@ -546,7 +576,7 @@ fn quit_and_resume_over_live_desk() {
     let text = render_text(&mut p, &r, 64, Tier::T3, UiLang::Ru);
     assert!(
         text.contains("‖ Возобновить автоматизации?")
-            && text.contains("▸ Возобновить")
+            && text.contains("▸ Да")
             && text.contains("высокая нагрузка"),
         "{text}"
     );

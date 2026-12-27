@@ -4,6 +4,9 @@ use crate::commands::tree::tui::keymap_bridge::event_to_key;
 use ratatui_crossterm::crossterm::event::{MouseButton as B, MouseEvent, MouseEventKind as Mouse};
 impl Stage {
     pub fn key(&mut self, k: KeyEvent, km: &vibe_actions::Keymap, selected: Option<Id>) -> bool {
+        if self.browser_key(k) {
+            return true;
+        }
         if self.unc {
             self.link_key(k);
             return true;
@@ -112,7 +115,7 @@ impl Stage {
                 _ => (),
             }
         }
-        if !self.agent && self.dialog.is_none() && self.find_key(k) {
+        if !self.agent && self.dialog.is_none() && self.mapped_find_key(k, km) {
             return true;
         }
         if !self.agent && self.dialog.is_none() && (self.hint_key(k) || self.link_key(k)) {
@@ -365,13 +368,27 @@ impl Stage {
                 .push_back(Request::OpenImage(self.target(&id), *left, *top));
             return true;
         }
-        if (m.kind == Mouse::Down(B::Left)
-            && (ctrl || !self.agent && self.settings.click != 2 && m.modifiers.is_empty())
+        if (m.kind == Mouse::Down(B::Left) && (ctrl || !self.agent && m.modifiers.is_empty())
             || m.kind == Mouse::Down(B::Middle) && !self.agent)
-            && let Some(raw) = links::at(&t.grid().viewport(scroll), x as usize, y as usize)
+            && let Some(raw) = links::at_in(
+                &t.grid().viewport(scroll),
+                x as usize,
+                y as usize,
+                &s.cwd,
+                &s.root,
+            )
         {
             if let Some(link) = links::resolve(&raw, &s.cwd, &s.root, slot) {
                 if m.kind == Mouse::Down(B::Middle) && !matches!(link, links::Target::Browser(_)) {
+                    return false;
+                }
+                let mode = super::link_menu::click_mode(
+                    &s.root,
+                    m.kind == Mouse::Down(B::Middle),
+                    ctrl && m.kind == Mouse::Down(B::Left),
+                    self.settings.click,
+                );
+                if mode == 2 {
                     return false;
                 }
                 drop(t);
@@ -385,13 +402,9 @@ impl Stage {
                     label: String::new(),
                     picked: false,
                 };
-                if ctrl
-                    || m.kind == Mouse::Down(B::Middle)
-                    || self.settings.plain_links
-                    || self.settings.click == 1
-                {
+                if mode == 1 {
                     self.adjacent = None;
-                    self.open_hit(hit, false);
+                    self.open_modified(hit, false, ctrl);
                 } else {
                     self.link = Some(hit);
                     self.menu_link();
@@ -430,7 +443,12 @@ impl Stage {
                 + 8 * u8::from(m.modifiers.contains(M::ALT))
                 + 16 * u8::from(m.modifiers.contains(M::CONTROL));
             if let Some(bytes) = t.mouse(button, x, y, matches!(m.kind, Mouse::Up(_))) {
-                self.write(&id, vec![bytes.into_bytes()])
+                let count = if matches!(m.kind, Mouse::ScrollUp | Mouse::ScrollDown) {
+                    self.settings.terminal.scroll_speed_tui
+                } else {
+                    1
+                };
+                self.write(&id, vec![bytes.into_bytes(); count])
             }
             return true;
         }
@@ -443,6 +461,7 @@ impl Stage {
                 self.layout.focus(slot);
                 self.action("pane.menu", None)
             }
+            Mouse::Down(B::Middle) if !self.settings.middle => return false,
             Mouse::Down(B::Middle | B::Right) => {
                 if !self.agent || self.layout.current() != Some(&id) {
                     self.paste_hint()
@@ -464,12 +483,19 @@ impl Stage {
                     self.layout.focus(slot)
                 }
                 let pos = (y as usize, x as usize);
-                self.sessions.get_mut(&id).unwrap().display.selection =
-                    Some(copy::Selection(pos, pos))
+                let d = &mut self.sessions.get_mut(&id).unwrap().display;
+                d.click(&t.grid().viewport(scroll), pos, &self.settings.separators);
             }
             Mouse::Drag(B::Left) | Mouse::Up(B::Left) => {
-                if let Some(sel) = &mut self.sessions.get_mut(&id).unwrap().display.selection {
-                    sel.1 = (y as usize, x as usize);
+                let d = &mut self.sessions.get_mut(&id).unwrap().display;
+                if matches!(m.kind, Mouse::Drag(_)) {
+                    d.word_selected = false;
+                    d.last_click = None;
+                }
+                if let Some(sel) = &mut d.selection {
+                    if !d.word_selected {
+                        sel.1 = (y as usize, x as usize);
+                    }
                     if m.kind == Mouse::Up(B::Left)
                         && let Some(text) = sel.text(&t.grid().viewport(scroll), false, false)
                     {
@@ -484,12 +510,23 @@ impl Stage {
             }
             Mouse::ScrollUp | Mouse::ScrollDown => {
                 let d = &mut self.sessions.get_mut(&id).unwrap().display;
-                d.scroll = if m.kind == Mouse::ScrollUp {
-                    d.scroll
-                        .saturating_add(self.settings.speed)
-                        .min(t.grid().history.len())
+                let speed = if m.modifiers.contains(M::SHIFT) {
+                    let sign = if m.kind == Mouse::ScrollUp { 1.0 } else { -1.0 };
+                    let rows = sign * self.settings.terminal.scroll_speed_fast + d.fast_remainder;
+                    d.fast_remainder = rows.fract();
+                    rows.abs() as usize
+                } else if t.alternate() {
+                    self.settings.terminal.scroll_speed_tui
                 } else {
-                    d.scroll.saturating_sub(self.settings.speed)
+                    let sign = if m.kind == Mouse::ScrollUp { 1.0 } else { -1.0 };
+                    let rows = sign * self.settings.speed + d.normal_remainder;
+                    d.normal_remainder = rows.fract();
+                    rows.abs() as usize
+                };
+                d.scroll = if m.kind == Mouse::ScrollUp {
+                    d.scroll.saturating_add(speed).min(t.grid().history.len())
+                } else {
+                    d.scroll.saturating_sub(speed)
                 }
             }
             _ => (),

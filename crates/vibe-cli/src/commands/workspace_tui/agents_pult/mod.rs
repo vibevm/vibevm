@@ -2,7 +2,10 @@
 //! Workspace tab content. The shell owns status snapshots, persistence and handoff.
 #![allow(dead_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A08-pult-and-sets#rail");
+pub(super) mod bot_chat;
 pub mod consent_modal;
+pub mod conversation;
+mod crew;
 mod desk;
 mod filter;
 pub mod new_dialog;
@@ -11,6 +14,7 @@ mod panels;
 mod popups;
 mod rail;
 mod sets_ui;
+mod snapshot;
 mod stage;
 use crate::commands::{
     tg_i18n::UiLang,
@@ -26,21 +30,27 @@ use ratatui_crossterm::crossterm::event::{
 };
 use std::collections::BTreeMap;
 use vibe_agents::{sets::*, *};
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct CardInfo {
     pub name: String,
     pub repo: String,
     pub branch: String,
     pub status: String,
     pub pr: String,
+    pub pr_state: String,
     pub changes: String,
     pub extra: String,
 }
 #[derive(Default)]
 pub struct Pult {
+    pub(super) bot: Option<bot_chat::Chat>,
     pub stage: super::agents_stage::Stage,
+    pub(super) browser: super::agents_browser::Preview,
     pub sets: SetStore,
+    pub crew: crew::Crew,
+    pub conversations: BTreeMap<SetMember, conversation::ViewState>,
     pub view: View,
+    desk_snapshot: snapshot::Snapshot,
     pub info: BTreeMap<SetMember, CardInfo>,
     pub query: String,
     pub now_ms: u64,
@@ -52,6 +62,8 @@ pub struct Pult {
     cursor: usize,
     pub new_dialog: Option<new_dialog::NewDialog>,
     pub consent: Option<consent_modal::ConsentModal>,
+    pub review: Option<consent_modal::Review>,
+    pub review_result: Option<Option<String>>,
     manager: Option<sets_ui::Manager>,
 }
 #[derive(Debug, PartialEq)]
@@ -79,7 +91,7 @@ impl Paint<'_> {
         if self.ascii { ascii } else { rich }
     }
     fn style(&self, r: Role) -> Style {
-        self.theme.text().fg(self.theme.color(r))
+        self.theme.text().patch(self.theme.role_fg(r))
     }
     fn line(&mut self, a: Rect, y: usize, text: impl AsRef<str>, style: Style) {
         if y >= a.height as usize || a.width == 0 {
@@ -109,6 +121,9 @@ impl Paint<'_> {
         self.buf
             .set_stringn(a.x, a.y + y as u16, clean, a.width as usize, style);
     }
+    fn dim_backdrop(&mut self, a: Rect) {
+        crate::commands::tree::tui::ui::scrim::dim_ink(a, self.buf, self.theme);
+    }
     fn clear(&mut self, a: Rect) {
         for y in 0..a.height {
             self.line(
@@ -130,16 +145,32 @@ impl Pult {
         self.selection.as_ref()
     }
     pub fn captures(&self) -> bool {
-        self.stage.captures() || self.other_modal()
+        self.bot.is_some() || self.stage.captures() || self.other_modal()
     }
     pub fn other_modal(&self) -> bool {
-        self.search || self.manager.is_some() || self.new_dialog.is_some() || self.consent.is_some()
+        (!self.stage.captures()
+            && self
+                .stage
+                .layout
+                .current()
+                .and_then(|id| self.conversations.get(id))
+                .is_some_and(|v| v.open))
+            || self.overlay_open()
+    }
+    pub(super) fn overlay_open(&self) -> bool {
+        self.bot.is_some()
+            || self.search
+            || self.manager.is_some()
+            || self.new_dialog.is_some()
+            || self.consent.is_some()
+            || self.review.is_some()
     }
     fn project(&self, rows: &[AgentStatusRecord]) -> VisibleGroups<'_> {
-        let matches = filter::matches(&self.query, rows, &self.info);
+        let matches = filter::matches(&self.query, rows, &self.desk_snapshot.facets);
+        let visible = bot_chat::roster_filter(rows);
         let mut v = self
             .sets
-            .resolve_visible_groups(&self.view, rows, |m| matches(m));
+            .resolve_visible_groups(&self.view, rows, |m| matches(m) && visible(m));
         // Keep cards in pane order while the stage owns focus. Navigation and
         // rendering consume the same projection, including the mini-rail.
         if self.stage.activated && !self.stage.layout.rail {
@@ -215,7 +246,9 @@ impl Pult {
         }
         p.clear(a);
         let full = a;
-        let a = overlays::workspace(&mut self.stage, a, p.buf, theme, lang);
+        let admitted = self.admit(rows);
+        let rows = admitted.as_slice();
+        self.stage.ru = lang == UiLang::Ru;
         if (self.stage.agent || !self.stage.layout.rail)
             && !self.other_modal()
             && let Some(id) = self.stage.layout.current()
@@ -223,7 +256,14 @@ impl Pult {
             self.selection = Some(id.clone());
         }
         self.sync(rows);
-        let a = sets_ui::strip(self, &mut p, a, rows);
+
+        if self.bot.is_some() {
+            bot_chat::draw(self, &mut p, a, rows);
+            return;
+        }
+        if desk::browser(self, &mut p, a, rows) {
+            return;
+        }
         let live = desk::active(self, a);
         let grid = live && desk::grid(self);
         let a = if live {
@@ -231,6 +271,8 @@ impl Pult {
         } else {
             a
         };
+        let a = overlays::workspace(&mut self.stage, a, p.buf, theme, lang);
+        let a = sets_ui::strip(self, &mut p, a, rows);
         let wide = a.width >= 100;
         let w = if grid {
             6
@@ -245,7 +287,21 @@ impl Pult {
         };
         let right = Rect::new(a.x + w, a.y, a.width - w, a.height);
         let left = Rect::new(a.x, a.y, w.saturating_sub(u16::from(!live)), a.height);
-        panels::draw(self, &mut p, right, a, rows, live);
+        if live
+            && !grid
+            && self.stage.dialog.is_none()
+            && self
+                .stage
+                .layout
+                .current()
+                .and_then(|id| self.conversations.get(id))
+                .is_some_and(|v| v.open)
+        {
+            self.stage.rail_height = a.height;
+            conversation::draw(self, &mut p, right, a, rows);
+        } else {
+            panels::draw(self, &mut p, right, a, rows, live);
+        }
         if self.stage.page.is_none() && self.stage.recovery.is_none() {
             let left = Rect {
                 height: self.stage.rail_height,
@@ -285,8 +341,23 @@ impl Pult {
             }
             overlays::draw_popups(self, &mut p, right, a);
         }
+        self.crew.draw(&mut p, a);
+        if let Some(review) = &self.review {
+            review.draw(a, p.buf, theme, lang);
+            return;
+        }
         if let Some(d) = &self.new_dialog {
-            d.draw(&mut p, a)
+            d.draw(
+                &mut p,
+                if live {
+                    Rect {
+                        height: full.height - 3,
+                        ..full
+                    }
+                } else {
+                    a
+                },
+            )
         }
         if let Some(c) = &self.consent {
             c.draw(&mut p, a)
@@ -317,8 +388,23 @@ impl Pult {
         if k.kind == KeyEventKind::Release {
             return A::None;
         }
-        if k.modifiers.contains(M::CONTROL) && k.code == K::Char('k') {
+        let admitted = self.admit(rows);
+        let rows = admitted.as_slice();
+        if let Some(chat) = &mut self.bot {
+            if !chat.key(k) {
+                self.bot = None;
+            }
+            return A::None;
+        }
+        if k.modifiers.contains(M::CONTROL) && matches!(k.code, K::Char('k' | 'K')) {
             return A::Unhandled;
+        }
+        if let Some(review) = &mut self.review {
+            self.review_result = review.key(k);
+            if self.review_result.is_some() {
+                self.review = None
+            }
+            return A::None;
         }
         if let Some(mut m) = self.manager.take() {
             let (keep, action) = m.key(self, k);
@@ -351,7 +437,7 @@ impl Pult {
                     self.query.clear()
                 }
                 K::Enter => self.search = false,
-                K::Tab => filter::complete(&mut self.query, &self.info),
+                K::Tab => filter::complete(&mut self.query, &self.desk_snapshot.facets),
                 K::Backspace => {
                     self.query.pop();
                 }
@@ -359,6 +445,9 @@ impl Pult {
                 _ => {}
             }
             self.sync(rows);
+            return A::None;
+        }
+        if conversation::key(self, k, rows) {
             return A::None;
         }
         let items = self.sync(rows);
@@ -489,12 +578,21 @@ pub(super) fn session_runs_vibe(session: &super::agents_stage::Session) -> bool 
 mod tests;
 #[cfg(test)]
 mod tests_chrome;
-
+#[cfg(test)]
+mod tests_search;
+#[cfg(test)]
+mod vis1a_ext_frames;
 #[cfg(test)]
 mod vis1a_frames;
 
 #[cfg(test)]
-mod vis1a_ext_frames;
+mod vis1b_pult_frames;
+#[cfg(test)]
+pub(super) fn seed_browser(app: &mut super::WorkspaceApp) {
+    vis1b_pult_frames::populate(app, false, false);
+}
 
 #[cfg(test)]
-mod vis1b_pult_frames;
+pub(super) fn export_ansi(b: &Buffer) -> String {
+    vis1a_frames::ansi(b)
+}

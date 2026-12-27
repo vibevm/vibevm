@@ -1,6 +1,7 @@
 #![deny(unsafe_code)]
 use super::*;
 use crate::commands::tree::tui::keymap_bridge;
+use crate::commands::tree::tui::ui::{DangerModalState, DangerOutcome};
 use terminal_check::{TerminalDeliverability, check_terminal_deliverability};
 use user_keymap::UserKeymapState;
 use vibe_actions::{
@@ -23,7 +24,7 @@ pub(super) enum EditDialog {
         replace: bool,
         preview: Option<Preview>,
     },
-    ConfirmReset(String),
+    ConfirmReset(String, DangerModalState),
     Refusal(String),
 }
 
@@ -153,17 +154,17 @@ pub(super) fn reset_message(n: usize, preserve: bool, l: UiLang) -> String {
             _ => "изменённых сочетаний",
         };
         let outcome = if preserve {
-            "Ваши правки в keymap.toml будут очищены."
+            "Ваши настройки сочетаний будут очищены."
         } else {
-            "Файл keymap.toml будет удалён."
+            "Ваши настройки сочетаний будут удалены."
         };
         format!("Сбросить {n} {plural} к стандартным? {outcome}")
     } else {
         let noun = if n == 1 { "shortcut" } else { "shortcuts" };
         let outcome = if preserve {
-            "Your overrides in keymap.toml will be cleared."
+            "Your shortcut overrides will be cleared."
         } else {
-            "keymap.toml will be deleted."
+            "Your shortcut overrides will be deleted."
         };
         format!("Reset {n} modified {noun} to defaults? {outcome}")
     }
@@ -178,6 +179,9 @@ fn readonly(l: UiLang) -> &'static str {
 impl ShortcutsView {
     pub(in crate::commands::workspace_tui) fn editing(&self) -> bool {
         self.dialog.is_some()
+    }
+    pub(in crate::commands::workspace_tui) fn reset_open(&self) -> bool {
+        matches!(self.dialog, Some(EditDialog::ConfirmReset(..)))
     }
     fn command(&self, event: &Event) -> Option<Command> {
         use Command::*;
@@ -233,12 +237,22 @@ impl ShortcutsView {
             if k.kind != KeyEventKind::Press {
                 return Effect::Stay;
             }
+            if let ConfirmReset(_, focus) = dialog {
+                match focus.handle_key(*k) {
+                    DangerOutcome::Cancelled => {
+                        self.dialog = None;
+                        return Effect::Stay;
+                    }
+                    DangerOutcome::Pending => return Effect::Stay,
+                    DangerOutcome::Confirmed => {}
+                }
+            }
             match (k.code, k.modifiers, dialog) {
                 (K::Esc, M::NONE, _) | (K::Enter, M::NONE, Refusal(_)) => {
                     self.dialog = None;
                     return Effect::Stay;
                 }
-                (K::Enter, M::NONE, ConfirmReset(_)) => state.reset_all(b),
+                (K::Enter, M::NONE, ConfirmReset(..)) => state.reset_all(b),
                 (
                     K::Enter,
                     M::NONE,
@@ -293,7 +307,7 @@ impl ShortcutsView {
                 self.dialog = Some(if n == 0 {
                     Refusal(msg)
                 } else {
-                    ConfirmReset(msg)
+                    ConfirmReset(msg, DangerModalState::new())
                 });
                 return Effect::Stay;
             }

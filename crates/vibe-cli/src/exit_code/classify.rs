@@ -36,6 +36,8 @@ catalog! {
     KIND_MISMATCH: ("kind_mismatch", TYPE_MISMATCH, true, "a pkgref's kind disagrees with the package's declared kind"),
     USER_DECLINED: ("user_declined", USER_DECLINED, true, "the user declined the plan"),
     AMBIGUOUS_PACKAGE: ("ambiguous_package", AMBIGUOUS_PACKAGE, true, "a short name matches packages in two or more groups"),
+    FOREIGN_CONSENT_REQUIRED: ("foreign_consent_required", CONSENT_REQUIRED, true, "modifying another program's files requires explicit consent"),
+    SCRIPT_TRUST_REQUIRED: ("trust_required", TRUST_REQUIRED, true, "executing a repository script requires exact-text trust"),
     PROJECT_BUSY: ("project_busy", GENERAL, true, "another mutating command holds the project's lifecycle lease"),
     OFFLINE_UNAVAILABLE: ("offline_unavailable", GENERAL, true, "an offline run's local sources do not hold the package"),
     UNCLASSIFIED: ("unclassified", GENERAL, false, "vibe has not classified this failure"),
@@ -101,6 +103,24 @@ pub(crate) fn classify(err: &anyhow::Error) -> Classified {
     for cause in err.chain() {
         if cause.is::<vibe_core::manifest::LockedRemapSourceError>() {
             return (&LOCKED_REMAP_SOURCE).into();
+        }
+        if let Some(consent) = cause.downcast_ref::<super::ForeignConsentRequired>() {
+            return Classified {
+                remedy: Some(serde_json::json!({
+                    "plan_hash": consent.plan_hash,
+                    "apply_hint": consent.apply_hint,
+                })),
+                ..(&FOREIGN_CONSENT_REQUIRED).into()
+            };
+        }
+        if let Some(trust) = cause.downcast_ref::<super::ScriptTrustRequired>() {
+            return Classified {
+                remedy: Some(serde_json::json!({
+                    "script_hash": trust.script_hash,
+                    "apply_hint": trust.apply_hint,
+                })),
+                ..(&SCRIPT_TRUST_REQUIRED).into()
+            };
         }
         if let Some(consent) = cause.downcast_ref::<crate::commands::remap::ConsentRequired>() {
             return Classified {
@@ -201,6 +221,13 @@ pub(crate) fn stamp(payload: &mut Value, err: &anyhow::Error) {
             .or_insert_with(|| Value::from(failure.code));
         object.insert("refusal".into(), Value::Bool(failure.refusal));
         if let Some(remedy) = failure.remedy {
+            if let Some(map) = remedy.as_object() {
+                for key in ["plan_hash", "script_hash", "apply_hint"] {
+                    if let Some(val) = map.get(key) {
+                        object.entry(key).or_insert_with(|| val.clone());
+                    }
+                }
+            }
             object.entry("remedy").or_insert(remedy);
         }
     }

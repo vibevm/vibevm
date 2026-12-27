@@ -73,10 +73,32 @@ fn discovery() -> LauncherService {
         settings,
     )
 }
-fn quote(s: &str) -> String {
+pub(super) fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
-fn command(entry: &launcher::Entry, action: Action) -> Option<String> {
+pub(super) fn grid_commands(
+    prefs: &VibemuxSettings,
+    spec: &vibe_mux::wm::grid::GridSpec,
+    targets: &[PaneId],
+    out: &mut Pending,
+) {
+    // Resolution strips repository commands before gallery construction, not L1.
+    if let Some(script) = out.script.as_mut() {
+        let mut slots: Vec<_> = spec.slots.iter().collect();
+        slots.sort_by_key(|s| s.fill_order);
+        for (i, (slot, pane)) in slots.into_iter().zip(targets).enumerate() {
+            if let Some(cmd) = slot
+                .start_cmd
+                .as_deref()
+                .or_else(|| (i == 0).then(|| prefs.start_cmd(&spec.id)).flatten())
+                .filter(|cmd| !cmd.trim().is_empty() && !cmd.contains(['\n', '\r', '\0']))
+            {
+                script.push_str(&format!(" ; respawn-pane -k -t {pane} {}", quote(cmd)));
+            }
+        }
+    }
+}
+fn command(entry: &launcher::Entry, action: Action, kind: Option<&str>) -> Option<String> {
     let argv = match &entry.target {
         Target::System(s) => {
             let mut args = vec![s.executable.to_str()?.to_owned()];
@@ -106,7 +128,11 @@ fn command(entry: &launcher::Entry, action: Action) -> Option<String> {
     } else {
         ""
     };
-    let keep = if entry.is_tui() { "off" } else { "on" };
+    let keep = if kind.map_or_else(|| entry.is_tui(), |k| k.eq_ignore_ascii_case("tui")) {
+        "off"
+    } else {
+        "on"
+    };
     Some(format!(
         "{op} {} ; set-option -p remain-on-exit {keep}{after}",
         quote(&shell)
@@ -116,6 +142,46 @@ impl Views {
     pub(super) fn pick_favorite(&mut self, items: &[search::Item], lang: UiLang) {
         self.search.launcher.picking = true;
         self.search.set(search::Scope::Launch, "", items, lang);
+    }
+    // Consume a toggle before collecting items so both badge and preview use the new draft.
+    pub(super) fn inline_setting(
+        &mut self,
+        code: Option<K>,
+        lang: UiLang,
+        readonly: bool,
+    ) -> Option<K> {
+        let key = code?;
+        if key == K::Char(' ')
+            && let Some(search::Intent::Setting(field)) = self.search.activate()
+            && field.inline_toggle()
+            && (self.search_navigated
+                || self.replace_query
+                || !field
+                    .descriptor()
+                    .label(lang)
+                    .to_lowercase()
+                    .contains(&format!("{} ", self.query.to_lowercase())))
+            && let Some(page) = &mut self.settings
+        {
+            if readonly {
+                self.local.blocked();
+            } else {
+                let previous = page.draft;
+                let intent = page.activate(field);
+                self.apply_setting(intent);
+                if self.config.error || self.config.mouse_error {
+                    self.settings.as_mut().unwrap().draft = previous;
+                }
+                self.replace_query = true;
+            }
+            return None;
+        }
+        if matches!(key, K::Char(_)) && self.replace_query {
+            self.query.clear();
+        }
+        self.replace_query = false;
+        self.search_navigated = matches!(key, K::Up | K::Down);
+        Some(key)
     }
     pub(super) fn search_input(
         &mut self,
@@ -192,11 +258,13 @@ impl Views {
                             self.search.refresh(items, lang);
                             return false;
                         }
-                        out.script = service
-                            .all()
-                            .iter()
-                            .find(|r| r.key == key)
-                            .and_then(|r| command(r, action));
+                        out.script = service.all().iter().find(|r| r.key == key).and_then(|r| {
+                            command(
+                                r,
+                                action,
+                                self.config.extra.kinds.get(&key).map(String::as_str),
+                            )
+                        });
                         if out.script.is_none() {
                             return false;
                         }
@@ -248,7 +316,10 @@ impl Views {
         if self.launching || (!launch && self.search.scope() == Scope::Launch) {
             self.launching = false;
             let desktop = self.search.launcher.desktop;
-            self.search.launcher = Launcher::open(self.catalog.get_or_insert_with(discovery));
+            let service = self.catalog.get_or_insert_with(discovery);
+            service.show_all = self.config.extra.launch_filter == "all";
+            self.search.launcher = Launcher::open(service);
+            self.search.launcher.overrides = self.config.extra.kinds.clone();
             self.search.launcher.desktop = desktop;
             self.search.set(Scope::Launch, &self.query, items, lang);
         }
@@ -263,232 +334,23 @@ impl Views {
     }
     fn toggle_filter(&mut self, items: &[search::Item], lang: UiLang) {
         self.search.launcher.toggle(self.catalog.as_mut());
+        if self.preferences.is_some()
+            && self
+                .save_extra(
+                    "launch.show",
+                    if self.catalog.as_ref().is_some_and(|s| s.show_all) {
+                        "all"
+                    } else {
+                        "terminal"
+                    },
+                )
+                .is_err()
+        {
+            self.config.error = true;
+        }
         self.search.refresh(items, lang);
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use search::{Intent, Scope};
-    use std::{
-        fs,
-        time::{Duration, Instant},
-    };
-
-    fn open(dir: &std::path::Path) -> Views {
-        let mut service = LauncherService::with_root(
-            Default::default(),
-            SystemScanEnv {
-                path_dirs: vec![dir.into()],
-                pathext: vec!["exe".into()],
-                xdg_application_dirs: vec![dir.into()],
-                ..Default::default()
-            },
-            || {
-                vec![launcher::Entry {
-                    key: "installed".into(),
-                    name: "Managed".into(),
-                    terminal: true,
-                    favorite: false,
-                    last_started: None,
-                    target: Target::InstalledTui,
-                }]
-            },
-            Some(SettingsRoot::new(dir)),
-        );
-        let mut views = Views::default();
-        views.search.launcher = Launcher::open(&mut service);
-        let start = Instant::now();
-        while !views.search.launcher.poll(&mut service) {
-            assert!(start.elapsed() < Duration::from_secs(5));
-            std::thread::yield_now();
-        }
-        views.catalog = Some(service);
-        views.search.set(Scope::Launch, "", &[], UiLang::En);
-        views
-    }
-    fn drawer(views: &mut Views, index: isize) {
-        views.search.tab();
-        views.search.step(index);
-        let mut out = Pending::default();
-        assert!(!views.search_input(Some(K::Enter), &[], UiLang::En, &mut out));
-        assert!(out.script.is_none() && !views.search.actions_open() && !views.config.error);
-    }
-    #[test]
-    fn click_add_tile_opens_picker() {
-        use vibe_mux::wm::{self, ArrangementIntention, DesktopIntention, split::SplitNode};
-        let tmp = tempfile::tempdir().unwrap();
-        fs::write(tmp.path().join("htop.exe"), []).unwrap();
-        let mut v = open(tmp.path());
-        v.search.set(Scope::Launch, "htop", &[], UiLang::En);
-        drawer(&mut v, 5);
-        let d = Display {
-            width: 120,
-            height: 36,
-            tier: vibe_tui_kit::UiTier::T3,
-            lang: UiLang::Ru,
-        };
-        v.load_config(d);
-        v.page = "search";
-        v.search.set(Scope::Launch, "", &[], d.lang);
-        let p = wm::project(
-            &ArrangementIntention::new(DesktopIntention::Tiled(SplitNode::Leaf(1))),
-            wm::Size {
-                cols: d.width,
-                rows: d.height,
-            },
-            Default::default(),
-            1,
-            wm::DEFAULT_MIN_TILE,
-        );
-        let surface = v.search.surface(d.width, d.height, d.tier, d.lang);
-        let a = surface.rect;
-        assert_eq!(surface.cells[(21, 9)].symbol(), "+");
-        v.pointer_event(
-            (0, a.x + 21, a.y + 9),
-            &p,
-            &mut Default::default(),
-            &mut Pending::default(),
-            d,
-        );
-        assert!(v.search.launcher.picking);
-        assert!(matches!(
-            v.search.activate(),
-            Some(Intent::Launch(_, Action::Favorite(true)))
-        ));
-    }
-    #[test]
-    fn launch_survives_reload_and_add_tile_pins() {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path();
-        fs::write(dir.join("w3m.exe"), []).unwrap();
-        fs::write(dir.join("htop.exe"), []).unwrap();
-        let mut v = open(dir);
-        v.search.set(Scope::Launch, "w3m", &[], UiLang::En);
-        let mut out = Pending::default();
-        assert!(v.search_input(Some(K::Enter), &[], UiLang::En, &mut out));
-        let mut entry = v
-            .catalog
-            .as_ref()
-            .unwrap()
-            .rows()
-            .iter()
-            .find(|e| e.name == "w3m")
-            .unwrap()
-            .clone();
-        let Target::System(ref mut sys) = entry.target else {
-            panic!()
-        };
-        sys.terminal = false;
-        assert!(
-            command(&entry, Action::NewWindow)
-                .unwrap()
-                .ends_with("remain-on-exit on")
-        );
-        let Target::System(ref mut sys) = entry.target else {
-            panic!()
-        };
-        sys.terminal = true;
-        assert!(
-            command(&entry, Action::NewDesktop)
-                .unwrap()
-                .ends_with("remain-on-exit off")
-        );
-        assert!(out.script.is_some());
-        let mut v = open(dir);
-        let stamp = v
-            .catalog
-            .as_ref()
-            .unwrap()
-            .rows()
-            .iter()
-            .find(|e| e.name == "w3m")
-            .unwrap()
-            .last_started
-            .clone()
-            .unwrap();
-        assert_eq!(stamp.len(), 20);
-        v.search.set(Scope::Launch, "w3m", &[], UiLang::En);
-        drawer(&mut v, 5);
-        v.search.set(Scope::Launch, "", &[], UiLang::En);
-        v.search.step(1);
-        assert_eq!(v.search.activate(), Some(Intent::AddFavorite));
-        v.search_input(Some(K::Enter), &[], UiLang::En, &mut out);
-        v.search.set(Scope::Launch, "htop", &[], UiLang::En);
-        assert!(matches!(
-            v.search.activate(),
-            Some(Intent::Launch(_, Action::Favorite(true)))
-        ));
-        v.search_input(Some(K::Enter), &[], UiLang::En, &mut out);
-        assert_eq!(
-            open(dir)
-                .catalog
-                .unwrap()
-                .rows()
-                .iter()
-                .filter(|e| e.favorite)
-                .count(),
-            2
-        );
-    }
-    #[test]
-    fn live_gallery_discovery_and_drawer_round_trip() {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path();
-        for name in ["w3m.exe", "git.exe"] {
-            fs::write(dir.join(name), []).unwrap();
-        }
-        fs::write(
-            dir.join("demo.desktop"),
-            "[Desktop Entry]\nType=Application\nName=Demo\nExec=demo\nTerminal=false\n",
-        )
-        .unwrap();
-        let mut v = open(dir);
-        assert_eq!(v.search.launcher.path_commands.as_deref(), Some("1"));
-        assert_eq!(v.search.launcher.hidden_graphical, 1);
-        assert_eq!(v.search.activate(), Some(Intent::Command(A::SplitVertical)));
-        for lang in [UiLang::En, UiLang::Ru] {
-            let layer = v.search.surface(120, 36, vibe_tui_kit::UiTier::T3, lang);
-            let text: String = layer.cells.content.iter().map(|c| c.symbol()).collect();
-            assert!(text.contains(lang.tr("hidden (1)", "скрыты (1)")));
-        }
-        v.toggle_filter(&[], UiLang::En);
-        assert_eq!(v.search.launcher.hidden_graphical, 0);
-        v.search.set(Scope::Launch, "Demo", &[], UiLang::En);
-        assert!(v.search.activate().is_some());
-        v.toggle_filter(&[], UiLang::En);
-        assert!(v.search.activate().is_none());
-        v.search.set(Scope::Launch, "git", &[], UiLang::En);
-        assert!(
-            matches!(v.search.activate(), Some(Intent::Launch(key,_)) if key == "system:path:git")
-        );
-        v.search.set(Scope::Launch, "w3m", &[], UiLang::En);
-        drawer(&mut v, 5);
-        let pinned = |v: &Views| {
-            v.catalog
-                .as_ref()
-                .unwrap()
-                .rows()
-                .iter()
-                .any(|r| r.favorite && r.name == "w3m")
-        };
-        assert!(pinned(&v));
-        let mut v = open(dir);
-        assert!(pinned(&v));
-        drawer(&mut v, 5);
-        assert!(!pinned(&v));
-        let mut v = open(dir);
-        assert!(!pinned(&v));
-        v.search.set(Scope::Launch, "w3m", &[], UiLang::En);
-        drawer(&mut v, 6);
-        assert!(v.search.activate().is_none());
-        assert!(
-            !open(dir)
-                .search
-                .launcher
-                .details
-                .contains_key("system:path:w3m")
-        );
-    }
-}
+mod tests;

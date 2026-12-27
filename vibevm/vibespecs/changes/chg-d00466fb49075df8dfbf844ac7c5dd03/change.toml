@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-d00466fb49075df8dfbf844ac7c5dd03"
+selected_node = "."
+slug = "fold-vmx-s11-mux-status-round-at-92f471b3b"
+title = "Fold VMX-S11 mux status round at 92f471b3b"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

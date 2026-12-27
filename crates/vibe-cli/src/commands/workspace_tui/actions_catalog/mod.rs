@@ -10,6 +10,9 @@ mod scopes;
 pub use scopes::*;
 mod context;
 mod dispatch;
+mod register_keymap;
+#[cfg(test)]
+mod register_keymap_tests;
 pub(super) mod sync;
 pub(in crate::commands::workspace_tui) mod terminal_check;
 pub(super) mod user_keymap;
@@ -118,9 +121,11 @@ impl WorkspaceActionBundle {
     ) {
         let addr = ActionAddr::new(group, id).expect("valid built-in action address");
         let policy = match (group, id) {
-            ("core", "quit" | "back" | "shortcuts" | "screen.settings" | "settings" | "search")
+            ("core", "back" | "shortcuts" | "screen.settings" | "settings" | "search")
             | ("vibe.tree", "quit" | "confirm" | "up" | "down")
             | ("vibe.prefs", "quit" | "up" | "down" | "page.open") => BindingPolicy::Protected,
+            _ if register_keymap::fixed(group, id) => BindingPolicy::ReadOnly,
+            ("vibe.files.viewer", "find") => BindingPolicy::Rebindable,
             ("vibe.files", _) if keys.starts_with("Ctrl+X ") => BindingPolicy::ReadOnly,
             _ if matches!(
                 scope.id,

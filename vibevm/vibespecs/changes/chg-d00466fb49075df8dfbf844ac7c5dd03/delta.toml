@@ -1,0 +1,49 @@
+schema = 1
+[[operation]]
+id = "op-001"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#RESIZE"
+base = "sha256:72f72c8e9959396aa8efbebf7d2d8f5707c0f22c54689ab18f4589aa04dbbe9c"
+payload = "payload/op-001.xml"
+[[operation]]
+id = "op-002"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#PASSTHROUGH"
+base = "sha256:c9f7879360cdee522360cc3b1dd71ea8344e915e48c1f44f5ac9063134eb4783"
+payload = "payload/op-002.xml"
+[[operation]]
+id = "op-003"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#SYSTEM-CATALOG"
+base = "sha256:8900533c4f2b9cf42fbfffe9086f43b3aaa8908d9b47b207f7f0b8d486819f47"
+payload = "payload/op-003.xml"
+[[operation]]
+id = "op-004"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M02-keys-and-ribbon#VMX-RIB-SEC"
+base = "sha256:259d06266c4ac81d3509eb24e4aa96eba8aec1bd5b65ee0bb19b083f6585c540"
+payload = "payload/op-004.xml"
+[[operation]]
+id = "op-005"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M05-launcher#VMX-LNC-SEC"
+base = "sha256:0ed29dd1b9c1ba94a2a5ee2057dd9cc0ca87e1f81cc85ef0bc9101f1bb336ed1"
+payload = "payload/op-005.xml"
+[[operation]]
+id = "op-006"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M07-settings#VMX-SET-SEC"
+base = "sha256:ba415de385d111fd3874689597383ede1d8506df4bd568ed87c7b6181dd9b540"
+payload = "payload/op-006.xml"
+[[operation]]
+id = "op-007"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M08-sessions-and-return#VMX-SES-SEC"
+base = "sha256:1e993e1b870fa305a850907245dea3043ecacd9e39ed74493e2391e0f1a597ca"
+payload = "payload/op-007.xml"
+[[operation]]
+id = "op-008"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M09-tmux-parity#VMX-TMX-SEC"
+base = "sha256:52ff29e51ba020b837981649d7c357d3f60201ff4155fcc8a1d377a1d6347981"
+payload = "payload/op-008.xml"

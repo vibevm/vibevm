@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 use crate::{
     bus::formats::FormatContext,
@@ -129,7 +130,23 @@ impl Actor {
         let name = c.spec.name;
         let mut out = String::new();
         match name {
-            "set-buffer" => self.store(c, c.args.first().ok_or("text")?.clone()),
+            "set-buffer" => {
+                let text = c.args.first().ok_or("text")?;
+                if c.has('w')
+                    && self.state.options.value("set-clipboard") != "off"
+                    && let Ok(Target(_, w, p)) = self.resolve(id, None, Level::Pane)
+                {
+                    runtime::Runtime::publish(
+                        &mut self.runtime.writes,
+                        &self.state.clients,
+                        &self.state.sessions,
+                        w,
+                        p,
+                        text,
+                    );
+                }
+                self.store(c, text.clone());
+            }
             "list-buffers" => {
                 for n in self.cli.buffers.iter().rev() {
                     let data = &self.state.paste_buffers[n];
@@ -197,7 +214,36 @@ impl Actor {
                     } else if c.has('l') {
                         c.args.concat()
                     } else {
-                        c.args.iter().map(|k| key(k)).collect()
+                        let opts = &self.state.options;
+                        let extended = opts.value("extended-keys") == "always"
+                            || opts.value("extended-keys") == "on"
+                                && self.children[&p]
+                                    .pty
+                                    .screen()
+                                    .lock()
+                                    .map_err(|_| "terminal lock")?
+                                    .grid()
+                                    .flags()
+                                    != 0;
+                        c.args
+                            .iter()
+                            .map(|k| {
+                                if extended && k.len() == 3 && k.is_ascii() {
+                                    let code = k.as_bytes()[2];
+                                    let modifier = match &k[..2] {
+                                        "C-" => 5,
+                                        "M-" => 3,
+                                        "S-" => 2,
+                                        _ => return key(k),
+                                    };
+                                    if opts.value("extended-keys-format") == "csi-u" {
+                                        return format!("\x1b[{code};{modifier}u");
+                                    }
+                                    return format!("\x1b[27;{modifier};{code}~");
+                                }
+                                key(k)
+                            })
+                            .collect()
                     };
                     let count = c
                         .value('N')
@@ -205,7 +251,7 @@ impl Actor {
                         .parse::<u16>()
                         .map_err(|_| "count")?;
                     for _ in 0..count {
-                        self.children.get_mut(&p).unwrap().input(keys.as_bytes())?;
+                        self.send_input(t, keys.as_bytes())?;
                     }
                 }
             }

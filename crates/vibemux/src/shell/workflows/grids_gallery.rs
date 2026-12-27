@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::slot_picker::Paint;
 use crate::{
     input::KeyCode,
@@ -374,12 +375,20 @@ impl Gallery {
             CARD2,
         );
         p.bold(104, 0, lang.tr(" + New grid ", " + Новая сетка "), BG, ACC);
-        let start = self.selected / 9 * 9;
-        for j in 0..9 {
-            let i = start + j;
-            if i > self.grids.len() {
-                break;
-            }
+        let start = if self.query.is_some() {
+            0
+        } else {
+            self.selected / 9 * 9
+        };
+        let query = self.query.as_ref().map(|q| q.to_lowercase());
+        let visible = (start..=self.grids.len()).filter(|&i| {
+            query.as_ref().is_none_or(|q| {
+                self.grids
+                    .get(i)
+                    .is_some_and(|g| g.spec.name.to_lowercase().contains(q))
+            })
+        });
+        for (j, i) in visible.take(9).enumerate() {
             let x = 2 + (j % 3) as u16 * 28;
             let y = 2 + (j / 3) as u16 * 11;
             let sel = i == self.selected;

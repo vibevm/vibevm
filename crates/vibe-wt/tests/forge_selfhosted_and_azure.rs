@@ -111,7 +111,10 @@ fn repo(origin: &str) -> tempfile::TempDir {
 #[test]
 fn azure_rest_basic_pat_and_local_branch_fallback_checkout() {
     if let Some(mut cmd) = child("VWT_TEST_AZ_CHILD") {
-        cmd.env("AZURE_DEVOPS_EXT_PAT", "SYNTH_AZ_PAT_42");
+        let host = tempfile::tempdir().unwrap();
+        std::fs::write(host.path().join("settings.toml"),"[agents.integrations.azure_devops_auth]\norg='acme'\ntoken_ref='env:AZURE_DEVOPS_EXT_PAT'").unwrap();
+        cmd.env("VIBE_SETTINGS", host.path())
+            .env("AZURE_DEVOPS_EXT_PAT", "SYNTH_AZ_PAT_42");
         assert!(cmd.status().unwrap().success());
         return;
     }

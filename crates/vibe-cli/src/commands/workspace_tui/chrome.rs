@@ -133,7 +133,32 @@ impl WorkspaceApp {
         } else {
             free
         };
-        let end = if agents {
+        let end = if self.active == Screen::Settings
+            && let Some(s) = &self.settings
+        {
+            let sep = if ascii { " > " } else { " ▸ " };
+            let name = &self.header_coords.get().repo_name;
+            let repo = if self.root.starts_with(std::env::temp_dir())
+                || name.starts_with(".tmp")
+                || name.is_empty()
+            {
+                "vibevm"
+            } else {
+                name
+            };
+            let path = [
+                repo,
+                l.tr("Settings", "Настройки"),
+                s.group(),
+                s.page_name(),
+            ]
+            .into_iter()
+            .filter(|v| !v.is_empty())
+            .collect::<Vec<_>>()
+            .join(sep);
+            buf.set_stringn(bar.x, bar.y, path, free as usize, theme.key_desc())
+                .0
+        } else if agents {
             let name = &self.header_coords.get().repo_name;
             #[cfg(test)]
             let fixture = self.roster.fixture;
@@ -152,11 +177,7 @@ impl WorkspaceApp {
             } else {
                 name
             };
-            let page = if self.roster.inbox_active {
-                l.tr("Inbox", "Входящие")
-            } else {
-                l.tr("Desk", "Пульт")
-            };
+            let page = self.roster.tab_labels(l)[self.roster.active_tab()];
             let sep = if ascii { " > " } else { " ▸ " };
             let mut x = (bar.x + 1).min(right);
             for (part, ink) in [
@@ -358,40 +379,23 @@ impl WorkspaceApp {
             x = end;
         }
         if agents && (compact_agents || bar.height >= 3) {
-            let b = self.roster.badges();
-            let n = b.unread_inbox_count.max(b.waiting_count);
-            let pocket = self.roster.pult.stage.pocket.search(None, None, "").count();
+            let counts = self.roster.tab_counts();
             let y = bar.y + if compact_agents { 1 } else { 2 };
             let shift = if ascii { "Shift+" } else { "⇧" };
-            let labels = [
-                l.tr("Desk", "Пульт"),
-                l.tr(
-                    "Inbox",
-                    if compact_agents {
-                        "Вход."
-                    } else {
-                        "Входящие"
-                    },
-                ),
-                l.tr("Tasks", "Задачи"),
-                l.tr("Pocket", "Карман"),
-                l.tr("History", "История"),
-                l.tr("Automations", "Автоматика"),
-            ];
+            let mut labels = self.roster.tab_labels(l);
+            if compact_agents {
+                labels[1] = l.tr("Inbox", "Вход.");
+            }
             if !compact_agents {
                 x = bar.x.saturating_add(2).min(bar.right());
             }
             for (i, name) in labels.iter().enumerate() {
-                if compact_agents && i != 1 {
+                if compact_agents && i != if self.roster.pocket_active { 3 } else { 1 } {
                     continue;
                 }
-                let active = i == usize::from(self.roster.inbox_active);
+                let active = i == self.roster.active_tab();
                 let text = format!("{shift}{} {name}", i + 1);
-                let count = match i {
-                    1 => n,
-                    3 => pocket,
-                    _ => 0,
-                };
+                let count = counts[i];
                 let badge = if count > 0 {
                     format!(" {count}")
                 } else {
@@ -406,7 +410,7 @@ impl WorkspaceApp {
                 if x >= bar.right() {
                     break;
                 }
-                let style = if compact_agents {
+                let style = if compact_agents && !self.roster.pocket_active {
                     theme.danger()
                 } else {
                     theme.agents_tab(active)
@@ -423,10 +427,10 @@ impl WorkspaceApp {
                         )
                         .0;
                 }
-                if i < 2 {
+                if end > x {
                     self.mouse.hits.push(
                         Rect::new(x, y, end - x, 1),
-                        HitTarget::Key(KeyCode::Char(if i == 0 { '1' } else { '2' }), M::SHIFT),
+                        HitTarget::Key(KeyCode::Char(char::from(b'1' + i as u8)), M::SHIFT),
                     );
                 }
                 x = end.saturating_add(3).min(bar.right());

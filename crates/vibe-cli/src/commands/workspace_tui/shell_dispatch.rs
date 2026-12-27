@@ -38,7 +38,11 @@ pub(super) fn draw_active_screen(
             app.log.comparison.draw(content, buf, theme, app.lang);
         }
         Screen::Agents => app.roster.draw(content, buf, theme, app.lang),
-        Screen::Projects | Screen::Bookmarks => {
+        Screen::Projects => {
+            app.projects
+                .draw(content, buf, theme, app.lang, &app.roster.snapshot.rows)
+        }
+        Screen::Bookmarks => {
             super::header_coords::draw_stub_screen(content, buf, theme, app.lang, app.active)
         }
         Screen::Branches => {
@@ -111,6 +115,9 @@ pub(super) fn handle_active_screen_event(
             || matches!(event, Event::Mouse(m) if m.kind == MouseEventKind::Moved))
     {
         return Ok(Control::Continue);
+    }
+    if app.active == Screen::Projects && app.projects.handle(event, app.lang) {
+        return Ok(Control::Changed);
     }
     if app.active == Screen::Log {
         let selector = app.is_selector();
@@ -296,4 +303,145 @@ pub(super) fn captures(app: &WorkspaceApp) -> bool {
                 || tree.confirm_quit
         }),
     }
+}
+
+pub(super) fn owns_capture(app: &WorkspaceApp, name: &str) -> bool {
+    let p = &app.roster.pult;
+    let s = &p.stage;
+    if s.agent {
+        return !s.pass_all
+            && matches!(
+                name,
+                "workspace.toggle.board"
+                    | "chat.terminal"
+                    | "pane.paste"
+                    | "pane.select.all"
+                    | "pane.copy.session.id"
+            );
+    }
+    matches!(name, "chat.find" | "chat.terminal")
+        && s.layout
+            .current()
+            .and_then(|id| p.conversations.get(id))
+            .is_some_and(|v| v.open && v.shortcut_ready(app.lang))
+}
+
+// Only intercept commands with a direct executor. Legacy commands already use
+// the effective keymap in their screen; replaying their own key would recurse.
+pub(super) fn personal(event: &Event, app: &mut WorkspaceApp) -> Option<Result<Control<AppEvent>>> {
+    use super::actions_catalog::{SCOPE_EDITOR_SHELL, SCOPE_SETTINGS_KEYBOARD, scope_for_screen};
+    use ratatui_crossterm::crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
+    let Event::Key(k) = event else { return None };
+    if k.kind != KeyEventKind::Press
+        || app.navigation_open()
+        || app.omni.search.is_open()
+        || app.help.open
+        || app.is_selector()
+        || app.jobs_open()
+        || app.cache_open()
+        || app.composer_open()
+        || app.project_picker.is_some()
+        || app.keyboard_modal.is_some()
+        || (app.active != Screen::Agents && captures(app))
+        || app.embedded_focused()
+        || (app.active == Screen::Worktrees && app.worktrees.has_blocking_overlay())
+        || super::compare_ui::current(app).is_some_and(|c| c.listing())
+    {
+        return None;
+    }
+    let scope = if app.file_edit_open() && app.active != Screen::Settings {
+        if matches!(k.code, KeyCode::Char(_))
+            && !k
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+        {
+            return None;
+        }
+        SCOPE_EDITOR_SHELL.id
+    } else {
+        scope_for_screen(app.active, None)
+    };
+    let addr = app
+        .local_action(event, scope)
+        .or_else(|| {
+            (app.active == Screen::Settings)
+                .then(|| app.local_action(event, SCOPE_SETTINGS_KEYBOARD.id))
+                .flatten()
+        })
+        .or_else(|| {
+            app.local_action(event, super::actions_catalog::SCOPE_EVERYWHERE.id)
+                .filter(|a| a.group() == "vibe.agents" && a.name() == "workspace.toggle.board")
+        })?;
+    if !app.user_keymap.is_modified(&addr, &app.actions.keymap) {
+        return None;
+    }
+    match (addr.group(), addr.name()) {
+        ("vibe.agents", "workspace.toggle.board") if app.active != Screen::Agents => {}
+        (
+            "vibe.agents",
+            "browser.address"
+            | "browser.find"
+            | "browser.back"
+            | "browser.forward"
+            | "browser.reload"
+            | "browser.hard.reload"
+            | "browser.show.history"
+            | "tabs.new.browser"
+            | "chat.find"
+            | "chat.terminal"
+            | "workspace.toggle.board"
+            | "stage.split.down"
+            | "stage.split.right"
+            | "stage.pane.title.set"
+            | "stage.pane.title.clear"
+            | "pane.paste"
+            | "pane.select.all"
+            | "pane.copy.session.id",
+        ) => {
+            let p = &app.roster.pult;
+            let s = &p.stage;
+            let id = s.layout.current();
+            let chat = matches!(addr.name(), "chat.find" | "chat.terminal");
+            let plain = matches!(k.code, KeyCode::Char(_))
+                && !k
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+            if app.roster.active_tab() != 0
+                || p.overlay_open()
+                || s.hints.is_some()
+                || s.link_popup
+                || s.pass_all
+                || s.prefix
+                || s.consent_choice.is_some()
+                || id
+                    .and_then(|id| s.sessions.get(id))
+                    .is_some_and(|v| v.display.find.is_some() || v.consent.is_some())
+                || id
+                    .and_then(|id| p.conversations.get(id))
+                    .is_some_and(|v| v.open && (!chat || !v.shortcut_ready(app.lang)))
+                || s.message.is_some()
+                || s.pause_details
+                || s.confirm_resume
+                || s.unc
+                || s.dialog.is_some()
+                || s.page.is_some()
+                || s.recovery.is_some()
+                || (s.agent && (plain || id.is_none() || !owns_capture(app, addr.name())))
+                || (p.browser_active()
+                    && (plain
+                        || !(addr.name().starts_with("browser.")
+                            || addr.name() == "tabs.new.browser")
+                        || p.browser.shortcut_captured()))
+                || (s.link.is_some() && !p.browser_active())
+            {
+                return None;
+            }
+        }
+        ("vibe.editor.shell", "symbol.workspace" | "review.note")
+        | ("vibe.files", "markdown.new" | "markdown.open")
+        | ("vibe.worktrees", "sidebar.right" | "checks" | "sleeping")
+        | ("vibe.prefs", "keyboard.probe" | "keyboard.assistant") => {}
+        _ => return None,
+    }
+    Some(super::shortcuts_view::run_action(app, &addr, false))
 }

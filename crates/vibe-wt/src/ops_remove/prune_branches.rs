@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Reversible pruning of integrated, unoccupied local branches.
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
@@ -154,7 +155,8 @@ fn prune(cwd: &Path, env: &WtEnv, opts: &PruneBranchesOptions) -> WtResult<Prune
             });
             continue;
         }
-        let Some(integration) = check_branch_integration(&repo, &b.name, target)?.reason else {
+        let proof = check_branch_integration(&repo, &b.name, target)?;
+        let Some(integration) = proof.reason.filter(|_| proof.commits_reachable()) else {
             report.skipped.push(PruneBranchSkipped {
                 branch: b.name.clone(),
                 reason: format!("not integrated into `{target}`"),

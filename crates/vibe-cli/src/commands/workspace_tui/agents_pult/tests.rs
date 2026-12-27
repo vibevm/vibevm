@@ -292,6 +292,7 @@ fn consent_cancel_and_readonly_batch() {
     perms.set_readonly(true);
     fs::set_permissions(&path, perms).unwrap();
     s.consent = Some(modal());
+    key(&mut s, &[], K::Tab);
     key(&mut s, &[], K::Enter);
     let f = frame(&mut s, &[], 120, Tier::T3, UiLang::En);
     let joined: String = f.lines().map(str::trim_end).collect();

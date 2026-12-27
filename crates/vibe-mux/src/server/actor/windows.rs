@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::*;
 impl Actor {
     pub fn spawn_pane(
@@ -65,7 +66,17 @@ impl Actor {
                 .to_vec(),
             ),
         };
-        let child = Child::spawn(&self.cli.path, s, p, spec, d).map_err(|e| e.to_string())?;
+        let child = Child::spawn(
+            &self.cli.path,
+            s,
+            p,
+            spec,
+            d,
+            self.option(Target(s, w, p), "history-limit")
+                .parse()
+                .unwrap(),
+        )
+        .map_err(|e| e.to_string())?;
         let mut pane = Pane::new(w);
         pane.pid = Some(child.pty.pid());
         pane.cwd = cwd;
@@ -123,6 +134,7 @@ impl Actor {
     pub fn add_window(&mut self, t: Target, index: u32, c: &Command) {
         let Target(s, w, p) = t;
         let mut opts = self.state.sessions[&s].options.clone();
+        opts.update("window-size", self.effective(t, "window-size"), false);
         if let Some(old) = self.state.sessions[&s].active_window {
             opts.default_size = self.state.windows[&old].sizing().size()
         }
@@ -134,10 +146,14 @@ impl Actor {
         self.state
             .windows
             .insert(w, Window::new(name.into(), intention, p, &opts));
+        if c.value('n').is_some() {
+            self.runtime.named.insert(w);
+        }
         self.cli.window += 1;
         self.link(s, w, index, c.has('d'));
     }
     pub fn forget_pane(&mut self, p: PaneId) {
+        self.runtime.forget(p);
         self.state.scheduler.forget(p);
         self.children.remove(&p);
         if self.state.marked_pane.is_some_and(|(_, _, pane)| pane == p) {
@@ -165,6 +181,7 @@ impl Actor {
     }
     pub fn drop_window(&mut self, s: SessionId, w: WindowId) {
         self.unlink(s, w);
+        self.runtime.named.remove(&w);
         self.cli.last.remove(&w);
         self.cli.options.remove(&w.to_string());
         self.state.windows.remove(&w);
@@ -190,10 +207,16 @@ impl Actor {
             {
                 return Err("invalid or duplicate session".into());
             }
+            let mut opts = self.state.options.clone();
+            if let Some(local) = self.cli.options.get(&s.to_string()) {
+                for (k, v) in local {
+                    opts.update(k, Some(v), false);
+                }
+            }
             (
                 s,
-                self.state.options.base_index(),
-                dimensions_for(c, self.state.options.default_size)?,
+                opts.base_index(),
+                dimensions_for(c, opts.default_size)?,
                 name,
             )
         } else {
@@ -211,12 +234,13 @@ impl Actor {
         self.cli.pane += 1;
         if new {
             self.state.create_session(s, name, false);
-            self.state
-                .sessions
-                .get_mut(&s)
-                .unwrap()
-                .options
-                .default_size = d;
+            let options = &mut self.state.sessions.get_mut(&s).unwrap().options;
+            if let Some(local) = self.cli.options.get(&s.to_string()) {
+                for (k, v) in local {
+                    options.update(k, Some(v), false);
+                }
+            }
+            options.default_size = d;
             self.cli.session += 1;
             self.cli.current = Some(s);
         }
@@ -286,6 +310,7 @@ impl Actor {
                 self.state.sessions.get_mut(&s).unwrap().name = n.clone()
             }
             "rename-window" => {
+                self.runtime.named.insert(w);
                 self.state.windows.get_mut(&w).unwrap().name = c.args.first().ok_or("name")?.clone()
             }
             "select-window" => self.focus_window(s, w),

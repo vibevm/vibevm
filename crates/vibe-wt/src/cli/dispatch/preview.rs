@@ -177,6 +177,7 @@ pub(super) fn dispatch_dry_run(
         }
         WtCommand::Remove(c) => {
             let opts = RemoveOptions {
+                apply: c.apply,
                 reparent: c.reparent,
                 recursive: c.recursive,
                 target: c.target,
@@ -196,6 +197,14 @@ pub(super) fn dispatch_dry_run(
             };
             let controls = (c.reap || c.kill_holders || c.wait.is_some() || c.strict_locks)
                 .then_some(controls);
+            if let Some(plan) = crate::ops_remove::task::preview(cwd, env, &opts, controls)? {
+                return show(policy, plan, |p| {
+                    vec![format!(
+                        "Remove task folder {:?}, retaining branches: --apply {}",
+                        p.root, p.plan_hash
+                    )]
+                });
+            }
             let r = preview_remove_with_controls(
                 cwd,
                 env,

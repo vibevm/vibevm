@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-bfec17bf58bc02e0cdba2eae1aebc4a3"
+selected_node = "."
+slug = "fold-22-agent-settings-and-respec-rulings"
+title = "Fold FOLD-22 agent settings and respec rulings across PROP-A16..A33"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

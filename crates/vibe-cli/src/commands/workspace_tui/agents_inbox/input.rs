@@ -69,7 +69,7 @@ impl View<'_> {
             } else if l == UiLang::En {
                 format!("Sent answer {n}")
             } else {
-                format!("Ответ {n} отправлен")
+                format!("ответ {n} отправлен")
             };
         }
         if i.undo_clear.is_some() {
@@ -193,6 +193,23 @@ impl Inbox {
         if marks.clear_item(id, now) {
             self.undo_clear = Some((id.clone(), now.saturating_add(10_000)));
         }
+    }
+    pub(crate) fn quote(&self) -> Option<(AgentId, (String, String))> {
+        let row = self.rows.get(self.cursor)?;
+        let id = row.item.agent_id.clone();
+        Some((id.clone(), (id.0, detail(row).to_owned())))
+    }
+    pub(super) fn sent(&self, id: &EventId, l: UiLang) -> Option<String> {
+        self.answer
+            .as_ref()
+            .filter(|(event, _, sent)| event == id && *sent)
+            .map(|(_, n, _)| {
+                if l == UiLang::En {
+                    format!("Sent answer {n}")
+                } else {
+                    format!("ответ {n} отправлен")
+                }
+            })
     }
     pub(crate) fn record_answer(&mut self, choice: u8, sent: bool) {
         self.answer = self.selected().map(|i| (i.event_id.clone(), choice, sent));
@@ -414,12 +431,18 @@ mod interaction {
                         false,
                     )
                     .unwrap();
-                assert!(a.roster.inbox_active);
-                assert_eq!(a.roster.pult.selected(), selected.as_ref());
+                if choice == 3 {
+                    assert!(!a.roster.inbox_active);
+                    assert!(a.roster.pult.stage.message.take().is_some());
+                    a.roster.inbox_active = true;
+                } else {
+                    assert!(a.roster.inbox_active);
+                    assert_eq!(a.roster.pult.selected(), selected.as_ref());
+                }
                 let expected = if lang == En {
                     format!("Sent answer {choice}")
                 } else {
-                    format!("Ответ {choice} отправлен")
+                    format!("ответ {choice} отправлен")
                 };
                 feedback_frame(
                     &a.roster.inbox,

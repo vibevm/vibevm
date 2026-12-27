@@ -21,11 +21,27 @@ pub mod rules;
 mod service;
 pub use service::AgentsService;
 
+pub mod accounts;
+pub mod backends;
+pub mod browser;
 pub mod catalog;
 pub mod daemon;
+pub mod desktop_auto;
+pub mod sessions;
 pub mod sets;
 
 pub mod state_api;
 pub mod term;
 
 pub mod runtime;
+
+pub mod orchestration;
+pub mod teams;
+pub mod trust;
+
+pub mod chat;
+pub mod review;
+
+pub mod automations;
+pub mod bots;
+pub mod remote;

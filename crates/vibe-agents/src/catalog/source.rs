@@ -117,7 +117,21 @@ pub fn base(name: &str, mut git: impl FnMut(&[&str]) -> GitResult) -> Result<Str
             .count()
     };
     match owners(name) {
-        1 => return Ok(name.into()),
+        1 => {
+            let remote = remotes
+                .iter()
+                .find(|r| name.starts_with(&format!("{r}/")))
+                .unwrap();
+            let full = format!("refs/remotes/{name}");
+            let verify = ["show-ref", "--verify", "--quiet", &full];
+            if git(&verify)?.is_none() {
+                git(&["fetch", remote])?;
+                if git(&verify)?.is_none() {
+                    return Err(format!("unknown base {name:?}"));
+                }
+            }
+            return Ok(full);
+        }
         0 => (),
         _ => return Err("Several remotes share the tracking ref".into()),
     }
@@ -140,8 +154,15 @@ pub fn base(name: &str, mut git: impl FnMut(&[&str]) -> GitResult) -> Result<Str
         "origin"
     } else if remotes.len() == 1 {
         remotes[0]
+    } else if remotes.is_empty() {
+        return Err(format!(
+            "unknown local base {name:?}; repository has no remotes"
+        ));
     } else {
-        return Err(format!("Choose a remote for base branch {name:?}"));
+        return Err(format!(
+            "Choose a remote for base branch {name:?}, for example {}/{name}",
+            remotes[0]
+        ));
     };
     let short = format!("{remote}/{name}");
     let full = format!("refs/remotes/{short}");
@@ -185,25 +206,67 @@ fn regular(root: &Path, s: &str, linked: &[PathBuf]) -> bool {
     }
     path.is_file()
 }
-/// Callback runs git ls-files with a 30s limit, preserving NUL separators.
+fn names_directory(pattern: &str, dir: &str) -> bool {
+    if pattern.starts_with('!') {
+        return false;
+    }
+    let parts: Vec<_> = pattern.trim_start_matches('/').split('/').collect();
+    let name = dir.trim_end_matches('/').rsplit('/').next().unwrap_or(dir);
+    parts.iter().any(|part| {
+        if part.chars().all(|c| matches!(c, '*' | '?')) {
+            return false;
+        }
+        let re = format!(
+            "^{}$",
+            regex::escape(part).replace(r"\*", ".*").replace(r"\?", ".")
+        );
+        regex::Regex::new(&re).is_ok_and(|r| r.is_match(name))
+    })
+}
+#[derive(Debug, thiserror::Error)]
+#[error("include discovery ({phase}): {source}")]
+pub struct IncludeError {
+    pub phase: &'static str,
+    pub files: Vec<String>,
+    #[source]
+    pub source: io::Error,
+}
+impl From<io::Error> for IncludeError {
+    fn from(source: io::Error) -> Self {
+        Self {
+            phase: "discovery",
+            files: vec![],
+            source,
+        }
+    }
+}
+/// Callback runs Git with a 30s limit, preserving NUL separators; check-ignore
+/// exit status 1 is a clean miss and must return an empty string.
 pub fn includes(
     root: &Path,
     linked: &[PathBuf],
     mut list: impl FnMut(&[String]) -> io::Result<String>,
-) -> Vec<String> {
-    let Ok(root) = root.canonicalize() else {
-        return vec![];
-    };
+) -> Result<Vec<String>, IncludeError> {
+    let root = root.canonicalize()?;
+    let linked = linked
+        .iter()
+        .map(|p| p.canonicalize())
+        .collect::<io::Result<Vec<_>>>()?;
+
     let config = root.join(".worktreeinclude");
-    if !config
-        .symlink_metadata()
-        .is_ok_and(|m| m.is_file() && m.len() <= 256 * 1024)
-    {
-        return vec![];
+    match config.symlink_metadata() {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(vec![]),
+        Err(e) => return Err(e.into()),
+        Ok(m) if !m.is_file() || m.len() > 256 * 1024 => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "include configuration must be a regular file of at most 256 KiB",
+            )
+            .into());
+        }
+        Ok(_) => (),
     }
-    let Ok(data) = fs::read_to_string(config) else {
-        return vec![];
-    };
+    let data = fs::read_to_string(config)?;
     let mut literals = vec![];
     let mut unique = BTreeSet::new();
     let mut patterns = vec![];
@@ -213,7 +276,7 @@ pub fn includes(
         .filter(|s| !s.is_empty() && !s.starts_with('#'))
     {
         let s = line.replace('\\', "/");
-        if s.starts_with('!') || s.contains(['*', '?']) {
+        if s.starts_with('!') || s.contains(['*', '?', '[', '\0']) {
             patterns.push(
                 s.replacen("!./", "!/", 1)
                     .trim_start_matches("./")
@@ -236,9 +299,7 @@ pub fn includes(
         "-z".into(),
         "--exclude-standard".into(),
     ];
-    let Ok(files) = list(&args) else {
-        return vec![];
-    };
+    let files = list(&args)?;
     let ignored: BTreeSet<_> = files
         .split_terminator('\0')
         .filter(|s| relative(s))
@@ -250,32 +311,134 @@ pub fn includes(
             .range(literal.as_str()..)
             .take_while(|s| s.starts_with(literal.as_str()))
         {
-            if !s.split('/').any(|d| d == "node_modules")
-                && (s == literal.as_str() || s[literal.len()..].starts_with('/'))
+            if (s == literal.as_str() || s[literal.len()..].starts_with('/'))
                 && seen.insert(s)
-                && regular(&root, s, linked)
+                && regular(&root, s, &linked)
             {
                 result.push(s.into())
             }
         }
     }
-    if !patterns.iter().any(|s| !s.starts_with('!'))
-        || patterns.iter().map(|s| s.len() + 11).sum::<usize>() > 24000
+    if patterns.iter().any(|s| {
+        s.contains('\0')
+            || s == "!"
+            || s.split('/').any(|part| {
+                part.rsplit_once('[')
+                    .is_some_and(|(_, rest)| !rest.contains(']'))
+            })
+    }) || patterns.iter().map(|s| s.len() + 11).sum::<usize>() > 24000
     {
-        return result;
+        return Err(IncludeError {
+            phase: "patterns",
+            files: result,
+            source: io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid or oversized include pattern list",
+            ),
+        });
+    }
+    if !patterns.iter().any(|s| !s.starts_with('!')) {
+        return Ok(result);
     }
     args.pop();
     args.extend(patterns.iter().map(|s| format!("--exclude={s}")));
-    let Ok(matches) = list(&args) else {
-        return result;
-    };
+    let matches = list(&args).map_err(|source| IncludeError {
+        phase: "patterns",
+        files: result.clone(),
+        source,
+    })?;
+    // Broad filename patterns must not gain access to an ignored directory merely
+    // because some other pattern names a different file beneath that directory.
+    let mut candidates: BTreeSet<_> = matches
+        .split_terminator(char::from(0))
+        .filter(|s| ignored.contains(s) && !seen.contains(s))
+        .collect();
+    // Test ancestors directly: --directory collapses ordinary parents as well
+    // as ignored directories, hiding ignored grandchildren beneath them.
+    let mut directories = BTreeSet::new();
+    let mut checked = BTreeSet::new();
+    for file in &candidates {
+        let mut dir = String::new();
+        let parts: Vec<_> = file.split('/').collect();
+        for part in &parts[..parts.len() - 1] {
+            dir.push_str(part);
+            dir.push('/');
+            if directories.contains(&dir) {
+                break;
+            }
+            if !checked.insert(dir.clone()) {
+                continue;
+            }
+            let hit = list(&[
+                "check-ignore".into(),
+                "--no-index".into(),
+                "--".into(),
+                dir.clone(),
+            ])
+            .map_err(|source| IncludeError {
+                phase: "directories",
+                files: result.clone(),
+                source,
+            })?;
+            if !hit.is_empty() {
+                directories.insert(dir.clone());
+                break;
+            }
+        }
+    }
+    // A filename glob matching a container must not recursively select its siblings.
+    for worktree in &linked {
+        if let Ok(relative) = worktree.strip_prefix(&root) {
+            for parent in relative
+                .ancestors()
+                .skip(1)
+                .filter(|p| !p.as_os_str().is_empty())
+            {
+                let dir = format!("{}/", parent.to_string_lossy().replace("\\", "/"));
+                if patterns.iter().any(|p| {
+                    !p.starts_with("!")
+                        && !p.ends_with("/")
+                        && names_directory(p.rsplit("/").next().unwrap_or(p), &dir)
+                }) {
+                    directories.insert(dir);
+                }
+            }
+        }
+    }
+    for dir in &directories {
+        let holds_worktree = linked
+            .iter()
+            .any(|w| w != &root && w.starts_with(root.join(dir)));
+        let selected: Vec<_> = patterns
+            .iter()
+            .filter(|p| {
+                p.starts_with('!')
+                    || (names_directory(p, dir)
+                        && !(holds_worktree
+                            && !p.ends_with('/')
+                            && names_directory(p.rsplit('/').next().unwrap_or(p), dir)))
+            })
+            .collect();
+        if selected.len() == patterns.len() {
+            continue;
+        }
+        let files = if !selected.iter().any(|p| !p.starts_with("!")) {
+            String::new()
+        } else {
+            let mut query = args[..4].to_vec();
+            query.extend(selected.iter().map(|p| format!("--exclude={p}")));
+            list(&query).map_err(|source| IncludeError {
+                phase: "patterns",
+                files: result.clone(),
+                source,
+            })?
+        };
+        let allowed: BTreeSet<_> = files.split_terminator(char::from(0)).collect();
+        candidates.retain(|s| !s.starts_with(dir) || allowed.contains(s));
+    }
     let mut count = 0;
-    for s in matches.split_terminator('\0').collect::<BTreeSet<_>>() {
-        if !ignored.contains(s)
-            || seen.contains(s)
-            || s.split('/').any(|d| d == "node_modules")
-            || !regular(&root, s, linked)
-        {
+    for s in candidates {
+        if !regular(&root, s, &linked) {
             continue;
         }
         result.push(s.into());
@@ -284,11 +447,11 @@ pub fn includes(
             break;
         }
     }
-    result
+    Ok(result)
 }
 
 #[test]
-fn literal_expansion_skips_dependencies_and_counts_unique_paths() -> io::Result<()> {
+fn literal_expansion_includes_explicit_dependencies_and_counts_unique_paths() -> io::Result<()> {
     let root = tempfile::tempdir()?;
     let dir = root.path();
     fs::create_dir_all(dir.join("lib/node_modules"))?;
@@ -299,8 +462,8 @@ fn literal_expansion_skips_dependencies_and_counts_unique_paths() -> io::Result<
         "lib\n".repeat(1000) + "last\n",
     )?;
     assert_eq!(
-        includes(dir, &[], |_| Ok("lib/node_modules/pkg\0last\0".into())),
-        ["last"]
+        includes(dir, &[], |_| Ok("lib/node_modules/pkg\0last\0".into())).unwrap(),
+        ["lib/node_modules/pkg", "last"]
     );
     Ok(())
 }
@@ -312,7 +475,8 @@ fn normalized_backslash_pattern_is_root_anchored() -> io::Result<()> {
     includes(root.path(), &[], |args| {
         anchored |= args.iter().any(|a| a == "--exclude=/foo*");
         Ok(String::new())
-    });
+    })
+    .unwrap();
     assert!(anchored);
     Ok(())
 }

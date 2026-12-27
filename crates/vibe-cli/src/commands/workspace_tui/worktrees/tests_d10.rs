@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 specmark::scope!(
     "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PANELS-PLACES-BRANCHES-AND-SUBTREES"
 );
@@ -22,13 +23,14 @@ fn d10_coordinates_preserve_labels_and_locked_badges_in_lists_and_tiles() {
         let text: String = (0..30)
             .map(|y| (0..180).map(|x| buf[(x, y)].symbol()).collect::<String>() + "\n")
             .collect();
-        assert!(
-            text.contains("feat/dormant : hotfix/other [locked]"),
-            "{text}"
-        );
-        assert!(text.contains("feat/billing [locked]"), "{text}");
+        for label in ["feat/dormant : hotfix/other", "feat/billing", "synthetic"] {
+            assert!(
+                text.lines()
+                    .any(|row| row.contains(label) && row.contains("locked")),
+                "{text}"
+            );
+        }
         assert!(!text.contains("feat/billing : feat/billing"));
-        assert!(text.contains("synthetic [locked]"), "{text}");
-        assert!(!text.contains("[locked] [locked]") && !text.contains(" : @?"));
+        assert!(!text.contains("[locked]") && !text.contains(" : @?"));
     }
 }

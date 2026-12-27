@@ -9,6 +9,14 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-
 
 pub mod borrow_guard;
 pub mod cache;
+pub mod cards;
+pub mod disk_scan;
+pub mod lineage;
+pub mod metadata;
+pub mod ops_archive;
+pub mod sparse;
+pub mod standby;
+
 pub mod cli;
 pub mod config;
 pub mod display;
@@ -16,6 +24,7 @@ pub mod env;
 pub mod error;
 pub mod family;
 pub mod forge;
+pub mod fs_watch;
 pub mod git;
 pub mod git_client;
 pub mod hooks;
@@ -45,17 +54,20 @@ pub mod ops_switch;
 pub mod ops_trash;
 pub mod petname;
 pub mod picker;
+pub mod recipe;
 pub mod recover;
 /// Shared object replay and interactive rewrite sessions.
 /// ```
 /// use vibe_wt::replay_core::RebasePlan;
 /// ```
 pub mod replay_core;
+pub mod repo_settings;
 pub mod secret_filter;
 pub mod selector;
 pub mod shelf;
 pub mod shell;
 pub mod slots;
+pub mod staged_io;
 pub mod step;
 pub mod template;
 

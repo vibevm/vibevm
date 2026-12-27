@@ -321,12 +321,7 @@ impl Search {
                 p.text(3, 6, self.launcher.toggle_label(l), TEAL, CARD, false);
             }
         }
-        let hints = if gallery && self.first_run() {
-            l.tr(
-                "Enter — open terminal · ←→↑↓ select · P — favorite · Tab — actions · Esc",
-                "Enter — открыть терминал · ←→↑↓ выбор · P — в избранное · Tab — действия · Esc",
-            )
-        } else if self.launcher.picking {
+        let hints = if self.launcher.picking {
             l.tr("Enter — pin to Favorites", "Enter — закрепить в избранном")
         } else if gallery {
             l.tr("←→↑↓ select · Enter — open in new window · Tab — actions · Ctrl+B a or «+» on the top bar","←→↑↓ выбор · Enter — открыть в новом окне · Tab — действия · Ctrl+B a или «+» в верхней строке")

@@ -3,9 +3,11 @@
 pub(crate) use super::tree::tui::ui::image_view;
 pub(crate) mod actions_catalog;
 mod agents_bridge;
+mod agents_browser;
 mod agents_host;
 pub(crate) mod agents_inbox;
 pub(crate) mod agents_nav;
+mod agents_pocket;
 pub(crate) mod agents_pult;
 pub(crate) mod agents_search;
 pub(crate) mod agents_stage;
@@ -28,6 +30,7 @@ mod keyboard_modal;
 mod latency_gate;
 mod local_history_sink;
 pub(crate) mod log;
+mod media_card;
 mod mouse;
 mod omni;
 mod persistence;
@@ -92,6 +95,7 @@ mod foreground;
 use file_edit_session::SessionEditor::Source;
 use file_manager::{FileManagerMode, FileManagerWidget};
 mod navigation;
+mod projects;
 mod screens;
 mod worktree_identity;
 mod worktree_selector;
@@ -117,6 +121,7 @@ enum TreeOrigin {
 pub(crate) struct WorkspaceApp {
     purpose: Purpose,
     pub active: Screen,
+    projects: projects::Projects,
     roster: agents_bridge::Roster,
     pub(super) user_keymap: actions_catalog::user_keymap::UserKeymapState,
     pub(crate) actions: actions_catalog::WorkspaceActionBundle,
@@ -147,6 +152,7 @@ pub(crate) struct WorkspaceApp {
     tg: tg::TgState,
     settings: Option<super::prefs::tui::state::PrefsApp>,
     pub theme: Theme,
+    view_prefs: shell::ViewPrefs,
     pub lang: UiLang,
     pub flash: Option<crate::commands::tree::tui::ui::Toast>,
     mouse: mouse::MouseState,
@@ -161,6 +167,7 @@ pub(crate) struct WorkspaceApp {
     edit_locations: EditLocationStack,
     history_sink: Arc<dyn HistorySink>,
     blame: file_edit_session::blame_view::Controller,
+    media: Option<media_card::Card>,
     file_edit: Option<file_edit_session::FileEditSession>,
     files: FileManagerWidget,
     embedded_files: FileManagerWidget,
@@ -309,7 +316,9 @@ impl WorkspaceApp {
             tree,
             repos,
             theme,
+            view_prefs: shell::ViewPrefs::read(&prefs),
             lang: super::tree::tui::settings::ui_prefs::env_ui_lang().unwrap_or_else(current_lang),
+            projects: Default::default(),
             roster: Default::default(),
             omni: Default::default(),
             flash: None,
@@ -320,6 +329,7 @@ impl WorkspaceApp {
             external_error: None,
             foreground: None,
             blame: Default::default(),
+            media: None,
             file_edit: None,
             editor_prefs: read_editor_prefs(&prefs),
             editor_nav: NavigationStack::new(64),
@@ -343,6 +353,10 @@ impl WorkspaceApp {
             last_draw_skipped_background: false,
             fatal: None,
         };
+        app.view_prefs
+            .apply(&mut app.files, &mut app.embedded_files, &app.root);
+        app.files.configure_preview(&prefs);
+        app.embedded_files.configure_preview(&prefs);
         app.commit.diff_prefs = super::tree::tui::settings::ui_prefs::read_diff_prefs(&prefs);
         app.set_history_sink(app.history_sink.clone());
         if let Err(e) = search_providers::prepare_settings(&mut app) {
@@ -368,7 +382,6 @@ pub(crate) fn run(screen: Screen, selected: Option<String>, offline: bool) -> Re
 pub(crate) fn run_at(screen: Screen, root: PathBuf, offline: bool) -> Result<()> {
     run_with_root(screen, None, root, offline)
 }
-
 fn run_with_root(
     screen: Screen,
     selected: Option<String>,
@@ -581,3 +594,6 @@ pub(crate) fn attach_terminal(id: String) -> Result<()> {
     app.roster.pult.stage.attach_id = Some(id);
     launch(app).map(|_| ())
 }
+
+#[cfg(test)]
+mod prefs_effects_tests;

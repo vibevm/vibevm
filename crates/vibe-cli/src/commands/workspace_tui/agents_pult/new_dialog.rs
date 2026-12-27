@@ -5,7 +5,14 @@ use vibe_agents::catalog::{
     options::Catalog,
     preflight::{Check, Verdict},
 };
-const MODES: [&str; 5] = ["ask", "accept-edits", "auto", "full-access", "default"];
+const MODES: [&str; 5] = ["own", "ask", "accept-edits", "auto", "full-access"];
+const MODE_RU: [&str; 5] = [
+    "как в настройках агента",
+    "спрашивать разрешения",
+    "принимать правки",
+    "автоматически",
+    "полный доступ",
+];
 const SOURCES: [&str; 5] = ["New branch", "Branch", "PR/MR", "From task", "This tree"];
 const RU: [&str; 5] = ["Новая ветка", "Ветка", "PR/MR", "Из задачи", "Это дерево"];
 #[derive(Default)]
@@ -170,8 +177,7 @@ impl NewDialog {
                 let (idx, n) = match self.field {
                     1 => (&mut self.source, 5),
                     5 => {
-                        self.model.clear();
-                        self.effort.clear();
+                        let previous = self.provider;
                         if !self.choices.is_empty() {
                             let n = self.choices.len();
                             let i = self
@@ -181,11 +187,33 @@ impl NewDialog {
                                 .unwrap_or(0);
                             self.provider =
                                 self.choices[(i + if k.code == K::Left { n - 1 } else { 1 }) % n];
-                            return (true, A::None);
+                        } else {
+                            let n = Tier1Agent::ALL.len();
+                            self.provider =
+                                (previous + if k.code == K::Left { n - 1 } else { 1 }) % n;
                         }
-                        (&mut self.provider, 7)
+                        if previous != self.provider {
+                            self.model.clear();
+                            self.effort.clear();
+                            self.mode = 0;
+                        }
+                        return (true, A::None);
                     }
-                    8 => (&mut self.mode, 5),
+                    8 => {
+                        let modes = self.catalog().permissions.unwrap_or_default();
+                        let count = modes.len() + 1;
+                        let current = modes
+                            .iter()
+                            .position(|m| m.name() == MODES[self.mode])
+                            .map_or(0, |i| i + 1);
+                        let next =
+                            (current + if k.code == K::Left { count - 1 } else { 1 }) % count;
+                        self.mode = next
+                            .checked_sub(1)
+                            .and_then(|i| MODES.iter().position(|name| *name == modes[i].name()))
+                            .unwrap_or(0);
+                        return (true, A::None);
+                    }
                     _ => return (true, A::None),
                 };
                 *idx = (*idx + if k.code == K::Left { n - 1 } else { 1 }) % n
@@ -211,6 +239,19 @@ impl NewDialog {
         }
         (true, A::None)
     }
+    fn restriction(&self, lang: UiLang) -> Option<String> {
+        self.catalog().settings_line(lang == UiLang::Ru)
+    }
+    fn mode_label(&self, l: UiLang) -> &'static str {
+        l.tr(
+            match self.mode {
+                0 => "as in agent settings",
+                1 => "ask permissions",
+                _ => MODES[self.mode],
+            },
+            MODE_RU[self.mode],
+        )
+    }
     pub(super) fn draw(&self, p: &mut Paint, a: Rect) {
         let iris = p.style(Role::Iris);
         let title = p.tr("New agent", "Новый агент");
@@ -218,7 +259,7 @@ impl NewDialog {
             let w = a.width.min(104);
             let h = a.height.min(29);
             let r = Rect::new(a.x + (a.width - w) / 2, a.y + (a.height - h) / 2, w, h);
-            p.buf.set_style(a, p.theme.dim());
+            p.dim_backdrop(a);
             popups::panel(p, r, title, "", Role::Muted);
             Rect::new(r.x + 2, r.y + 1, r.width - 4, r.height - 2)
         } else {
@@ -226,15 +267,19 @@ impl NewDialog {
             p.line(a, 0, title, iris);
             a
         };
-        let wide = a.width >= 100;
+        let wide = a.width >= 100 && a.height >= 23;
         let w = if wide { a.width / 2 } else { a.width };
         let h = a.height as usize;
         let source = p.tr(SOURCES[self.source], RU[self.source]);
         let branch = self.branch();
-        let mode = if self.mode == 0 {
-            p.tr("ask permissions", "спрашивать разрешения")
-        } else {
-            MODES[self.mode]
+        let mode = self.mode_label(p.lang);
+        let danger = p.theme.role_fg_bold(Role::Love);
+        let ink = |i: usize, style: Style| {
+            if i == 8 && MODES[self.mode] == "full-access" {
+                style.patch(danger)
+            } else {
+                style
+            }
         };
         for (i, (title, value)) in [
             (p.tr("Task", "Задача"), self.task.as_str()),
@@ -264,21 +309,59 @@ impl NewDialog {
         {
             let right = wide && i >= 5;
             let r = Rect::new(a.x + if right { w } else { 0 }, a.y, w, a.height);
-            let y = if wide { 2 + i % 5 * 2 } else { 2 + i };
+            let y = if wide {
+                [1, 6, 9, 12, 15, 1, 5, 8, 11][i]
+            } else {
+                2 + i
+            };
             let marker = if i == self.field { ">" } else { " " };
             let line = (i == 6)
-                .then(|| self.catalog().settings_line(p.lang == UiLang::Ru))
+                .then(|| self.restriction(p.lang))
                 .flatten()
                 .unwrap_or_else(|| format!("{title}: {value}"));
+            if wide {
+                let field = Rect::new(r.x, r.y + y as u16, w - 2, 1);
+                p.line(
+                    field,
+                    0,
+                    title,
+                    p.theme.role_fg_bold(if i == self.field {
+                        Role::Iris
+                    } else {
+                        Role::Subtext
+                    }),
+                );
+                let value_rect = Rect {
+                    y: field.y + 1,
+                    ..field
+                };
+                let style = if i == self.field {
+                    p.theme.row_selection()
+                } else {
+                    p.theme.surface_band()
+                };
+                let style = ink(i, style);
+                p.buf.set_style(value_rect, style);
+                let value = if i == 6 && !self.model_enabled() {
+                    &line
+                } else {
+                    value
+                };
+                p.line(value_rect, 0, format!("{marker} {value}"), style);
+                continue;
+            }
             p.line(
                 r,
                 y,
                 format!("{marker} {line}"),
-                if i == self.field {
-                    iris
-                } else {
-                    p.theme.text()
-                },
+                ink(
+                    i,
+                    if i == self.field {
+                        iris
+                    } else {
+                        p.theme.text()
+                    },
+                ),
             )
         }
         let (badge, style) = match self.check() {
@@ -317,16 +400,38 @@ impl NewDialog {
                 p.theme.warning(),
             ),
         };
-        p.line(a, 11, badge, style);
-        for (i, chunk) in self
-            .command()
-            .chars()
-            .collect::<Vec<_>>()
-            .chunks(a.width as usize)
-            .take(h.saturating_sub(15))
-            .enumerate()
-        {
-            p.line(a, 13 + i, chunk.iter().collect::<String>(), p.theme.dim())
+        let check_y = if wide { h - 7 } else { 11 };
+        if wide {
+            p.line(
+                a,
+                check_y - 1,
+                p.glyph("-", "─").repeat(a.width as usize),
+                p.theme.dim(),
+            );
+            p.line(
+                a,
+                check_y,
+                format!("{}   {badge}", p.tr("Preflight", "Проверка")),
+                style,
+            );
+            p.line(
+                a,
+                check_y + 1,
+                format!("{}   {}", p.tr("Command", "Команда"), self.command()),
+                p.style(Role::Foam),
+            );
+        } else {
+            p.line(a, check_y, badge, style);
+            for (i, chunk) in self
+                .command()
+                .chars()
+                .collect::<Vec<_>>()
+                .chunks(a.width as usize)
+                .take(h.saturating_sub(15))
+                .enumerate()
+            {
+                p.line(a, 13 + i, chunk.iter().collect::<String>(), p.theme.dim())
+            }
         }
         p.line(
             a,
@@ -371,16 +476,16 @@ fn provider_settings_follow_preflight() {
         let name = agent.display_name();
         assert!(!d.model_enabled());
         assert_eq!(
-            d.catalog().settings_line(false),
+            d.restriction(UiLang::En),
             Some(format!("Model: in {name} settings"))
         );
         assert_eq!(
-            d.catalog().settings_line(true),
+            d.restriction(UiLang::Ru),
             Some(format!("Модель: в настройках {name}"))
         );
         d.preflight.get_mut(&agent).unwrap().model_flag = true;
         assert!(d.model_enabled());
-        assert_eq!(d.catalog().settings_line(true), None);
+        assert_eq!(d.restriction(UiLang::Ru), None);
     }
 }
 
@@ -404,4 +509,60 @@ fn readiness_requires_fields_and_preflight() {
     assert!(d.ready());
     d.task = "  ".into();
     assert!(!d.ready());
+}
+
+#[test]
+fn permission_defaults_and_translations() {
+    let d = NewDialog::default();
+    assert!(
+        d.args()
+            .windows(2)
+            .any(|p| p == ["--permission-mode", "own"])
+    );
+    assert!(
+        MODE_RU
+            .iter()
+            .all(|label| label.chars().any(|c| !c.is_ascii()))
+    );
+}
+
+#[test]
+fn switching_provider_resets_permission_and_localizes_own() {
+    for choices in [vec![], vec![0, 1]] {
+        let mut d = NewDialog {
+            field: 5,
+            mode: 4,
+            choices,
+            ..Default::default()
+        };
+        let _ = d.key(KeyEvent::new(K::Right, M::NONE));
+        assert_eq!(d.provider, 1);
+        assert_eq!(d.mode, 0);
+        assert_eq!(d.mode_label(UiLang::En), "as in agent settings");
+        assert_eq!(d.mode_label(UiLang::Ru), "как в настройках агента");
+    }
+}
+
+#[test]
+fn cycle_permissions_in_both_directions_for_each_provider() {
+    for provider in 0..Tier1Agent::ALL.len() {
+        let mut d = NewDialog {
+            provider,
+            field: 8,
+            ..Default::default()
+        };
+        let modes = d.catalog().permissions.unwrap_or_default();
+        for mode in &modes {
+            let _ = d.key(KeyEvent::new(K::Right, M::NONE));
+            assert_eq!(MODES[d.mode], mode.name());
+        }
+        let _ = d.key(KeyEvent::new(K::Right, M::NONE));
+        assert_eq!(d.mode, 0);
+        for mode in modes.iter().rev() {
+            let _ = d.key(KeyEvent::new(K::Left, M::NONE));
+            assert_eq!(MODES[d.mode], mode.name());
+        }
+        let _ = d.key(KeyEvent::new(K::Left, M::NONE));
+        assert_eq!(d.mode, 0);
+    }
 }

@@ -1,0 +1,13 @@
+schema = 1
+[[operation]]
+id = "op-001"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A20-terminal-links-and-network#SEC-W3-LNK-DET"
+base = "sha256:0c87d87fadc4a77bc20e48962433968b1a105922fef69b95596b6cf3261e153f"
+payload = "payload/op-001.xml"
+[[operation]]
+id = "op-002"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A23-workspaces#W4-CARD-SEC"
+base = "sha256:40922627cdcf72994fa36496734eda43439db6469f0db708d7bdeebc92db12fd"
+payload = "payload/op-002.xml"

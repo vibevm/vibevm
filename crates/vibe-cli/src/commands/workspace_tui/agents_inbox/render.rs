@@ -3,6 +3,7 @@ specmark::scope!(
     "spec://org.vibevm.core/vibevm/modules/vibe-agents/PROP-A09-inbox-and-search#inbox"
 );
 use super::*;
+mod card;
 use crate::commands::tree::tui::ui::{
     editor_chrome::*,
     system::panel::{ChromePanelSpec, Panel},
@@ -89,53 +90,6 @@ impl View<'_> {
             _ => ("✓", "+", Role::Success),
         };
         (if self.ascii { a } else { g }, c)
-    }
-    fn card(&mut self, a: Rect, r: &Row, active: bool) {
-        let t = self.t;
-        let item = &r.item;
-        let (glyph, color) = self.icon(item);
-        draw_card_frame(a, color, active, t, self.b);
-        let age = self.age(item.created_ms, r.asking());
-        let x = a.width - 1 - age.width() as u16;
-        let mut parts = vec![
-            Span::styled(glyph, t.role_fg_bold(color)),
-            Span::raw(" "),
-            Span::styled(self.name(item), t.role_fg_bold(Role::Text)),
-            Span::styled(
-                self.safe(&format!(" · {}", label(r, self.l))),
-                t.role_fg(Role::Subtext),
-            ),
-        ];
-        if !item.read {
-            parts.push(Span::styled(
-                if self.ascii { " *" } else { " ●" },
-                t.role_fg(Role::Iris),
-            ));
-        }
-        self.b
-            .set_line(a.x + 3, a.y, &parts.into(), x.saturating_sub(4));
-        self.put(
-            a,
-            x,
-            0,
-            &age,
-            t.role_fg(if active { Role::Text } else { Role::Subtext }),
-        );
-        let ink = match item.attention_state {
-            State::Asking => Role::Gold,
-            State::Failed => Role::Love,
-            _ => Role::Subtext,
-        };
-        self.put(
-            Rect {
-                width: a.width - 1,
-                ..a
-            },
-            5,
-            1,
-            &format_agent_detail(detail(r), self.l),
-            t.role_fg(ink),
-        );
     }
     fn list(&mut self, a: Rect) {
         let i = self.i;
@@ -368,8 +322,14 @@ impl View<'_> {
                 l.tr("Always for", "Всегда для"),
                 clip_ellipsis(&prefix, 10, self.ascii)
             );
+            let sent = i.sent(&item.event_id, l).is_some();
+            let prompt = d
+                .and_then(|data| data.interactive_prompt.as_deref())
+                .unwrap_or(text);
             let options = if let Some(v) = &suggestion {
                 v.options
+            } else if let Some(labels) = prompt_options(prompt) {
+                labels
             } else if permission {
                 [
                     l.tr("Yes", "Да"),
@@ -378,9 +338,9 @@ impl View<'_> {
                 ]
             } else {
                 [
-                    l.tr("Option 1", "Вариант 1"),
-                    l.tr("Option 2", "Вариант 2"),
-                    l.tr("Option 3", "Вариант 3"),
+                    l.tr("Yes", "Да"),
+                    l.tr("Always", "Всегда"),
+                    l.tr("No", "Нет"),
                 ]
             };
             let mut x = 0;
@@ -390,7 +350,11 @@ impl View<'_> {
                     x,
                     buttons,
                     &format!(" {} ", j + 1),
-                    t.section_badge(if j == 0 { Role::Gold } else { Role::Muted }),
+                    if sent {
+                        t.dim()
+                    } else {
+                        t.section_badge(if j == 0 { Role::Gold } else { Role::Muted })
+                    },
                 );
                 let text = self.safe(&format!(" {opt} "));
                 self.put(
@@ -398,7 +362,9 @@ impl View<'_> {
                     x + 3,
                     buttons,
                     &text,
-                    if j == 0 {
+                    if sent {
+                        t.dim()
+                    } else if j == 0 {
                         t.surface_raised().add_modifier(Modifier::BOLD)
                     } else {
                         t.surface_raised()
@@ -587,4 +553,20 @@ pub(crate) fn draw(
         v.zero(list, right);
     }
     v.footer(Rect::new(a.x, a.bottom() - 3, a.width, 3));
+}
+
+fn prompt_options(prompt: &str) -> Option<[&str; 3]> {
+    let mut result = [""; 3];
+    for line in prompt.lines() {
+        let line = line.trim_start_matches([' ', '>', '❯']);
+        let Some(digit @ b'1'..=b'3') = line.bytes().next() else {
+            continue;
+        };
+        let rest = &line[1..];
+        if !rest.starts_with(['.', ')', ' ', ':']) {
+            continue;
+        }
+        result[(digit - b'1') as usize] = rest[1..].trim();
+    }
+    result.iter().all(|s| !s.is_empty()).then_some(result)
 }

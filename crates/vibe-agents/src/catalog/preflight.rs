@@ -96,6 +96,7 @@ impl Search {
             dirs,
             ..Self::default()
         }
+        .with_settings(&super::settings::global())
     }
     fn candidates(&self, name: &str) -> Vec<PathBuf> {
         let name = name
@@ -219,76 +220,21 @@ impl Search {
         if prior.auth_retry_at.is_some_and(|t| t > now) {
             return prior.clone();
         }
+        // Only vibevm supplies scoped sign-in readiness. CLI presence is independent.
         let end = deadline(5);
-        let mut f = Forge::default();
-        for path in self
+        let installed = self
             .candidates(if gitlab { "glab" } else { "gh" })
             .into_iter()
             .take(4)
-        {
-            if !run(exec, &path, &["--version"], false, end, 4096).is_some_and(|r| r.ok) {
-                continue;
-            }
-            f.installed = true;
-            f.authenticated = prior.authenticated;
-            let Some(status) = run(exec, &path, &["auth", "status"], false, end, 16384) else {
-                break;
-            };
-            let text = status.text.to_lowercase();
-            if text.contains("rate limit") {
-                f.auth_retry_at = Some(now.saturating_add(60000))
-            } else if [
-                "not logged in",
-                "not logged into",
-                "no token",
-                "invalid token",
-                "expired",
-            ]
-            .iter()
-            .any(|s| text.contains(s))
-            {
-                f.authenticated = false
-            } else if status.timeout || text.contains("timed out") || text.contains("etimedout") {
-                let read = |args: &[&str]| {
-                    run(exec, &path, args, false, deadline(2), 4096).filter(|r| !r.timeout)
-                };
-                let result = if gitlab {
-                    read(&["config", "get", "token", "--host", "gitlab.com"]).and_then(|r| {
-                        if !r.text.trim().is_empty() {
-                            return Some(r);
-                        }
-                        let host = read(&["config", "get", "host"])?;
-                        let host = host
-                            .text
-                            .trim()
-                            .split("://")
-                            .last()?
-                            .split('/')
-                            .next()?
-                            .to_ascii_lowercase();
-                        if host.is_empty()
-                            || host == "gitlab.com"
-                            || !host
-                                .chars()
-                                .all(|c| c.is_ascii_alphanumeric() || ".-".contains(c))
-                        {
-                            return Some(r);
-                        }
-                        read(&["config", "get", "token", "--host", &host])
-                    })
-                } else {
-                    read(&["auth", "token"])
-                };
-                if let Some(r) = result {
-                    f.authenticated = r.ok && !r.text.trim().is_empty()
-                }
-            } else {
-                f.authenticated =
-                    status.ok || text.contains("logged in") || text.contains("active account: true")
-            }
-            break;
+            .any(|path| {
+                run(exec, &path, &["--version"], false, end, 4096)
+                    .is_some_and(|r| r.ok && !r.timeout)
+            });
+        Forge {
+            installed,
+            authenticated: prior.authenticated,
+            auth_retry_at: None,
         }
-        f
     }
     pub fn git(&self, exec: &dyn ProcessExecutor) -> Option<PathBuf> {
         let end = deadline(5);

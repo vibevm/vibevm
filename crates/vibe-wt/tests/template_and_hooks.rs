@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use serde_json::json;
 use std::{path::Path, process::Command};
 use vibe_wt::{
@@ -79,15 +80,21 @@ fn unavailable() {
 }
 #[test]
 fn approval_migration() {
-    let mut store = ApprovalsStore::default();
-    let raw = "echo {{ branch }}";
-    store.projects.insert("repo".into(), vec![raw.into()]);
-    assert!(!store.is_approved("repo", raw));
-    store.approve("repo", raw).unwrap();
     let d = tempfile::tempdir().unwrap();
+    let (repo, _) = repo_ctx(d.path());
+    let key = repo.git_common_dir.to_str().unwrap();
+    let raw = "echo {{ branch }}";
+    let mut legacy = ApprovalsStore::default();
+    legacy.projects.insert(key.into(), vec![raw.into()]);
     let p = d.path().join("approvals.toml");
+    std::fs::write(&p, toml::to_string(&legacy).unwrap()).unwrap();
+    let mut store = ApprovalsStore::load(&p).unwrap();
+    assert!(!store.is_approved(key, raw));
+    store.approve(key, raw).unwrap();
+    assert!(!p.exists());
+    let p = d.path().join("settings.toml");
     store.save(&p).unwrap();
-    assert!(ApprovalsStore::load(&p).unwrap().is_approved("repo", raw));
+    assert!(ApprovalsStore::load(&p).unwrap().is_approved(key, raw));
 }
 fn repo_ctx(dir: &Path) -> (RepoContext, HookContext) {
     assert!(

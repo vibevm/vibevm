@@ -50,8 +50,11 @@ pub enum DiffHit {
 }
 
 pub struct DiffViewState {
+    pub(crate) summary: Option<ComparisonSummary>,
     source: DiffLimitState,
     pub projection: DiffProjection,
+    wrap_width: Option<u16>,
+    segments: Vec<[std::ops::Range<usize>; 2]>,
     pub prefs: DiffPrefs,
     pub layout: DiffLayout,
     pub cursor: usize,
@@ -72,8 +75,11 @@ impl DiffViewState {
     pub fn new(source: DiffLimitState, mut prefs: DiffPrefs, path: Option<&Path>) -> Self {
         prefs.context_lines = prefs.context_lines.min(50);
         let mut view = Self {
+            summary: None,
             source,
             projection: DiffProjection::default(),
+            wrap_width: None,
+            segments: vec![],
             prefs,
             layout: DiffLayout::UnifiedCompact,
             cursor: 0,
@@ -121,16 +127,49 @@ impl DiffViewState {
     pub fn set_viewport(&mut self, area: Rect) {
         self.area = area;
         let layout = DiffLayout::for_width(area.width, self.prefs.view_mode);
-        if layout != self.layout {
+        if layout != self.layout || self.wrap_width != self.code_width(layout) {
             self.layout = layout;
             self.project();
         } else {
             self.ensure_visible();
         }
     }
+    fn code_width(&self, layout: DiffLayout) -> Option<u16> {
+        if !self.prefs.wrap || self.area.width == 0 {
+            return None;
+        }
+        let checks = if self
+            .overlay
+            .as_ref()
+            .is_some_and(|o| o.hunks.values().any(|h| h.expanded))
+        {
+            4
+        } else {
+            0
+        };
+        let blame = if self.blame_enabled {
+            layout.blame_width(self.area.width, checks)
+        } else {
+            0
+        };
+        Some(
+            layout
+                .code_each(
+                    self.area
+                        .width
+                        .saturating_sub(checks + blame + u16::from(blame > 0)),
+                )
+                .max(1),
+        )
+    }
     fn project(&mut self) {
         let Some(doc) = self.document() else { return };
-        let next = DiffProjection::build(doc, self.layout, self.prefs.context_lines, &self.folds);
+        let mut next =
+            DiffProjection::build(doc, self.layout, self.prefs.context_lines, &self.folds);
+        let width = self.code_width(self.layout);
+        let segments = width.map(|width| next.wrap(doc, width)).unwrap_or_default();
+        self.wrap_width = width;
+        self.segments = segments;
         if let Some(row) = self.projection.rows.get(self.cursor)
             && let Some(i) = next.rows.iter().position(|other| match (row, other) {
                 (

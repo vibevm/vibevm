@@ -55,7 +55,7 @@ pub(super) fn show(b: &mut Buffer, r: Rect, y: u16, line: L, t: &Theme) {
     }
     b.set_line(r.x, r.y + y, &line, r.width);
 }
-fn panel(b: &mut Buffer, r: Rect, t: &Theme, title: &str, focus: bool) -> Rect {
+pub(super) fn panel(b: &mut Buffer, r: Rect, t: &Theme, title: &str, focus: bool) -> Rect {
     Panel::paint_chrome(
         r,
         ChromePanelSpec {
@@ -76,54 +76,6 @@ fn panel(b: &mut Buffer, r: Rect, t: &Theme, title: &str, focus: bool) -> Rect {
         b,
     )
     .inner
-}
-fn tree(b: &mut Buffer, r: Rect, app: &PrefsApp) {
-    let (t, l) = (&app.theme, app.lang);
-    let r = panel(b, r, t, l.tr("Pages", "Страницы"), !app.form_focused);
-    let n = r.height.saturating_sub(3) as usize;
-    let idx = app.table.selected().unwrap_or(0);
-    let start = (idx + 1).saturating_sub(n).max(
-        idx.saturating_sub(n / 2)
-            .min(app.rows.len().saturating_sub(n)),
-    );
-    for (i, row) in app.rows.iter().enumerate().skip(start).take(n) {
-        let title = super::settings::localized_page_name(&row.id, &row.display_name, l);
-        let pre = if row.is_group {
-            if app.folded.contains(&row.id) {
-                " ▸ "
-            } else {
-                " ▾ "
-            }
-        } else if t.tier() == Tier::T0 {
-            " | +- "
-        } else if app.rows.get(i + 1).is_none_or(|r| r.is_group) {
-            " │ └─ "
-        } else {
-            " │ ├─ "
-        };
-        let st = if i == idx {
-            t.settings_pill()
-        } else if row.is_group {
-            t.role_fg_bold(Role::Text)
-        } else {
-            t.text()
-        };
-        let w = (r.width as usize).saturating_sub(pre.chars().count());
-        show(
-            b,
-            r,
-            (i - start) as u16,
-            Line::from(vec![span(pre, t.dim()), span(format!("{title:w$}"), st)]),
-            t,
-        );
-    }
-    show(
-        b,
-        r,
-        r.height.saturating_sub(2),
-        Line::styled(l.tr(" / — find a setting", " / — найти настройку"), t.dim()),
-        t,
-    );
 }
 pub(super) fn control(v: Value, app: &PrefsApp, sel: bool) -> L {
     let (t, l) = (&app.theme, app.lang);
@@ -284,7 +236,22 @@ fn block(app: &PrefsApp, row: &pages::Row, sel: bool, w: usize) -> Vec<L> {
     if f == Reset {
         return grants(app, w, &row.label);
     }
-    let mut value = f.value(&app.agents.draft, l);
+    let a = &app.agents;
+    let mut value = match f {
+        Notice(name) => Value::Toggle(a.notices.flags[name]),
+        SearchHistory => Value::Toggle(a.search_history),
+        Activity(i) => a.activity.value(i, l),
+        Muted => Value::Text(a.notices.muted.join(", ")),
+        TargetWindows => Value::Toggle(a.windows()),
+        _ => f.value(&a.draft, l),
+    };
+    if f == Teams
+        && a.windows()
+        && let Value::Radio(i, opts) = &mut value
+    {
+        opts.truncate(2);
+        *i = (*i).min(1);
+    }
     if f == Shell && app.agents.draft.shell.is_empty() && !app.agents.default_shell.is_empty() {
         value = Value::Drop(format!(
             "{} · {}",
@@ -292,9 +259,29 @@ fn block(app: &PrefsApp, row: &pages::Row, sel: bool, w: usize) -> Vec<L> {
             app.agents.default_shell
         ));
     }
-    let val = control(value, app, sel);
+    if w < 64
+        && f == Cursor
+        && let Value::Radio(_, ref mut opts) = value
+    {
+        opts[2] = "_";
+    }
+    let val = if w < 64 && f == Scroll && app.agents.edit.is_none() {
+        let n = app.agents.draft.scrollback;
+        let text = if n % 1000 == 0 {
+            format!("{}{}", n / 1000, l.tr("k", " тыс"))
+        } else {
+            n.to_string()
+        };
+        Line::from(vec![
+            span("‹ ", t.dim()),
+            span(format!(" {text} "), t.settings_pill()),
+            span(" ›", t.dim()),
+        ])
+    } else {
+        control(value, app, sel)
+    };
     let label = &row.label;
-    let col = if w >= 77 { 40 } else { w / 2 };
+    let col = if w >= 77 { 40 } else { (w / 2).min(24) };
     let split = label.chars().count() >= col || col + val.width().saturating_sub(2) > w;
     let style = if sel {
         t.role_fg_bold(Role::Text)
@@ -304,7 +291,7 @@ fn block(app: &PrefsApp, row: &pages::Row, sel: bool, w: usize) -> Vec<L> {
     let mut line = Line::styled(format!("{label:col$}"), style);
     if split {
         lines.push(line);
-        if f == Awake && val.width() > w {
+        if matches!(f, Awake | Teams | Outside) && val.width() > w {
             lines.extend(val.spans.into_iter().map(Line::from));
         } else {
             lines.push(val)
@@ -312,6 +299,11 @@ fn block(app: &PrefsApp, row: &pages::Row, sel: bool, w: usize) -> Vec<L> {
     } else {
         line.spans.extend(val.spans);
         lines.push(line)
+    }
+    if f == SearchHistory {
+        let size = l.tr("Index size", "Размер индекса");
+        let note = format!("  {size}: {}", app.history_size());
+        lines.push(Line::styled(note, t.dim()));
     }
     if f == Guard {
         lines.push(Line::styled(
@@ -321,6 +313,29 @@ fn block(app: &PrefsApp, row: &pages::Row, sel: bool, w: usize) -> Vec<L> {
             ),
             t.dim(),
         ))
+    }
+    if f == Teams {
+        let help=l.tr("vibevm enables this Claude feature via an environment variable at launch; Anthropic marks it experimental", "vibevm включает эту функцию Claude переменной окружения при запуске; у Anthropic она помечена как экспериментальная");
+        let mut line = String::new();
+        for word in help.split_whitespace() {
+            if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > w {
+                lines.push(Line::styled(std::mem::take(&mut line), t.dim()));
+            }
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+        }
+        lines.push(Line::styled(line, t.dim()));
+        if a.windows() {
+            lines.push(Line::styled(
+                l.tr(
+                    "on Windows — in one process",
+                    "на Windows — в одном процессе",
+                ),
+                t.dim(),
+            ));
+        }
     }
     let note = match f {
         Threshold if sel && w < 70 => l.tr(
@@ -332,8 +347,8 @@ fn block(app: &PrefsApp, row: &pages::Row, sel: bool, w: usize) -> Vec<L> {
             "Длинный текст уходит агенту файлом, а в ввод — ссылка на него.",
         ),
         Scroll if sel && w < 70 => l.tr(
-            "10k lines use about 4 MB per window.",
-            "10 тыс. строк занимают около 4 МБ на окно.",
+            "5 · 10 · 25 · 50k · custom… 10k ≈ 4 MB/window",
+            "5 · 10 · 25 · 50 тыс · своё… 10 тыс ≈ 4 МБ/окно",
         ),
         Scroll if sel => l.tr(
             "More lines use more memory per window: 10k ≈ 4 MB.",
@@ -351,7 +366,7 @@ fn body(app: &mut PrefsApp, page: usize, b: &mut Buffer, r: Rect) {
     let w = r.width.saturating_sub(4) as usize;
     let compact = w < 75 || r.height < 26;
     let inner = Rect::new(r.x + 2, r.y, w as u16, r.height);
-    let rows = pages::rows(page, l, &app.agents.draft);
+    let rows = app.agents.page_rows(page, l);
     let idx = app.agents.selected[page].min(rows.len().saturating_sub(1));
     let blocks: Vec<_> = rows
         .iter()
@@ -415,7 +430,7 @@ fn body(app: &mut PrefsApp, page: usize, b: &mut Buffer, r: Rect) {
         };
         let skip = (lines.len() + y).saturating_sub(end);
         for (j, line) in lines.into_iter().enumerate().skip(skip) {
-            if i == idx && j == active {
+            if i == idx && (j == active || rows[i].field == Scroll && j > active) {
                 b.set_style(
                     Rect::new(r.x, r.y + y as u16, r.width, 1),
                     t.surface_raised(),
@@ -426,7 +441,23 @@ fn body(app: &mut PrefsApp, page: usize, b: &mut Buffer, r: Rect) {
             y += 1;
         }
     }
-    let layer = if app.agents.layer_info {
+    let local =
+        matches!(rows.get(idx).map(|r|r.field),Some(Activity(i)) if app.agents.activity.local(i));
+    let layer = if local {
+        format!(
+            "L3 ({}) · {}: {}",
+            l.tr("local", "локальный"),
+            l.tr("changed", "изменено"),
+            app.agents.dirty
+        )
+    } else if r.width < 72 && !app.agents.layer_info {
+        format!(
+            "{}: L1 · {}: {}",
+            l.tr("Layer", "Слой"),
+            l.tr("changed", "изменено"),
+            app.agents.dirty
+        )
+    } else if app.agents.layer_info {
         l.tr(
             "L1 only · user settings",
             "Только L1 · пользовательские настройки",
@@ -449,48 +480,20 @@ fn body(app: &mut PrefsApp, page: usize, b: &mut Buffer, r: Rect) {
         t,
     );
 }
-pub(super) fn draw(r: Rect, b: &mut Buffer, app: &mut PrefsApp, page: usize, hits: &mut HitMap) {
-    if r.height < 9 || r.width < 16 {
+pub(super) fn draw(inner: Rect, b: &mut Buffer, app: &mut PrefsApp, page: usize) {
+    if inner.height < 4 || inner.width < 8 {
         return;
     }
-    let l = app.lang;
-    let title = pages::title(app.open_page.as_deref().unwrap_or_default(), l).unwrap_or_default();
-    let frame = Rect::new(r.x, r.y + 1, r.width, r.height - 4);
-    let mut right = frame;
-    if r.width >= 72 {
-        let width = (r.width / 3).clamp(18, 34);
-        tree(b, Rect { width, ..frame }, app);
-        right.x += width + 1;
-        right.width -= width + 1;
+    app.load_controls();
+    if matches!(page, 9 | 10) {
+        super::agents_security::draw(app, page, b, inner);
+        show(b, inner, inner.height - 1, layer(app), &app.theme);
+    } else if !super::agents_render_more::draw(app, page, b, inner) {
+        body(app, page, b, inner)
     }
-    if r.width < 72 && !app.form_focused {
-        tree(b, frame, app)
-    } else {
-        let inner = panel(b, right, &app.theme, title, app.form_focused);
-        if !super::agents_render_more::draw(app, page, b, inner) {
-            body(app, page, b, inner)
-        }
-    }
-    let t = &app.theme;
-    show(
-        b,
-        r,
-        0,
-        Line::styled(
-            format!(
-                "  vibe prefs    {}    {} {}",
-                l.tr("session user (L1)", "сеанс пользователь (L1)"),
-                l.tr("pages", "страниц"),
-                app.registry.pages().len()
-            ),
-            t.role_fg(Role::Subtext),
-        ),
-        t,
-    );
-    super::render::agent_footer(r, b, app, title);
-    if let Some(state) = &app.agents.host_confirm {
-        super::render::confirm(app, frame, b, state, hits);
-    }
+}
+pub(super) fn modal(frame: Rect, b: &mut Buffer, app: &PrefsApp, hits: &mut HitMap) {
+    let (l, t) = (app.lang, &app.theme);
     if let Some(state) = &app.agents.reset_confirm {
         let rows = app
             .agents
@@ -518,16 +521,14 @@ pub(super) fn draw(r: Rect, b: &mut Buffer, app: &mut PrefsApp, page: usize, hit
                 "Программы потеряют право писать в буфер без вопроса:",
             ),
             vec![],
-            l.tr(
-                "Enter — cancel · Tab — switch · Esc — close",
-                "Enter — отмена · Tab — к кнопке · Esc — закрыть",
-            ),
+            "",
             l,
         )
-        .with_title(l.tr(
-            "Reset clipboard permissions?",
-            "Сбросить разрешения буфера обмена?",
-        ))
+        .with_title(if l == crate::commands::tg_i18n::UiLang::Ru {
+            format!("Сбросить разрешения буфера обмена для всех провайдеров ({n})?")
+        } else {
+            format!("Reset clipboard permissions for all providers ({n})?")
+        })
         .with_affected(
             "",
             rows,
@@ -547,7 +548,7 @@ pub(super) fn draw(r: Rect, b: &mut Buffer, app: &mut PrefsApp, page: usize, hit
             .into(),
         )])
         .with_offset(8, 0)
-        .with_max_width(64)
+        .with_max_width(78)
         .with_buttons(l.tr("Cancel", "Отмена"), l.tr("Reset", "Сбросить"))
         .render_with_hits(frame, b, t, state, hits);
     }

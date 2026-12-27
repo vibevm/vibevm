@@ -25,13 +25,53 @@ impl DiffViewState {
         theme: &Theme,
         buf: &mut Buffer,
     ) {
-        let area = inner.intersection(buf.area);
+        let mut area = inner.intersection(buf.area);
+        let pointer_text = matches!(self.summary, Some(ComparisonSummary::Lfs(_)))
+            && matches!(self.source, DiffLimitState::Ready(_));
+        if pointer_text && area.height > 1 {
+            buf.set_stringn(
+                area.x,
+                area.y,
+                lang.tr("Git LFS · text pointer", "Git LFS · текстовый указатель"),
+                area.width as usize,
+                theme.text(),
+            );
+            area.y += 1;
+            area.height -= 1;
+        }
         self.set_viewport(area);
         self.update_blame_notice(lang);
         if area.is_empty() {
             return;
         }
         let pal = DiffPalette(theme);
+        if !pointer_text && let Some(summary) = &self.summary {
+            if let ComparisonSummary::Lfs(sides) = summary {
+                let mut y = area.y;
+                for (side, pointer) in [lang.tr("Old", "Было"), lang.tr("New", "Стало")]
+                    .into_iter()
+                    .zip(sides)
+                {
+                    let Some(pointer) = pointer else { continue };
+                    let title = format!(
+                        "{side} · Git LFS · {}: {} {}",
+                        lang.tr("size", "размер"),
+                        pointer.size,
+                        lang.tr("bytes", "байт")
+                    );
+                    let hash = format!("oid sha256:{}", pointer.oid);
+                    for line in [title, hash] {
+                        if y >= area.bottom() {
+                            return;
+                        }
+                        buf.set_stringn(area.x, y, line, area.width as usize, theme.text());
+                        y += 1;
+                    }
+                }
+                return;
+            }
+            return EmptyState::paint(area, &summary.message(lang), None, theme, buf);
+        }
         let mut hint = None;
         let message = match &self.source {
             DiffLimitState::Ready(doc) if !doc.pairs.is_empty() => None,
@@ -41,6 +81,18 @@ impl DiffViewState {
                 lines,
                 hard_capped,
             } => {
+                if *hard_capped {
+                    return EmptyState::paint(
+                        area,
+                        lang.tr(
+                            "Diff too large: 10 MiB limit",
+                            "Слишком большой файл: предел 10 МиБ",
+                        ),
+                        None,
+                        theme,
+                        buf,
+                    );
+                }
                 if !hard_capped {
                     hint = Some(lang.tr("Enter: Show anyway", "Enter: Показать всё равно"));
                 }
@@ -162,6 +214,7 @@ pub(crate) struct LinePainter<'a> {
     cursor: CursorState,
     pub buf: &'a mut Buffer,
     pan: usize,
+    pub(super) fragment: Option<Range<usize>>,
 }
 impl<'a> LinePainter<'a> {
     /// Paint one pane with the same gutter, syntax and byte spans as the diff viewer.
@@ -176,6 +229,7 @@ impl<'a> LinePainter<'a> {
             cursor,
             buf,
             pan,
+            fragment: None,
         }
     }
 
@@ -225,11 +279,14 @@ impl<'a> LinePainter<'a> {
         let mut run = String::new();
         let mut style = base;
         let mut x = area.x;
-        let mut skip = self.pan;
+        let mut skip = if self.fragment.is_some() { 0 } else { self.pan };
         let mut syntax = syntax.iter().peekable();
         let mut words = words.iter().peekable();
         let mut width = 0;
-        'body: for (i, g) in text.grapheme_indices(true) {
+        let range = self.fragment.clone().unwrap_or(0..text.len());
+        let fragment = &text[range.start.min(text.len())..range.end.min(text.len())];
+        'body: for (i, g) in fragment.grapheme_indices(true) {
+            let i = i + range.start;
             while syntax.peek().is_some_and(|s| s.0.end <= i) {
                 syntax.next();
             }
@@ -259,8 +316,11 @@ impl<'a> LinePainter<'a> {
                 width = 0;
             }
             style = ink;
-            let start = self.pal.mono() && word.is_some_and(|r| r.start == i);
-            let end = self.pal.mono() && word.is_some_and(|r| r.end == i + g.len());
+            let start =
+                self.fragment.is_none() && self.pal.mono() && word.is_some_and(|r| r.start == i);
+            let end = self.fragment.is_none()
+                && self.pal.mono()
+                && word.is_some_and(|r| r.end == i + g.len());
             let safe = if g == "\t" {
                 "    "
             } else if g.chars().any(char::is_control) {

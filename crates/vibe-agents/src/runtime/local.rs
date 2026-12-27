@@ -14,6 +14,22 @@ use std::{
     io::{self, BufReader},
     path::{Path, PathBuf},
 };
+/// An authenticated host failure, retained without rewriting its wire envelope.
+#[derive(Debug)]
+pub struct HostFailure(pub Value);
+impl std::fmt::Display for HostFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{}",
+            self.0["error"]["message"]
+                .as_str()
+                .or_else(|| self.0["error"]["code"].as_str())
+                .unwrap_or("host failure")
+        )
+    }
+}
+impl std::error::Error for HostFailure {}
 const WIRE: Framing = Framing::Length;
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Discovery {
@@ -67,12 +83,7 @@ pub fn call(
         return Err(io::ErrorKind::InvalidData.into());
     }
     if v["ok"] != true {
-        return Err(io::Error::other(
-            v["error"]["code"]
-                .as_str()
-                .unwrap_or("invalid_response")
-                .to_owned(),
-        ));
+        return Err(io::Error::other(HostFailure(v)));
     }
     Ok(v["result"].clone())
 }

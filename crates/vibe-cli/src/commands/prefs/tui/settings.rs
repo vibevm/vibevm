@@ -17,7 +17,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#registry");
 
 #[path = "settings_editor_pages.rs"]
-mod editor;
+pub(in crate::commands) mod editor;
 #[path = "settings_git_page.rs"]
 pub(crate) mod git;
 use super::form::default_body;
@@ -88,9 +88,11 @@ pub fn builtin_registry() -> PageRegistry {
 /// before their children so the registry's parent-resolution sees them). The
 /// group declarations carry no body — a group is never opened (it folds);
 /// each leaf's body is the default §4 form, built on first open.
+pub const GENERAL: &str = "vibe.prefs.general";
 pub fn builtin_pages() -> Vec<PageDecl> {
     let l = crate::commands::tg_i18n::current_lang();
     let mut pages = vec![
+        PageDecl::new(GENERAL, "General", "").with_weight(1),
         // ── Appearance group ────────────────────────────────────────────────
         PageDecl::new(
             GROUP_APPEARANCE,
@@ -121,8 +123,8 @@ pub fn builtin_pages() -> Vec<PageDecl> {
             "Rendering tier",
             "Colour-depth override (0=mono … 3=truecolour); absent = auto-detect.",
         )
-        .with_parent(GROUP_APPEARANCE)
-        .with_weight(20)
+        .with_parent(GENERAL)
+        .with_weight(2)
         .with_keys(&[KEY_TIER])
         .with_body(default_body),
         PageDecl::new(
@@ -130,14 +132,15 @@ pub fn builtin_pages() -> Vec<PageDecl> {
             "Language / Язык",
             "CLI/TUI interface language (en, ru)",
         )
-        .with_parent(GROUP_APPEARANCE)
-        .with_weight(30)
+        .with_parent(GENERAL)
+        .with_weight(1)
         .with_keys(&[crate::commands::tree::tui::settings::KEY_UI_LANGUAGE])
         .with_body(|decl, ctx| {
             let mut body = default_body(decl, ctx);
             body.form.write_layer = vibe_settings::loader::Layer::L1;
             body
         }),
+        PageDecl::new(git::GROUP, "Git", "").with_weight(35),
         git::page(l),
         PageDecl::new(editor::GROUP, "Editor", "").with_weight(14),
         editor::appearance(),
@@ -166,8 +169,8 @@ pub fn builtin_pages() -> Vec<PageDecl> {
                 "Выберите вид рабочей области при запуске.",
             ),
         )
-        .with_weight(50)
-        .with_parent(GROUP_APPEARANCE)
+        .with_parent(GENERAL)
+        .with_weight(3)
         .with_keys(&[DEFAULT_MODE])
         .with_body(default_body),
         PageDecl::new(
@@ -341,6 +344,7 @@ pub fn builtin_pages() -> Vec<PageDecl> {
         .with_weight(40)
         .with_body(super::spot_pages::body),
     ];
+    pages.extend(super::vibemux_pages::pages(l));
     pages.extend(super::settings_agents_pages::pages(l));
     pages
 }
@@ -354,8 +358,14 @@ pub(crate) fn localized_page_name<'a>(
     if let Some(title) = super::settings_agents_pages::title(id, lang) {
         return title;
     }
+    if id != super::vibemux_pages::GROUP_VIBEMUX
+        && let Some(i) = super::vibemux_pages::index(id)
+    {
+        return super::vibemux_pages::title(i, lang);
+    }
     match (id, name) {
-        (git::ID, _) => "Git",
+        (GENERAL, _) => lang.tr("General", "Общие"),
+        (git::ID, _) => lang.tr("Commits", "Коммиты"),
         ("vibe.prefs.appearance.startup-mode", "Startup mode" | "Режим запуска") => {
             lang.tr("Startup mode", "Режим запуска")
         }
@@ -440,20 +450,17 @@ mod tests {
         );
     }
 
+    /// The 38 leaves include the embedded Restore and History pages.
     #[test]
-    fn builtin_registry_has_seven_groups_and_twenty_nine_leaf_pages() {
+    fn builtin_registry_has_ten_groups_and_thirty_five_leaf_pages() {
         let r = builtin_registry();
-        assert_eq!(r.pages().len(), 36);
-        let leaves = r
-            .pages()
-            .iter()
-            .filter(|d| d.parent_id.is_some() || d.id == git::ID)
-            .count();
-        assert_eq!(leaves, 29);
+        assert_eq!(r.pages().len(), 48);
+        let leaves = r.pages().iter().filter(|d| d.parent_id.is_some()).count();
+        assert_eq!(leaves, 38);
     }
 
     #[test]
-    fn builtin_tree_resolves_seven_groups_with_their_children() {
+    fn builtin_tree_resolves_ten_groups_with_their_children() {
         let r = builtin_registry();
         let roots = r.tree(true);
         // No unresolved parents → no synthetic "Other".
@@ -461,25 +468,28 @@ mod tests {
             !roots.iter().any(|n| n.id == OTHER_GROUP_ID),
             "built-in pages resolve cleanly, no Other group"
         );
+        assert!(roots.iter().all(|n| n.is_group));
         let group_ids: Vec<&str> = roots.iter().map(|n| n.id.as_str()).collect();
         assert_eq!(
             group_ids,
             [
+                GENERAL,
                 GROUP_APPEARANCE,
                 editor::GROUP,
                 GROUP_KEYBOARD,
                 GROUP_TREE,
                 GROUP_AGENTS,
+                super::super::vibemux_pages::GROUP_VIBEMUX,
                 GROUP_SPOT,
-                git::ID,
+                git::GROUP,
                 GROUP_WORKTREES
             ]
         );
         // Appearance has language + palette + syntax highlighting + tier; Tree has mode + sort + shape + static-first;
         // Spot has accounts + repositories + packages + local cache.
         let appearance = roots.iter().find(|n| n.id == GROUP_APPEARANCE).unwrap();
-        assert_eq!(appearance.children.len(), 5);
-        let keyboard = &roots[2];
+        assert_eq!(appearance.children.len(), 2);
+        let keyboard = &roots[3];
         assert_eq!(
             keyboard
                 .children

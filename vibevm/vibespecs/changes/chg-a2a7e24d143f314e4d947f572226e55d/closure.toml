@@ -1,0 +1,9 @@
+schema = 1
+change = "chg-a2a7e24d143f314e4d947f572226e55d"
+delta_identity = "sha256:b9f7d0b24bc72e2ec3b8601e7da5776de33d4fdca135a07bc22247bdbebd757f"
+
+[[operation]]
+id = "op-001"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M07-settings#VMX-SET-SEC"
+base = "sha256:534c33f018efb1cf00b9a57ac25949612018479c2a417315e82d7718a6d1a018"
+result = "sha256:f256ca5a76cb18653cff1afbb18fd021bb0f7839a4bc79b738e84854ddabacfa"

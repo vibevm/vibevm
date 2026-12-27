@@ -28,6 +28,20 @@ fn strings(s: &str) -> Vec<String> {
     s.split_whitespace().map(str::to_string).collect()
 }
 #[test]
+fn own_keeps_provider_permissions() {
+    let mut r = Request::default();
+    r.preferences.permission_mode = serde_json::from_str(r#""own""#).unwrap();
+    assert_eq!(r.preferences.permission_mode, PermissionMode::Default);
+    for agent in Agent::ALL {
+        let args = build(agent, &r).spec.args;
+        let expected: &[&str] = match agent {
+            Codex => &["-c", "check_for_update_on_startup=false"],
+            _ => &[],
+        };
+        assert_eq!(args, expected, "{agent:?}");
+    }
+}
+#[test]
 fn approval_catalog() {
     for (a, modes) in [
         (Claude, vec![Ask, AcceptEdits, Auto, FullAccess]),
@@ -73,7 +87,9 @@ fn team_projection_is_reversible() {
     assert_eq!(p.spec.args, ["--permission-mode", "default"]);
     assert!(
         p.notices
-            .contains(&"спрашивать — ограничено политикой команды")
+            .iter()
+            .any(|n| n.contains("restricted by team policy")
+                && n.contains("ограничено политикой команды"))
     );
     assert_eq!(r.preferences.permission_mode, FullAccess);
     assert!(
@@ -243,6 +259,29 @@ fn root_and_policy_filter_only_options() {
     assert!(args.starts_with(&strings("-a never -s read-only")))
 }
 #[test]
+fn pi_separates_only_dash_leading_prompts() {
+    let mut r = Request::default();
+    let baseline = build(Pi, &r).spec.args;
+    r.prompt = Some("normal text".into());
+    assert_eq!(build(Pi, &r).spec.args, baseline);
+    let qwen = build(Qwen, &r).spec.args;
+    let mut escaped = baseline;
+    escaped.push("--".into());
+    for prompt in ["--help", "-p foo", "  --help"] {
+        r.prompt = Some(prompt.into());
+        assert_eq!(build(Qwen, &r).spec.args, qwen);
+        for args in [vec![], strings("--")] {
+            r.user_args = args;
+            let spec = build(Pi, &r).spec;
+            assert_eq!(spec.args, escaped);
+            assert!(
+                matches!(spec.prompt, PromptChannel::Argument { flag: None, text } if text == prompt)
+            );
+        }
+        r.user_args.clear();
+    }
+}
+#[test]
 fn explicit_delivery() {
     let mut r = Request {
         prompt: Some("--help".into()),
@@ -339,6 +378,55 @@ fn base_resolution() {
         Ok(None)
     });
     assert_eq!(b.unwrap(), "develop")
+}
+#[test]
+fn explicit_remote_is_verified_and_fetched_only_when_missing() {
+    for (present, fetched_ref) in [(true, true), (false, true), (false, false)] {
+        let mut fetched = false;
+        let result = base("upstream/main", |args| {
+            Ok(match args {
+                ["remote"] => Some("upstream\n".into()),
+                ["fetch", "upstream"] => {
+                    fetched = true;
+                    Some(String::new())
+                }
+                [
+                    "show-ref",
+                    "--verify",
+                    "--quiet",
+                    "refs/remotes/upstream/main",
+                ] if present || fetched && fetched_ref => Some(String::new()),
+                _ => None,
+            })
+        });
+        assert_eq!(fetched, !present);
+        assert_eq!(result.is_ok(), present || fetched_ref);
+        if result.is_ok() {
+            assert_eq!(result.unwrap(), "refs/remotes/upstream/main");
+        }
+    }
+    assert!(
+        base("upstream/main", |args| match args[0] {
+            "remote" => Ok(Some("upstream".into())),
+            "fetch" => Err("offline".into()),
+            _ => Ok(None),
+        })
+        .unwrap_err()
+        .contains("offline")
+    );
+}
+#[test]
+fn missing_local_and_ambiguous_remote_have_actionable_errors() {
+    for (remotes, expected) in [("", "no remotes"), ("fork\nupstream", "fork/main")] {
+        let result = base("main", |args| {
+            Ok(if args[0] == "remote" {
+                Some(remotes.into())
+            } else {
+                None
+            })
+        });
+        assert!(result.unwrap_err().contains(expected));
+    }
 }
 #[test]
 fn first_words() {
@@ -443,4 +531,37 @@ fn persistent_dismiss() {
         .unwrap()
         .contains("文件")
     )
+}
+
+#[test]
+fn codex_managed_plan() {
+    if std::env::var_os("VIBE_TEST_CODEX_HOME").is_none() {
+        let host = tempfile::tempdir().unwrap();
+        std::fs::write(
+            host.path().join("settings.toml"),
+            "agents.accounts.active_codex='work'",
+        )
+        .unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "catalog::tests::codex_managed_plan",
+                "--nocapture",
+            ])
+            .env("VIBE_TEST_CODEX_HOME", "1")
+            .env("VIBE_SETTINGS", host.path())
+            .env("VIBE_AGENTS_STATE_DIR", host.path())
+            .current_dir(host.path())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+            "{output:?}"
+        );
+        return;
+    }
+    let env = build(Codex, &Request::default()).spec.env;
+    let home = std::path::Path::new(&env["CODEX_HOME"]);
+    assert!(home.ends_with("accounts/codex/work") && home.is_dir());
+    assert!(env.contains_key("CODEX_APP_SERVER_SOCKET"));
 }

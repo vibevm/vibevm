@@ -144,13 +144,32 @@ pub(super) fn layer_paths(repo_root: &Path) -> Result<LayerPaths> {
 pub(super) fn load(repo_root: &Path) -> Result<Loaded> {
     let paths = layer_paths(repo_root)?;
     let mut warnings = Vec::new();
+    if let Err(error) = crate::commands::tree::tui::settings::editor_migration::migrate(&paths.l1) {
+        warnings.push(format!("editor settings migration failed: {error}"));
+    }
     let l1 = load_or_warn(&paths.l1, Layer::L1, &mut warnings);
     let l2 = load_or_warn(&paths.l2, Layer::L2, &mut warnings);
     let l3 = load_or_warn(&paths.l3, Layer::L3, &mut warnings);
+    let schema = app_schema();
+    for (layer, table) in [(Layer::L1, &l1), (Layer::L2, &l2), (Layer::L3, &l3)] {
+        if let Some(mux) = table.get("vibemux").and_then(toml::Value::as_table) {
+            for (key, value) in mux {
+                let name = format!("vibemux.{key}");
+                if let Err(message) = vibe_settings::vibemux::validate_choice(&name, value) {
+                    warnings.push(format!("{layer}: {message}"));
+                }
+                if layer != Layer::L1
+                    && matches!(key.as_str(), "restore" | "trusted_repos" | "tmux_shim")
+                {
+                    warnings.push(format!("{layer}: {name} requires L1"));
+                }
+            }
+        }
+    }
     Ok(Loaded {
         paths,
         raw: LayeredRaw { l1, l2, l3 },
-        schema: app_schema(),
+        schema,
         warnings,
     })
 }
@@ -162,7 +181,9 @@ pub(super) fn load(repo_root: &Path) -> Result<Loaded> {
 /// origin `default`) and validates in `check`; no surface keeps a second
 /// handwritten key list.
 fn app_schema() -> Schema {
-    crate::commands::tree::tui::settings::build_schema()
+    let mut schema = crate::commands::tree::tui::settings::build_schema();
+    vibe_settings::vibemux::register(&mut schema).expect("unique vibemux keys");
+    schema
 }
 
 /// Load one layer, mapping a parse/I/O failure to an empty table + a warning
@@ -210,20 +231,22 @@ pub(super) fn parse_value(s: &str) -> Result<toml::Value> {
     Ok(toml::Value::String(s.to_owned()))
 }
 
-/// Persist a layer table to disk via the enriched `vibe-settings::persist`
-/// cell: strip default-valued keys (§6 `#diff-from-default`), preserve an
-/// existing file's comments + role-marker header (§3 `#role-marker`), and
-/// install atomically (sibling `.tmp` + rename). Against the real schema this
-/// is live: a declared key written at its built-in default is diffed away
-/// again, and unknown keys (no schema entry) pass through unchanged.
+/// Strip defaults only from L1. Repository defaults and empty tables can
+/// intentionally override values inherited from lower layers.
 pub(super) fn persist_layer(
     path: &Path,
     table: &toml::Table,
     layer: Layer,
     schema: &Schema,
 ) -> Result<()> {
-    let diffed = vibe_settings::persist::diff_from_default(table, schema);
-    vibe_settings::persist::write_layer(path, &diffed, layer)
+    let diffed;
+    let table = if layer == Layer::L1 {
+        diffed = vibe_settings::persist::diff_from_default(table, schema);
+        &diffed
+    } else {
+        table
+    };
+    vibe_settings::persist::write_layer(path, table, layer)
         .with_context(|| format!("persisting {layer} to `{}`", path.display()))?;
     Ok(())
 }
@@ -273,8 +296,8 @@ mod tests {
         let schema = app_schema();
         assert_eq!(
             schema.len(),
-            57,
-            "tree, editor, diff, worktree and UI preferences"
+            72,
+            "tree, editor, diff, worktree, mux and UI preferences"
         );
         let palette = schema.get("vibe.tree.palette").expect("palette declared");
         assert_eq!(
@@ -318,11 +341,20 @@ mod tests {
             _ => panic!("run_prefs(List) returns Keys"),
         };
         let paths: Vec<&str> = keys.iter().map(|k| k.path.as_str()).collect();
-        assert_eq!(
-            paths.len(),
-            55,
-            "all keys except tier and last-project have defaults: {paths:?}"
-        );
+        // List enumerates leaves: an empty default table (vibemux.grids) has none.
+        let schema = app_schema();
+        let expected: Vec<_> = schema
+            .keys()
+            .filter(|key| {
+                schema
+                    .get(key)
+                    .unwrap()
+                    .default
+                    .as_ref()
+                    .is_some_and(|v| !v.is_table())
+            })
+            .collect();
+        assert_eq!(paths, expected);
         assert!(paths.contains(&"vibe.diff.external-tool"));
         let palette = keys
             .iter()

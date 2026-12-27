@@ -133,6 +133,8 @@ fn live_replace_restart_and_resets() {
     keys(&mut app, &["F9", "F5"]);
     assert!(path.exists());
     keys(&mut app, &["Enter"]);
+    assert!(path.exists());
+    keys(&mut app, &["F9", "Tab", "Enter"]);
     assert!(!path.exists());
     assert!(frame(&mut app).contains("No modified shortcuts"));
     keys(&mut app, &["Alt+M"]);
@@ -200,7 +202,11 @@ fn shadow_and_separate_screens() {
 #[test]
 fn protected_and_readonly_never_write() {
     let (_root, mut app, path) = fixture();
-    for id in ["quit", "back", "shortcuts", "screen.settings", "search"] {
+    select(&mut app.help.page, "core", "quit");
+    keys(&mut app, &["F8"]);
+    assert!(frame(&mut app).contains("Read-only"));
+    keys(&mut app, &["Esc"]);
+    for id in ["back", "shortcuts", "screen.settings", "search"] {
         select(&mut app.help.page, "core", id);
         keys(&mut app, &["F8"]);
         let text = frame(&mut app);
@@ -374,7 +380,7 @@ fn capture_matrix() {
                     if state == "banner-entry-skipped" {
                         assert!(text.contains(&path.display().to_string()));
                     }
-                    assert!(text.lines().next().unwrap().contains("workspace"));
+                    assert!(text.lines().next().unwrap().contains("vibevm"));
                     assert_eq!(text.lines().count(), h as usize);
                     assert!(text.lines().all(|s| s.chars().count() == w as usize));
                     for leak in [
@@ -423,8 +429,8 @@ fn shortcuts_footer_tracks_capture() {
                 if capturing {
                     assert_eq!(footer, lang.tr(" Esc Cancel", " Esc Отмена"));
                 } else {
-                    assert!(footer.contains(lang.tr("Enter: Edit", "Enter: правка")));
-                    assert!(footer.contains(if tier == Tier::T0 { " | " } else { " · " }));
+                    assert!(footer.contains("F2:"));
+                    assert!(footer.contains("F10:"));
                 }
             }
         }
@@ -473,7 +479,42 @@ fn reset_counts_and_file_consequences() {
             text.contains(if bad { "cleared." } else { "deleted." }),
             "{text}"
         );
-        keys(&mut app, &["Enter"]);
+        keys(&mut app, &["Tab", "Enter"]);
         assert_eq!(path.exists(), bad);
     }
+}
+
+#[test]
+fn vis2_settings_frames() -> anyhow::Result<()> {
+    use crate::commands::prefs::tui::vis2_settings_frames::{export, prepare};
+    for (l, t, w, h) in [
+        (UiLang::Ru, Tier::T3, 120, 36),
+        (UiLang::En, Tier::T3, 120, 36),
+        (UiLang::Ru, Tier::T0, 120, 36),
+        (UiLang::Ru, Tier::T3, 64, 24),
+    ] {
+        for i in 1..=7 {
+            let (root, mut app, _) = setup(l, t, false);
+            if i == 1 {
+                capture(&mut app, "vibe.prefs", "search", "Ctrl+Alt+A");
+                keys(&mut app, &["Enter", "F9"]);
+                assert!(app.help.page.reset_open());
+            }
+            let s = app.settings.as_mut().unwrap();
+            let path = root.path().join("settings.toml");
+            fs::write(&path, "vibe.ui.language='ru'\n")?;
+            s.bind_paths(
+                path,
+                root.path().join("repo.toml"),
+                root.path().join("local.toml"),
+            );
+            prepare(s, i);
+            s.lang = l;
+            s.theme = Theme::new(PaletteName::MisanthropicDark, t);
+            let mut b = Buffer::empty(Rect::new(0, 0, w, h));
+            super::super::shell::draw(b.area, &mut b, &mut app);
+            export(&b, l, t, i)?;
+        }
+    }
+    Ok(())
 }

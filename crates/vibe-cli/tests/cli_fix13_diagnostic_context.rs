@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! K13/K15 public diagnostics against disposable local settings, never a provider.
 #![cfg(unix)]
 
@@ -248,7 +249,7 @@ fn fix13_keyring_stale_names_expected_and_current_store_revisions() {
 }
 
 #[test]
-fn fix13_keyring_current_owner_0755_names_path_mode_and_corrective_command() {
+fn fix13_keyring_current_owner_0755_names_path_mode_and_repair_notice() {
     let f = Fixture::new();
     f.secret();
     let path = f.0.path().join("secrets");
@@ -257,21 +258,12 @@ fn fix13_keyring_current_owner_0755_names_path_mode_and_corrective_command() {
     assert_eq!(metadata.uid(), fs::metadata(f.0.path()).unwrap().uid());
     fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o755);
-    let text = f.refusals(&["secrets", "list"], "keyring_unprotected");
-    assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o755);
-    let flat = words(&text);
-    let path = path.to_str().unwrap();
-    require(
-        &text,
-        &[
-            ("witnessed directory path", flat.contains(path)),
-            ("witnessed mode 0755", flat.contains("0755")),
-            (
-                "copyable correction for this directory",
-                flat.contains(&format!("chmod 700 {path}")),
-            ),
-        ],
-    );
+    let out = f.run(&["secrets", "list", "--json"], None);
+    assert!(out.status.success());
+    assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o700);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("re-hardened from 0755 to 0700"));
+    let body: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(body["ok"], true);
 }
 
 #[test]

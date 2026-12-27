@@ -39,6 +39,8 @@ pub(crate) fn planned_environment(
     for (k, v) in custom {
         if !SCRUBBED_ENV.iter().any(|s| k.eq_ignore_ascii_case(s))
             && !k.eq_ignore_ascii_case("VIBE_AGENT_PANE")
+            && !k.eq_ignore_ascii_case("VIBE_AGENT_LAUNCH_TOKEN")
+            && !k.eq_ignore_ascii_case("VIBE_AGENT_LAUNCH")
         {
             env.insert(k.clone(), v.clone());
         }
@@ -147,6 +149,30 @@ pub(crate) fn quote_windows_command_line(exe: &Path, args: &[String]) -> io::Res
 pub struct TerminalExecutor {
     pub scrollback: usize,
 }
+#[cfg(any(windows, test))]
+fn policy_environment(
+    policy: EnvPolicy,
+    custom: BTreeMap<String, String>,
+    mut lookup: impl FnMut(&str) -> Option<String>,
+) -> BTreeMap<String, String> {
+    let mut env = BTreeMap::new();
+    if let EnvPolicy::AllowList(keys) = policy {
+        for key in keys {
+            if !key.to_ascii_uppercase().starts_with("VIBE_")
+                && !SCRUBBED_ENV.iter().any(|s| key.eq_ignore_ascii_case(s))
+                && !custom
+                    .keys()
+                    .chain(env.keys())
+                    .any(|s| key.eq_ignore_ascii_case(s))
+                && let Some(value) = lookup(&key)
+            {
+                env.insert(key, value);
+            }
+        }
+    }
+    env.extend(custom);
+    env
+}
 impl TerminalExecutor {
     pub fn open(&self, s: LaunchSpec) -> Result<PlatformPty, LaunchError> {
         let StdioMode::Pty { rows, cols, .. } = s.stdio else {
@@ -194,9 +220,9 @@ impl TerminalExecutor {
         }
         #[cfg(windows)]
         {
-            let _ = &s.policy;
+            let env = policy_environment(s.policy, env, |key| std::env::var(key).ok());
             let line = quote_windows_command_line(exe, &args)?;
-            Ok(PlatformPty::configured_with_env(
+            Ok(PlatformPty::configured_environment(
                 exe,
                 &line,
                 cols,
@@ -205,6 +231,7 @@ impl TerminalExecutor {
                 Some(&s.cwd),
                 crate::osc7501::terminal_config(),
                 Some(&env),
+                false,
             )?)
         }
     }
@@ -277,6 +304,58 @@ impl ProcessHandle for Handle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_policy_keeps_launch_identity_and_only_allowed_inheritance() {
+        let custom = BTreeMap::from([("vibe_agent_launch_token".into(), "stale".into())]);
+        let env = planned_environment(&custom, "fresh-token").unwrap();
+        assert!(!env.contains_key("vibe_agent_launch_token"));
+        let clear = policy_environment(EnvPolicy::Clear, env.clone(), |_| {
+            panic!("clear policy inherited")
+        });
+        assert_eq!(clear["VIBE_AGENT_LAUNCH_TOKEN"], "fresh-token");
+        assert!(!clear.contains_key("HOME"));
+        let allowed = policy_environment(
+            EnvPolicy::AllowList(vec![
+                "HOME".into(),
+                "VIBE_AGENT_LAUNCH_TOKEN".into(),
+                "NO_COLOR".into(),
+            ]),
+            env,
+            |_| Some("ambient".into()),
+        );
+        assert_eq!(allowed["HOME"], "ambient");
+        assert_eq!(allowed["VIBE_AGENT_LAUNCH_TOKEN"], "fresh-token");
+        assert!(!allowed.contains_key("NO_COLOR"));
+    }
+
+    #[test]
+    fn terminal_executor_rejects_empty_token_before_spawning() {
+        let spec = LaunchSpec {
+            program: if cfg!(windows) {
+                "C:\\missing.exe"
+            } else {
+                "/missing"
+            }
+            .into(),
+            args: vec![],
+            env: BTreeMap::new(),
+            policy: EnvPolicy::Clear,
+            cwd: std::env::temp_dir(),
+            launch_token: String::new(),
+            host_target: "local".into(),
+            prompt: PromptChannel::None,
+            stdio: StdioMode::Pty {
+                rows: 24,
+                cols: 80,
+                encoding: "utf-8".into(),
+            },
+        };
+        assert!(matches!(
+            TerminalExecutor { scrollback: 100 }.open(spec),
+            Err(LaunchError::Invalid)
+        ));
+    }
 
     fn decode_env_block(block: &[u16]) -> Vec<String> {
         assert!(block.len() >= 2 && block.ends_with(&[0, 0]));

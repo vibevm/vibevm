@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Invoke only the guarded library operations, once, on the immutable reviewed checkout.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES");
 use super::{actions::*, *};
@@ -24,10 +25,47 @@ impl WorktreeJobRequest {
             .map_err(crate::commands::wt::sanitize_wt_anyhow)
     }
     fn execute_inner(&self, env: &WtEnv) -> Result<String> {
+        let _permit = matches!(self.operation, Operation::Remove(_) | Operation::PurgeNow)
+            .then(|| {
+                vibe_wt::ops_sleep::lifecycle::local(
+                    &self.target.canonical_path,
+                    vibe_wt::ops_sleep::lifecycle::Operation::Delete,
+                )
+            })
+            .transpose()?;
         let repo = self.verify()?;
         let cwd = &self.target.canonical_path;
         self.check_cwd(&Path::new(".").canonicalize()?)?;
+        let removal = |mode| -> Result<_> {
+            let mut options = remove_options(mode);
+            let root = if self.survivor.is_some() {
+                &self.verified_survivor()?.0.canonical_path
+            } else {
+                cwd
+            };
+            let path = cwd
+                .to_str()
+                .ok_or_else(|| anyhow::anyhow!("Invalid checkout path"))?;
+            ensure!(path.trim() == path, "Checkout path cannot round-trip");
+            options.target = Some(format!("path:{path}"));
+            Ok((root, options))
+        };
         Ok(match &self.operation {
+            Operation::Sleep => {
+                let r = vibe_wt::ops_sleep::run_sleep(
+                    cwd,
+                    env,
+                    &vibe_wt::ops_sleep::SleepOptions {
+                        target: None,
+                        dry_run: false,
+                    },
+                )?;
+                format!("Sleep: {} bytes reclaimed", r.reclaimed_bytes)
+            }
+            Operation::Wake => {
+                vibe_wt::ops_sleep::run_wake(cwd, env, None)?;
+                format!("Wake: {}", cwd.display())
+            }
             Operation::Create {
                 branch,
                 child,
@@ -129,13 +167,9 @@ impl WorktreeJobRequest {
                 super::merge_modal::batch_summary(&report)
             }
             Operation::PurgeNow => {
+                let (root, options) = removal(Removal::Leaf)?;
                 let r = vibe_wt::ops_remove::run_remove_observed_with_purge(
-                    cwd,
-                    env,
-                    &remove_options(Removal::Leaf),
-                    None,
-                    true,
-                    None,
+                    root, env, &options, None, true, None,
                 )?;
                 format!("Permanently removed {}", r.worktree_path.display())
             }
@@ -144,7 +178,8 @@ impl WorktreeJobRequest {
                     *mode != Removal::Leaf || self.descendants.is_empty(),
                     "Non-leaf removal requires an explicit subtree choice"
                 );
-                let r = vibe_wt::run_remove(cwd, env, &remove_options(*mode))?;
+                let (root, options) = removal(*mode)?;
+                let r = vibe_wt::run_remove(root, env, &options)?;
                 format!(
                     "Removed {}; branch deleted: {}",
                     r.worktree_path.display(),

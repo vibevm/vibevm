@@ -37,6 +37,8 @@ mod list;
 mod prefs;
 mod probe;
 mod render;
+mod sidebar;
+pub(super) mod signals;
 mod squarify;
 #[cfg(test)]
 mod tests_d10;
@@ -69,6 +71,7 @@ pub(super) struct Worktrees {
     preview_cache: Option<preview::CachedPreview>,
     columns_mode: bool,
     filter: String,
+    sidebar: sidebar::Sidebar,
 }
 #[derive(Default)]
 struct Layout {
@@ -142,6 +145,7 @@ impl Worktrees {
     }
     fn install(&mut self, mut model: WorktreeModel) {
         let same = self.model.common == model.common;
+        self.sidebar.install(&model, same);
         let explicit = self.focus.take();
         let stale = explicit.as_ref().is_some_and(|(c, p)| {
             Some(c) != model.common.as_ref() || !model.nodes.iter().any(|n| n.key.path == *p)
@@ -176,8 +180,19 @@ impl Worktrees {
         );
         self.model = model;
         self.selected = None;
-        if !stale {
-            self.select(selected);
+        let visible = self.sidebar.ordered(
+            &self.model,
+            &(0..self.model.nodes.len()).collect::<Vec<_>>(),
+        );
+        let selected = if visible.contains(&selected) {
+            Some(selected)
+        } else if explicit.is_none() {
+            visible.first().copied()
+        } else {
+            None
+        };
+        if !stale && let Some(i) = selected {
+            self.select(i);
         }
         if self.dual.link.linked
             && let Some(key) = &self.selected
@@ -187,7 +202,9 @@ impl Worktrees {
                 self.files_anchor(path);
             }
         }
-        let mut ancestor = self.model.nodes.get(selected).and_then(|n| n.parent);
+        let mut ancestor = selected
+            .and_then(|i| self.model.nodes.get(i))
+            .and_then(|n| n.parent);
         while let Some(i) = ancestor {
             self.collapsed.remove(&self.model.nodes[i].key);
             ancestor = self.model.nodes[i].parent;

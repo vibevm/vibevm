@@ -8,6 +8,7 @@ use ratatui_crossterm::crossterm::event::{
 };
 use std::time::{Duration, Instant};
 use vibe_actions::{ActionAddr, Capability, Ctx, format_chord, normalize_key_query};
+pub(super) mod aliases;
 mod edit;
 mod edit_render;
 mod execute;
@@ -32,6 +33,7 @@ pub(super) struct Entry {
     pub(super) note: String,
     pub(super) disabled: bool,
     modified: bool,
+    defaults: String,
 }
 #[derive(Clone, Copy)]
 enum Row {
@@ -181,3 +183,6 @@ mod tests;
 
 #[cfg(test)]
 mod edit_tests;
+
+#[cfg(test)]
+mod effect_witness_shortcuts;

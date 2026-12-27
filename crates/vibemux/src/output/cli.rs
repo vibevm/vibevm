@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::{
     relay::{self, Link},
     terminal,
@@ -22,6 +23,16 @@ fn quote(word: &str) -> String {
 fn socket(name: Option<String>, path: Option<String>) -> io::Result<PathBuf> {
     if let Some(path) = path {
         return std::path::absolute(path);
+    }
+    if name.is_none()
+        && let Ok(service) = env::var("TMUX")
+        && let Some((rest, session)) = service.rsplit_once(',')
+        && let Some((socket, pid)) = rest.rsplit_once(',')
+        && session.parse::<u64>().is_ok()
+        && pid.parse::<u32>().is_ok()
+        && Path::new(socket).is_absolute()
+    {
+        return Ok(socket.into());
     }
     let name = name.unwrap_or_else(|| "default".into());
     if name.is_empty()
@@ -94,6 +105,61 @@ fn connect(path: &Path, start: bool, config: Option<String>) -> io::Result<Link>
     }
 }
 
+pub(super) fn settings_path() -> Option<PathBuf> {
+    env::var_os("VIBEMUX_SETTINGS")
+        .map(PathBuf::from)
+        .or_else(|| {
+            env::var_os("VIBE_SETTINGS")
+                .filter(|p| !p.is_empty())
+                .map(PathBuf::from)
+                .or_else(|| {
+                    env::var_os("HOME")
+                        .or_else(|| env::var_os("USERPROFILE"))
+                        .map(|p| PathBuf::from(p).join(".vibe"))
+                })
+                .map(|p| p.join("settings.toml"))
+        })
+        .filter(|p| p.is_absolute())
+}
+
+pub(super) fn bare(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with("-")
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_+-".contains(&c))
+}
+use vibe_settings::vibemux::executable;
+pub(super) fn save_local(key: &[&str], value: serde_json::Value) -> io::Result<()> {
+    let path = settings_path().ok_or(io::ErrorKind::InvalidInput)?;
+    let source = match std::fs::read_to_string(&path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+        result => result?,
+    };
+    use crate::services::settings::VibemuxSettings;
+    if key == ["mouse"]
+        && VibemuxSettings::load_for_dir(&source, &env::current_dir()?)
+            .and_then(|mut prefs| prefs.save_repository_mouse(value.as_bool()))
+            .map_err(io::Error::other)?
+    {
+        return Ok(());
+    }
+    let mut settings = VibemuxSettings::load_user(&source).map_err(io::Error::other)?;
+    settings.set_local(key, value).map_err(io::Error::other)?;
+    std::fs::create_dir_all(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    settings.save(&path).map_err(io::Error::other)
+}
+fn configured_views() -> super::views::Views {
+    let mut views = super::views::Views::default();
+    views.load_config(crate::shell::host::Display {
+        width: 0,
+        height: 0,
+        tier: vibe_tui_kit::UiTier::T0,
+        lang: vibe_tui_kit::UiLang::En,
+    });
+    views
+}
+
 pub fn run(args: Vec<String>) -> io::Result<()> {
     if args.first().is_some_and(|s| s == "--serve") {
         return relay::serve(
@@ -112,8 +178,39 @@ pub fn run(args: Vec<String>) -> io::Result<()> {
         }
         n += if opt.len() == 2 { 2 } else { 1 };
     }
-    let smart = n == args.len();
-    let mut words: Vec<_> = args.iter().map(|s| quote(s)).collect();
+    let command = args.get(n..).ok_or(io::ErrorKind::InvalidInput)?;
+    if let [verb, key, program] = command
+        && verb == "set"
+    {
+        use serde_json::json;
+        match key.strip_prefix("vibemux.").unwrap_or(key) {
+            "restore.program" => {
+                if !program.is_empty() && !executable(program) {
+                    return Err(io::Error::other(format!(
+                        "Invalid program {program:?}: expected a bare executable on PATH"
+                    )));
+                }
+                return save_local(&["restore", "program"], json!(program));
+            }
+            "restore.allow_list" => {
+                let names: Vec<String> = serde_json::from_str(program)?;
+                return save_local(&["restore", "allow_list"], json!(names));
+            }
+            "theme" => return save_local(&["theme"], json!(program)),
+            name @ ("tmux_shim" | "mouse") if key.starts_with("vibemux.") => {
+                return save_local(
+                    &[name],
+                    json!(program.parse::<bool>().map_err(io::Error::other)?),
+                );
+            }
+            _ => (),
+        }
+    }
+    // Settings is a client opening mode, not a command for the server parser.
+    let settings = matches!(command, [verb] if verb == "settings");
+    let smart = command.is_empty() || settings;
+    let input = if smart { &args[..n] } else { &args };
+    let mut words: Vec<_> = input.iter().map(|s| quote(s)).collect();
     if smart {
         words.push("list-sessions".into())
     }
@@ -139,10 +236,28 @@ pub fn run(args: Vec<String>) -> io::Result<()> {
             )
         } else {
             fresh = true;
-            "new-session".into()
+            configured_views().fresh_session()
         }
     } else {
         fresh = first.spec.name == "new-session" && !first.has('d');
+        // Use the same shim builder as interactive spawns, including aliases and command lists.
+        for (command, group) in inv
+            .commands
+            .iter()
+            .zip(words[n..].split_mut(|w| w == ";").filter(|g| !g.is_empty()))
+        {
+            if matches!(
+                command.spec.name,
+                "new-session" | "new-window" | "split-window"
+            ) {
+                let mut pending = super::in_server_host::Pending {
+                    script: Some(command.spec.name.into()),
+                    ..Default::default()
+                };
+                configured_views().child_path(&mut pending);
+                group[0] = pending.script.unwrap();
+            }
+        }
         words[n..].join(" ")
     };
     let result = link.run(&script)?;
@@ -156,7 +271,7 @@ pub fn run(args: Vec<String>) -> io::Result<()> {
             thread::sleep(Duration::from_millis(10));
         }
     } else if smart || fresh || first.spec.name == "attach-session" {
-        terminal::drive(link, opening, fresh)?;
+        terminal::drive(link, if settings { "settings" } else { opening }, fresh)?;
     }
     Ok(())
 }

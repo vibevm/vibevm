@@ -7,7 +7,6 @@ use crate::commands::tree::tui::ui::system::{
     hint_bar::McKeyBar,
     panel::Panel,
     screen_frame::ScreenFrame,
-    table::*,
     wrap,
 };
 use ratatui_core::{style::Style, text::Line};
@@ -47,15 +46,12 @@ fn line(a: &mut Rect) -> Rect {
     r
 }
 fn coordinate(node: &inventory::Node) -> String {
-    let mut coord = if node.place_label.is_empty() {
+    let coord = if node.place_label.is_empty() {
         node.label.clone()
     } else {
         node.display_coordinate()
     };
-    if node.label.contains("[locked]") && !coord.contains("[locked]") {
-        coord.push_str(" [locked]");
-    }
-    repos::safe_text(&coord)
+    repos::safe_text(coord.trim_end_matches(" [locked]"))
 }
 // Keep the same slot number on framed and compact tiles, even when clipped.
 fn tile_label(id: u64, name: &str, width: u16, tier: Tier) -> String {
@@ -81,6 +77,12 @@ impl WorkspaceApp {
             return;
         }
         let lang = self.lang;
+        super::super::projects::breadcrumb(
+            a,
+            buf,
+            &self.theme,
+            lang.tr("Worktrees", "Рабочие деревья"),
+        );
         let mut frame = ScreenFrame::plan(a);
         if a.height <= 24
             && let Some(row) = frame.air_row.take()
@@ -100,7 +102,38 @@ impl WorkspaceApp {
             return;
         }
         let p = self.worktree_prefs;
+        self.update_sidebar();
         let w = &mut self.worktrees;
+        if a.height >= 22 && !p.right_pane_visible && p.default_view == View::List {
+            a.height -= 2;
+            let y = a.bottom();
+            buf.set_stringn(
+                a.x,
+                y,
+                lang.tr(
+                    "V: view · G: group · H: family · C: colors · Z: files · X: cleanup",
+                    "V: вид · G: группы · H: семья · C: цвета · Z: файлы · X: очистка",
+                ),
+                a.width.into(),
+                self.theme.dim(),
+            );
+            if let Some(node) = w.cursor().and_then(|i| w.model.nodes.get(i)) {
+                let (state, _, agent, age) = w.sidebar.info(node, lang, &self.theme);
+                let mode = if w.sidebar.cleanup {
+                    lang.tr("Cleanup", "Очистка")
+                } else {
+                    lang.tr("Worktree", "Рабочее дерево")
+                };
+                let text = format!("{mode} · {} · {state} · {agent} · {age}", coordinate(node));
+                buf.set_stringn(
+                    a.x,
+                    y + 1,
+                    text,
+                    a.width.into(),
+                    self.theme.role_fg(Role::Text),
+                );
+            }
+        }
         let mut l = Layout::default();
         buf.set_style(bar, self.theme.status_bar());
         let width = if p.right_pane_visible && a.width >= 2 {
@@ -123,66 +156,79 @@ impl WorkspaceApp {
             _ if p.family_mode => lang.tr("Tree", "Дерево"),
             _ => lang.tr("List", "Список"),
         };
-        let on = |b| if b { "+" } else { "-" };
-        for (hot, text) in [
+        let ascii = self.theme.tier() == Tier::T0;
+        let arrow = if ascii { " v" } else { " ▾" };
+        let on = |enabled| {
+            if enabled {
+                lang.tr("on", "вкл")
+            } else {
+                lang.tr("off", "выкл")
+            }
+        };
+        let auto = if p.default_view == View::Auto {
+            lang.tr("Auto: ", "Авто: ")
+        } else {
+            ""
+        };
+        for (hot, label, value) in [
+            ('v', lang.tr("View", "Вид"), format!("{auto}{name}{arrow}")),
             (
-                'v',
-                if p.default_view == View::Auto {
-                    format!("{} {name}", lang.tr("Auto", "Авто"))
-                } else {
-                    name.into()
-                },
+                'g',
+                lang.tr("Group by", "Группировка"),
+                format!("{}{arrow}", w.sidebar.group_label(lang)),
             ),
-            (
-                'h',
-                format!("{}: {}", lang.tr("Family", "Семья"), on(p.family_mode)),
-            ),
+            ('h', lang.tr("Family", "Семья"), on(p.family_mode).into()),
             (
                 'c',
-                format!("{}: {}", lang.tr("Color", "Цвет"), on(p.color_heuristic)),
-            ),
-            (
-                'w',
-                format!(
-                    "{}: {}",
-                    lang.tr("Area", "Область"),
-                    if p.treemap_metric == TreemapMetric::DiskBytes {
-                        lang.tr("Disk", "Диск")
-                    } else {
-                        lang.tr("Family", "Семья")
-                    }
-                ),
+                lang.tr("Colors", "Цвета"),
+                on(p.color_heuristic).into(),
             ),
             (
                 'z',
-                format!(
-                    "{}: {}",
-                    lang.tr("Files", "Файлы"),
-                    on(p.right_pane_visible)
-                ),
+                lang.tr("Files", "Файлы"),
+                if p.right_pane_visible {
+                    lang.tr("shown", "видны")
+                } else {
+                    lang.tr("hidden", "скрыты")
+                }
+                .into(),
+            ),
+            (
+                'w',
+                lang.tr("Tile size", "Размер плиток"),
+                if p.treemap_metric == TreemapMetric::DiskBytes {
+                    lang.tr("Disk", "Диск")
+                } else {
+                    lang.tr("Family", "Семья")
+                }
+                .into(),
             ),
         ] {
-            if x >= bar.right() || Line::raw(&text).width() + 2 > usize::from(bar.right() - x) {
+            if hot == 'w' && l.view != View::Treemap {
                 continue;
+            }
+            let text = format!("{label}: {value}");
+            if x >= bar.right() || Line::raw(&text).width() > usize::from(bar.right() - x) {
+                continue;
+            }
+            if x > bar.x {
+                buf.set_string(
+                    x - 2,
+                    bar.y,
+                    if ascii { "|" } else { "·" },
+                    self.theme.dim(),
+                );
             }
             let (end, _) = buf.set_stringn(
                 x,
                 bar.y,
-                format!("[{text}]"),
+                text,
                 usize::from(bar.right() - x),
-                if (hot == 'z' && w.files_focus) || (hot == 'v' && !w.files_focus) {
-                    self.theme.cursor_active()
-                } else if (hot == 'h' && !p.family_mode)
-                    || (hot == 'z' && !p.right_pane_visible)
-                    || (hot == 'c' && !p.color_heuristic)
-                {
-                    self.theme.status_bar()
-                } else {
-                    self.theme.ref_badge()
-                },
+                self.theme
+                    .role_fg(if hot == 'v' { Role::Rose } else { Role::Foam }),
             );
             l.pills.push((Rect::new(x, bar.y, end - x, 1), hot));
-            x = end.saturating_add(1);
+            x = end.saturating_add(3);
         }
         if let Some(msg) = &w.model.warning {
             let r = line(&mut a);
@@ -230,7 +276,6 @@ impl WorkspaceApp {
         l.right = right;
         l.files_rect = right;
         l.places_rect = a;
-        let ascii = self.theme.tier() == Tier::T0;
         let mut info = Rect::default();
         if l.view == View::Treemap {
             treemap::reveal(w, p);
@@ -305,64 +350,25 @@ impl WorkspaceApp {
             let active = current && !w.files_focus;
             let node = &w.model.nodes[tile.id];
             let tier = self.theme.tier();
-            let title_name = coordinate(node);
+            let title_name = w.sidebar.title(node, coordinate(node), lang);
+
             let state = cursor(current, w.files_focus);
             if l.view == View::List {
-                let a = paint_row_bg(r, state, &self.theme, buf);
-                let a = if a.width >= 10 && a.x == r.x {
-                    Rect::new(a.x + 1, a.y, a.width - 1, 1)
-                } else {
-                    a
-                };
-                let dirty = w
-                    .preview_cache
-                    .as_ref()
-                    .filter(|c| c.key == node.key)
-                    .and_then(|c| c.report.as_ref())
-                    .map(|p| p.dirty_count > 0);
-                let (status, ink) = match dirty {
-                    Some(true) => (lang.tr("! dirty", "! изм."), self.theme.status_warn()),
-                    Some(false) => (lang.tr("clean", "чисто"), self.theme.status_ok()),
-                    None if node.detached => {
-                        (lang.tr("detached", "без ветки"), self.theme.status_warn())
-                    }
-                    None if node.primary => {
-                        (lang.tr("primary", "основное"), self.theme.ref_badge())
-                    }
-                    None => (lang.tr("linked", "связанное"), self.theme.status_info()),
-                };
-                let cols = [
-                    TableCol {
-                        id: "place",
-                        title: String::new(),
-                        min: 6,
-                        weight: 1,
-                        align: TableAlign::Left,
-                        truncate: TruncateMode::Tail,
-                        drop_rank: None,
-                    },
-                    TableCol {
-                        id: "status",
-                        title: String::new(),
-                        min: 9,
-                        weight: 0,
-                        align: TableAlign::Left,
-                        truncate: TruncateMode::Tail,
-                        drop_rank: Some(0),
-                    },
-                ];
-                let geom = TableGeometry::plan(a.width, &cols);
-                let name = format!("{}{title_name}", tile.prefix);
-                if a.width < 10 {
-                    buf.set_stringn(a.x, a.y, name, a.width.into(), Style::new());
-                    continue;
-                }
-                paint_table_row(a, &geom, &cols, &[&name, status], &self.theme, buf);
-                if !current && let Some(span) = geom.columns.get(1) {
-                    buf.set_style(Rect::new(a.x + span.x, a.y, span.width, 1), ink);
-                }
+                list::draw_row(w, tile, &title_name, current, &self.theme, lang, buf);
                 continue;
             }
+            let (word, _, provider, _) = w.sidebar.info(node, lang, &self.theme);
+            let title_name = format!("{word} {provider} {title_name}");
+            let mark = |mut area: Rect, buf: &mut Buffer| {
+                if provider != "—" && area.width >= 6 {
+                    let style =
+                        signals::style(&self.theme, w.sidebar.creating.contains(&node.key.path));
+                    buf.set_string(area.x, area.y, signals::glyph(provider), style);
+                    area.x += 2;
+                    area.width -= 2;
+                }
+                area
+            };
             if r.height >= 3 && r.width >= 10 {
                 let base = self.theme.color(Role::Base);
                 let inner = Panel::paint(r, "", active, &self.theme, buf);
@@ -381,6 +387,7 @@ impl WorkspaceApp {
                     height,
                 } = inner;
                 let header = paint_row_bg(Rect::new(x, y, width, 1), state, &self.theme, buf);
+                let header = mark(header, buf);
                 let title = format!("#{} {title_name}", node.slot);
                 let title = tile_label(node.slot, &title, header.width, tier);
                 buf.set_stringn(
@@ -445,6 +452,7 @@ impl WorkspaceApp {
                 continue;
             }
             let a = paint_row_bg(Rect { height: 1, ..r }, state, &self.theme, buf);
+            let a = mark(a, buf);
             let width = a.width.saturating_sub(1);
             let text = tile_label(
                 node.slot,

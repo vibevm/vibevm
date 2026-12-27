@@ -321,13 +321,52 @@ pub fn environment(
     }
     env
 }
+pub mod platform;
+
 pub fn plan(
     check: &Check,
     cwd: PathBuf,
     r: &Request,
     consented: Option<&Endpoint>,
 ) -> Result<LaunchPlan, &'static str> {
-    plan_with_catalog(check, &Catalog::new(check, r.policy), cwd, r, consented)
+    let placement = crate::accounts::placement::Placement::for_workspace(&cwd);
+    let settings = super::settings::for_workspace(&cwd);
+    let r = &r.with_settings(check.agent, &settings)?;
+    let hooks = super::settings::hooks(&settings, check.agent);
+    let consented = if hooks { consented } else { None };
+    let mut launch = plan_with_catalog(check, &Catalog::new(check, r.policy), cwd, r, consented)?;
+    let spec = &mut launch.spec;
+    if check.agent == Codex {
+        // Only a managed selection may provision history, never an inherited CODEX_HOME.
+        let mut selected = BTreeMap::new();
+        crate::accounts::codex_home::configured(&settings, &mut selected)?;
+        if let Some(home) = selected.get("CODEX_HOME") {
+            placement.seed_history(home)?;
+        }
+        spec.env.extend(selected);
+    }
+    super::settings::isolate(check.agent, &settings, &mut spec.env);
+    if super::settings::update_policy(
+        check.agent,
+        &settings,
+        std::path::Path::new(&spec.program),
+        &mut spec.args,
+        &mut spec.env,
+    ) {
+        launch
+            .notices
+            .push("Check for CLI updates between sessions");
+    }
+    if check.agent == Codex
+        && settings["codex_terminal_server_isolation"] == false
+        && settings["codex_shared_server_warning"] != false
+    {
+        launch
+            .notices
+            .push("Shared Codex server: status reporting may be inaccurate");
+    }
+    platform::prepare(&placement, check.agent, spec)?;
+    Ok(launch)
 }
 pub fn plan_with_catalog(
     check: &Check,
@@ -374,7 +413,7 @@ pub fn plan_with_catalog(
                 .any(|s| k.to_ascii_uppercase().contains(s))
         });
         if r.preferences.permission_mode == PermissionMode::FullAccess {
-            notices.push("спрашивать — ограничено политикой команды");
+            notices.push(crate::runtime::lifecycle::access_label(true, restricted));
             prefs.permission_mode = PermissionMode::Ask
         }
     }
@@ -454,6 +493,10 @@ pub fn plan_with_catalog(
                     args.push("chat".into());
                     Some("--query")
                 }
+                Pi if !terminated && text.trim_start().starts_with('-') => {
+                    args.push("--".into());
+                    None
+                }
                 Pi | Agy => None,
             };
             PromptChannel::Argument {
@@ -512,6 +555,12 @@ pub fn actions(
     enabled: &[Agent],
     profiles: Vec<(String, Agent, Request)>,
 ) -> Vec<Action> {
+    let s = super::settings::global();
+    let default = enabled
+        .iter()
+        .copied()
+        .find(|a| s["default_agent"] == a.slug())
+        .unwrap_or(default);
     let mut rows = vec![Action {
         id: "vibe.stage.add_member".into(),
         agent: default,

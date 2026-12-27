@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! `vibe skill` — project package-declared skills into coding agents
 //! (PROP-018 §2.6). Standalone mode's only v1 functionality: no LLM, so it
 //! works whether or not an agent is driving vibevm.
@@ -8,10 +9,9 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-018#vibe-skill");
 
 use specmark::spec;
-use std::io::IsTerminal;
 use std::path::Path;
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use vibe_agent_projection::agents::Scope;
 use vibe_agent_projection::pkgskill::{
     DeclaredSkillFilter, PackageSkillReport, UnresolvedReference, collect_declared_skills,
@@ -54,30 +54,18 @@ fn render(ctx: &output::Context, r: &PackageSkillReport) {
     ));
 }
 
-fn confirm_apply(ctx: &output::Context, yes: bool) -> Result<bool> {
-    if yes || ctx.is_unattended() {
-        return Ok(true);
-    }
-    if !std::io::stdin().is_terminal() {
-        bail!(
-            "no TTY available for confirmation; re-run with `--assume-yes` \
-             to apply this plan non-interactively"
-        );
-    }
-    Ok(crate::output::prompts::confirm("Apply this skill plan?", true).unwrap_or(false))
-}
-
 fn emit_reports(
     ctx: &output::Context,
     command: &str,
     project_root: &Path,
     reports: &[PackageSkillReport],
     unresolved: Option<&[UnresolvedReference]>,
+    consent: Option<&super::mcp::consent::Plan>,
 ) -> Result<()> {
     if ctx.is_json() {
         use vibe_wire::generated::skill_projection_report as wire;
 
-        ctx.emit_json(&wire::SkillProjectionReport {
+        let report = wire::SkillProjectionReport {
             ok: true,
             command: command.into(),
             project: project_root.display().to_string(),
@@ -102,7 +90,12 @@ fn emit_reports(
                     })
                     .collect()
             }),
-        })?;
+        };
+        if let Some(plan) = consent {
+            plan.emit(ctx, &report)?;
+        } else {
+            ctx.emit_json(&report)?;
+        }
     }
     Ok(())
 }
@@ -183,6 +176,7 @@ fn run_list(ctx: &output::Context, args: SkillListArgs) -> Result<()> {
 
 fn run_install(ctx: &output::Context, args: SkillInstallArgs, offline: bool) -> Result<()> {
     let project_root = super::resolve_project_root(&args.path)?;
+    let discard = args.replace_and_discard_local;
     let scope = resolve_scope(&args.scope)?;
     let filter =
         DeclaredSkillFilter::new(&args.skills, args.agent.as_deref()).with_offline(offline);
@@ -190,7 +184,7 @@ fn run_install(ctx: &output::Context, args: SkillInstallArgs, offline: bool) -> 
 
     let unresolved = plan.unresolved_references()?;
     ctx.rule("skill install plan");
-    let previews = plan.install(true)?;
+    let previews = plan.install_with_policy(discard, true)?;
     for r in &previews {
         render(ctx, r);
     }
@@ -202,6 +196,24 @@ fn run_install(ctx: &output::Context, args: SkillInstallArgs, offline: bool) -> 
         ));
     }
 
+    // A selected project projection creates new receipt-managed directories.
+    // Never infer permission to replace existing files or write to user scope.
+    let project_create = scope == Scope::Project
+        && args.agent.is_some()
+        && (args.scope.is_some() || !args.skills.is_empty());
+    let consent = super::mcp::consent::Plan::new(
+        "skill:install",
+        serde_json::json!({"discard_local":discard,"snapshot":plan.consent_snapshot(false)?,"results":previews}),
+    )?;
+    consent.authorize(
+        ctx,
+        args.dry_run,
+        args.apply.as_deref(),
+        discard
+            || previews.iter().any(|r| {
+                r.status.starts_with("would-") && !(project_create && r.status == "would-create")
+            }),
+    )?;
     if args.dry_run {
         return emit_reports(
             ctx,
@@ -209,14 +221,17 @@ fn run_install(ctx: &output::Context, args: SkillInstallArgs, offline: bool) -> 
             &project_root,
             &previews,
             Some(&unresolved),
+            Some(&consent),
         );
     }
-    if !confirm_apply(ctx, args.yes)? {
-        ctx.summary("aborted.");
-        return Ok(());
-    }
 
-    let results = plan.install(false)?;
+    let plan = prepare_declared_skill_projection(&project_root, &filter, scope)?;
+    let previews = plan.install_with_policy(discard, true)?;
+    consent.revalidate(
+        "skill:install",
+        serde_json::json!({"discard_local":discard,"snapshot":plan.consent_snapshot(false)?,"results":previews}),
+    )?;
+    let results = plan.install_with_policy(discard, false)?;
     for r in &results {
         render(ctx, r);
     }
@@ -227,6 +242,7 @@ fn run_install(ctx: &output::Context, args: SkillInstallArgs, offline: bool) -> 
         &project_root,
         &results,
         Some(&unresolved),
+        args.apply.as_ref().map(|_| &consent),
     )
 }
 
@@ -235,6 +251,9 @@ fn run_install(ctx: &output::Context, args: SkillInstallArgs, offline: bool) -> 
 // ---------------------------------------------------------------------------
 
 fn run_uninstall(ctx: &output::Context, args: SkillUninstallArgs, offline: bool) -> Result<()> {
+    if !args.skills.is_empty() {
+        vibe_agent_projection::skills::validate_uninstall(&args.skills)?;
+    }
     let project_root = super::resolve_project_root(&args.path)?;
     let scope = resolve_scope(&args.scope)?;
     let filter =
@@ -242,25 +261,61 @@ fn run_uninstall(ctx: &output::Context, args: SkillUninstallArgs, offline: bool)
     let plan = prepare_declared_skill_projection(&project_root, &filter, scope)?;
 
     ctx.rule("skill uninstall plan");
+    if !args.skills.is_empty() {
+        plan.validate_uninstall_selection(&args.skills)?;
+    }
     let previews = plan.uninstall(true)?;
     for r in &previews {
         render(ctx, r);
     }
 
+    let consent = super::mcp::consent::Plan::new(
+        "skill:uninstall",
+        serde_json::json!({"snapshot":plan.consent_snapshot(true)?,"results":previews}),
+    )?;
+    consent.authorize(
+        ctx,
+        args.dry_run,
+        args.apply.as_deref(),
+        // Project uninstall validates every target against its ownership receipt.
+        !(scope == Scope::Project && args.scope.is_some() && args.agent.is_some())
+            && previews.iter().any(|r| r.status.starts_with("would-")),
+    )?;
     if args.dry_run {
-        return emit_reports(ctx, "skill:uninstall", &project_root, &previews, None);
-    }
-    if !confirm_apply(ctx, args.yes)? {
-        ctx.summary("aborted.");
-        return Ok(());
+        return emit_reports(
+            ctx,
+            "skill:uninstall",
+            &project_root,
+            &previews,
+            None,
+            Some(&consent),
+        );
     }
 
+    let plan = prepare_declared_skill_projection(&project_root, &filter, scope)?;
+    if !args.skills.is_empty() {
+        plan.validate_uninstall_selection(&args.skills)?;
+    }
+    let previews = plan.uninstall(true)?;
+    consent.revalidate(
+        "skill:uninstall",
+        serde_json::json!({"snapshot":plan.consent_snapshot(true)?,"results":previews}),
+    )?;
     let results = plan.uninstall(false)?;
     for r in &results {
         render(ctx, r);
     }
     ctx.summary(&format!("{} removal(s) processed.", results.len()));
-    emit_reports(ctx, "skill:uninstall", &project_root, &results, None)
+    emit_reports(
+        ctx,
+        "skill:uninstall",
+        &project_root,
+        &results,
+        None,
+        args.apply.as_ref().map(|_| &consent),
+    )
 }
 
 mod activation;
+#[allow(dead_code)]
+pub(crate) mod archive;

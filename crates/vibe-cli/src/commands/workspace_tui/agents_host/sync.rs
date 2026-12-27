@@ -147,6 +147,7 @@ impl Host {
             let st = &mut app.roster.pult.stage;
             st.sync(&app.roster.snapshot.rows);
             self.saved.restore(st, &live);
+            effects::park_idle(st, &app.roster.snapshot.rows, &live, &self.last_human);
             if visible {
                 let choice = st.consent_choice.take().filter(|(target, _, _)| {
                     st.valid(target)
@@ -167,14 +168,19 @@ impl Host {
                 (None, Vec::new())
             }
         };
+        app.roster.pult.stage.trim_background(&slot_ids);
         let mut keep = BTreeSet::new();
         if visible {
             for id in &slot_ids {
                 let key = id.key().id.clone();
                 keep.insert(key.clone());
+                let st = &app.roster.pult.stage;
+                let light = st
+                    .settings
+                    .query_light(st.sessions[id].provider, app.theme.is_light());
                 if let Ok(v) = request(
                     "vibe.pty.bind",
-                    json!({"id":key,"frame":true,"client":self.client,"light":app.theme.is_light()}),
+                    json!({"id":key,"frame":true,"client":self.client,"light":light}),
                 ) && let Some(frame) = v["frame"].as_str()
                 {
                     let (provider, s_title, policy, cols) = {
@@ -231,21 +237,26 @@ impl Host {
                     }
                     s.last_delivery_state = s.attention;
                     s.running = v["process"].as_str().map(String::from);
-                    s.display.images =
-                        serde_json::from_value::<(u16, i32, u32, u32)>(v["image"].clone())
-                            .ok()
-                            .into_iter()
-                            .collect();
+                    s.display.configure_terminal(
+                        &st.settings,
+                        app.theme.is_light(),
+                        app.theme.tier(),
+                        serde_json::from_value(v["image"].clone()).ok(),
+                    );
                     s.display.cropped = v["cropped"] == true;
-                    let mut term = vibe_agents::term::Terminal::new(
+                    s.display
+                        .apply_settings(&st.settings, v["bellSerial"].as_u64().unwrap_or_default());
+                    let capacity = st.settings.scrollback;
+                    let mut term = st.settings.terminal_screen(
                         v["cols"].as_u64().unwrap_or(80) as usize,
                         v["rows"].as_u64().unwrap_or(24) as usize,
-                        st.settings.scrollback,
                     );
-                    term.set_light_theme(app.theme.is_light());
+                    term.set_light_theme(light);
                     term.replay(frame.as_bytes());
-                    if let Ok(rows) = serde_json::from_value(v["history"].clone()) {
-                        term.restore_history(rows, st.settings.scrollback);
+                    if capacity > 0
+                        && let Ok(rows) = serde_json::from_value(v["history"].clone())
+                    {
+                        term.restore_history(rows, capacity);
                     }
                     if let Ok(flags) = serde_json::from_value::<Vec<bool>>(v["wrapped"].clone()) {
                         term.restore_wraps(&flags);
@@ -381,7 +392,7 @@ impl Host {
                 clips.truncate(100);
             }
             st.status = lang.tr("clipboard: file", "буфер: файл").into();
-        } else if let Some(text) = reply["text"].as_str() {
+        } else if let Some(text) = st.settings.clipboard_payload(reply) {
             let source = Provenance {
                 agent_id: Some(key.to_owned()),
                 terminal_title: Some(label_title),

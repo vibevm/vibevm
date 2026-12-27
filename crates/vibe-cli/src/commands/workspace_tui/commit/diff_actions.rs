@@ -91,7 +91,15 @@ impl CommitScreenState {
             (K::Char('v'), M::NONE) => {
                 self.narrow_notice = v.toggle_mode(self.diff_width.get(), true, lang);
                 if self.narrow_notice.is_none() {
-                    pref = Some((DIFF_VIEW_MODE, v.prefs.view_mode.label().into()));
+                    pref = Some((
+                        DIFF_VIEW_MODE,
+                        if v.prefs.view_mode == DiffViewMode::Unified {
+                            "inline"
+                        } else {
+                            "side-by-side"
+                        }
+                        .into(),
+                    ));
                 }
             }
             (K::Char('w'), M::NONE) => {
@@ -99,8 +107,13 @@ impl CommitScreenState {
                 pref = Some((DIFF_WORD_DIFF, v.prefs.word_diff.into()));
             }
             (K::Char('W'), M::SHIFT | M::NONE) if !readonly => {
-                v.prefs.whitespace = v.next_whitespace();
-                pref = Some((DIFF_WHITESPACE, v.prefs.whitespace.label().into()));
+                let show = v.prefs.whitespace != WhitespaceMode::None;
+                v.prefs.whitespace = if show {
+                    WhitespaceMode::None
+                } else {
+                    WhitespaceMode::All
+                };
+                pref = Some((DIFF_WHITESPACE, show.into()));
                 reload = true;
             }
             (K::Char('+' | '-'), M::NONE | M::SHIFT) => {

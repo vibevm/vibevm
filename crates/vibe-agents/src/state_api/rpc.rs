@@ -11,6 +11,9 @@ use std::{
 };
 use subtle::ConstantTimeEq;
 pub type Code = &'static str;
+#[path = "work.rs"]
+mod work;
+pub use work::WorkApi;
 #[derive(Copy, Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum Caller {
@@ -147,6 +150,32 @@ pub struct Dispatcher {
     methods: BTreeMap<String, Method>,
 }
 impl Dispatcher {
+    pub(crate) fn register_host_services(&mut self) -> Result<(), String> {
+        for &name in super::w9_w10::METHODS {
+            let scope = if name.starts_with("automations.")
+                || matches!(
+                    name,
+                    "bots.memory.list" | "bots.memory.forget" | "bots.memory.undo"
+                ) {
+                // The bridge enforces person-only automation and launch-bound memory.
+                Scope::Workspace
+            } else if name.starts_with("remote.pair.") {
+                Scope::PairingAdmin
+            } else {
+                Scope::HostAdmin
+            };
+            self.register(
+                name,
+                Method {
+                    scope,
+                    mobile: false,
+                    streaming: false,
+                    phases: vec![Phase::UnshownPlacement],
+                },
+            )?;
+        }
+        Ok(())
+    }
     pub(crate) fn scope(&self, method: &str) -> Option<Scope> {
         self.methods.get(method).map(|m| m.scope)
     }

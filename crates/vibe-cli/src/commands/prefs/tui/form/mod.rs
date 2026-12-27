@@ -76,7 +76,6 @@ impl LayerPaths {
     pub(crate) fn new(l1: PathBuf, l2: PathBuf, l3: PathBuf) -> Self {
         Self { l1, l2, l3 }
     }
-
     /// Build from the process env, reusing [`TreeSettings`]'s path logic so the
     /// form and the `vibe tree` TUI agree on where the layers live (PROP-040 §3
     /// fixes L1 at `~/.vibe/`, L2/L3 at `<cwd>/.vibe/`). `pub(crate)` so the
@@ -91,7 +90,6 @@ impl LayerPaths {
             l3: ts.layer_path(Layer::L3).to_owned(),
         }
     }
-
     /// The file path for a given layer.
     #[must_use]
     pub(crate) fn path(&self, layer: Layer) -> &Path {
@@ -154,7 +152,6 @@ impl FormField {
                         if field.value().is_empty()
                 ))
     }
-
     /// The `applies` badge label for this field (PROP-040 §10, shown per field
     /// per PROP-041 §4 `#apply-indicator`).
     #[must_use]
@@ -208,7 +205,11 @@ pub fn default_body(decl: &PageDecl, ctx: &BodyCtx<'_>) -> PageBody {
             let value = field_value(ctx.prefs, key);
             let resolved = value.as_ref();
             let control = appearance_control(key, &meta, resolved);
-            let baseline = if key == "vibe.tree.tier" {
+            let baseline = if key == "vibe.tree.tier"
+                || (resolved.is_none()
+                    && meta.default.is_none()
+                    && matches!(control, FieldControl::Selection(_)))
+            {
                 control.current_value()
             } else {
                 resolved
@@ -239,7 +240,14 @@ pub fn default_body(decl: &PageDecl, ctx: &BodyCtx<'_>) -> PageBody {
 
 // Never prefill an executable command from a project-controlled layer.
 fn field_value(prefs: &vibe_settings::resolver::ResolvedPrefs, key: &str) -> Option<toml::Value> {
-    if key == DIFF_EXTERNAL_TOOL {
+    if key == "vibe.ui.language" {
+        let rule = vibe_settings::schema::register::descriptor(key)?.rule;
+        prefs
+            .inspect(key)
+            .and_then(|v| v.l1)
+            .filter(|v| rule.valid(v))
+            .or_else(|| Some("system".into()))
+    } else if key == DIFF_EXTERNAL_TOOL {
         prefs.inspect(key)?.l1
     } else {
         prefs.get(key).cloned()
@@ -364,17 +372,18 @@ impl Form {
         selector.baseline = current.into();
     }
     fn layer_for(&self, key: &str) -> Layer {
-        if key == DIFF_EXTERNAL_TOOL || self.fields.first().is_some_and(|f| f.key == PRESET) {
+        if matches!(key, DIFF_EXTERNAL_TOOL | "vibe.ui.language")
+            || self.fields.first().is_some_and(|f| f.key == PRESET)
+        {
             Layer::L1
         } else {
             self.write_layer
         }
     }
-    fn focused_layer(&self) -> Layer {
+    pub(crate) fn focused_layer(&self) -> Layer {
         self.focused_field()
             .map_or(self.write_layer, |f| self.layer_for(&f.key))
     }
-
     /// Test constructor with explicit layer paths (so `apply` can be exercised
     /// against a tempdir without touching the operator's real `~/.vibe/`).
     #[cfg(test)]
@@ -394,13 +403,11 @@ impl Form {
             git: None,
         }
     }
-
     /// The focused field, if any.
     #[must_use]
     pub fn focused_field(&self) -> Option<&FormField> {
         self.fields.get(self.focus)
     }
-
     /// The focused field, mutable, if any.
     pub fn focused_field_mut(&mut self) -> Option<&mut FormField> {
         self.fields.get_mut(self.focus)

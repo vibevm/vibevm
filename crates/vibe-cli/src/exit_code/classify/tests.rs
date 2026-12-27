@@ -119,6 +119,8 @@ fn failure_code_catalog_rows_are_unique_snake_case() {
             "kind_mismatch",
             "user_declined",
             "ambiguous_package",
+            "foreign_consent_required",
+            "trust_required",
             "project_busy",
             "offline_unavailable",
             "unclassified"

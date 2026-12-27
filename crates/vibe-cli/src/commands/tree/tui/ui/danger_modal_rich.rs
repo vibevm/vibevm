@@ -58,6 +58,10 @@ fn literal_lines(text: &str, cols: usize) -> Vec<String> {
     lines
 }
 impl DangerModal {
+    pub fn with_alternate(mut self, label: &str, focused: bool) -> Self {
+        self.rich.alternate = Some((label.into(), focused));
+        self
+    }
     pub fn with_fields(
         mut self,
         fields: Vec<(String, String)>,
@@ -294,10 +298,11 @@ impl DangerModal {
                 format!(" {s} ")
             }
         };
-        let no = label(cancel, !yes);
+        let alt = self.rich.alternate.as_ref();
+        let no = label(cancel, !yes && !alt.is_some_and(|v| v.1));
         let ok = label(confirm, yes);
         let mut bx = x + cols.saturating_sub(no.width() + ok.width() + 3) as u16;
-        let mut buttons = [
+        let mut buttons = vec![
             (
                 false,
                 no,
@@ -320,6 +325,22 @@ impl DangerModal {
         if normal {
             buttons.reverse();
         }
+        if let Some((text, focused)) = alt {
+            let third = label(text, *focused);
+            bx = bx.saturating_sub(third.width() as u16 + 3).max(x);
+            buttons.insert(
+                1,
+                (
+                    false,
+                    third,
+                    if *focused {
+                        t.section_badge(Role::Iris)
+                    } else {
+                        t.surface_band()
+                    },
+                ),
+            );
+        }
         for (approve, label, style) in buttons {
             if bx >= inner.right() - 2 {
                 break;
@@ -340,29 +361,23 @@ impl DangerModal {
             }
             bx = end.saturating_add(3);
         }
-        let legend = if !self.footer.is_empty() {
-            self.footer.as_str()
+        let verb = if let Some((text, true)) = alt {
+            text.as_str()
         } else if yes {
-            tr(
-                "Enter — confirm · Tab — switch · Esc — close",
-                "Enter — подтвердить · Tab — к кнопке · Esc — закрыть",
-            )
+            confirm
         } else {
-            tr(
-                "Enter — cancel · Tab — switch · Esc — close",
-                "Enter — отмена · Tab — к кнопке · Esc — закрыть",
-            )
+            tr("cancel", "отмена")
         };
-        let legend = display(legend, tier);
-        let compact = display(
-            tr("Enter · Tab · Esc", "Enter — отмена · Tab · Alt+В · Esc"),
-            tier,
+        let legend = format!(
+            "Enter — {} · {}",
+            verb.to_lowercase(),
+            tr(
+                "Tab — switch · Esc — cancel",
+                "Tab — к кнопке · Esc — отмена"
+            )
         );
-        let legend = if legend.width() > inner.width as usize && legend.contains("Alt+В") {
-            compact
-        } else {
-            legend
-        };
+        let legend = legend.as_str();
+        let legend = display(legend, tier);
         let start = x
             .min(inner.right().saturating_sub(legend.width() as u16))
             .max(inner.x);

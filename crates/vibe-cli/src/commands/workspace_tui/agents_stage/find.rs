@@ -1,7 +1,18 @@
 #![deny(unsafe_code)]
 use super::*;
 impl Stage {
+    pub(super) fn mapped_find_key(&mut self, k: KeyEvent, km: &vibe_actions::Keymap) -> bool {
+        use crate::commands::tree::tui::keymap_bridge::event_to_key;
+        let open = event_to_key(&Event::Key(k))
+            .and_then(|key| km.scoped_stroke(key, "vibe.agents", |name| name == "pane.find"))
+            .is_some();
+        self.handle_find(k, open)
+    }
+    // Menu invocation is independent of the current shortcut.
     pub(super) fn find_key(&mut self, k: KeyEvent) -> bool {
+        self.handle_find(k, true)
+    }
+    fn handle_find(&mut self, k: KeyEvent, open: bool) -> bool {
         if self.layout.rail {
             return false;
         }
@@ -12,10 +23,7 @@ impl Stage {
             return false;
         };
         let display = &mut session.display;
-        if matches!(
-            (k.code, k.modifiers),
-            (K::F(7), M::NONE) | (K::Char('f' | 'F' | 'а' | 'А'), M::CONTROL)
-        ) {
+        if open {
             display.find.get_or_insert_with(Default::default);
             return true;
         }
@@ -56,5 +64,39 @@ impl Stage {
             display.scroll = g.history.len().saturating_sub(*line);
         }
         true
+    }
+}
+
+#[test]
+fn registered_search_replaces_both_old_pane_keys() {
+    use super::super::actions_catalog::{WorkspaceActionBundle, user_keymap::UserKeymapState};
+    let dir = tempfile::tempdir().unwrap();
+    let row = vibe_settings::schema::register::inventory()
+        .find(|r| r.id == "KEY-TERMINAL-SEARCH")
+        .unwrap();
+    std::fs::write(
+        dir.path().join("settings.toml"),
+        format!("{}='Ctrl+Alt+F8'", row.key),
+    )
+    .unwrap();
+    let bundle = WorkspaceActionBundle::build();
+    let state = UserKeymapState::from_path(dir.path().join("keymap.toml"), &bundle);
+    let mut stage = Stage::default();
+    let id = Id::Agent(vibe_agents::sets::HostQualifiedId {
+        host: "local".into(),
+        id: "one".into(),
+    });
+    stage.sessions.insert(id.clone(), Session::default());
+    stage.order.push(id.clone());
+    stage.layout.area = Rect::new(0, 0, 120, 32);
+    stage.place(id.clone(), 1, false);
+    stage.layout.rail = false;
+    for (code, mods, open) in [
+        (K::F(7), M::NONE, false),
+        (K::Char('f'), M::CONTROL, false),
+        (K::F(8), M::CONTROL | M::ALT, true),
+    ] {
+        stage.key(KeyEvent::new(code, mods), state.effective_keymap(), None);
+        assert_eq!(stage.sessions[&id].display.find.is_some(), open);
     }
 }

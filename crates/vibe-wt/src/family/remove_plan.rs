@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Immutable removal snapshots and preflight checks shared by every caller.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-FAMILY");
 use super::{reparent_hydrate::PinnedBorrowerLink, *};
@@ -54,7 +55,7 @@ impl Item {
                 live.source_oid == p.source_oid
                     && live.target_ref == p.target_ref
                     && live.target_oid == p.target_oid
-                    && live.is_integrated() == p.is_integrated()
+                    && live.removal_safe() == p.removal_safe()
             };
             if !same {
                 return Err(invalid(
@@ -393,7 +394,12 @@ impl Plan {
             let proof = |b: &str| -> WtResult<Option<IntegrationCheck>> {
                 crate::git::validate_branch_name(b)?;
                 if b != default {
-                    return check_branch_integration(repo, b, &effective_target).map(Some);
+                    let mut proof = check_branch_integration(repo, b, &effective_target)?;
+                    // Keep preview, revalidation and final deletion on the same proof.
+                    if !proof.removal_safe() {
+                        proof.reason = None;
+                    }
+                    return Ok(Some(proof));
                 }
                 if opts.keep_branch || !opts.force_delete {
                     return Ok(None);
@@ -416,10 +422,10 @@ impl Plan {
             };
             if let Some(p) = integration_check
                 .as_ref()
-                .filter(|p| !opts.keep_branch && (opts.force_delete || p.is_integrated()))
+                .filter(|p| !opts.keep_branch && (opts.force_delete || p.removal_safe()))
             {
                 let b = &p.branch;
-                backup |= !p.is_integrated();
+                backup |= !p.removal_safe();
                 if wts
                     .iter()
                     .any(|w| w.branch.as_ref() == Some(b) && !removing.contains(&canon(&w.path)))

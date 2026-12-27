@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! A child may change Git state, but it cannot enlarge the lease acquired by its parent.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-AGENT");
 use super::{
@@ -203,6 +204,7 @@ impl WorktreeLease {
             &repo.git_common_dir,
             env,
             &RemoveOptions {
+                apply: None,
                 reparent: false,
                 recursive: false,
                 target: Some(self.path.to_str().context("non-UTF8 worktree path")?.into()),

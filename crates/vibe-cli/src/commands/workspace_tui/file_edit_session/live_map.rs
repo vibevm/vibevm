@@ -133,7 +133,11 @@ impl FileEditSession {
         }
         Some((
             CompareBase::Head { oid },
-            self.base_text(&blob.bytes)?,
+            if matches!(self.editor, Source(_)) {
+                self.review_view.options.revision_text(&blob.bytes)?
+            } else {
+                self.base_text(&blob.bytes)?
+            },
             file_edit_prompt::read_markdown(&blob.bytes[..])
                 .map(|v| v.3)
                 .unwrap_or_default(),

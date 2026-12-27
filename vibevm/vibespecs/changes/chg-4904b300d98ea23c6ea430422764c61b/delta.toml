@@ -1,0 +1,43 @@
+schema = 1
+[[operation]]
+id = "op-001"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#GRIDS"
+base = "sha256:3013b98b3ba8124ade1a83bdb4cfac56b5aa6bcf6e1282d1e38697b2f0428443"
+payload = "payload/op-001.xml"
+[[operation]]
+id = "op-002"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#SYSTEM-CATALOG"
+base = "sha256:a5f701b12eabc1dd25476c6370d9ecd99265d3855f80fc7c30e87b2658d00c03"
+payload = "payload/op-002.xml"
+[[operation]]
+id = "op-003"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M02-keys-and-ribbon#VMX-RIB-SEC"
+base = "sha256:87ce2032a8ff266fbca42b034a2ea0e9c2bf7e01c7c15c262dfa9040a43a0704"
+payload = "payload/op-003.xml"
+[[operation]]
+id = "op-004"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M05-launcher#VMX-LNC-SEC"
+base = "sha256:c740d57eb714fc9de55ebc287e2cf8520890a1744e8880501bad0ba2bb5e567e"
+payload = "payload/op-004.xml"
+[[operation]]
+id = "op-005"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M07-settings#VMX-SET-SEC"
+base = "sha256:edc69c62296dfc1d16568e42cf776a7bec8f66783acc770d0c82480131f207e3"
+payload = "payload/op-005.xml"
+[[operation]]
+id = "op-006"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M08-sessions-and-return#VMX-SES-SEC"
+base = "sha256:f4567192a5624d113c117e80d223401d6515a6b83b90cceffc6dca31807d0ade"
+payload = "payload/op-006.xml"
+[[operation]]
+id = "op-007"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M09-tmux-parity#VMX-TMX-SEC"
+base = "sha256:7771384230f3429c342ed8d6656a67ad797b670dedf85d1765bcba44acaee06d"
+payload = "payload/op-007.xml"

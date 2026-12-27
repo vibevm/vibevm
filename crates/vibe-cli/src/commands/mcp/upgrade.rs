@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! `vibe mcp upgrade` — refresh stale MCP blocks and SKILL.md files in
 //! place (PROP-015 §2.7). Split out of the mcp god-file (§7.3d).
 
@@ -73,6 +74,7 @@ pub(super) fn run_upgrade(ctx: &output::Context, args: McpUpgradeArgs) -> Result
     // (above) — preview first, ask confirm, then real apply only
     // when the operator approves AND the original invocation is
     // not `--dry-run`.
+    consent::begin();
     let (preview_results, preview_skill) =
         walk_upgrade(ctx, &agents, scope, project_root.as_deref(), what, true)?;
     let needs_change = preview_results
@@ -82,38 +84,16 @@ pub(super) fn run_upgrade(ctx: &output::Context, args: McpUpgradeArgs) -> Result
             .iter()
             .any(|r| matches!(r.status, "would-update" | "would-adopt"));
 
-    if !args.dry_run && needs_change {
-        // Confirm only on real TTY without a skip-flag (see the
-        // matching block in `run_install` for the rationale —
-        // non-TTY scripts pre-date the confirm prompt and must
-        // continue to work without `--yes`).
-        let approved =
-            if ctx.legacy_json_consent(args.yes, "vibe mcp upgrade") || !console::user_attended() {
-                true
-            } else {
-                print_upgrade_results(ctx, true, &preview_results, &preview_skill);
-                let stale = preview_results
-                    .iter()
-                    .filter(|r| matches!(r.status, "would-update" | "would-adopt"))
-                    .count()
-                    + preview_skill
-                        .iter()
-                        .filter(|r| matches!(r.status, "would-update" | "would-adopt"))
-                        .count();
-                crate::output::prompts::confirm(
-                    &format!(
-                        "Refresh {stale} stale entr{}?",
-                        if stale == 1 { "y" } else { "ies" }
-                    ),
-                    false,
-                )
-                .context("reading user confirmation")?
-            };
-        if !approved {
-            return Err(InstallError::UserDeclined.into());
-        }
-    }
+    let consent = consent::finish("mcp:upgrade", &preview_results, &preview_skill)?;
+    consent.authorize(ctx, args.dry_run, args.apply.as_deref(), needs_change)?;
 
+    if !args.dry_run && needs_change {
+        consent::begin();
+        let (fresh, skills) =
+            walk_upgrade(ctx, &agents, scope, project_root.as_deref(), what, true)?;
+        consent.require_same(consent::finish("mcp:upgrade", &fresh, &skills)?)?;
+        consent.revalidate_targets()?;
+    }
     let (results, skill_results) = if args.dry_run || !needs_change {
         (preview_results, preview_skill)
     } else {
@@ -132,7 +112,7 @@ pub(super) fn run_upgrade(ctx: &output::Context, args: McpUpgradeArgs) -> Result
     };
 
     if ctx.is_json() {
-        ctx.emit_json(&report)?;
+        consent.emit(ctx, &report)?;
         return Ok(());
     }
     if ctx.is_quiet() {

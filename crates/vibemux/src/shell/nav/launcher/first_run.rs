@@ -1,6 +1,5 @@
 #![deny(unsafe_code)]
 use super::{Hit, Launcher, Paint, gallery, width};
-use ratatui_core::layout::Rect;
 use vibe_tui_kit::theme::palette::*;
 
 pub(in crate::shell::nav::launcher) fn draw(
@@ -10,46 +9,18 @@ pub(in crate::shell::nav::launcher) fn draw(
     selected: usize,
 ) {
     let l = p.l;
-    p.text(3, 7, l.tr("START WITH", "НАЧНИТЕ С"), FAINT, CARD, true);
-    let bg = if selected == 0 { SEL } else { CARD2 };
-    p.panel(
-        Rect::new(3, 8, 50, 4),
-        if selected == 0 { ACC } else { FAINT },
-        bg,
-    );
-    p.text(5, 9, " $ ", BG, TEAL, true);
-    p.text(
-        9,
-        9,
-        l.tr("New terminal window", "Новое окно терминала"),
-        TXT,
-        bg,
-        true,
-    );
-    p.text(44, 9, " Enter ", BG, ACC, true);
-    let shell = std::env::var_os("SHELL")
-        .or_else(|| std::env::var_os("COMSPEC"))
-        .map(std::path::PathBuf::from);
-    let name = shell
-        .as_deref()
-        .and_then(|s| s.file_name()?.to_str())
-        .unwrap_or("shell");
-    let folder = if app.folder.is_empty() {
-        "~"
-    } else {
-        &app.folder
-    };
-    let line = format!(
-        "{name} · {folder} · {}",
-        l.tr("on this desktop", "на этом столе")
-    );
-    p.clip(9, 10, &line, 42, DIM, bg, false);
+    p.text(3, 7, l.tr("Favorites", "Избранное"), FAINT, CARD, true);
+    p.text(3, 11, l.tr("Recent", "Недавние"), FAINT, CARD, true);
     p.text(
         57,
         8,
-        l.tr("☆ No favorites yet", "☆ Избранное пока пусто"),
+        l.tr("+ add", "+ добавить"),
         TXT,
-        CARD,
+        if selected + 1 == hits.len() {
+            SEL
+        } else {
+            CARD
+        },
         true,
     );
     let x = p.text(
@@ -76,18 +47,17 @@ pub(in crate::shell::nav::launcher) fn draw(
         false,
     );
     for (local, y, title) in [
-        (false, 14, l.tr("FOUND ON SYSTEM", "НАЙДЕНО В СИСТЕМЕ")),
+        (false, 14, l.tr("Found on system", "В системе")),
         (
             true,
             21,
-            l.tr("INSTALLED VIA VIBE", "УСТАНОВЛЕНО ЧЕРЕЗ VIBE"),
+            l.tr("Installed with vibe", "Установлено через vibe"),
         ),
     ] {
         let rows: Vec<_> = hits
             .iter()
             .enumerate()
-            .skip(1)
-            .filter(|(_, r)| r.local == local)
+            .filter(|(_, r)| r.local == local && r.intent != super::Intent::AddFavorite)
             .collect();
         let x = p.text(3, y, title, FAINT, CARD, true);
         let n = rows.len();
@@ -100,10 +70,12 @@ pub(in crate::shell::nav::launcher) fn draw(
                 " терминальные программы",
                 " терминальных программ",
             )
-        } else if n == 1 {
-            l.tr(" terminal program", " терминальная программа")
         } else {
-            l.tr(" terminal programs", " терминальные программы")
+            if n == 1 {
+                " terminal app"
+            } else {
+                " terminal apps"
+            }
         };
         p.text(
             x + if local { 2 } else { 1 },
@@ -176,19 +148,9 @@ pub(in crate::shell::nav::launcher) fn draw(
             );
         }
     }
-    let n = app.path_commands.as_deref().unwrap_or("0");
-    let mut line = if l == vibe_tui_kit::UiLang::Ru {
-        let noun = gallery::plural(
-            n.parse().unwrap_or_default(),
-            "команда",
-            "команды",
-            "команд",
-        );
-        format!("В PATH ещё {n} {noun} — ищутся по имени")
-    } else {
-        format!("{n} more PATH commands — search by name")
-    };
-    if !app.show_all {
+    let count = app.entries.iter().filter(|e| e.path_command()).count();
+    let mut line = path_summary(l, count);
+    if !app.show_all && app.hidden_graphical > 0 {
         line += l.tr(
             " · Graphical apps hidden",
             " · Графические приложения скрыты",
@@ -225,13 +187,56 @@ fn first_launch_in_both_languages() {
         let layer = search.surface(120, 36, UiTier::T3, l);
         let text: String = layer.cells.content.iter().map(|c| c.symbol()).collect();
         for label in [
-            l.tr("START WITH", "НАЧНИТЕ С"),
-            l.tr("FOUND ON SYSTEM", "НАЙДЕНО В СИСТЕМЕ"),
-            l.tr("INSTALLED VIA VIBE", "УСТАНОВЛЕНО ЧЕРЕЗ VIBE"),
+            l.tr("Favorites", "Избранное"),
+            l.tr("Recent", "Недавние"),
+            l.tr("Found on system", "В системе"),
+            l.tr("Installed with vibe", "Установлено через vibe"),
             "vibe add",
-            l.tr("open terminal", "открыть терминал"),
+            l.tr("open in new window", "открыть в новом окне"),
+            l.tr("+ add", "+ добавить"),
         ] {
             assert!(text.contains(label), "{label}");
         }
+    }
+}
+
+fn path_summary(l: vibe_tui_kit::UiLang, n: usize) -> String {
+    if l == vibe_tui_kit::UiLang::En {
+        let noun = if n == 1 { "command" } else { "commands" };
+        return format!("{n} PATH {noun} — use search");
+    }
+    let mut grouped = n.to_string();
+    let mut i = grouped.len();
+    while i > 3 {
+        i -= 3;
+        grouped.insert(i, '\u{202f}');
+    }
+    let words = gallery::plural(
+        n,
+        "команда в PATH — находится поиском",
+        "команды в PATH — находятся поиском",
+        "команд в PATH — находятся поиском",
+    );
+    format!("{grouped} {words}")
+}
+#[test]
+fn path_count_agreement() {
+    use vibe_tui_kit::UiLang::*;
+    for (n, ru) in [
+        (1, "1 команда в PATH — находится поиском"),
+        (2, "2 команды в PATH — находятся поиском"),
+        (5, "5 команд в PATH — находятся поиском"),
+        (11, "11 команд в PATH — находятся поиском"),
+        (21, "21 команда в PATH — находится поиском"),
+        (2321, "2\u{202f}321 команда в PATH — находится поиском"),
+    ] {
+        assert_eq!(path_summary(Ru, n), ru);
+        assert_eq!(
+            path_summary(En, n),
+            format!(
+                "{n} PATH command{} — use search",
+                if n == 1 { "" } else { "s" }
+            )
+        );
     }
 }

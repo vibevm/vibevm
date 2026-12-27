@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 use super::torrent_actions::{Modal, Mutation};
 use super::*;
 use crate::commands::tree::tui::ui::hit_map::{HitMap, HitTarget};
@@ -66,10 +67,10 @@ fn rendered(state: &TgState, lang: UiLang) -> (String, HitMap) {
 fn torrent_provider_is_independent_and_filters_exact_metadata() {
     let (_dir, mut state) = fixture();
     state.provider_collapsed = true;
-    assert_eq!(state.rows().len(), 3);
+    assert_eq!(state.rows().len(), 4);
     provider(&mut state);
     state.fold(None);
-    assert_eq!(state.rows().len(), 2);
+    assert_eq!(state.rows().len(), 3);
     assert!(state.provider_collapsed && state.torrent_collapsed);
     for query in ["DEMO", "org.demo", "torrent-repo", "aaaa"] {
         state.filter = query.into();

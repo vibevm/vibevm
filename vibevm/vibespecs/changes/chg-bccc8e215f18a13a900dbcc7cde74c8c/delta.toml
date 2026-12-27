@@ -1,0 +1,19 @@
+schema = 1
+[[operation]]
+id = "op-001"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#GRIDS"
+base = "sha256:5c24a13e8f44311e82636aa068c17bc03de2fdb1902ea6a93619a18794fc8a64"
+payload = "payload/op-001.xml"
+[[operation]]
+id = "op-002"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M07-settings#VMX-SET-SEC"
+base = "sha256:e64f94a248ac90d1121699132d350367653c8847ba40fee0270721c2b965db50"
+payload = "payload/op-002.xml"
+[[operation]]
+id = "op-003"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M08-sessions-and-return#VMX-SES-SEC"
+base = "sha256:83839e447cbb5aef3cb8e97289f2575d2321704348a5d0f8e308c9df804f3986"
+payload = "payload/op-003.xml"

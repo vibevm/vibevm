@@ -57,7 +57,7 @@ pub(super) fn draw(st: &Stage, p: &mut Paint, a: Rect) -> bool {
         ),
         Item::Run(..)|Item::Slot(_) => (86,24,4,0,l.tr(
             "Presets: letter — select · $ — shell command, runs after Enter · F7 — new preset",
-            "Заготовки: буква — выбрать · $ — команда оболочки, выполнится в окне агента после Enter · F7 — новая заготовка",
+            "Заготовки: буква — выбрать · $ — команда оболочки, только в окне оболочки после Enter · F7 — новая заготовка",
         ).into()),
         _=>return false,
     };
@@ -75,8 +75,7 @@ pub(super) fn draw(st: &Stage, p: &mut Paint, a: Rect) -> bool {
         w,
         h,
     );
-    p.buf
-        .set_style(Rect::new(a.x, top, a.width, a.bottom() - top), t.dim());
+    p.dim_backdrop(Rect::new(a.x, top, a.width, a.bottom() - top));
     let shadow = Rect::new(r.x + 1, r.y + 1, w, h).intersection(a);
     p.clear(shadow);
     p.buf.set_style(shadow, t.base());

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <PASSTHROUGH title="Nested terminal passthrough">
+    <p><VMX-PASS-SEC-RULE fact="true" status="impl/work">Defines environment export (`VIBEMUX`/`VIBEMUX_PANE` alongside `TMUX`/`TMUX_PANE`), tmux DCS passthrough unwrapping with `allow-passthrough` semantics for images, OSC 52, and cursor shape, preservation of clipboard limits and read refusal, and the Wave 2 child-PATH `tmux` command shim. Today, environment export, tmux DCS passthrough unwrapping under allow-passthrough, OSC 52 size and read-refusal enforcement, an opt-out default-enabled child-PATH tmux shim, and TMUX socket resolution for nested tmux calls run in production, while explicit CLI new-session, new-window, and split-window invocations bypass child-PATH shim injection.</VMX-PASS-SEC-RULE></p>
+    <VMX-PASS-001 title="Dual VIBEMUX and TMUX pane environment export" kind="req" key="VMX-PASS-001">
+      <p><VMX-PASS-001-RULE fact="true" status="impl/done">When spawning any child process in a window, the server MUST export both `VIBEMUX` and `TMUX` set to `&lt;socket_path&gt;,&lt;server_pid&gt;,&lt;session_id&gt;` and both `VIBEMUX_PANE` and `TMUX_PANE` set to `%&lt;pane_id&gt;`, alongside `VIBE_MUX_DEPTH`, `VIBE_MUX_PARENT_ID`, and `VIBE_MUX_PANE` as specified in spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core.xml#NESTING. Programs MUST be able to distinguish `vibemux` via `VIBEMUX`, `VIBEMUX_PANE`, and `#{vibemux_*}` format variables while tmux-aware tools detect `$TMUX`.</VMX-PASS-001-RULE></p>
+      <VMX-PASS-001-S1 title="Spawned pane receives both VIBEMUX and TMUX variables with matching identity" kind="scenario" key="VMX-PASS-001-S1">
+        <list ordered="false">
+          <item>**WHEN** Server at socket `/tmp/mux.sock` (PID 4200) spawns pane `%3` in session `$1`.</item>
+          <item>**THEN** Child environment contains `VIBEMUX=/tmp/mux.sock,4200,1`, `TMUX=/tmp/mux.sock,4200,1`, `VIBEMUX_PANE=%3`, and `TMUX_PANE=%3`.</item>
+        </list>
+      </VMX-PASS-001-S1>
+    </VMX-PASS-001>
+    <VMX-PASS-002 title="tmux DCS passthrough unwrapping with allow-passthrough and OSC 52 guards" kind="req" key="VMX-PASS-002">
+      <p><VMX-PASS-002-RULE fact="true" status="impl/done">For windows it owns, the terminal emulator MUST apply tmux's `allow-passthrough` pane option (inheriting from window scope: `off` default, `on`, or `all`) before unwrapping `ESC P tmux ; ... ESC \` DCS frames: when `off`, the frame is discarded; when `on` or `all`, doubled `ESC` (`0x1b 0x1b`) bytes inside the payload are decoded to single `ESC` bytes across arbitrary PTY read chunk boundaries up to a 16 MiB payload limit (discarding malformed or oversized frames and releasing nothing until the terminating `ESC \`) and fed into the emulator for images, OSC 52 clipboard writes, and cursor-shape (`DECSCUSR`) sequences. Unwrapped OSC 52 sequences MUST still enforce clipboard payload limits and refuse OSC 52 read queries (`?`) per spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core.xml#NESTING.</VMX-PASS-002-RULE></p>
+      <VMX-PASS-002-S1 title="DCS passthrough decodes cursor shape and OSC 52 when on and drops when off" kind="scenario" key="VMX-PASS-002-S1">
+        <list ordered="false">
+          <item>**WHEN** Pane receives `\x1bPtmux;\x1b\x1b[5 q\x1b\\` (cursor bar) and `\x1bPtmux;\x1b\x1b]52;c;?\x1b\x07\x1b\\` (clipboard read) split across two read chunks with (a) `allow-passthrough off` and (b) `allow-passthrough on`.</item>
+          <item>**THEN** (a) both sequences are discarded and cursor shape stays unchanged; (b) cursor shape changes to `5` while the unwrapped OSC 52 `?` read query is still refused.</item>
+        </list>
+      </VMX-PASS-002-S1>
+    </VMX-PASS-002>
+    <VMX-PASS-003 title="Child-PATH tmux command shim inside vibemux windows" kind="req" key="VMX-PASS-003">
+      <p><VMX-PASS-003-RULE fact="true" status="impl/work">`vibemux` MUST provide an opt-out `tmux` command shim placed solely on the child `PATH` of `vibemux` windows (enabled by default, with a setting to disable it) so nested tools invoking `tmux` route to the hosting `vibemux` server without ever modifying the user's system `PATH` (deferred until after the MVP). Today, vibemux.tmux_shim is registered and enabled by default (opt-out) and materializes a child-PATH tmux wrapper with TMUX socket resolution for UI-spawned and smart-startup windows in production, while explicit CLI new-session, new-window, and split-window commands do not inject the child-PATH shim.</VMX-PASS-003-RULE></p>
+      <VMX-PASS-003-S1 title="Child PATH shim routes tmux invocations inside windows without altering system PATH" kind="scenario" key="VMX-PASS-003-S1">
+        <list ordered="false">
+          <item>**WHEN** Inside a `vibemux` pane with the child-PATH shim enabled (deferred until after the MVP), a script runs `tmux list-windows`; outside `vibemux`, a shell runs `which tmux`.</item>
+          <item>**THEN** Inside the pane, `tmux` resolves to the `vibemux` shim directory prepended to child `PATH` and queries the hosting server; outside `vibemux`, system `PATH` is untouched (deferred until after the MVP).</item>
+        </list>
+      </VMX-PASS-003-S1>
+    </VMX-PASS-003>
+  </PASSTHROUGH>
+</spec>

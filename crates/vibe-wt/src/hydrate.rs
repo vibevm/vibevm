@@ -1,8 +1,10 @@
+#![deny(unsafe_code)]
 //! Worktree hydration powered by `.worktreeinclude` 3-pass `git ls-files -z`
 //! overlap resolution, built-in excludes, and `vibe-reflink` per-rule linking.
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
+mod approved;
 pub(crate) mod filter;
 mod hints;
 mod protected;
@@ -362,36 +364,43 @@ pub(crate) fn hydrate_protected_with_force(
 ) -> WtResult<HydrateReport> {
     let (candidates, nested) =
         filter::discover_hydration_candidates(repo, source_root, dst, config, trees, paths)?;
+    let candidates = approved::select(repo, source_root, dst, config, paths, &nested, candidates)?;
+    let force = force && config.approved_files.is_none();
     let mut report = HydrateReport::default();
-    for rel in candidates {
-        let src = source_root.join(&rel);
-        let meta = match fs::symlink_metadata(&src) {
-            Ok(m) => m,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(err) => return Err(WtError::io(&src, err)),
-        };
-        let mode = resolve_rule_mode(&rel, &config.hydrate, config.default_link_mode);
-        let (stats, cloned) = filter::materialize_candidate(
-            source_root,
-            dst,
-            &rel,
-            &meta,
-            mode,
-            force,
-            &nested,
-            cache,
-            display,
-            &mut report.skipped_dir_symlinks,
-        )?;
-        report.cloned_trees += cloned;
-        report.totals.merge(stats);
-        report.entries.push(HydrateEntryReport {
-            rel_path: rel,
-            mode,
-            stats,
-        });
-    }
+    let result = (|| -> WtResult<()> {
+        for rel in candidates {
+            let src = source_root.join(&rel);
+            let meta = match fs::symlink_metadata(&src) {
+                Ok(m) => m,
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(err) => return Err(WtError::io(&src, err)),
+            };
+            let mode = resolve_rule_mode(&rel, &config.hydrate, config.default_link_mode);
+            let (stats, cloned) = filter::materialize_candidate(
+                source_root,
+                dst,
+                &rel,
+                &meta,
+                mode,
+                force,
+                &nested,
+                cache,
+                display,
+                &mut report.skipped_dir_symlinks,
+            )?;
+            report.cloned_trees += cloned;
+            report.totals.merge(stats);
+            report.entries.push(HydrateEntryReport {
+                rel_path: rel,
+                mode,
+                stats,
+            });
+        }
 
+        Ok(())
+    })();
+    crate::ops_switch::HydrationStats::from_report(&report, source_root, dst).emit(display);
+    result?;
     Ok(report)
 }
 

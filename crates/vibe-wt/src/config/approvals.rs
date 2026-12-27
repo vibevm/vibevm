@@ -1,10 +1,9 @@
-//! Path template expansion (`sanitize_hash`) and machine-local `approvals.toml` store.
+#![deny(unsafe_code)]
+//! Path template expansion (`sanitize_hash`) and machine-local host settings store.
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use std::collections::BTreeMap;
-use std::fs;
-use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -137,7 +136,7 @@ pub fn expand_worktree_path(template: &str, vars: &TemplateVars<'_>) -> String {
         .replace("{slot}", &slot_str)
 }
 
-/// Machine-local hook approval store persisted to `approvals.toml` separately
+/// Machine-local hook approval store persisted to host settings separately
 /// from portable user config. Refuses any wildcard (`*`) repository key.
 ///
 /// ```
@@ -156,32 +155,11 @@ pub fn expand_worktree_path(template: &str, vars: &TemplateVars<'_>) -> String {
 pub struct ApprovalsStore {
     /// Exact repository key -> approved raw command templates.
     pub projects: BTreeMap<String, Vec<String>>,
+    #[serde(skip)]
+    pub(super) scoped: super::ledger::Scoped,
 }
 
 impl ApprovalsStore {
-    /// Load `approvals.toml` from `path`, returning an empty store when absent.
-    ///
-    /// ```
-    /// use vibe_wt::config::ApprovalsStore;
-    ///
-    /// let dir = tempfile::tempdir().unwrap();
-    /// let store = ApprovalsStore::load(&dir.path().join("approvals.toml")).unwrap();
-    /// assert!(store.projects.is_empty());
-    /// ```
-    #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
-    )]
-    pub fn load(path: &Path) -> WtResult<Self> {
-        match fs::read_to_string(path) {
-            Ok(raw) => toml::from_str(&raw).map_err(|err| WtError::ConfigParse {
-                path: path.to_path_buf(),
-                message: err.to_string(),
-            }),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(err) => Err(WtError::io(path, err)),
-        }
-    }
-
     /// Record approval of `command_template` under exact `repo_key`.
     /// Rejects any `repo_key` containing `*`.
     ///
@@ -232,34 +210,6 @@ impl ApprovalsStore {
     pub(crate) fn project_domains(repo: &str) -> [String; 2] {
         [repo.to_owned(), jinja_domain(repo)]
     }
-
-    /// Persist `approvals.toml` to `path`, refusing if any key contains `*`.
-    ///
-    /// ```
-    /// use vibe_wt::config::ApprovalsStore;
-    ///
-    /// let dir = tempfile::tempdir().unwrap();
-    /// let path = dir.path().join("approvals.toml");
-    /// let mut store = ApprovalsStore::default();
-    /// store.projects.insert("*".to_owned(), vec!["echo hi".to_owned()]);
-    /// assert!(store.save(&path).is_err());
-    /// ```
-    #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
-    )]
-    pub fn save(&self, path: &Path) -> WtResult<()> {
-        for key in self.projects.keys() {
-            validate_repo_approval_key(key)?;
-        }
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(|err| WtError::io(parent, err))?;
-        }
-        let encoded = toml::to_string_pretty(self).map_err(|err| WtError::ConfigSerialize {
-            path: path.to_path_buf(),
-            message: err.to_string(),
-        })?;
-        fs::write(path, encoded).map_err(|err| WtError::io(path, err))
-    }
 }
 
 fn validate_repo_approval_key(repo_key: &str) -> WtResult<()> {
@@ -272,7 +222,7 @@ fn validate_repo_approval_key(repo_key: &str) -> WtResult<()> {
 }
 
 // Separate map namespace: raw legacy approvals cannot alias a newly executable dialect.
-fn approval_domain(repo: &str, raw: &str) -> String {
+pub(super) fn approval_domain(repo: &str, raw: &str) -> String {
     if crate::template::is_jinja(raw) {
         jinja_domain(repo)
     } else {

@@ -13,6 +13,7 @@ pub enum PermissionMode {
     Auto,
     FullAccess,
     #[default]
+    #[serde(alias = "own")]
     Default,
 }
 impl PermissionMode {

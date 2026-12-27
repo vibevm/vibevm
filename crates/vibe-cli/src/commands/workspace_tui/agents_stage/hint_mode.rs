@@ -1,6 +1,6 @@
 #![deny(unsafe_code)]
 use super::*;
-use crate::commands::tree::tui::theme::{Role, Theme, Tier};
+use crate::commands::tree::tui::theme::{Role, Theme};
 use ratatui_core::{buffer::Buffer, style::Style};
 use unicode_width::UnicodeWidthStr;
 #[derive(Clone)]
@@ -13,15 +13,6 @@ pub struct Hit {
     pub label: String,
     pub picked: bool,
 }
-impl Hit {
-    pub fn badge(&self) -> String {
-        if self.picked {
-            format!("*{}", self.label)
-        } else {
-            format!("[{}]", self.label)
-        }
-    }
-}
 #[derive(Default)]
 pub struct Hints {
     pub hits: Vec<Hit>,
@@ -32,23 +23,31 @@ pub struct Hints {
 impl Hints {
     pub fn status_line(&self, ru: bool) -> String {
         let switch_budget = 18usize;
-        let hit_budget = self
-            .hits
-            .get(self.active)
-            .map_or(0, |h| h.label.width() + h.raw.width() + 6);
+        let hit_budget = self.hits.get(self.active).map_or(0, |h| {
+            h.label.width() + h.raw.lines().next().unwrap_or_default().width() + 6
+        });
         let max_cols = 120usize.saturating_sub(switch_budget + hit_budget);
         let n = self.hits.len();
+        let marked = self
+            .hits
+            .iter()
+            .filter(|h| h.picked)
+            .map(|h| h.label.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
         let candidates: Vec<String> = if self.multi {
             if ru {
                 vec![
-                    format!("Метки {n} · Tab отметить · Enter применить · Esc"),
+                    format!(
+                        "Метки {n} · отмечено: {marked} · Tab отметить · Enter применить · Esc"
+                    ),
                     "Tab отметить · Enter применить · Esc".into(),
                     "Enter · Esc".into(),
                     "Esc".into(),
                 ]
             } else {
                 vec![
-                    format!("Hints {n} · Tab mark · Enter apply · Esc"),
+                    format!("Hints {n} · marked: {marked} · Tab mark · Enter apply · Esc"),
                     "Tab mark · Enter apply · Esc".into(),
                     "Enter · Esc".into(),
                     "Esc".into(),
@@ -84,7 +83,11 @@ impl Hints {
     pub fn footer_line(&self, switch: &str, max_cols: usize, ru: bool) -> String {
         let tail = self.status_line(ru);
         let body = if let Some(hit) = self.hits.get(self.active) {
-            format!("[{}] {} · {tail}", hit.label, hit.raw)
+            format!(
+                "[{}] {} · {tail}",
+                hit.label,
+                hit.raw.lines().next().unwrap_or_default()
+            )
         } else {
             tail
         };
@@ -181,6 +184,82 @@ impl Stage {
                     picked: false,
                 });
             }
+            // Non-link selections are available only in hint mode, never Tab navigation.
+            if all {
+                let lines: Vec<String> = grid
+                    .rows
+                    .iter()
+                    .take(rect.height.saturating_sub(1) as usize)
+                    .map(|row| {
+                        let mut line = String::new();
+                        for c in row
+                            .cells
+                            .iter()
+                            .take(rect.width.into())
+                            .filter(|c| !c.continuation)
+                        {
+                            line.push_str(if c.text.is_empty() { " " } else { &c.text });
+                        }
+                        line.truncate(line.trim_end().len());
+                        line
+                    })
+                    .collect();
+                for (y, line) in lines.iter().enumerate() {
+                    let mut add = |prefix: &str, raw: String| {
+                        let x = rect.x + prefix.width() as u16;
+                        let y = rect.y + 1 + y as u16;
+                        if !raw.is_empty() && !v.iter().any(|h| h.x == x && h.y == y) {
+                            v.push(Hit {
+                                target: self.target(id),
+                                slot,
+                                raw,
+                                x,
+                                y,
+                                label: String::new(),
+                                picked: false,
+                            });
+                        }
+                    };
+                    if let Some((before, rest)) = line.split_once("Bash(")
+                        && let Some((cmd, _)) = rest.rsplit_once(')')
+                    {
+                        add(&format!("{before}Bash("), cmd.into());
+                    }
+                    if let Some((before, rest)) = line.split_once("Commit ")
+                        && let Some(hash) = rest.split_whitespace().next()
+                        && (7..=40).contains(&hash.len())
+                        && hash.bytes().all(|c| c.is_ascii_hexdigit())
+                    {
+                        add(&format!("{before}Commit "), hash.into());
+                    }
+                    let start = line.trim_start();
+                    let answer = start.starts_with(['●', '*'])
+                        && start.chars().nth(1) == Some(' ')
+                        && !start.contains("Bash(")
+                        && !start.contains(" Update ");
+                    if answer || start.starts_with("---- ") && start.ends_with(" ----") {
+                        let text = if answer {
+                            start.split_once(' ').unwrap().1
+                        } else {
+                            start
+                        };
+                        let prefix = &line[..line.len() - text.len()];
+                        let indent = " ".repeat(prefix.width());
+                        let mut raw = text.to_owned();
+                        for next in lines[y + 1..]
+                            .iter()
+                            .map_while(|r| r.strip_prefix(&indent))
+                            .take_while(|r| !r.is_empty() && !r.starts_with('●'))
+                        {
+                            raw.push('\n');
+                            raw.push_str(next);
+                        }
+                        if raw.contains('\n') {
+                            add(prefix, raw);
+                        }
+                    }
+                }
+            }
         }
         let a = alphabet(self.ru);
         let n = a.len();
@@ -273,7 +352,22 @@ impl Stage {
             return;
         }
         let title = if self.ru { " Метки " } else { " Hints " };
+        let range = format!(
+            " {}–{}",
+            h.hits.first().map_or("", |x| &x.label),
+            h.hits.last().map_or("", |x| &x.label)
+        );
+        let full = if self.ru {
+            format!(
+                "{range} — взять в Карман · Shift+буква — в сообщение · Tab — отметить ещё · Enter — готово · Esc"
+            )
+        } else {
+            format!(
+                "{range} to Pocket · Shift+letter to message · Tab mark more · Enter done · Esc"
+            )
+        };
         let body = match (self.ru, area.width >= 96, h.multi) {
+            (_, true, true) => full.as_str(),
             (true, true, false) => {
                 " Буква — в Карман · Shift+буква — в сообщение · Tab — отметить · Enter — готово · Esc"
             }
@@ -313,70 +407,54 @@ impl Stage {
         if clip.is_empty() {
             return;
         }
+        use ratatui_core::style::Modifier;
         let cells = self.layout.geometry();
-        let pane_bounds = |slot: u32| -> (u16, u16) {
-            if let Some((_, mut cell)) = cells.iter().copied().find(|(s, _)| *s == slot) {
-                if cell.right() < self.layout.area.right() && cell.width > 0 {
-                    cell.width -= 1;
-                }
-                let c = cell.intersection(clip);
-                (c.x, c.right())
-            } else {
-                (clip.x, clip.right())
-            }
-        };
-        let mut rows: BTreeMap<(u32, u16), Vec<&Hit>> = BTreeMap::new();
-        for hit in &hints.hits {
-            if hit.y >= clip.y && hit.y < clip.bottom() {
-                rows.entry((hit.slot, hit.y)).or_default().push(hit);
-            }
-        }
-        for ((slot, y), mut row_hits) in rows {
-            let (pane_left, pane_right) = pane_bounds(slot);
-            if pane_left >= pane_right {
-                continue;
-            }
-            row_hits.sort_by_key(|h| h.x);
-            let mut shift = 0u16;
-            for hit in row_hits {
-                let cur_x = hit.x.saturating_add(shift);
-                if cur_x < pane_left || cur_x >= pane_right {
+        // Paint blocks first so a nested path keeps its own badge and colour.
+        for multiline in [true, false] {
+            for hit in hints
+                .hits
+                .iter()
+                .filter(|h| h.raw.contains('\n') == multiline)
+            {
+                let Some((_, cell)) = cells.iter().find(|(slot, _)| *slot == hit.slot) else {
+                    continue;
+                };
+                let pane = cell.intersection(clip);
+                if hit.x < pane.x || hit.x >= pane.right() {
                     continue;
                 }
-                let style = if let Some(t) = theme
-                    && hit.picked
-                {
-                    t.section_badge(Role::Success)
+                let role = if hit.picked {
+                    Role::Success
                 } else {
-                    style
+                    Role::Iris
                 };
-                let badge = if theme.is_some_and(|t| t.tier() != Tier::T0) {
-                    hit.label.clone()
-                } else {
-                    hit.badge()
-                };
-                let bw = badge.width() as u16;
-                if bw == 0 || pane_right - cur_x < bw {
-                    continue;
+                let tint = theme.map_or(Style::default(), |t| t.hint_bg(hit.picked));
+                let block_w = hit
+                    .raw
+                    .lines()
+                    .map(|l| l.width())
+                    .max()
+                    .unwrap_or(0)
+                    .min((pane.right() - hit.x) as usize);
+                for (y, _) in (hit.y..pane.bottom()).zip(hit.raw.lines()) {
+                    if y >= pane.y {
+                        let tint = if !hit.picked || y == hit.y {
+                            tint.add_modifier(Modifier::UNDERLINED)
+                        } else {
+                            tint.remove_modifier(Modifier::UNDERLINED)
+                        };
+                        buf.set_style(Rect::new(hit.x, y, block_w as u16, 1), tint);
+                    }
                 }
-                if cur_x >= pane_left.saturating_add(bw)
-                    && (cur_x - bw..cur_x).all(|x| buf[(x, y)].symbol() == " ")
-                {
-                    let x = cur_x - bw;
-                    buf.set_stringn(x, y, &badge, (pane_right - x) as usize, style);
-                } else {
-                    let delta = bw.min(pane_right - cur_x);
-                    for dst in (cur_x + delta..pane_right).rev() {
-                        buf[(dst, y)] = buf[(dst - delta, y)].clone();
-                    }
-                    if buf[(pane_right - 1, y)].symbol().width() > 1 {
-                        buf[(pane_right - 1, y)].set_symbol(" ");
-                    }
-                    for x in cur_x..cur_x + delta {
-                        buf[(x, y)].reset();
-                    }
-                    buf.set_stringn(cur_x, y, &badge, (pane_right - cur_x) as usize, style);
-                    shift = shift.saturating_add(delta);
+                if pane.contains((hit.x, hit.y).into()) {
+                    let badge = theme.map_or(style, |t| t.section_badge(role));
+                    buf.set_stringn(
+                        hit.x,
+                        hit.y,
+                        &hit.label,
+                        (pane.right() - hit.x).into(),
+                        badge,
+                    );
                 }
             }
         }
@@ -408,69 +486,7 @@ mod tests {
             .collect::<String>()
     }
 
-    #[test]
-    fn badges_shift_col0_targets_and_fill_blank_gaps_without_hiding_chars() {
-        let mut st = Stage {
-            ru: true,
-            ..Default::default()
-        };
-        let area = Rect::new(35, 1, 60, 12);
-        st.layout.area = area;
-        let id = Id::Agent(HostQualifiedId {
-            host: "local".into(),
-            id: "one".into(),
-        });
-        let mut term = Terminal::new(60, 10, 4);
-        term.feed(b"src/main.rs:88:5\r\n    https://example.org/guide");
-        st.sessions.insert(
-            id.clone(),
-            Session {
-                hosted: true,
-                terminal: Some(Arc::new(Mutex::new(term))),
-                ..Default::default()
-            },
-        );
-        st.order.push(id.clone());
-        st.place(id.clone(), 1, false);
-        st.layout.rail = false;
-
-        let all = Rect::new(0, 0, 120, 16);
-        let mut buf = Buffer::empty(all);
-        let body = Rect::new(area.x, area.y + 1, area.width, area.height - 1);
-        {
-            let s = &st.sessions[&id];
-            let t = s.terminal.as_ref().unwrap().lock().unwrap();
-            s.display.draw(
-                &t,
-                &mut buf,
-                body,
-                &pane::Appearance::default(),
-                true,
-                false,
-                true,
-            );
-        }
-        st.hints = Some(Hints {
-            hits: st.hits(true),
-            ..Default::default()
-        });
-        st.paint_hints(
-            &mut buf,
-            all,
-            Style::default().add_modifier(Modifier::REVERSED),
-        );
-
-        let r0 = row_text(&buf, area.x, area.width, area.y + 1);
-        let r1 = row_text(&buf, area.x, area.width, area.y + 2);
-        assert!(r0.starts_with("[а]src/main.rs:88:5"), "row 0: {r0}");
-        assert!(
-            r1.starts_with(" [б]https://example.org/guide"),
-            "row 1: {r1}"
-        );
-    }
-
-    #[test]
-    fn overflow_two_letter_badges_and_status_line_fit_within_120_cols() {
+    fn render(term: Terminal) -> (Stage, Buffer, Rect) {
         let mut st = Stage {
             ru: true,
             ..Default::default()
@@ -481,10 +497,6 @@ mod tests {
             host: "local".into(),
             id: "one".into(),
         });
-        let mut term = Terminal::new(60, 20, 4);
-        for i in 0..18 {
-            term.feed(format!("https://a.org/search/{i} https://b.org/{i}\r\n").as_bytes());
-        }
         st.sessions.insert(
             id.clone(),
             Session {
@@ -513,10 +525,8 @@ mod tests {
                 true,
             );
         }
-        let hits = st.hits(true);
-        assert!(hits.len() > 29);
         st.hints = Some(Hints {
-            hits,
+            hits: st.hits(true),
             ..Default::default()
         });
         st.paint_hints(
@@ -525,9 +535,33 @@ mod tests {
             Style::default().add_modifier(Modifier::REVERSED),
         );
 
+        (st, buf, area)
+    }
+    #[test]
+    fn badges_replace_first_cell_without_moving_targets() {
+        let mut term = Terminal::new(60, 10, 4);
+        term.feed(b"src/main.rs:88:5\r\n    https://example.org/guide");
+        let (_, buf, area) = render(term);
+        let r0 = row_text(&buf, area.x, area.width, area.y + 1);
+        let r1 = row_text(&buf, area.x, area.width, area.y + 2);
+        assert!(r0.starts_with("аrc/main.rs:88:5"), "row 0: {r0}");
+        assert!(
+            r1.starts_with("    бttps://example.org/guide"),
+            "row 1: {r1}"
+        );
+    }
+
+    #[test]
+    fn overflow_two_letter_badges_and_status_line_fit_within_120_cols() {
+        let mut term = Terminal::new(60, 20, 4);
+        for i in 0..18 {
+            term.feed(format!("https://a.org/search/{i} https://b.org/{i}\r\n").as_bytes());
+        }
+        let (mut st, buf, area) = render(term);
+        assert!(st.hints.as_ref().unwrap().hits.len() > 29);
         let r0 = row_text(&buf, area.x, area.width, area.y + 1);
         assert!(
-            r0.starts_with("[аа]https://a.org/search/0 [аб]https://b.org/0"),
+            r0.starts_with("ааtps://a.org/search/0 абtps://b.org/0"),
             "overflow row 0: {r0}"
         );
 

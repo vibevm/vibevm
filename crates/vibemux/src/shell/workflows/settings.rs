@@ -1,6 +1,6 @@
 #![deny(unsafe_code)]
 //! Both entry points edit a client draft. The host owns preview rollback and persistence.
-use crate::input::{InputRouter, KeyEvent, KeyEventKind, LeaderKey};
+use crate::input::{InputRouter, KeyCode as K, KeyEvent, KeyEventKind, LeaderKey};
 use ratatui_core::{buffer::Buffer, layout::Rect};
 use vibe_tui_kit::{
     UiLang, UiTier,
@@ -43,21 +43,36 @@ pub enum Setting {
     Motion,
     Theme,
     Grids,
+    Restore,
     All,
     Mouse,
     Slim,
     Broadcast,
+    BaseIndex,
+    Border,
+    Passthrough,
+    History,
+    WindowSize,
+    ConfigFile,
+    DefaultGrid,
+    DesktopMode,
+    ConfirmClose,
+    Clipboard,
+    FollowMouse,
+    SelectionModifier,
+    HandOver,
+    ResizeHud,
+    LaunchShow,
+    DirectKeys,
+    AllowList,
+    TrustedRepos,
 }
 use super::sessions::Canvas;
 use Setting::*;
-const QUICK: [Setting; 10] = [
-    Ribbon, Dock, Leader, Motion, Theme, All, Mouse, Slim, Broadcast, Grids,
-];
-const GROUPS: [&[Setting]; 3] = [
-    &[Ribbon, Dock, Motion, Theme, Mouse, Slim, Broadcast],
-    &[Leader],
-    &[Grids],
-];
+mod registry;
+pub(crate) use registry::SETTINGS;
+mod controls;
+mod page;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsIntent {
@@ -67,13 +82,49 @@ pub enum SettingsIntent {
 }
 
 pub struct Settings {
+    pub(crate) controls: controls::Controls,
+    pub repeat_ms: u64,
+    pub direct: bool,
+    pub program: String,
     pub draft: Preview,
     pub selected: Setting,
     pub terminal: Terminal,
+    category: Option<usize>,
+    sidebar: bool,
+    pub(crate) filter: Option<String>,
     received: bool,
+    pub confirm_reset: Option<Setting>,
+    pub confirm_yes: bool,
 }
 
 impl Preview {
+    pub(crate) fn choice(&self, setting: Setting) -> &'static str {
+        match setting {
+            Leader => {
+                if self.leader == LeaderKey::F12 {
+                    "f12"
+                } else {
+                    "ctrl-b"
+                }
+            }
+            Ribbon => match self.ribbon {
+                RibbonMode::TabsOnly => "tabs-only",
+                RibbonMode::Expanded => "expanded",
+                _ => "auto-hide",
+            },
+            Dock => match self.dock {
+                DockMode::Hide => "auto-hide",
+                DockMode::Off => "off",
+                DockMode::Always => "always",
+            },
+            Theme => match self.theme {
+                Appearance::Dark => "dark",
+                Appearance::Light => "light",
+                Appearance::System => "system",
+            },
+            _ => unreachable!(),
+        }
+    }
     fn leader(&self) -> &'static str {
         if self.leader == LeaderKey::CtrlB {
             "Ctrl+B"
@@ -124,7 +175,7 @@ impl Preview {
             Mouse => self.mouse,
             Slim => self.slim,
             Broadcast => self.broadcast,
-            All | Grids => return "",
+            _ => return "Enter",
         };
         if on {
             l.tr("On", "Вкл.")
@@ -134,62 +185,179 @@ impl Preview {
     }
 }
 
+fn reset_hint(l: UiLang, yes: bool) -> &'static str {
+    if yes {
+        l.tr(
+            "Enter — Reset · Tab — switch · Esc — cancel",
+            "Enter — Сбросить · Tab — к кнопке · Esc — отмена",
+        )
+    } else {
+        l.tr(
+            "Enter — cancel · Tab — switch · Esc — cancel",
+            "Enter — отмена · Tab — к кнопке · Esc — отмена",
+        )
+    }
+}
 impl Settings {
+    /// Consume every key while confirming; only explicit approval changes the draft.
+    pub fn reset_key(&mut self, key: KeyEvent) -> Option<SettingsIntent> {
+        if key.kind != KeyEventKind::Press {
+            return None;
+        }
+        let Some(setting) = self.confirm_reset else {
+            if key.code == K::Delete
+                && !self.selected.inspector_link()
+                && !matches!(self.selected, All | Grids | ConfigFile)
+            {
+                self.confirm_reset = Some(self.selected);
+                self.confirm_yes = false;
+            }
+            return None;
+        };
+        match key.code {
+            K::Esc => self.confirm_reset = None,
+            K::Tab | K::BackTab | K::Left | K::Right => self.confirm_yes = !self.confirm_yes,
+            K::Enter => {
+                self.confirm_reset = None;
+                if self.confirm_yes {
+                    self.reset(setting);
+                    return Some(SettingsIntent::Preview(setting, self.draft));
+                }
+            }
+            _ => (),
+        }
+        None
+    }
+    fn reset(&mut self, setting: Setting) {
+        let Some(value) = vibe_settings::vibemux::descriptors()
+            .get(setting.descriptor().key)
+            .and_then(|meta| meta.default.as_ref())
+        else {
+            if setting.control() && setting != ConfigFile {
+                self.controls.reset(setting);
+            }
+            return;
+        };
+        let flag = || value.as_bool().expect("boolean setting");
+        match setting {
+            Motion => self.draft.reduce_motion = flag(),
+            Mouse => self.draft.mouse = flag(),
+            DirectKeys => self.direct = flag(),
+            Slim => self.draft.slim = flag(),
+            Broadcast => self.draft.broadcast = flag(),
+            Leader | Ribbon | Dock | Theme => self.choose_value(setting, value.as_str().unwrap()),
+            _ => (),
+        }
+    }
+    fn choose_value(&mut self, setting: Setting, value: &str) {
+        match setting {
+            Leader => {
+                self.received = false;
+                self.draft.leader = if value == "f12" {
+                    LeaderKey::F12
+                } else {
+                    LeaderKey::CtrlB
+                };
+            }
+            Ribbon => {
+                self.draft.ribbon = match value {
+                    "tabs-only" => RibbonMode::TabsOnly,
+                    "expanded" => RibbonMode::Expanded,
+                    _ => RibbonMode::AutoHide,
+                }
+            }
+            Dock => {
+                self.draft.dock = match value {
+                    "auto-hide" => DockMode::Hide,
+                    "off" => DockMode::Off,
+                    _ => DockMode::Always,
+                }
+            }
+            Theme => {
+                self.draft.theme = match value {
+                    "dark" => Appearance::Dark,
+                    "light" => Appearance::Light,
+                    _ => Appearance::System,
+                }
+            }
+            _ => unreachable!(),
+        }
+    }
+    #[rustfmt::skip]
+    fn reset_modal(&self, c: &mut Canvas, l: UiLang) {
+        let Some(setting) = self.confirm_reset else { return };
+        let mut defaults = Self::new(self.draft, self.terminal);
+        defaults.reset(setting);
+        let name = setting.descriptor().label(l);
+        let w = c.0.width.saturating_sub(2).min(68);
+        let h = c.0.height.min(11);
+        if w < 20 || h < 9 { return }
+        let (x, y) = ((c.0.width - w) / 2, (c.0.height - h) / 2);
+        let ascii = self.draft.tier == UiTier::T0;
+        c.panel(Rect::new(x, y, w, h), RED, CARD, false);
+        if ascii {
+            let edge = format!("+{}+", "-".repeat(w as usize - 2));
+            for yy in [y, y+h-1] { c.text(x, yy, &edge, RED, CARD, true); }
+            for yy in y+1..y+h-1 { for xx in [x, x+w-1] { c.text(xx, yy, "|", RED, CARD, true); } }
+        }
+        c.text(x+2, y+1, &format!("{} {}", if ascii { "!" } else { "⚠" }, l.tr("Reset setting?", "Сбросить настройку?")), RED, CARD, true);
+        let (current,default)=if setting == DirectKeys { (if self.direct {"on"} else {"off"},"off") } else if setting.control(){
+            let default=setting.control_default();
+            (self.controls.value(setting),default)
+        }else{(self.draft.label(setting,l),defaults.draft.label(setting,l))};
+        c.text(x+2, y+3, &format!("{name}: {current} -> {default}"), TXT, CARD, true);
+        c.text(x+2, y+4, l.tr("The default value will replace the current value.", "Текущее значение будет заменено значением по умолчанию."), DIM, CARD, false);
+        if setting == Leader { c.text(x+2,y+5,l.tr("Commands will start with Ctrl+B.", "Команды теперь будут начинаться с Ctrl+B."), RED,CARD,true); }
+        for (dx, yes, label) in [(2,false,l.tr("Cancel","Отмена")),(24,true,l.tr("Reset","Сбросить"))] {
+            let focus = self.confirm_yes == yes;
+            c.text(x+dx,y+h-4,&format!("[ {}{label} ]",if focus { if ascii { "> " } else { "▸ " } } else { "" }),if yes { TXT } else { ACC },if yes { RED } else { CARD },focus);
+        }
+        c.text(x+2,y+h-2,reset_hint(l,self.confirm_yes),DIM,CARD,false);
+    }
     pub fn new(draft: Preview, terminal: Terminal) -> Self {
         Self {
             draft,
+            controls: Default::default(),
+            repeat_ms: 500,
+            direct: false,
+            program: String::new(),
             terminal,
             selected: Leader,
+            category: None,
+            sidebar: false,
+            filter: None,
             received: false,
+            confirm_reset: None,
+            confirm_yes: false,
         }
     }
 
     pub fn activate(&mut self, option: Setting) -> SettingsIntent {
         let d = &mut self.draft;
         match option {
-            Ribbon => {
-                d.ribbon = match d.ribbon {
-                    RibbonMode::AutoHide => RibbonMode::TabsOnly,
-                    RibbonMode::TabsOnly => RibbonMode::Expanded,
-                    _ => RibbonMode::AutoHide,
-                }
-            }
-            Dock => {
-                d.dock = match d.dock {
-                    DockMode::Always => DockMode::Hide,
-                    DockMode::Hide => DockMode::Off,
-                    DockMode::Off => DockMode::Always,
-                }
-            }
-            Leader => {
-                self.received = false;
-                d.leader = match d.leader {
-                    LeaderKey::CtrlB => LeaderKey::F12,
-                    LeaderKey::F12 => LeaderKey::CtrlB,
-                }
+            Leader | Ribbon | Dock | Theme => {
+                let choices = vibe_settings::vibemux::choices(option.descriptor().key);
+                let current = d.choice(option);
+                let pos = choices.iter().position(|v| *v == current).unwrap();
+                self.choose_value(option, choices[(pos + 1) % choices.len()]);
             }
             Motion => d.reduce_motion = !d.reduce_motion,
-            Theme => {
-                d.theme = match d.theme {
-                    Appearance::Dark => Appearance::Light,
-                    Appearance::Light => Appearance::System,
-                    Appearance::System => Appearance::Dark,
-                }
-            }
             Mouse => d.mouse = !d.mouse,
+            DirectKeys => self.direct = !self.direct,
             Slim => d.slim = !d.slim,
             Broadcast => d.broadcast = !d.broadcast,
             Grids => return SettingsIntent::OpenGridEditor,
-            All => return SettingsIntent::OpenPage,
+            All | Restore => return SettingsIntent::OpenPage,
+            _ => self.controls.activate(option),
         }
-        SettingsIntent::Preview(option, *d)
+        SettingsIntent::Preview(option, self.draft)
     }
 
     pub fn command(&mut self, target: RibbonTarget) -> Option<SettingsIntent> {
         let RibbonTarget::Command(i) = target else {
             return None;
         };
-        Some(self.activate(*QUICK.get(i)?))
+        Some(self.activate(SETTINGS.iter().find(|r| r.quick && r.command == i)?.id))
     }
 
     /// Run before prefix routing while the key inspector has focus.
@@ -251,41 +419,6 @@ impl Settings {
         }
         c.text(96, 0, l.tr("⌕ Search all", "⌕ Поиск везде"), DIM, CARD, false);
         c.badge(110, 0, "Space");
-        for (x, y, label, on, k, id) in [
-            (2, 2, l.tr("Mouse", "Мышь"), d.mouse, l.tr("M", "М"), 6),
-            (
-                2,
-                3,
-                l.tr("Slim bar", "Тонкая строка"),
-                d.slim,
-                l.tr("S", "Т"),
-                7,
-            ),
-            (
-                2,
-                4,
-                l.tr("Reduce motion", "Меньше движения"),
-                d.reduce_motion,
-                l.tr("R", "Д"),
-                3,
-            ),
-            (
-                81,
-                2,
-                l.tr("Broadcast", "Ввод во все окна"),
-                d.broadcast,
-                l.tr("B", "Ш"),
-                8,
-            ),
-        ] {
-            if on {
-                c.text(x, y, " ━● ", BG, TEAL, true);
-            } else {
-                c.text(x, y, " ●━ ", DIM, CARD2, true);
-            }
-            let end = c.text(x + 5, y, label, TXT, CARD, false);
-            hit(RibbonTarget::Command(id), x, y, c.badge(end + 1, y, k));
-        }
         for x in [30, 78] {
             for y in 2..6 {
                 c.text(x, y, "│", FAINT, CARD, false);
@@ -298,247 +431,71 @@ impl Settings {
         ] {
             c.text(x, 5, title, DIM, CARD, false);
         }
-        for (y, key, label, id) in [
-            (2, Theme, l.tr("Theme", "Тема"), 4),
-            (3, Ribbon, l.tr("Ribbon", "Лента"), 0),
-        ] {
-            c.text(33, y, label, DIM, CARD, false);
-            let mut x = 39;
-            let (options, active) = self.draft.segments(l, key);
-            for (i, title) in options.iter().enumerate() {
-                x = if i == active {
-                    c.badge(x, y, title)
-                } else {
-                    c.text(x, y, &format!(" {title} "), TXT, CARD2, false)
-                } + 1;
-            }
-            hit(RibbonTarget::Command(id), 33, y, x);
-        }
-        c.text(33, 4, l.tr("Desktop grid", "Сетка стола"), DIM, CARD, false);
-        hit(RibbonTarget::Command(9), 33, 4, c.text(46, 4, l.tr(" Three columns ▾ ", " Три колонки ▾ "), TXT, CARD2, false));
-        c.text(81, 3, l.tr("Key: ", "Вход: "), DIM, CARD, false);
-        hit(RibbonTarget::Command(2), 81, 3, c.text(87, 3, &format!(" {} ▾ ", self.draft.leader()), TXT, CARD2, false));
-        c.text(81, 4, l.tr("⚙ All settings…", "⚙ Все настройки…"), ACC, CARD, true);
-        hit(RibbonTarget::Command(5), 81, 4, c.badge(99, 4, ","));
-        c.text(2, 6, l.tr("Changes appear immediately · Esc — hide ribbon", "Изменения видны сразу · Esc — скрыть ленту"), DIM, CARD, false);
-        hits
-    }
-    #[rustfmt::skip]
-    pub fn page(&self, l: UiLang, origin: &str, extra: &[&[KeyEvent]], area: Rect, b: &mut Buffer) {
-        let a = area.intersection(b.area);
-        let (w, h) = (a.width, a.height);
-        let mut c = Canvas(a, b, self.draft.tier);
-        if w < 10 || h < 5 {
-            return;
-        }
-        c.fill(Rect::new(0, 0, w, h), PANEL);
-        c.fill(Rect::new(0, 0, w, 1), BAR);
-        let cats = [
-            ("◐", l.tr("Appearance", "Внешний вид")),
-            ("⌨", l.tr("Keys", "Клавиши")),
-            ("▦", l.tr("Grids", "Сетки")),
-            ("▤", l.tr("Windows and desktops", "Окна и столы")),
-            ("▧", l.tr("Clipboard and copy", "Буфер и копирование")),
-            ("◎", l.tr("Mouse", "Мышь")),
-            ("▣", l.tr("Terminal", "Терминал")),
-            ("⇆", l.tr("Clients and sizes", "Клиенты и размеры")),
-            ("⚑", l.tr("Hooks", "Хуки")),
-            ("≡", l.tr("Config file", "Файл настроек")),
-            ("✦", l.tr("Plugins", "Плагины")),
-            ("⋯", l.tr("All tmux options", "Все параметры tmux")),
-        ];
-        let category = GROUPS
-            .iter()
-            .position(|g| g.contains(&self.selected))
-            .unwrap_or(0);
-        let title = if category == 1 {
-            l.tr("Leader", "Вход")
-        } else {
-            cats[category].1
-        };
-        let end = c.text(2, 0, l.tr("Settings", "Настройки"), TXT, BAR, true);
-        c.text(end + 1, 0, &format!("▸ {} ▸ {title}", cats[category].1), DIM, BAR, false);
-        if w >= 80 {
-            c.text(w - 42, 0, l.tr("Enter — edit · Esc — back", "Enter — изменить · Esc — назад"), DIM, BAR, false);
-        }
-        if w >= 38 {
-            c.panel(Rect::new(w - 36, 2, 34, 3), FAINT, CARD, false);
-            c.text(w - 34, 3, l.tr("⌕ Filter settings", "⌕ Фильтр настроек"), DIM, CARD, false);
-        }
-        let x = if w >= 84 { 32 } else { 2 };
-        if x == 32 {
-            for (i, (ic, name)) in cats.iter().enumerate() {
-                let y = 3 + i as u16 * 2;
-                let sel = i == category;
-                let bg = if sel { SEL } else { PANEL };
-                if sel {
-                    c.fill(Rect::new(1, y, 28, 1), SEL);
-                    c.text(1, y, "▌", ACC, bg, false);
+        for item in SETTINGS.iter().filter(|r| r.quick) {
+            let key=item.id;
+            let label=item.label(l);
+            let (x,y,end)=match key {
+                Mouse | Slim | Motion | Broadcast => {
+                    let (x,y,on,k)=match key {
+                        Mouse => (2,2,d.mouse,l.tr("M","М")),
+                        Slim => (2,3,d.slim,l.tr("S","Т")),
+                        Motion => (2,4,d.reduce_motion,l.tr("R","Д")),
+                        _ => (81,2,d.broadcast,l.tr("B","Ш")),
+                    };
+                    if on { c.text(x,y," ━● ",BG,TEAL,true); } else { c.text(x,y," ●━ ",DIM,CARD2,true); }
+                    let end=c.text(x+5,y,label,TXT,CARD,false);
+                    (x,y,c.badge(end+1,y,k))
                 }
-                c.text(3, y, ic, if sel { ACC } else { DIM }, bg, true);
-                c.text(5, y, name, if sel { TXT } else { DIM }, bg, sel);
-            }
-            for y in 2..h - 2 {
-                c.text(30, y, "│", FAINT, PANEL, false);
-            }
-        }
-        c.text(x + 1, 6, title, TXT, PANEL, true);
-        let mut row = |i: u16, label: &str, value: &str, sel: bool| {
-            let y = 9 + i * 2;
-            let bg = if sel { SEL } else { PANEL };
-            if sel {
-                c.fill(Rect::new(x, y, w - x - 2, 1), SEL);
-            }
-            c.text(x + 1, y, &format!("{} {label}", if sel { ">" } else { " " }), if sel { TXT } else { DIM }, bg, sel);
-            c.text((w - 3).saturating_sub(value.chars().count() as u16).max(x + 1), y, value, if sel { ACC } else { TXT }, bg, sel);
-        };
-        if category == 1 {
-            let backup = if self.draft.leader() == "F12" {
-                "Ctrl+B"
-            } else {
-                l.tr("F12 · disabled", "F12 · выключен")
+                Theme | Ribbon => {
+                    let y=if key==Theme {2} else {3};
+                    c.text(33,y,label,DIM,CARD,false);
+                    let mut x=39;
+                    let (options,active)=d.segments(l,key);
+                    for (i,title) in options.iter().enumerate(){
+                        x=if i==active {c.badge(x,y,title)} else {c.text(x,y,&format!(" {title} "),TXT,CARD2,false)}+1;
+                    }
+                    (33,y,x)
+                }
+                Grids => {
+                    c.text(33,4,l.tr("Desktop grid","Сетка стола"),DIM,CARD,false);
+                    (33,4,c.text(46,4,l.tr(" Three columns ▾ "," Три колонки ▾ "),TXT,CARD2,false))
+                }
+                Leader => {
+                    c.text(81,3,l.tr("Key: ","Вход: "),DIM,CARD,false);
+                    (81,3,c.text(87,3,&format!(" {} ▾ ",d.leader()),TXT,CARD2,false))
+                }
+                All => {
+                    c.text(81,4,l.tr("⚙ All settings…","⚙ Все настройки…"),ACC,CARD,true);
+                    (81,4,c.badge(99,4,","))
+                }
+                BaseIndex|Border|History|Passthrough|WindowSize|ConfigFile|DefaultGrid|DesktopMode|ConfirmClose|Clipboard|FollowMouse|SelectionModifier|HandOver|ResizeHud|LaunchShow|DirectKeys|AllowList|TrustedRepos=>continue,
+                Dock | Restore => (81,1,c.text(81,1,&format!("{label}: {}",d.label(key,l)),TXT,CARD,false)),
             };
-            let show = l.tr("Show ribbon on leader", "Показывать ленту по нажатию входа");
-            let set = l.tr("vibemux (based on tmux)", "vibemux (на основе tmux)");
-            row(0, l.tr("Leader key", "Клавиша входа"), self.draft.leader(), true);
-            row(1, l.tr("Backup key", "Запасной вход"), backup, false);
-            row(2, l.tr("Repeat window", "Окно для повтора"), l.tr("0.5 s", "0,5 с"), false);
-            row(3, show, l.tr("yes", "да"), false);
-            row(4, l.tr("Direct keys", "Прямые клавиши"), l.tr("disabled", "выключены"), false);
-            row(5, l.tr("Key set", "Набор клавиш"), set, false);
-            c.text(x + 1, 7, l.tr("The key that starts all vibemux commands.", "Клавиша, после которой работают все команды vibemux."), DIM, PANEL, false);
-            self.inspector(&mut c, x, l, extra);
-            let source = match origin {
-                "L1" | "" => l.tr(
-                    "default · ~/.config/vibemux/vibemux.conf does not set it",
-                    "по умолчанию · ~/.config/vibemux/vibemux.conf не задаёт",
-                ),
-                _ => l.tr("configured", "задано в настройках"),
-            };
-            c.fill(Rect::new(0, h - 3, w, 1), BAR);
-            c.text(2, h - 3, &format!("tmux: prefix · {}: {} · {source}", l.tr("current", "сейчас"), self.draft.leader()), DIM, BAR, false);
-        } else if category == 2 {
-            row(0, l.tr("Desktop grids", "Сетки столов"), l.tr("Grid Editor", "Редактор сеток"), true);
-        } else {
-            let d = self.draft;
-            let mut option = |i, k, label| row(i, label, d.label(k, l), k == self.selected);
-            option(0, Theme, l.tr("Theme", "Тема"));
-            option(1, Ribbon, l.tr("Ribbon", "Лента"));
-            option(2, Dock, "Dock");
-            option(3, Motion, l.tr("Reduce motion", "Меньше движения"));
-            option(4, Mouse, l.tr("Mouse", "Мышь"));
-            option(5, Slim, l.tr("Slim bar", "Тонкая строка"));
-            option(6, Broadcast, l.tr("Broadcast", "Ввод во все окна"));
+            hit(RibbonTarget::Command(item.command),x,y,end);
         }
-        c.footer(
-            PANEL,
-            &[
-                ("↑↓", l.tr("select", "выбор")),
-                ("Enter", l.tr("edit", "изменить")),
-                ("Tab", l.tr("categories", "к разделам")),
-                ("/", l.tr("filter", "фильтр")),
-                ("Del", l.tr("reset", "сбросить")),
-                ("Esc", l.tr("back", "назад")),
-            ],
-        );
-    }
-    fn inspector(&self, c: &mut Canvas, x: u16, l: UiLang, extra: &[&[KeyEvent]]) {
-        let audit = self.audit(extra);
-        c.panel(Rect::new(x, 22, c.0.width - x - 2, 9), FAINT, CARD, false);
-        c.text(
-            x + 2,
-            23,
-            l.tr("Key check", "Проверка клавиши"),
-            TXT,
-            CARD,
-            true,
-        );
-        let ok = audit.errors.is_empty();
-        let system = l.tr(
-            "macOS, Windows, Linux: not reserved by the OS",
-            "macOS, Windows, Linux: ОС это сочетание не занимает",
-        );
-        let tested = l.tr(
-            "Terminal delivers the key (tested by pressing)",
-            "Терминал доставляет его (проверено нажатием)",
-        );
-        let shell = l.tr(
-            "Shell: press Ctrl+B twice to send backward-char",
-            "В оболочке это «символ назад»: дважды Ctrl+B отправит его в окно",
-        );
-        let nested = l.tr(
-            "Inside tmux: outer tmux intercepts it — choose F12",
-            "Внутри tmux: внешний tmux перехватит — выберите F12",
-        );
-        let conflict = l.tr("Key conflicts", "Конфликты клавиш");
-        let prompt = l
-            .tr("Press {} to test", "Нажмите {} для проверки")
-            .replace("{}", self.draft.leader());
-        let checks = [
-            (ok, if ok { system } else { conflict }),
-            (
-                self.received,
-                if self.received {
-                    tested
-                } else {
-                    prompt.as_str()
-                },
-            ),
-            (false, shell),
-            (false, nested),
-        ];
-        for (i, (pass, msg)) in checks.iter().enumerate() {
-            if i >= 2 && self.draft.leader == LeaderKey::F12 {
-                break;
-            }
-            let y = 25 + i as u16;
-            c.text(
-                x + 2,
-                y,
-                if *pass { "✓" } else { "!" },
-                if *pass { GREEN } else { AMBER },
-                CARD,
-                true,
-            );
-            c.text(x + 4, y, msg, TXT, CARD, false);
-        }
-        if audit.warning.is_some() {
-            c.text(
-                x + 4,
-                29,
-                l.tr(
-                    "Konsole may intercept Shift+Arrows",
-                    "Konsole перехватывает Shift+стрелки",
-                ),
-                AMBER,
-                CARD,
-                false,
-            );
-        }
+        c.text(2, 6, l.tr("Changes appear immediately · Esc — hide ribbon", "Изменения видны сразу · Esc — скрыть ленту"), DIM, CARD, false);
+        self.reset_modal(&mut c, l);
+        hits
     }
 }
 
 #[test]
-fn selected_leader_only() {
-    let mut s = Settings::new(
-        Preview {
-            ribbon: RibbonMode::AutoHide,
-            dock: DockMode::Always,
-            leader: LeaderKey::CtrlB,
-            reduce_motion: false,
-            theme: Appearance::Dark,
-            mouse: true,
-            slim: true,
-            broadcast: false,
-            tier: UiTier::T3,
-        },
-        Terminal::default(),
-    );
-    for leader in [LeaderKey::CtrlB, LeaderKey::F12] {
-        assert_eq!(s.draft.leader, leader);
-        assert!(s.receipt(leader.key()));
-        s.activate(Leader);
-        assert!(!s.receipt(leader.key()));
-        assert!(!s.received);
+fn reset_hint_tracks_focus() {
+    for (lang, cancel, reset, rest) in [
+        (
+            UiLang::En,
+            "cancel",
+            "Reset",
+            " · Tab — switch · Esc — cancel",
+        ),
+        (
+            UiLang::Ru,
+            "отмена",
+            "Сбросить",
+            " · Tab — к кнопке · Esc — отмена",
+        ),
+    ] {
+        assert_eq!(reset_hint(lang, false), format!("Enter — {cancel}{rest}"));
+        assert_eq!(reset_hint(lang, true), format!("Enter — {reset}{rest}"));
     }
 }

@@ -1,9 +1,6 @@
 #![deny(unsafe_code)]
 use super::super::{Screen, WorkspaceApp};
-use super::{
-    vis1a_frames::{ansi, backdrop},
-    *,
-};
+use super::{vis1a_frames::ansi, *};
 use crate::commands::tree::tui::{
     theme::PaletteName,
     ui::{
@@ -87,6 +84,7 @@ fn export_extended_confirmations() -> anyhow::Result<()> {
         let mut app = WorkspaceApp::new(Screen::Agents, None, root.clone(), None, true);
         app.lang = l;
         app.theme = Theme::new(PaletteName::MisanthropicDark, tier);
+        vis1b_pult_frames::populate(&mut app, false, tier == Tier::T0);
         for (index, name) in [
             "15-confirm-stop-all",
             "16-confirm-daemon-restart",
@@ -96,10 +94,9 @@ fn export_extended_confirmations() -> anyhow::Result<()> {
         .into_iter()
         .enumerate()
         {
-            let t = &app.theme;
             let mut b = Buffer::empty(Rect::new(0, 0, w, h));
-            b.set_style(b.area, t.base());
-            backdrop(&mut b, t, l, index == 3);
+            vis1b_pult_frames::backdrop(&mut app, &mut b, index == 3);
+            let t = &app.theme;
             let top = if w < 72 { 2 } else { 0 };
             let area = Rect::new(0, top, w, h - 2 - top);
             if index < 2 {

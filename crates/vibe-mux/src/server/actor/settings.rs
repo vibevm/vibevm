@@ -7,8 +7,10 @@ impl Actor {
             for link in &session.links {
                 for id in self.state.windows[&link.window].intention.ids() {
                     let p = PaneId(id);
-                    let keep =
-                        self.effective(Target(sid, link.window, p), "remain-on-exit") == Some("on");
+                    let keep = matches!(
+                        self.effective(Target(sid, link.window, p), "remain-on-exit"),
+                        Some("on" | "key" | "failed" | "failed-key")
+                    );
                     self.state.panes.get_mut(&p).unwrap().keep_on_exit = keep;
                 }
             }
@@ -26,7 +28,13 @@ impl Actor {
             _ => term::AllowPassthrough::Off,
         };
         if let Ok(mut terminal) = self.children[&p].pty.screen().lock() {
-            terminal.set_allow_passthrough(mode)
+            terminal.set_allow_passthrough(mode);
+            terminal.configure_mux(
+                self.option(Target(s, w, p), "history-limit")
+                    .parse()
+                    .unwrap(),
+                self.state.options.value("set-clipboard") != "off",
+            );
         }
     }
     pub fn settings(&mut self, id: ClientId, c: &Command) -> Reply {
@@ -67,13 +75,13 @@ impl Actor {
             }
             return Ok(text);
         }
-        let k = key.map_or("", String::as_str);
-        let window = c.has('w')
-            || matches!(
-                k,
-                "remain-on-exit" | "pane-border-status" | "window-size" | "allow-passthrough"
-            );
-        let target = if c.has('g') {
+        let k = config::canonical(key.map_or("", String::as_str));
+        if k.starts_with("status-format") && config::default_value(k).is_none() {
+            return Err("invalid status row".into());
+        }
+        let window = config::window(k) || c.has('w');
+        let shared_mouse = k == "mouse" && self.factory.shared_mouse();
+        let target = if shared_mouse || c.has('s') || config::server(k) || c.has('g') {
             None
         } else {
             Some(self.resolve(
@@ -88,29 +96,33 @@ impl Actor {
                 },
             )?)
         };
-        let scope = target.map_or_else(String::new, |Target(s, w, p)| {
-            if c.has('p') {
-                p.to_string()
-            } else if window {
-                w.to_string()
-            } else {
-                s.to_string()
-            }
-        });
-        let defaults = [
-            ("base-index", "0"),
-            ("remain-on-exit", "off"),
-            ("pane-border-status", "off"),
-            ("window-size", "latest"),
-            ("allow-passthrough", "off"),
-            ("prefix", "C-b"),
-            ("repeat-time", "500"),
-            ("default-size", "80x24"),
-        ];
+        // Registered server keys share the persisted global namespace. Runtime-only
+        // server keys must not collide with global session or window overrides.
+        let scope = target.map_or_else(
+            || {
+                if c.has('s') && config::default_value(k).is_none() {
+                    "-s".into()
+                } else {
+                    String::new()
+                }
+            },
+            |Target(s, w, p)| {
+                if c.has('p') {
+                    p.to_string()
+                } else if window {
+                    w.to_string()
+                } else {
+                    s.to_string()
+                }
+            },
+        );
         if c.spec.name == "show-options" {
             let mut values = BTreeMap::new();
-            for (n, v) in defaults {
-                values.insert(n.to_string(), v.to_string());
+            for (n, v) in config::catalog() {
+                values.insert(config::canonical(n).to_owned(), v.to_owned());
+            }
+            for i in 1..5 {
+                values.insert(format!("status-format[{i}]"), String::new());
             }
             if let Some(Target(s, w, _)) = target {
                 let opts = &self.state.sessions[&s].options;
@@ -130,13 +142,61 @@ impl Actor {
                     values.extend(extra.clone());
                 }
             }
-            if let Some(t) = target
-                && let Some(v) = self.effective(t, k)
-            {
-                values.insert(k.into(), v.into());
+            if let Some(t) = target {
+                for (name, value) in &mut values {
+                    if let Some(v) = self.effective(t, name) {
+                        *value = v.to_owned();
+                    }
+                }
             }
             for (n, v) in values {
-                if key.is_none_or(|x| x == &n) {
+                if c.has('s')
+                    && !config::server(&n)
+                    && !self
+                        .cli
+                        .options
+                        .get("-s")
+                        .is_some_and(|o| o.contains_key(&n))
+                {
+                    continue;
+                }
+                if key.is_none() || k == n {
+                    // Optional tab-separated provenance; ordinary tmux output is unchanged.
+                    if c.has('H') {
+                        let scopes = target
+                            .map(|Target(s, w, p)| {
+                                vec![p.to_string(), w.to_string(), s.to_string(), String::new()]
+                            })
+                            .unwrap_or_else(|| vec![String::new()]);
+                        let origin = scopes.into_iter().find(|scope| {
+                            self.cli
+                                .options
+                                .get(scope)
+                                .is_some_and(|o| o.contains_key(&n))
+                        });
+                        let fallback = if origin.is_some() {
+                            "runtime"
+                        } else {
+                            "default"
+                        };
+                        let origin = origin.unwrap_or_default();
+                        let flag = if origin.starts_with('%') {
+                            "-p"
+                        } else if c.has('s') || config::server(&n) {
+                            "-s"
+                        } else {
+                            config::scope(&n)
+                        };
+                        let source = self
+                            .sources
+                            .get(&(origin, n.clone()))
+                            .zip(self.config.as_ref())
+                            .map_or_else(
+                                || fallback.into(),
+                                |(line, path)| format!("{}:{line}", path.display()),
+                            );
+                        text.push_str(&format!("{flag}\t{source}\t"));
+                    }
                     if !c.has('v') {
                         text.push_str(&n);
                         text.push(' ');
@@ -157,26 +217,48 @@ impl Actor {
         if k.is_empty() {
             return Err("option name".into());
         }
-        let local = self.cli.options.entry(scope).or_default();
+        if config::default_value(k).is_some()
+            && (c.has('s') && !shared_mouse && !config::server(k)
+                || c.has('w') && !config::window(k)
+                || c.has('p') && !config::window(k))
+        {
+            return Err("wrong option scope".into());
+        }
+        let local = self.cli.options.entry(scope.clone()).or_default();
         if c.has('o') && local.contains_key(k) {
             return Ok(text);
+        }
+        if config::default_value(k).is_some() {
+            let value = if c.has('u') {
+                None
+            } else {
+                let v = val.ok_or("value")?;
+                if !config::valid(k, v) {
+                    return Err("invalid option value".into());
+                }
+                Some(v.as_str())
+            };
+            if shared_mouse && id != ClientId(0) {
+                let mouse = value.map(|v| v == "on");
+                self.factory.save_mouse(mouse).map_err(|e| e.to_string())?;
+                self.mouse_preference = mouse;
+            }
+            if let Some(path) = &self.config {
+                config::persist(path, &scope, k, value).map_err(|e| e.to_string())?;
+                self.sources = config::load(path).map_err(|e| e.to_string())?.1;
+            }
         }
         if c.has('u') {
             local.remove(k);
         } else {
             let v = val.ok_or("value")?;
-            let valid = match k {
-                "remain-on-exit" => matches!(v.as_str(), "on" | "off"),
-                "base-index" => v.parse::<u32>().is_ok(),
-                "allow-passthrough" => matches!(v.as_str(), "off" | "on" | "all"),
-                "pane-border-status" => matches!(v.as_str(), "off" | "top" | "bottom"),
-                "window-size" => matches!(v.as_str(), "latest" | "manual" | "largest" | "smallest"),
-                _ => true,
-            };
-            if !valid {
-                return Err("invalid option value".into());
-            }
             local.insert(k.into(), v.clone());
+        }
+        if scope == "-s" {
+            return Ok(text);
+        }
+        if k == "set-clipboard" {
+            self.runtime.writes.clear();
         }
         if target.is_none() {
             self.state
@@ -214,7 +296,7 @@ impl Actor {
                     };
                     self.state.windows.get_mut(&w).unwrap().set_policy(policy);
                 }
-                if k == "allow-passthrough" {
+                if matches!(k, "allow-passthrough" | "history-limit" | "set-clipboard") {
                     for p in self.state.windows[&w].intention.ids() {
                         self.apply_mode(s, w, PaneId(p))
                     }

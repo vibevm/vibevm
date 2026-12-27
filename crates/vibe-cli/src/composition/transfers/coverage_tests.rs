@@ -29,6 +29,11 @@ const EXEMPT: &[(&str, Reader, &str)] = &[
         "Base-ref resolution delegates user worktree fetches to the supplied Git client, not an asset download",
     ),
     (
+        "vibe-cli/src/commands/agents/mcp.rs",
+        Reader::Http,
+        "The MCP proxy relays bounded HTTPS protocol responses in memory, not downloaded assets",
+    ),
+    (
         "vibe-cli/src/commands/agents/new_cmd.rs",
         Reader::Git,
         "Explicit review checkout fetch into the user repository, like worktree review (PROP-068#coverage-git)",

@@ -101,32 +101,24 @@ fn floors_and_access() {
     fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap()
 }
 #[test]
-fn forge_fallback() {
+fn forge_readiness_uses_only_scoped_state() {
     let d = tempfile::tempdir().unwrap();
-    let dir = d.path();
-    for (name, status, want) in [
-        ("gh", "ETIMEDOUT", true),
-        ("gh", "You are not logged into any hosts", false),
-        ("glab", "No token provided", false),
-        ("glab", "timed out", true),
-    ] {
+    for name in ["gh", "glab"] {
         script(
-            dir,
+            d.path(),
             name,
-            &format!(
-                r#"case "$*" in
- --version) exit 0;;
- 'auth status') printf '%s' '{status}' >&2;;
- 'config get host') printf 'https://GitLab.Example.com/gitlab/';;
- 'config get token --host gitlab.com') exit 0;;
- 'auth token'|'config get token --host gitlab.example.com') printf private;;
- *) exit 3;; esac"#
-            ),
+            r#"case "$*" in --version) exit 0;; *) touch "$0.inspected";; esac"#,
         );
-        let f = search(dir).hosted(&LocalProcessExecutor, name == "glab", &Forge::default(), 0);
-        assert!(f.installed);
-        assert_eq!(f.authenticated, want);
-        assert!(!serde_json::to_string(&f).unwrap().contains("private"))
+        for authenticated in [false, true] {
+            let prior = Forge {
+                authenticated,
+                ..Default::default()
+            };
+            let f = search(d.path()).hosted(&LocalProcessExecutor, name == "glab", &prior, 0);
+            assert!(f.installed);
+            assert_eq!(f.authenticated, authenticated);
+            assert!(!d.path().join(format!("{name}.inspected")).exists());
+        }
     }
 }
 #[test]
@@ -170,17 +162,50 @@ fn include_literals_first_and_exclude_links() {
     .unwrap();
     let ignored = ".agent/deep/one.json\0.agent/deep/two.json\0.agent/worktrees/w/.envrc\0node_modules/debug.log\0debug.log\0link.log\0";
     let result = includes(&dir, &[dir.join(".agent/worktrees/w")], |args| {
-        if args.contains(&"--exclude-standard".into()) {
+        if args[0] == "check-ignore" {
+            Ok(args[3].clone())
+        } else if args.contains(&"--directory".into()) {
+            Ok("node_modules/\0.agent/\0".into())
+        } else if args.contains(&"--exclude-standard".into()) {
             Ok(format!("{ignored}svc/.envrc\0"))
         } else {
             assert!(args.contains(&"--exclude=!keep-out.log".into()));
             Ok(format!("{ignored}untracked.txt\0"))
         }
-    });
+    })
+    .unwrap();
     assert_eq!(
         result,
         [".agent/deep/two.json", ".agent/deep/one.json", "debug.log"]
     )
+}
+
+#[test]
+fn linked_alias_is_canonicalized_even_when_listing_exposes_nested_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    fs::create_dir_all(root.join(".agent/worktrees/one")).unwrap();
+    fs::write(root.join(".agent/settings.json"), "{}").unwrap();
+    fs::write(root.join(".agent/worktrees/one/secret"), "secret").unwrap();
+    let alias = root.join("alias");
+    std::os::unix::fs::symlink(root.join(".agent/worktrees/one"), &alias).unwrap();
+    for (pattern, expected) in [
+        (".agent*", vec![]),
+        ("**/.agent*", vec![]),
+        (".agent/**", vec![".agent/settings.json"]),
+    ] {
+        fs::write(root.join(".worktreeinclude"), pattern).unwrap();
+        let result = includes(root, std::slice::from_ref(&alias), |args| {
+            Ok(if args.iter().any(|a| a == "--directory") {
+                ".agent/\0"
+            } else {
+                ".agent/settings.json\0.agent/worktrees/one/secret\0"
+            }
+            .into())
+        })
+        .unwrap();
+        assert_eq!(result, expected, "{pattern}");
+    }
 }
 
 #[test]
