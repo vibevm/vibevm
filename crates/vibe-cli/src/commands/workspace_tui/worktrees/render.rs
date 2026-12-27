@@ -361,10 +361,8 @@ impl WorkspaceApp {
             let title_name = format!("{word} {provider} {title_name}");
             let mark = |mut area: Rect, buf: &mut Buffer| {
                 if provider != "—" && area.width >= 6 {
-                    let style = signals::style(
-                        self.theme.role_fg(Role::Iris),
-                        w.sidebar.creating.contains(&node.key.path),
-                    );
+                    let style =
+                        signals::style(&self.theme, w.sidebar.creating.contains(&node.key.path));
                     buf.set_string(area.x, area.y, signals::glyph(provider), style);
                     area.x += 2;
                     area.width -= 2;

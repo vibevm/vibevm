@@ -6,10 +6,6 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "sidebar.file.redo","File redo","Повторить операцию с файлом","",Safe;
         "markdown.new","New Markdown tab","Новая вкладка Markdown","",Safe;
         "markdown.open","Open Markdown tab","Открыть вкладку Markdown","",Safe;
-        "copy.path","Copy absolute path","Копировать полный путь","Alt+Shift+C",Safe;
-        "copy.rel.path","Copy relative path","Копировать относительный путь","Ctrl+Alt+Shift+C",Safe;
-        "compare.branch", "Compare with branch", "Сравнить с веткой", "Alt+B", Safe;
-        "compare.revision", "Compare with revision", "Сравнить с ревизией", "Alt+R", Safe;
         "up", "Previous file", "Предыдущий файл", "Up,k", Safe;
         "down", "Next file", "Следующий файл", "Down,j", Safe;
         "first", "First entry", "Первая запись", "Home", Safe;
@@ -21,6 +17,10 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "home", "Home directory", "Домашний каталог", "Alt+Home", Safe;
         "pane", "Switch pane", "Сменить панель", "Tab", Safe;
         "swap", "Swap panes", "Поменять панели местами", "Ctrl+U", Safe;
+        "copy.path","Copy absolute path","Копировать полный путь","Alt+Shift+C",Safe;
+        "copy.rel.path","Copy relative path","Копировать относительный путь","Ctrl+Alt+Shift+C",Safe;
+        "compare.branch", "Compare with branch", "Сравнить с веткой", "Alt+B", Safe;
+        "compare.revision", "Compare with revision", "Сравнить с ревизией", "Alt+R", Safe;
         "sync", "Synchronize opposite pane", "Синхронизировать соседнюю панель", "Alt+I", Safe;
         "opposite", "Open directory opposite", "Открыть каталог напротив", "Alt+O", Safe;
         "back", "Previous directory", "Предыдущий каталог", "Alt+Y", Safe;

@@ -1,6 +1,7 @@
 #![deny(unsafe_code)]
 use crate::commands::tg_i18n::UiLang;
-use ratatui_core::style::{Modifier, Style};
+use crate::commands::tree::tui::theme::{Role, Theme};
+use ratatui_core::style::Style;
 use vibe_agents::{AgentStatusRecord, AttentionState as State};
 use vibe_wt::cards::{Agent, Rank, representative};
 
@@ -118,11 +119,11 @@ pub(crate) fn glyph(mark: &str) -> &'static str {
         _ => "·",
     }
 }
-pub(crate) fn style(base: Style, creating: bool) -> Style {
+pub(crate) fn style(theme: &Theme, creating: bool) -> Style {
     if creating {
-        base.add_modifier(Modifier::DIM)
+        theme.dim()
     } else {
-        base
+        theme.role_fg(Role::Iris)
     }
 }
 
@@ -183,7 +184,7 @@ fn bilingual_worktree_marks_follow_live_inventory() {
         assert!(
             buf.content
                 .iter()
-                .any(|c| c.symbol() == "◇" && c.modifier.contains(Modifier::DIM))
+                .any(|c| c.symbol() == "◇" && Some(c.fg) == app.theme.dim().fg)
         );
     }
 }

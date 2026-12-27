@@ -248,15 +248,7 @@ fn embedded_mouse_respects_checkout_overrides_on_revisit() {
         let mouse = rows.into_iter().find(|r| r.contains("▸ Mouse")).unwrap();
         assert!(mouse.contains(&format!(" {value} ▾")), "{mouse}");
     }
-    let binary = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/debug")
-        .join(format!("vibemux{}", std::env::consts::EXE_SUFFIX));
-    if !binary.is_file() {
-        let mut cargo = Command::new(env!("CARGO"));
-        cargo.args(["build", "--locked", "--offline", "-p", "vibemux"]);
-        assert!(cargo.status().unwrap().success());
-    }
-    World::run(|World(root)| {
+    World::run_with_mux(|World(root), binary| {
         fs::create_dir(root.join(".git")).unwrap();
         let set_off = |layer: &str| {
             let ctx = output::Context::from_flags(true, false, None, false, AgentModeArg::Auto);

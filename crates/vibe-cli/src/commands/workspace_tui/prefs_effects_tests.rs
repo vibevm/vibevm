@@ -8,11 +8,56 @@ use crate::{
 use std::{fs, process::Command};
 use vibe_settings::{loader::LayeredRaw, resolver::ResolvedPrefs};
 
+// Cargo may keep the test executable and the final binaries in different trees.
+fn mux_binary() -> PathBuf {
+    let build = Command::new(env!("CARGO"))
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args([
+            "build",
+            "--locked",
+            "--offline",
+            "-p",
+            "vibemux",
+            "--bin",
+            "vibemux",
+            "--message-format=json-render-diagnostics",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    String::from_utf8_lossy(&build.stdout)
+        .lines()
+        .find_map(|line| {
+            let msg = serde_json::from_str::<serde_json::Value>(line).ok()?;
+            if msg["reason"] == "compiler-artifact" && msg["target"]["name"] == "vibemux" {
+                msg["executable"].as_str().map(PathBuf::from)
+            } else {
+                None
+            }
+        })
+        .expect("Cargo reported no vibemux executable")
+}
+
 pub(super) struct World(pub PathBuf);
 impl World {
     // The test process owns its environment. Re-enter exactly this libtest case
     // in a child rather than changing HOME underneath concurrent tests.
     pub fn run(test: impl FnOnce(Self)) {
+        Self::run_inner(false, test);
+    }
+    pub fn run_with_mux(test: impl FnOnce(Self, PathBuf)) {
+        Self::run_inner(true, |world| {
+            test(
+                world,
+                std::env::var_os("VIBE_PREFS_WITNESS_MUX").unwrap().into(),
+            );
+        });
+    }
+    fn run_inner(mux: bool, test: impl FnOnce(Self)) {
         let thread = std::thread::current();
         let name = thread.name().unwrap();
         const CHILD: &str = "VIBE_PREFS_WITNESS_CHILD";
@@ -24,7 +69,11 @@ impl World {
         let home = tmp.path();
         let project = home.join("project");
         fs::create_dir(&project).unwrap();
-        let out = Command::new(std::env::current_exe().unwrap())
+        let mut child = Command::new(std::env::current_exe().unwrap());
+        if mux {
+            child.env("VIBE_PREFS_WITNESS_MUX", mux_binary());
+        }
+        let out = child
             .args(["--exact", name, "--nocapture"])
             .current_dir(project)
             .env(CHILD, name)

@@ -81,18 +81,19 @@ fn shift_without_recomputing() {
 }
 #[test]
 fn limits_are_not_clean_maps() {
+    use super::super::diff::HARD_DIFF_MAX_BYTES;
     assert_eq!(map("", "a\0b").status, LineMapStatus::Binary);
     for text in [
         "x".repeat(512 * 1024 + 1),
         "\n".repeat(10001),
-        "x".repeat(8 * 1024 * 1024 + 1),
+        "x".repeat(HARD_DIFF_MAX_BYTES + 1),
     ] {
         let m = map("", &text);
         assert!(matches!(m.status, LineMapStatus::TooLarge { .. }));
         let forced = LineMap::compute(m.base, m.key, "", &text, true);
         assert_eq!(
             forced.status == LineMapStatus::Ready,
-            text.len() <= 8 * 1024 * 1024
+            text.len() <= HARD_DIFF_MAX_BYTES
         );
     }
 }

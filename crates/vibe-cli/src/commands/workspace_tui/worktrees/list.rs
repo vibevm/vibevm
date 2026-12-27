@@ -111,10 +111,7 @@ pub(super) fn draw_row(
     };
     let title = format!("{}{title_name}", tile.prefix);
     let mut x = r.x + margin;
-    let mark_style = signals::style(
-        theme.role_fg(Role::Iris),
-        w.sidebar.creating.contains(&node.key.path),
-    );
+    let mark_style = signals::style(theme, w.sidebar.creating.contains(&node.key.path));
     if provider != "—" && r.width >= 12 {
         buf.set_string(x, r.y, signals::glyph(provider), mark_style);
         x += 2;

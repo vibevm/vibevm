@@ -316,7 +316,7 @@ impl Projects {
                     } else {
                         format!("{glyph} ")
                     };
-                    Span::styled(label, signals::style(t.role_fg(Role::Iris), creating))
+                    Span::styled(label, signals::style(t, creating))
                 });
             let line = Line::from(vec![
                 Span::styled(

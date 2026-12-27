@@ -18,7 +18,7 @@ use super::super::theme::Theme;
 pub fn render_markdown(text: &str, width: u16, theme: &Theme) -> Vec<Line<'static>> {
     render_safe(&md::render(text), width, theme)
 }
-use ratatui_core::style::Color;
+use super::super::theme::{Rgb, Role, project_color};
 use vibe_agents::chat::markdown as md;
 pub(crate) fn render_safe(text: &str, width: u16, theme: &Theme) -> Vec<Line<'static>> {
     if width == 0 {
@@ -52,10 +52,11 @@ pub(crate) fn render_safe(text: &str, width: u16, theme: &Theme) -> Vec<Line<'st
                                     };
                                     Span::styled(
                                         token.text.clone(),
-                                        theme.code().fg(Color::Rgb(
-                                            (rgb >> 16) as u8,
-                                            (rgb >> 8) as u8,
-                                            rgb as u8,
+                                        theme.code().fg(project_color(
+                                            Rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8),
+                                            Role::Foam,
+                                            theme.tier(),
+                                            theme.is_light(),
                                         )),
                                     )
                                 })

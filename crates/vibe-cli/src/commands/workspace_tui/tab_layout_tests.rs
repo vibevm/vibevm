@@ -404,6 +404,7 @@ fn roster_detail_and_hook_results() -> Result<()> {
             assert!(!render(&mut a).contains("local"));
             a.roster.inbox_active = false;
             let (path, original) = readonly_consent(&mut a, tmp.path())?;
+            send_key(&mut a, KeyCode::Tab, M::NONE); // Explicitly approve; Cancel is the default.
             send_key(&mut a, KeyCode::Enter, M::NONE);
             let result = render(&mut a);
             std::fs::set_permissions(&path, original)?;
