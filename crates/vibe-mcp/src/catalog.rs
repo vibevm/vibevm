@@ -216,8 +216,9 @@ mod tests {
 impl Ledger {
     pub fn load(state: &Path) -> Result<Self> {
         let root = Project::open(state)?.root_dir()?;
+        #[cfg(not(windows))]
         root.verify_user_owned_parent()?;
-        match root.read_private_metadata("ownership.json", 1024 * 1024)? {
+        match storage::read(&root, "ownership.json", 1024 * 1024)? {
             Some(bytes) => Ok(serde_json::from_slice(&bytes)?),
             None => Ok(Self::default()),
         }
@@ -233,13 +234,14 @@ impl Ledger {
     ) -> Result<()> {
         let p = Project::open(state)?;
         let root = p.root_dir()?;
+        #[cfg(not(windows))]
         root.verify_user_owned_parent()?;
-        let _lock = root.private_lock("ownership.lock")?;
+        let _lock = storage::lock(&root, "ownership.lock")?;
         let (hash, next, owned) = Self::load(state)?.plan(current, desired)?;
         ensure!(hash == consent, "exact plan required");
         let data = serde_json::to_vec(&owned)?;
         ensure!(data.len() <= 1024 * 1024);
-        p.write_atomic_in_with_mode(&root, "ownership.json", &data, Some(0o600))?;
+        storage::write(&p, &root, "ownership.json", &data)?;
         *current = next;
         Ok(())
     }

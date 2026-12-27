@@ -21,16 +21,30 @@ pub(crate) fn directory(state: &Path, create: bool) -> Result<Pinned> {
     }
 }
 
+/// Open the private sync directory beneath the pinned state root.
+pub fn agent_directory(state: &Path, agent: &str) -> Result<Pinned> {
+    let root = Project::open(state)?.root_dir()?;
+    let name = format!("file-{agent}");
+    #[cfg(windows)]
+    return root.ensure_child(&name);
+    #[cfg(not(windows))]
+    {
+        root.verify_user_owned_parent()?;
+        root.private_child(&name, true)?
+            .ok_or_else(|| anyhow::anyhow!("missing agent directory"))
+    }
+}
+
 // Locks contain no secrets. The token and catalog themselves must be created
 // with a protected current-user DACL and verified again on every Windows read.
-pub(crate) fn lock(dir: &Pinned, name: &str) -> Result<LockGuard> {
+pub fn lock(dir: &Pinned, name: &str) -> Result<LockGuard> {
     #[cfg(windows)]
     return dir.lock(name);
     #[cfg(not(windows))]
     dir.private_lock(name)
 }
 
-pub(crate) fn read(dir: &Pinned, name: &str, limit: usize) -> Result<Option<Vec<u8>>> {
+pub fn read(dir: &Pinned, name: &str, limit: usize) -> Result<Option<Vec<u8>>> {
     #[cfg(windows)]
     match vibe_safefs::windows_private_file::read(&dir.join(name), limit) {
         Ok(bytes) => Ok(Some(bytes)),
@@ -41,7 +55,7 @@ pub(crate) fn read(dir: &Pinned, name: &str, limit: usize) -> Result<Option<Vec<
     dir.read_private_metadata(name, limit)
 }
 
-pub(crate) fn write(project: &Project, dir: &Pinned, name: &str, bytes: &[u8]) -> Result<()> {
+pub fn write(project: &Project, dir: &Pinned, name: &str, bytes: &[u8]) -> Result<()> {
     #[cfg(windows)]
     {
         anyhow::ensure!(

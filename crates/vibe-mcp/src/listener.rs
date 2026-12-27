@@ -1,6 +1,6 @@
 #![deny(unsafe_code)]
 //! Bounded HTTP JSON-RPC endpoint. Keep a Listener alive for the lifetime of the host.
-pub(crate) mod storage;
+pub mod storage;
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};

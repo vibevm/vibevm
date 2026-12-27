@@ -135,6 +135,7 @@ impl ServerSettings {
                 let authority = h
                     .url
                     .strip_prefix("https://")
+                    .or_else(|| h.url.strip_prefix("http://"))
                     .and_then(|v| v.split('/').next())
                     .unwrap_or_default();
                 ensure!(
@@ -227,4 +228,34 @@ fn registered_scope_enablement_and_file_consent() {
     settings
         .sync_for("pi", state, &mut current, desired, &digest)
         .unwrap();
+}
+
+#[test]
+fn http_endpoint_validation() {
+    let accepts = |url: &str| {
+        let settings: ServerSettings = serde_json::from_value(json!({
+            "server_name_and_transport": {"name": "demo", "transport": "http"},
+            "http_connection_details": {"url": url}
+        }))
+        .unwrap();
+        settings.insert(&mut Catalog::default()).is_ok()
+    };
+    for url in ["http://127.0.0.1:8080/mcp", "https://api.example/mcp"] {
+        assert!(accepts(url), "{url}");
+    }
+    for url in [
+        "ftp://host",
+        "javascript:alert(1)",
+        "file:///path",
+        "http:///path",
+        "https://",
+        "http://user@host",
+        "https://host?q",
+        "http://host#fragment",
+        r"http://host\path",
+        "http://host/a b",
+        "http://host\nheader",
+    ] {
+        assert!(!accepts(url), "{url}");
+    }
 }

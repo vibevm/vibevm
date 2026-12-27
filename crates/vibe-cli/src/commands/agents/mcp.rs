@@ -112,7 +112,7 @@ enum Action {
         agent: String,
         #[arg(long)]
         workspace: String,
-        #[arg(long)]
+        #[arg(long = "apply", visible_alias = "digest", value_name = "PLAN_HASH")]
         digest: Option<String>,
     },
     Connect(Selector),
@@ -179,77 +179,8 @@ impl Selector {
         bridge::connect(input, output, Some(&mut client), agy)
     }
 }
-use vibe_mcp::catalog::{Ledger, settings::ServerSettings};
-
-fn sync_host_settings(state: &Path) -> Result<Option<ServerSettings>> {
-    let Some(path) = vibe_core::settings::settings_toml_path().filter(|p| p.is_absolute()) else {
-        return Ok(None);
-    };
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e.into()),
-    };
-    let root: toml::Table =
-        toml::from_str(&text).map_err(|_| anyhow::anyhow!("invalid host settings"))?;
-    let Some(mcp) = root
-        .get("agents")
-        .and_then(|a| a.get("mcp"))
-        .filter(|m| m.get("server_name_and_transport").is_some())
-    else {
-        return Ok(None);
-    };
-    let settings: ServerSettings = mcp
-        .clone()
-        .try_into()
-        .map_err(|_| anyhow::anyhow!("invalid MCP settings"))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(state)?;
-    }
-    settings.upsert(state)?;
-    Ok(Some(settings))
-}
-
-fn sync_file(state: &Path, agent: &str, workspace: &str, digest: Option<String>) -> Result<()> {
-    let settings =
-        sync_host_settings(state)?.ok_or_else(|| anyhow::anyhow!("no configured server"))?;
-    let catalog = vibe_mcp::catalog::Catalog::access(state, None)?;
-    let mut launch = catalog.launch(workspace, agent)?;
-    let desired = serde_json::from_value(launch["mcpServers"].take())?;
-    let project = vibe_safefs::Project::open(state)?;
-    let root = project.root_dir()?;
-    let dir = root
-        .private_child(&format!("file-{agent}"), true)?
-        .ok_or_else(|| anyhow::anyhow!("missing agent directory"))?;
-    let _lock = dir.private_lock("sync.lock")?;
-    let mut config: Value = match dir.read_private_metadata("servers.json", 1024 * 1024)? {
-        Some(bytes) => serde_json::from_slice(&bytes)?,
-        None => json!({"mcpServers":{}}),
-    };
-    let current = config
-        .as_object_mut()
-        .ok_or_else(|| anyhow::anyhow!("invalid agent config"))?
-        .entry("mcpServers")
-        .or_insert_with(|| json!({}));
-    if let Some(hash) = digest {
-        settings.sync_for(agent, dir.path(), current, desired, &hash)?;
-        project.write_atomic_in_with_mode(
-            &dir,
-            "servers.json",
-            &serde_json::to_vec(&config)?,
-            Some(0o600),
-        )?;
-    } else {
-        let (hash, next, _) = Ledger::load(dir.path())?.plan(current, desired)?;
-        println!("{}", json!({"digest":hash,"mcpServers":next}));
-    }
-    Ok(())
-}
+mod sync;
+use sync::{sync_file, sync_host_settings};
 
 pub(crate) fn run_cli(args: McpArgs) -> Result<()> {
     match args.action {

@@ -1,12 +1,13 @@
 #![deny(unsafe_code)]
-#![cfg(unix)]
-use serde_json::{Value, json};
+use serde_json::Value;
+#[cfg(unix)]
+use serde_json::json;
+use std::{fs, path::PathBuf, process::Command};
+#[cfg(unix)]
 use std::{
-    fs,
     io::Write,
     os::unix::fs::PermissionsExt,
-    path::PathBuf,
-    process::{Child, Command, Stdio},
+    process::{Child, Stdio},
     time::{Duration, Instant},
 };
 use vibe_mcp::catalog::{Catalog, Edit, Transport};
@@ -15,7 +16,9 @@ struct Host {
     home: tempfile::TempDir,
     state: PathBuf,
 }
+#[cfg(unix)]
 struct Daemon(Child);
+#[cfg(unix)]
 impl Drop for Daemon {
     fn drop(&mut self) {
         let _ = self.0.kill();
@@ -27,6 +30,7 @@ impl Host {
         let home = tempfile::tempdir().unwrap();
         let state = home.path().join("state");
         fs::create_dir(&state).unwrap();
+        #[cfg(unix)]
         fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
         Self { home, state }
     }
@@ -59,6 +63,7 @@ impl Host {
         self.run(&["agents", "mcp", "sync"]);
         Catalog::access(&self.state, None).unwrap()
     }
+    #[cfg(unix)]
     fn start(&self) -> Daemon {
         let mut d = Daemon(self.cli(&["agents", "daemon"]).spawn().unwrap());
         let until = Instant::now() + Duration::from_secs(10);
@@ -68,6 +73,7 @@ impl Host {
         }
         d
     }
+    #[cfg(unix)]
     fn list(&self, agent: &str, workspace: &str) -> Value {
         let mut c = self
             .cli(&[
@@ -104,6 +110,7 @@ impl Host {
         assert_eq!(frames.len(), 2, "{frames:?}");
         frames[1]["result"]["tools"].clone()
     }
+    #[cfg(unix)]
     fn command(&self, tool: &str) {
         let script = self.home.path().join(tool);
         fs::write(
@@ -130,6 +137,7 @@ const COMMAND: &str = "{name='demo',transport='command'}";
 // witness: SET-MCP-SHARED-PROCESS
 // witness: SET-MCP-PER-AGENT-ENABLEMENT
 // witness: SET-MCP-WORKSPACE-SCOPE
+#[cfg(unix)]
 #[test]
 fn listener_and_live_updates() {
     let h = Host::new();
@@ -167,7 +175,7 @@ fn listener_and_live_updates() {
 #[test]
 fn change_transport_preserves_bindings() {
     let h = Host::new();
-    h.command("first");
+    h.set("command_launch_details", "{program=\"tool\"}");
     assert!(h.sync().entries.is_empty());
     h.set("server_name_and_transport", COMMAND);
     let c = h.sync();
@@ -183,7 +191,11 @@ fn change_transport_preserves_bindings() {
         "server_name_and_transport",
         "{name='demo',transport='http'}",
     );
-    for url in ["https://one.invalid/api", "https://two.invalid/api"] {
+    for url in [
+        "http://127.0.0.1:8080/mcp",
+        "https://one.invalid/api",
+        "https://two.invalid/api",
+    ] {
         h.set("http_connection_details", &format!("{{url='{url}'}}"));
         let c = h.sync();
         let entry = &c.entries["demo"];
@@ -197,7 +209,7 @@ fn change_transport_preserves_bindings() {
 #[test]
 fn file_consent() {
     let h = Host::new();
-    h.command("first");
+    h.set("command_launch_details", "{program=\"tool\"}");
     h.set("server_name_and_transport", COMMAND);
     fs::remove_dir(&h.state).unwrap();
     h.set("agent_file_sync_consent", "{pi=false}");
@@ -221,6 +233,11 @@ fn file_consent() {
     );
     assert!(!file.exists());
     h.set("agent_file_sync_consent", "{pi=true}");
+    args[7] = "--apply";
+    args[8] = "stale";
+    assert!(!h.cli(&args).output().unwrap().status.success());
+    assert!(!file.exists());
+    args[8] = preview["digest"].as_str().unwrap();
     h.run(&args);
     let actual: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
     assert_eq!(actual["mcpServers"], preview["mcpServers"]);
