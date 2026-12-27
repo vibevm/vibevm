@@ -282,6 +282,21 @@ pub struct Candidate {
     pub worker: bool,
     pub bot: bool,
 }
+impl Candidate {
+    /// Workspace-wide protections are additive to each repository’s own evidence.
+    #[must_use]
+    pub fn with_runtime_holds(mut self, pinned: bool, dirty_buffers: bool) -> Self {
+        for member in &mut self.members {
+            if pinned {
+                member.holds.insert(Hold::Pinned);
+            }
+            if dirty_buffers {
+                member.holds.insert(Hold::Editor);
+            }
+        }
+        self
+    }
+}
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Verdict {
     pub id: String,

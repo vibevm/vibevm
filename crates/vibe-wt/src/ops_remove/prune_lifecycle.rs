@@ -398,7 +398,16 @@ pub(super) fn cleanup_hold(
         target,
         holds: Default::default(),
     };
-    match c.preview(&policy, time * 1000).0.decision {
+    let Ok((pinned, dirty_buffers)) =
+        super::prune_policy::runtime_holds(&repo.git_common_dir, &wt.path)
+    else {
+        return Some("cleanup: cannot verify workspace protections".into());
+    };
+    match c
+        .preview_with_runtime(&policy, time * 1000, pinned, dirty_buffers)
+        .0
+        .decision
+    {
         Ok(Action::Delete) => None,
         Ok(Action::Archive) => Some("cleanup: archive required".into()),
         Err(h) => Some(format!("cleanup: {h:?}")),
@@ -502,6 +511,30 @@ mod tests {
         record_default_on_create(c, &f, None).unwrap();
         assert!(check(Some(id)));
         assert!(!check(None));
+        use crate::{metadata::Metadata, ops_remove::prune_policy::DirtyBuffer};
+        let first = DirtyBuffer::new(&f).unwrap();
+        let second = DirtyBuffer::new(&f).unwrap();
+        assert!(!check(Some(id)));
+        drop(first);
+        assert!(!check(Some(id)));
+        drop(second);
+        assert!(check(Some(id)));
+        let set_pin = |pinned| {
+            update_store(c, "workspace-metadata", |rows: &mut Vec<Metadata>| {
+                *rows = vec![Metadata {
+                    host: "local".into(),
+                    id: wt.path.to_string_lossy().into_owned(),
+                    pinned,
+                    ..Default::default()
+                }];
+                ((), true)
+            })
+            .unwrap()
+        };
+        set_pin(true);
+        assert!(!check(Some(id)));
+        set_pin(false);
+        assert!(check(Some(id)));
         crate::ops_inspect::run_status_set_until(&m, &env, Some("topic"), "manual").unwrap();
         assert!(!check(Some(id)));
         set_worktree_lifetime(c, &f, LifetimePolicy::AgentExit, now_epoch_secs()).unwrap();
