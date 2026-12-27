@@ -17,13 +17,29 @@ pub(crate) fn record(root: &Path, state: &Path, task: &TaskFolder) -> WtResult<(
     storage::atomic(&path, &data, true, None, LIMIT)
 }
 
-pub(super) fn remove(
+#[derive(Serialize)]
+pub(crate) struct Plan {
+    pub root: PathBuf,
+    pub plan_hash: String,
+    companions: Vec<PathBuf>,
+}
+
+struct Loaded {
+    root: PathBuf,
+    manifest: PathBuf,
+    path: PathBuf,
+    data: String,
+    task: TaskFolder,
+    _lock: Option<fs::File>,
+}
+
+fn load(
     cwd: &Path,
     env: &WtEnv,
     opts: &RemoveOptions,
     controls: Option<RemovalControls>,
-    notify: Option<&OnRemoved>,
-) -> WtResult<Option<RemoveReport>> {
+    lock: bool,
+) -> WtResult<Option<Loaded>> {
     let root = match opts.target.as_deref() {
         None | Some("@") => cwd.to_owned(),
         Some(path) => cwd.join(path),
@@ -34,14 +50,13 @@ pub(super) fn remove(
     }
     storage::guard(&root)?;
     let root = root.canonicalize().map_err(|e| WtError::io(&root, e))?;
-    if !opts.yes
-        || opts.recursive
+    if opts.recursive
         || opts.reparent
         || opts.force_delete
         || controls.is_some_and(|c| c.strict_locks || c.reap || c.kill_holders)
     {
         return Err(invalid(
-            "task folder removal requires --yes and retains all branches; unsupported removal controls",
+            "task folder removal retains all branches; unsupported removal controls",
         ));
     }
     let state = env
@@ -49,12 +64,12 @@ pub(super) fn remove(
         .as_deref()
         .ok_or_else(|| invalid("missing settings root"))?;
     let path = receipt(&root, state)?;
-    let _lock = storage::lock(&path)?;
+    let _lock = lock.then(|| storage::lock(&path)).transpose()?;
     let data = storage::read(&path, LIMIT)?.ok_or_else(|| invalid("unregistered task folder"))?;
     if storage::read(&manifest, LIMIT)?.as_ref() != Some(&data) {
         return Err(invalid("task manifest changed"));
     }
-    let mut task: TaskFolder =
+    let task: TaskFolder =
         serde_json::from_str(&data).map_err(|_| invalid("invalid task manifest"))?;
     for member in &task.members {
         storage::guard(&member.source)?;
@@ -68,7 +83,110 @@ pub(super) fn remove(
             return Err(invalid("invalid companion location"));
         }
     }
-    if let Err(e) = task.teardown_companions() {
+    Ok(Some(Loaded {
+        root,
+        manifest,
+        path,
+        data,
+        task,
+        _lock,
+    }))
+}
+
+fn plan(loaded: &Loaded, heads: &impl Serialize) -> WtResult<Plan> {
+    let encoded = serde_json::to_vec(&(
+        "remove-task-v1",
+        &loaded.root,
+        &loaded.path,
+        &loaded.data,
+        heads,
+    ))
+    .map_err(|_| invalid("task plan"))?;
+    Ok(Plan {
+        root: loaded.root.clone(),
+        plan_hash: digest(&encoded),
+        companions: loaded.task.members.iter().map(|m| m.path.clone()).collect(),
+    })
+}
+
+pub(crate) fn preview(
+    cwd: &Path,
+    env: &WtEnv,
+    opts: &RemoveOptions,
+    controls: Option<RemovalControls>,
+) -> WtResult<Option<Plan>> {
+    load(cwd, env, opts, controls, false)?
+        .map(|l| plan(&l, &l.task.verified_heads()?))
+        .transpose()
+}
+
+fn confirm(plan: &Plan, env: &WtEnv, opts: &RemoveOptions) -> WtResult<()> {
+    use std::io::{self, IsTerminal, Write};
+    if let Some(hash) = &opts.apply {
+        return if hash == &plan.plan_hash {
+            Ok(())
+        } else {
+            Err(invalid("task removal plan changed; preview again"))
+        };
+    }
+    if crate::repo_settings::Settings::load(env)?.skip_delete_confirm() {
+        return Ok(());
+    }
+    if !opts.is_tty || !io::stdin().is_terminal() || !io::stderr().is_terminal() {
+        return Err(invalid(format!(
+            "remove task folder {:?}, retaining branches: confirm with --apply {}",
+            plan.root, plan.plan_hash
+        )));
+    }
+    eprint!(
+        "Remove task folder {:?} and its checkouts {:?}, retaining branches? [y/N] ",
+        plan.root, plan.companions
+    );
+    let mut answer = String::new();
+    io::stderr()
+        .flush()
+        .and_then(|_| io::stdin().read_line(&mut answer))
+        .map_err(|_| invalid("confirmation failed"))?;
+    if !answer.trim().eq_ignore_ascii_case("y") {
+        return Err(invalid("task removal cancelled"));
+    }
+    Ok(())
+}
+
+pub(super) fn remove(
+    cwd: &Path,
+    env: &WtEnv,
+    opts: &RemoveOptions,
+    controls: Option<RemovalControls>,
+    notify: Option<&OnRemoved>,
+) -> WtResult<Option<RemoveReport>> {
+    let Some(loaded) = load(cwd, env, opts, controls, true)? else {
+        if opts.apply.is_some() {
+            return Err(invalid("--apply requires a registered task folder"));
+        }
+        return Ok(None);
+    };
+    let heads = loaded.task.verified_heads()?;
+    confirm(&plan(&loaded, &heads)?, env, opts)?;
+    let Loaded {
+        root,
+        manifest,
+        path,
+        data,
+        mut task,
+        _lock,
+    } = loaded;
+    if receipt(
+        &root,
+        env.vibe_settings
+            .as_deref()
+            .ok_or_else(|| invalid("missing settings root"))?,
+    )? != path
+        || storage::read(&manifest, LIMIT)?.as_ref() != Some(&data)
+    {
+        return Err(invalid("task manifest changed"));
+    }
+    if let Err(e) = task.teardown_verified(&heads) {
         // Recovery can recreate a worktree with a new gitfile identity.
         let updated = serde_json::to_string(&task).map_err(|_| invalid("task manifest"))?;
         if updated != data {

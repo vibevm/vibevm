@@ -61,15 +61,15 @@ use gates::{
 /// ```
 /// use vibe_wt::ops_remove::RemoveOptions;
 ///
-/// let opts = RemoveOptions::default();
-/// assert!(!opts.force);
-/// assert!(!opts.force_delete);
+/// assert!(!RemoveOptions::default().force);
 /// ```
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 #[specmark::spec(
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct RemoveOptions {
+    /// Exact task-folder teardown plan hash, independent of hook consent.
+    pub apply: Option<String>,
     /// Promote direct children after successful removal.
     pub reparent: bool,
     /// Remove an integrated subtree in postorder.

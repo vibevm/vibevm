@@ -495,6 +495,7 @@ pub fn run_merge_with_purge(
             }
         }
         let rm_opts = RemoveOptions {
+            apply: None,
             reparent: false,
             recursive: false,
             target: Some(source_branch.clone()),

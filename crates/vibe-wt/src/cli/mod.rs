@@ -242,7 +242,7 @@ pub enum WtCommand {
     Family(FamilyArgs),
     /// Launch an agent in a worktree.
     Agent(agent_forward::AgentForwardArgs),
-    /// Initialize and hydrate the current worktree (Orca / `git worktree add` ready).
+    /// Initialize and hydrate the current worktree after `git worktree add`.
     Init(InitArgs),
     /// Switch to an existing worktree or create a new branch worktree (`^`, `@`, `-`).
     Switch(SwitchArgs),
@@ -469,6 +469,9 @@ pub struct ListArgs {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct RemoveArgs {
+    /// Confirm the exact task-folder removal preview.
+    #[arg(long, value_name = "PLAN_HASH", conflicts_with = "dry_run")]
+    pub apply: Option<String>,
     /// Preview safety gates, backup ref, and branch deletion without removing anything.
     #[arg(long = "dry-run")]
     pub dry_run: bool,

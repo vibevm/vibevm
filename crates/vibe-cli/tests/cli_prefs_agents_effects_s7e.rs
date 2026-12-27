@@ -178,8 +178,7 @@ fn checkout_veto_precedes_hook_execution() {
     init().unwrap();
 }
 
-#[test]
-fn task_teardown_preserves_dirty_work_and_retains_branches() {
+fn task_fixture() -> (Fixture, PathBuf) {
     let f = Fixture::new();
     let docs = f.home.path().join("docs");
     fs::create_dir(&docs).unwrap();
@@ -207,17 +206,32 @@ fn task_teardown_preserves_dirty_work_and_retains_branches() {
     )
     .unwrap();
     assert_eq!(fs::read_to_string(dest.join("note")).unwrap(), "loose");
-    let remove = || {
-        ops_remove::run_remove(
-            &f.root,
-            &f.env,
-            &ops_remove::RemoveOptions {
-                yes: true,
-                target: Some(dest.display().to_string()),
-                ..Default::default()
-            },
-        )
-    };
+    (f, dest)
+}
+
+fn teardown(
+    f: &Fixture,
+    dest: &std::path::Path,
+    yes: bool,
+    apply: Option<String>,
+) -> vibe_wt::WtResult<ops_remove::RemoveReport> {
+    ops_remove::run_remove(
+        &f.root,
+        &f.env,
+        &ops_remove::RemoveOptions {
+            yes,
+            apply,
+            target: Some(dest.display().to_string()),
+            ..Default::default()
+        },
+    )
+}
+
+#[test]
+fn task_teardown_preserves_dirty_work_and_retains_branches() {
+    let (f, dest) = task_fixture();
+    f.save("workspaces.skip_delete_confirm", "true");
+    let remove = || teardown(&f, &dest, false, None);
     let path = dest.join(".task-folder.json");
     let original = fs::read(&path).unwrap();
     fs::write(&path, "{}").unwrap();
@@ -239,4 +253,93 @@ fn task_teardown_preserves_dirty_work_and_retains_branches() {
         f.git(&["rev-parse", "main"])
     );
     assert!(dest.join("note").exists());
+}
+
+#[test]
+fn task_teardown_requires_current_preview_even_with_yes() {
+    let (f, dest) = task_fixture();
+    let cli = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_vibe"))
+            .current_dir(&f.root)
+            .env("HOME", f.home.path())
+            .env("VIBE_SETTINGS", &f.settings)
+            .env("VIBE_NO_DEFAULT_REGISTRY", "1")
+            .args(["--json", "wt", "remove"])
+            .arg(&dest)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let preview = cli(&["--dry-run"]);
+    assert!(preview.status.success(), "{preview:?}");
+    let plan: serde_json::Value = serde_json::from_slice(&preview.stdout).unwrap();
+    let hash = plan["plan_hash"].as_str().unwrap();
+    assert_eq!(hash.len(), 64);
+    for yes in [false, true] {
+        let error = teardown(&f, &dest, yes, None).unwrap_err().to_string();
+        assert!(error.contains(&format!("--apply {hash}")), "{error}");
+    }
+    assert!(!cli(&["--apply", "stale"]).status.success());
+    assert!(dest.join("project/.git").exists());
+    let out = cli(&["--apply", hash]);
+    assert!(out.status.success(), "{out:?}");
+    assert!(!dest.join("project").exists());
+}
+
+#[test]
+fn detached_teardown_refuses_paused_work_and_preserves_unpublished_commit() {
+    let (f, dest) = task_fixture();
+    let checkout = dest.join("project");
+    let path = checkout.to_str().unwrap();
+    let err = teardown(&f, &dest, false, None).unwrap_err().to_string();
+    let stale = err.split_once("--apply ").unwrap().1[..64].to_owned();
+    f.git(&["-C", path, "checkout", "--detach"]);
+    f.git(&[
+        "-C",
+        path,
+        "-c",
+        "user.email=test@example.org",
+        "-c",
+        "user.name=Tester",
+        "commit",
+        "--allow-empty",
+        "-qm",
+        "local",
+    ]);
+    let oid = f.git(&["-C", path, "rev-parse", "HEAD"]);
+    let name = format!(
+        "detached-project-{}",
+        f.git(&["-C", path, "rev-parse", "--short", "HEAD"])
+    );
+    assert!(teardown(&f, &dest, false, Some(stale)).is_err());
+    f.save("workspaces.skip_delete_confirm", "true");
+    let remove = || teardown(&f, &dest, false, None);
+    let paused =
+        PathBuf::from(f.git(&["-C", path, "rev-parse", "--absolute-git-dir"])).join("rebase-merge");
+    fs::create_dir(&paused).unwrap();
+    assert!(remove().unwrap_err().to_string().contains("busy companion"));
+    fs::remove_dir(paused).unwrap();
+    assert!(f.git(&["branch", "--list", &name]).is_empty());
+    f.git(&["branch", &name, "main"]);
+    let err = remove().unwrap_err().to_string();
+    assert!(err.contains(&format!("git branch {name} {oid}")), "{err}");
+    assert_eq!(f.git(&["-C", path, "rev-parse", "HEAD"]), oid);
+    f.git(&["branch", "-d", &name]);
+    remove().unwrap();
+    assert_eq!(f.git(&["rev-parse", &name]), oid);
+    assert!(!checkout.exists());
+}
+
+#[test]
+fn detached_teardown_skips_commits_already_on_a_branch() {
+    let (f, dest) = task_fixture();
+    f.save("workspaces.skip_delete_confirm", "true");
+    f.git(&[
+        "-C",
+        dest.join("project").to_str().unwrap(),
+        "checkout",
+        "--detach",
+    ]);
+    teardown(&f, &dest, false, None).unwrap();
+    assert!(f.git(&["branch", "--list", "detached-*"]).is_empty());
 }

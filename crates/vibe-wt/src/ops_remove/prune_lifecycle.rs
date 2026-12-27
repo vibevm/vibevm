@@ -447,6 +447,7 @@ pub(super) fn worktree_age_secs(
 }
 pub(super) fn remove_options(opts: &PruneOptions, branch: &str) -> RemoveOptions {
     RemoveOptions {
+        apply: None,
         reparent: false,
         recursive: false,
         target: Some(branch.to_owned()),

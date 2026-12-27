@@ -60,6 +60,7 @@ pub(super) fn pick(
                 cwd,
                 env,
                 &RemoveOptions {
+                    apply: None,
                     reparent: false,
                     recursive: false,
                     target: Some(path.to_string_lossy().into_owned()),
