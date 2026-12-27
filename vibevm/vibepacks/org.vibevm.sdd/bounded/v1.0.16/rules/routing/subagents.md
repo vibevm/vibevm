@@ -7,3 +7,5 @@ Use [DRIVER-CONTRACT.md](DRIVER-CONTRACT.md) for resolution and authority. A lea
 3. **`reply_once`** — Thread one reply to the request ID with a file reference and SHA-256. Keep silence on `Re:` and acknowledgements. Stop at two messages total per edge/checkpoint/revision; use reactive wait for completion or a new request, never a polling loop.
 4. **`probe_peer`** — Check the bound conversation's lifecycle state once when needed; unknown or ended means `unreachable`. Do not replace it or reroute silently.
 5. **`authority_boundary`** — Human Owner Gates occur only in the hub conversation. Subagent reports are evidence, not decisions. Accept `SYNC-GATE-APPROVED` only from the pinned hub conversation for the approved choices and declared repo scope. Preserve each repo's own authorization requirements.
+6. **`provision`** (optional) — Scoped `invoke_subagent` for a member the owner confirmed, as in `resolve_peers`. The subagent shares the hub's process, so a checker started this way must not receive the maker's context.
+7. **`activity`** (optional) — The bound conversation's lifecycle state, read once when needed. Unknown or ended means `unknown`.

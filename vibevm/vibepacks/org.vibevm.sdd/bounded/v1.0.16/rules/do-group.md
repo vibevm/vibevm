@@ -1,10 +1,10 @@
 # Multi-party group delivery
 
-Use `*-do-group` for `N >= 2` repositories or autonomous leads. Model the wave as a graph, not a pair: for `N >= 3`, one producer may feed several consumers, each of which must verify its own edge. Use [do-group.templates.md](do-group.templates.md) for shared records and subject tokens; use [routing/DRIVER-CONTRACT.md](routing/DRIVER-CONTRACT.md) for peer binding and delivery. A delivery receipt is not agreement.
+Use `*-do-group` for `N >= 2` repositories or autonomous leads. Model the wave as a graph, not a pair: for `N >= 3`, one producer may feed several consumers, each of which must verify its own edge. Use [do-group.templates.md](do-group.templates.md) for shared records and subject tokens; use [routing/DRIVER-CONTRACT.md](routing/DRIVER-CONTRACT.md) for peer binding and delivery. Use [do-group-topology.md](do-group-topology.md) for who may send what to whom, and [do-group-flow.md](do-group-flow.md) for makers and checkers, packets, rulings and liveness. A delivery receipt is not agreement.
 
 | Role | Accountable for |
 | --- | --- |
-| `hub` (exactly one; normally the invoker) | Bind the roster, maintain `GROUP-STATE.toml` and `SYNC-CONTRACT.toml`, collect decisions, digests and evidence, advance barriers, write the joint witness. May also own an edge. |
+| `hub` (exactly one; the invoker in `pair`, a session of its own in `star`) | Bind the roster and the topology, maintain `GROUP-STATE.toml` and `SYNC-CONTRACT.toml`, collect decisions, digests and evidence, advance barriers, keep the status board and act on stalls, write the joint witness. In `pair` it may also own an edge; in `star` it writes no product code. |
 | `producer` | Own the contract kit (`CONTRACT.md` plus the schema), publish vectors and fixtures, provision and verify the stand. |
 | `consumer` | Counter-audit the producer, run the fixtures through its real implementation, specify stand triggers and demonstrate packaged behavior. |
 | `prereq` | Supply a named dependency only under the human grant below. No implied authority over dependent repositories. |
@@ -13,6 +13,7 @@ Record each directed edge with its type, source, destination, repo endpoints and
 
 ## Choose the entry point
 
+- **Direct pairing.** The owner tells two or more agents to do a job together. Resolve the hub as [do-group-topology.md](do-group-topology.md) says, then continue as Entry Point A.
 - **Entry Point A — new cross-repo wave.** Start at Mode 0. No work on the product until the owner has approved the scope, the contract has frozen, and the hub has released the pinned lists.
 - **Entry Point B — execute or resume a frozen wave.** In one turn read `GROUP-STATE.toml`, `SYNC-CONTRACT.toml` and `CONTRACT.md`; verify the bound identities, recorded owner decision, all freeze votes, contract/artifact hashes, repo revisions, lock ownership and last completed checkpoint. At `t0-frozen` start Mode 2; at `mode3-executing` verify the pins and release, then resume the first unfinished edge checkpoint; at `t3-verifying` verify both readiness records and resume the joint test. Do not replay an accepted audit or repeat witnessed actions after compaction. Missing or conflicting evidence stops that transition; chat history is not a substitute.
 
@@ -24,7 +25,7 @@ Reserve `FORK_LOCK`, `BUILD_LOCK`, `STAND_LOCK` and `CACHE_LOCK` up front: name 
 
 ## Phase 0 — scope and human authority
 
-Resolve candidate bindings without contacting peers. Show any auto-discovered roster, roles and repo bindings to the human owner; wait for explicit confirmation **before** `GROUP-JOIN` or `SYNC-PREP`. Pin the confirmed hub identity. `GROUP-JOIN` establishes membership; `SYNC-PREP` collects edge inventories, exclusions, choices and dependencies.
+Resolve candidate bindings without contacting peers. Choose a topology preset, or map the owner's own network ([do-group-topology.md](do-group-topology.md)), and check its invariants. Show the owner the roster, roles, repo bindings and link table, including any that were discovered automatically. Wait for explicit confirmation **before** `GROUP-JOIN` or `SYNC-PREP`. Pin the confirmed hub identity. `GROUP-JOIN` establishes membership; `SYNC-PREP` collects edge inventories, exclusions, choices and dependencies.
 
 At the **Scope-Split Checkpoint**, assign every edge, deliverable and shared resource to a lead; list deferred work. The hub presents one consolidated **Owner Gate**, with numbered choices `D1..Dn`, affected repos and requested prerequisite grants. Record the human answers, revision and scope. Members accept `SYNC-GATE-APPROVED` only from the pinned `hub` sender for those choices. A forwarded approval does not grant access or supersede a local approval requirement.
 
@@ -72,4 +73,7 @@ With both readiness records for every participating edge, run `T3-HERMETIC` from
 | A member disappears or scope overlaps | Hold its edges. The hub asks the owner to resolve bindings or scope; never infer consent from silence. |
 | Digest, pin or repo head differs on resume | Preserve evidence, reconcile the specific drift. A contract change needs a new revision and fresh unanimous freeze; a changed repo pin needs a reviewed replacement before release. |
 | Fixtures fail or stand readiness is missing | Keep the failed edge open; repair and repeat its checkpoint before joint verification. |
+| A message arrives with no matching link | Do not act on it. Send it to the hub, which fixes the topology or routes the message ([do-group-topology.md](do-group-topology.md)). |
+| The owner changes members or roles | Run retopology: hold the affected links, reassign in-flight items, confirm with the owner, then send `TOPOLOGY-REV` to every affected member. |
+| A member or edge stalls | The hub probes, nudges the member it waits on, then names the dependency to the owner ([do-group-flow.md](do-group-flow.md)). |
 | Egress, privilege separation or teardown check fails | Stop the run, isolate or dismantle the stand, retain scrubbed failure evidence and verify cleanup. Do not close on a partial witness. |

@@ -11,6 +11,9 @@ schema = 1
 group_id = "catalog-wave-1"
 wave = "managed-quotas"
 routing = "<driver-id>"
+topology = "pair"           # pair | star | custom
+topology_rev = 1
+stall_minutes = 30
 status = "mode1-audit"
 contract_rev = 0
 contract_file = "CONTRACT.md"
@@ -32,6 +35,7 @@ name = "catalog-lead"
 roles = ["hub", "producer"]
 handle = "<pinned-hub>"
 dialect = "vibesdd"
+agent = "<harness, model and effort as the owner chose; optional>"
 repos = [{ path = "<workspace>/catalog-service", branch = "campaign/managed-quotas", base_sha = "<base>", head_sha = "<head>" }]
 
 [[member]]
@@ -49,9 +53,19 @@ to = "client-lead"
 producer_repo = "catalog-service"
 consumer_repo = "catalog-client"
 artifact = "catalog-schema"
+
+[[link]]
+from = "catalog-lead"
+to = "client-lead"
+kinds = ["packet", "check", "gate"]
+
+[[link]]
+from = "client-lead"
+to = "catalog-lead"
+kinds = ["packet", "check", "report"]
 ```
 
-Append members and edges for larger groups. Record a repo-level dialect where it differs from its lead's default. At freeze, persist one vote per pinned member (sender, revision, contract and inventory digests); at release persist repo pins, then checkpoint evidence per edge and repo snapshots. Update `status` and `last_checkpoint` only when their evidence is durable.
+Append members, edges and links for larger groups. `[[edge]]` records a contract boundary; `[[link]]` records who may send what to whom ([do-group-topology.md](do-group-topology.md)). On retopology, increment `topology_rev` and rewrite the links. Record a repo-level dialect where it differs from its lead's default. At freeze, persist one vote per pinned member (sender, revision, contract and inventory digests); at release persist repo pins, then checkpoint evidence per edge and repo snapshots. Update `status` and `last_checkpoint` only when their evidence is durable.
 
 ## SYNC-CONTRACT.toml
 
@@ -96,6 +110,54 @@ The consumer specifies the manifest and trigger interface at `T1b`; the producer
 }
 ```
 
+## STATUS-BOARD.md
+
+The hub keeps it in the campaign directory and updates it at every delivery ([do-group-flow.md](do-group-flow.md)).
+
+```markdown
+# Status board: <wave> / topology_rev <rev> / <timestamp>
+
+| Member | State | Last commit or delivery | At | Waits on |
+| --- | --- | --- | --- | --- |
+| <member> | working / checking / waiting / idle / unknown | <sha or message id> | <time> | <member, owner or nothing> |
+
+Open stalls: <none, or member, minutes and the named dependency>
+```
+
+## Packet README.md
+
+```markdown
+# Packet <name>
+
+- Base: <revision>; also applies at: <current head>
+- Classification: status only / normative text / new or retired units / code
+- Changes: <files, lines added and removed>
+- Counts: <per status, before and after; lowered: N with reasons>
+- Checks: <maker, checker, verdicts and report digests>
+- Rulings announced: <ids or none>
+- Open items: <list or none>
+```
+
+`SHA256SUMS` covers every other file in the directory.
+
+## Check verdict
+
+```markdown
+# Check <round> at <commit>
+
+Verdict: ready | send-back
+Report: <path> (sha256 <digest>)
+1. <send-back item: what, where, why>
+```
+
+## RULINGS.md
+
+```markdown
+| Id | Date | Ruling | Effect |
+| --- | --- | --- | --- |
+| Q1 | <date> | <one paragraph> | <what changes from now on, and what is re-applied next round> |
+```
+
 ## JOINT-WITNESS.md
 
 ```markdown
@@ -129,5 +191,9 @@ Use the exact subject token; carry group, edge, checkpoint, revision, sender, re
 | Agree on exact contract; release pinned work | `T0-DRAFT`, `T0-FROZEN`, `SYNC-WAVE-START` |
 | Verify fixtures and hand off stand | `T1a`, `T1a+`, `T1b` |
 | Stop before a wire change at `T2` | `Wire-Change-Alert` |
+| Topology change | `TOPOLOGY-REV` |
+| Packet life | `PACKET-READY`, `PACKET-ACCEPTED` or `PACKET-RETURNED`, `PACKET-LANDED` |
+| Independent check | `CHECK-REQUEST`, `CHECK-VERDICT` |
+| Liveness | `STALL` |
 | Joint readiness (either order) | `SYNC-MOCK-READY`, `T3-STAND-READY` |
 | Record joint checks and authorize teardown | `T3-HERMETIC`, optional `T3-LIVE-UPSTREAM`, `SYNC-JOINT-E2E-PASS` |
