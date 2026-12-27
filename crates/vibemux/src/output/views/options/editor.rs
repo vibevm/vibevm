@@ -1,5 +1,7 @@
 #![deny(unsafe_code)]
 use super::*;
+#[path = "launchers.rs"]
+mod launchers;
 #[path = "local.rs"]
 mod local;
 use local::LOCAL;
@@ -73,6 +75,9 @@ impl Views {
         key: &str,
         text: &str,
     ) -> Result<(), String> {
+        if let Some(field) = key.strip_prefix("launcher.") {
+            return self.save_launchers(field, text);
+        }
         use serde_json::json;
         let value = match key {
             "mouse" | "broadcast" | "slim" | "reduced_motion" | "direct_keys" | "tmux_shim" => {
@@ -98,6 +103,9 @@ impl Views {
         self.update_local(key, value)
     }
     fn update_local(&mut self, key: &str, value: serde_json::Value) -> Result<(), String> {
+        if let Some(field) = key.strip_prefix("launcher.") {
+            return self.save_launchers(field, &LOCAL[&format!("vibemux.{key}")]);
+        }
         let mut prefs = self.preferences.clone().ok_or("missing settings")?;
         let mouse = value.as_bool();
         if key == "mouse" {
@@ -144,12 +152,17 @@ impl Views {
             ("status-format[3]", ""),
             ("status-format[4]", ""),
         ]);
-        let current = self
+        let mut current = self
             .preferences
             .as_ref()
             .map(local::values)
             .unwrap_or_default();
         let e = &mut self.config.options;
+        let launcher_origins = launchers::read(self.config.path.as_deref(), &mut current)
+            .unwrap_or_else(|err| {
+                e.error = err;
+                BTreeMap::new()
+            });
         for (k, default) in LOCAL.iter() {
             entries.push((k.as_str(), default.as_str()));
             e.values
@@ -287,7 +300,9 @@ impl Views {
             } else {
                 value
             };
-            let (badge, origin) = if LOCAL.contains_key(*k) {
+            let (badge, origin) = if k.starts_with("vibemux.launcher.") {
+                ("-s", launcher_origins.get(*k).cloned())
+            } else if LOCAL.contains_key(*k) {
                 let name = *k;
                 (
                     "-s",

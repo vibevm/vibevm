@@ -18,6 +18,7 @@ pub(super) static LOCAL: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
             let default = &schema.get(key).unwrap().default;
             (key.into(), text(serde_json::json!(default)))
         })
+        .chain(launchers::KEYS.map(|(k, v)| (k.into(), v.into())))
         .collect()
 });
 

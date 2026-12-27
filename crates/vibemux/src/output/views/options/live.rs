@@ -482,6 +482,12 @@ fn localized_live_filter_and_scoped_reset() {
 fn every_registered_local_option_edits_and_resets() {
     let cases = [
         ("agents.launch.show", "all"),
+        ("vibemux.launcher.favorites", r#"["system:path:vim"]"#),
+        ("vibemux.launcher.hidden", r#"["system:path:less"]"#),
+        (
+            "vibemux.launcher.kind_override",
+            r#"{"system:path:vim":"tui"}"#,
+        ),
         ("vibemux.leader", "f12"),
         ("vibemux.ribbon_mode", "expanded"),
         ("vibemux.dock_visibility", "off"),
@@ -529,7 +535,12 @@ fn every_registered_local_option_edits_and_resets() {
                     && row.contains(&format!("default: {default:?}")),
                 "{row}"
             );
-            assert_eq!(row.contains("settings.toml:"), stage == 1, "{row}");
+            let file = if name.starts_with("vibemux.launcher.") {
+                "launchers.toml:"
+            } else {
+                "settings.toml:"
+            };
+            assert_eq!(row.contains(file), stage == 1, "{row}");
             if stage == 0 {
                 press(K::Enter);
                 for _ in default.chars() {
@@ -548,4 +559,26 @@ fn every_registered_local_option_edits_and_resets() {
             }
         }
     }
+}
+
+#[test]
+fn launcher_filter_lists_shared_catalog_settings() {
+    let d = Display {
+        width: 180,
+        height: 36,
+        lang: UiLang::Ru,
+        tier: vibe_tui_kit::UiTier::T3,
+    };
+    let mut v = Views::default();
+    v.load_path(d, None);
+    let mut b = Buffer::empty(Rect::new(0, 0, d.width, d.height));
+    for c in "/launcher".chars() {
+        v.option_page(d, Some(K::Char(c)), &mut b, &mut Pending::default());
+    }
+    let text: String = b.content.iter().map(|c| c.symbol()).collect();
+    for (name, _) in launchers::KEYS {
+        assert!(text.contains(&format!("-s {name}")));
+    }
+    assert!(text.contains("по умолчанию ·"));
+    assert!(!text.contains("vibemux.mouse"));
 }
