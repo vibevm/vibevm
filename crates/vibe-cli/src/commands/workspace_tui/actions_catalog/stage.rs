@@ -6,6 +6,9 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "next","Next match","Следующее совпадение","Enter",Safe;
         "prev","Previous match","Предыдущее совпадение","Shift+Enter",Safe;
     }
+    rows! {b,SCOPE_EVERYWHERE,"vibe.agents";
+        "workspace.toggle.board","Workspace toggle board","Доска деревьев","",Safe;
+    }
     rows! {b,SCOPE_AGENTS,"vibe.agents";
         "browser.show.history","Browser show history","История браузера","",Safe;
         "browser.reload","Browser reload","Обновить страницу","",Safe;
@@ -15,7 +18,6 @@ pub(super) fn register(b: &mut WorkspaceActionBundle) {
         "browser.find","Browser find","Найти на странице","",Safe;
         "browser.back","Browser back","Назад в браузере","",Safe;
         "browser.annotate.element","Browser annotate element","Отметить элемент","",Safe;
-        "workspace.toggle.board","Workspace toggle board","Доска деревьев","",Safe;
         "tabs.rename","Tab: rename","Переименовать вкладку","",Safe;
         "tabs.prev.terminal","Tab: prev terminal","Предыдущий терминал","",Safe;
         "tabs.prev.same.type","Tab: prev same type","Предыдущая того же типа","",Safe;

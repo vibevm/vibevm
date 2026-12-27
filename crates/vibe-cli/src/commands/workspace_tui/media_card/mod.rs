@@ -53,7 +53,7 @@ use super::{
     Buffer, Event, Rect, UiLang, clipboard,
     files_bridge::{options, parent, regular},
 };
-use ratatui_crossterm::crossterm::event::{KeyCode, KeyEventKind};
+use ratatui_crossterm::crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
 use std::{
     io::Read,
     path::{Path, PathBuf},
@@ -71,7 +71,7 @@ impl Kind {
         match ext {
             "mp3" | "wav" | "m4a" | "aac" | "ogg" | "oga" | "flac" | "opus" => Some(Self::Audio),
             "mp4" | "m4v" | "mov" | "webm" => Some(Self::Video),
-            "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" => Some(Self::Image),
+            "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg" => Some(Self::Image),
             "pdf" => Some(Self::Document),
             _ => None,
         }
@@ -127,23 +127,31 @@ impl Card {
         }))
     }
     pub(super) fn input(&mut self, event: &Event, lang: UiLang, local_session: bool) -> bool {
+        self.input_with_copy(event, lang, local_session, |p| {
+            clipboard::write_with_lang(p, lang).is_ok()
+        })
+    }
+    fn input_with_copy(
+        &mut self,
+        event: &Event,
+        lang: UiLang,
+        local_session: bool,
+        copy: impl FnOnce(&str) -> bool,
+    ) -> bool {
         let Event::Key(k) = event else { return false };
-        if k.kind != KeyEventKind::Press || !k.modifiers.is_empty() {
+        if k.kind != KeyEventKind::Press || !KeyModifiers::SHIFT.contains(k.modifiers) {
             return false;
         }
         self.status = match k.code {
-            KeyCode::Esc => return true,
-            KeyCode::Char('c' | 'с') => {
-                if self
-                    .path
-                    .to_str()
-                    .is_some_and(|p| clipboard::write_with_lang(p, lang).is_ok())
-                {
+            KeyCode::Char('c' | 'C' | 'с' | 'С') => {
+                if self.path.to_str().is_some_and(copy) {
                     lang.tr("Path copied", "Путь скопирован")
                 } else {
                     lang.tr("Copy failed", "Не удалось скопировать")
                 }
             }
+            _ if !k.modifiers.is_empty() => return false,
+            KeyCode::Esc => return true,
             KeyCode::Enter if !local_session => refusal(lang == UiLang::Ru),
             KeyCode::Enter => {
                 if self.path.symlink_metadata().is_ok_and(|m| m.is_file())
@@ -215,6 +223,35 @@ impl Card {
                 row,
                 area.width as usize,
                 ratatui_core::style::Style::default(),
+            );
+        }
+    }
+}
+
+#[test]
+fn svg_card_copies_uppercase_path_without_stealing_modified_keys() {
+    use ratatui_crossterm::crossterm::event::KeyEvent;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("icon.svg");
+    std::fs::write(&path, "<svg/>").unwrap();
+    let mut card = Card::load(&path).unwrap().unwrap();
+    assert!(matches!(card.kind, Kind::Image));
+    for c in ['C', 'С', 'c', 'с'] {
+        for mods in [
+            KeyModifiers::NONE,
+            KeyModifiers::SHIFT,
+            KeyModifiers::CONTROL,
+            KeyModifiers::ALT,
+        ] {
+            let event = Event::Key(KeyEvent::new(KeyCode::Char(c), mods));
+            let mut copied = None;
+            card.input_with_copy(&event, UiLang::En, false, |p| {
+                copied = Some(PathBuf::from(p));
+                true
+            });
+            assert_eq!(
+                copied.as_ref(),
+                KeyModifiers::SHIFT.contains(mods).then_some(&path)
             );
         }
     }

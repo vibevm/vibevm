@@ -19,6 +19,46 @@ pub enum Osc {
     SevenSevenSeven,
 }
 impl Osc {
+    fn detect(env: impl Fn(&str) -> Option<String>) -> Option<Self> {
+        let program = env("TERM_PROGRAM").unwrap_or_default().to_ascii_lowercase();
+        let term = env("TERM").unwrap_or_default().to_ascii_lowercase();
+        let present = |name| env(name).is_some_and(|s| !s.is_empty());
+        if matches!(
+            program.as_str(),
+            "iterm.app"
+                | "iterm2"
+                | "wezterm"
+                | "ghostty"
+                | "windows terminal"
+                | "windows_terminal"
+                | "conemu"
+                | "kitty"
+        ) || matches!(
+            term.as_str(),
+            "xterm-kitty" | "xterm-ghostty" | "wezterm" | "kitty" | "ghostty" | "conemu"
+        ) || [
+            "WT_SESSION",
+            "KITTY_WINDOW_ID",
+            "WEZTERM_EXECUTABLE",
+            "GHOSTTY_RESOURCES_DIR",
+            "ITERM_SESSION_ID",
+            "ConEmuPID",
+            "ConEmuANSI",
+        ]
+        .into_iter()
+        .any(present)
+        {
+            Some(Self::Nine)
+        } else if present("VTE_VERSION")
+            || matches!(program.as_str(), "vte" | "rxvt" | "foot")
+            || matches!(term.split('-').next(), Some("rxvt" | "foot" | "vte"))
+        {
+            Some(Self::SevenSevenSeven)
+        } else {
+            None
+        }
+    }
+
     /// Frame only after local policy gates. Bound both input scanning and output.
     pub fn format_notification(self, title: &str, body: &str) -> String {
         fn field(value: &str, limit: usize) -> String {
@@ -245,7 +285,15 @@ impl Router {
     }
 
     pub fn apply_preferences(&mut self, agents: &toml::Table) {
+        self.apply_with_env(agents, |name| std::env::var(name).ok());
+    }
+    fn apply_with_env(&mut self, agents: &toml::Table, env: impl Fn(&str) -> Option<String>) {
         let policy = super::policy::Policy::read(agents);
+        self.config.osc = ["asking", "failed", "review", "shell-bell"]
+            .iter()
+            .any(|e| policy.notifies(e))
+            .then(|| Osc::detect(env))
+            .flatten();
         self.config.bell = policy.bell;
         self.config.title = policy.title;
         self.config.suppress_when_focused = true;
@@ -445,4 +493,50 @@ fn actionable(row: &AgentStatusRecord) -> bool {
         row.attention_state,
         AttentionState::Asking | AttentionState::Failed | AttentionState::Review
     )
+}
+
+#[test]
+fn terminal_capabilities_frame_live_deliveries() {
+    let mut engine = StatusEngine::default();
+    assert!(engine.register(
+        PaneOwner {
+            id: "lead".into(),
+            workspace: WorkspaceRef {
+                host: "h".into(),
+                worktree_id: "w".into()
+            },
+            provider: Some(Tier1Agent::Pi),
+            pid: None,
+            session_id: Some("session".into()),
+            launch_token: "private".into(),
+            structured: true,
+            local: true,
+        },
+        0
+    ));
+    let mut row = engine.snapshot().rows.remove(0);
+    row.attention_state = AttentionState::Asking;
+    for (key, value, prefix) in [
+        ("TERM_PROGRAM", "iTerm.app", "\x1b]9;"),
+        ("WT_SESSION", "1", "\x1b]9;"),
+        ("TERM", "xterm-kitty", "\x1b]9;"),
+        ("VTE_VERSION", "7000", "\x1b]777;notify;"),
+        ("TERM", "foot-extra", "\x1b]777;notify;"),
+        ("TERM", "rxvt-unicode", "\x1b]777;notify;"),
+        ("TERM", "xterm-256color", ""),
+    ] {
+        let env = |name: &str| (name == key).then(|| value.to_owned());
+        let mut router = Router::default();
+        router.apply_with_env(&toml::Table::new(), env);
+        router.route(&row, Context::default(), false, 1);
+        let frame = router.drain_deliveries().pop().unwrap().osc;
+        if prefix.is_empty() {
+            assert!(frame.is_none());
+        } else {
+            let frame = frame.unwrap();
+            assert!(frame.starts_with(&format!("{prefix}lead · ")) && frame.ends_with("\x1b\\"));
+        }
+        router.apply_with_env(&toml::from_str("attention.enabled=false").unwrap(), env);
+        assert!(router.config.osc.is_none());
+    }
 }

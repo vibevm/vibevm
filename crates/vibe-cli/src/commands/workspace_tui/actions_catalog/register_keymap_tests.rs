@@ -260,3 +260,24 @@ fn live_personal_actions_use_saved_keys_only_outside_capture() {
 
 #[path = "s9a_shortcuts_tests.rs"]
 mod s9a_shortcuts_tests;
+
+#[test]
+fn board_binding_toggles_both_ways_on_worktrees() {
+    use super::super::{Screen, WorkspaceApp, shell, shortcuts_view};
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = WorkspaceApp::new(Screen::Worktrees, None, dir.path().to_owned(), None, true);
+    app.user_keymap = UserKeymapState::from_path(dir.path().join("keymap.toml"), &app.actions);
+    let addr = ActionAddr::new("vibe.agents", "workspace.toggle.board").unwrap();
+    let key = Key::parse("Ctrl+F8").unwrap();
+    app.user_keymap
+        .replace_primary(&app.actions, &addr, key, false)
+        .unwrap();
+    let event = shortcuts_view::event(key).unwrap();
+    use crate::commands::tree::tui::settings::ui_prefs::WorktreeViewMode;
+    app.worktree_prefs.default_view = WorktreeViewMode::List;
+    let _ = shell::handle(&event, &mut app).unwrap();
+    assert_eq!(app.worktree_prefs.default_view, WorktreeViewMode::Bricks);
+    let _ = shell::handle(&event, &mut app).unwrap();
+    assert_eq!(app.worktree_prefs.default_view, WorktreeViewMode::List);
+    assert_eq!(app.active, Screen::Worktrees);
+}

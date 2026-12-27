@@ -149,7 +149,8 @@ pub(super) fn run(app: &mut WorkspaceApp, addr: &ActionAddr, other_screen: bool)
             } else {
                 WorktreeViewMode::Bricks
             };
-            if app.navigate(Screen::Worktrees, NavIntent::Plain) {
+            if app.active == Screen::Worktrees || app.navigate(Screen::Worktrees, NavIntent::Plain)
+            {
                 app.apply_worktree_prefs(prefs);
             }
         }

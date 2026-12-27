@@ -312,7 +312,11 @@ pub(super) fn owns_capture(app: &WorkspaceApp, name: &str) -> bool {
         return !s.pass_all
             && matches!(
                 name,
-                "chat.terminal" | "pane.paste" | "pane.select.all" | "pane.copy.session.id"
+                "workspace.toggle.board"
+                    | "chat.terminal"
+                    | "pane.paste"
+                    | "pane.select.all"
+                    | "pane.copy.session.id"
             );
     }
     matches!(name, "chat.find" | "chat.terminal")
@@ -357,15 +361,22 @@ pub(super) fn personal(event: &Event, app: &mut WorkspaceApp) -> Option<Result<C
     } else {
         scope_for_screen(app.active, None)
     };
-    let addr = app.local_action(event, scope).or_else(|| {
-        (app.active == Screen::Settings)
-            .then(|| app.local_action(event, SCOPE_SETTINGS_KEYBOARD.id))
-            .flatten()
-    })?;
+    let addr = app
+        .local_action(event, scope)
+        .or_else(|| {
+            (app.active == Screen::Settings)
+                .then(|| app.local_action(event, SCOPE_SETTINGS_KEYBOARD.id))
+                .flatten()
+        })
+        .or_else(|| {
+            app.local_action(event, super::actions_catalog::SCOPE_EVERYWHERE.id)
+                .filter(|a| a.group() == "vibe.agents" && a.name() == "workspace.toggle.board")
+        })?;
     if !app.user_keymap.is_modified(&addr, &app.actions.keymap) {
         return None;
     }
     match (addr.group(), addr.name()) {
+        ("vibe.agents", "workspace.toggle.board") if app.active != Screen::Agents => {}
         (
             "vibe.agents",
             "browser.address"

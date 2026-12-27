@@ -108,17 +108,7 @@ impl Projects {
             let recipe = effective(&p.root, &env).ok()??;
             let repo = vibe_wt::git::RepoContext::discover(&p.root).ok()?;
             let key = repo.git_common_dir.to_str()?;
-            let store = ApprovalsStore::load(&env.approvals_path()?).ok()?;
-            let (mut trusted, mut pending) = (Vec::new(), Vec::new());
-            for script in recipe.scripts() {
-                let names = if store.is_approved(key, script) {
-                    &mut trusted
-                } else {
-                    &mut pending
-                };
-                names.push(script.to_string());
-            }
-            Some(Self::trust(&trusted, &pending, l))
+            Self::recipe_trust(&env, key, &recipe, l)
         })();
         match summary {
             Some(text) => text,
@@ -127,6 +117,45 @@ impl Projects {
                 l.tr("No readable recipe", "Нет доступного рецепта")
             ),
         }
+    }
+    fn recipe_trust(
+        env: &WtEnv,
+        key: &str,
+        recipe: &vibe_wt::recipe::Workspace,
+        l: UiLang,
+    ) -> Option<String> {
+        let store = ApprovalsStore::for_env(env).ok()?;
+        let (mut trusted, mut pending) = (Vec::new(), Vec::new());
+        // Match recipe dispatch: the same text can be approved in only one phase.
+        let mut classify = |kind: &str, script: &String| {
+            if store.allows(key, kind, script) {
+                trusted.push(script.clone());
+            } else {
+                pending.push(script.clone());
+            }
+        };
+        let life = &recipe.lifecycle;
+        for (kind, scripts) in [
+            ("setup", &life.setup),
+            ("initialize", &life.init),
+            ("refresh", &life.refresh),
+            ("archive", &life.archive),
+        ] {
+            for script in scripts {
+                classify(kind, script);
+            }
+        }
+        for c in &recipe.companions {
+            classify(
+                if c.id == "issue" {
+                    "issue_command"
+                } else {
+                    "commands"
+                },
+                &c.script,
+            );
+        }
+        Some(Self::trust(&trusted, &pending, l))
     }
     fn trust(trusted: &[String], pending: &[String], l: UiLang) -> String {
         let n = trusted.len();
@@ -469,4 +498,35 @@ fn projects_only_shows_bound_keys() {
         assert!(!bar.contains(k), "{bar}");
     }
     assert!(bar.contains("F6"), "{bar}");
+}
+
+#[test]
+fn project_trust_reads_legacy_without_migration_and_respects_phase() {
+    use vibe_wt::recipe::digest;
+    let temp = tempfile::tempdir().unwrap();
+    let env = WtEnv {
+        xdg_config_home: Some(temp.path().to_owned()),
+        ..Default::default()
+    };
+    let dir = env.vwt_config_dir().unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    let legacy = dir.join("approvals.toml");
+    let raw = "[projects]\n";
+    std::fs::write(&legacy, raw).unwrap();
+    let path = env.approvals_path().unwrap();
+    let recipe =
+        toml::from_str("workspace_version=1\n[lifecycle]\nsetup=[\"build\"]\ninit=[\"build\"]")
+            .unwrap();
+    let summary = || Projects::recipe_trust(&env, "repo", &recipe, UiLang::En).unwrap();
+    assert!(summary().starts_with("Trusted 0/2"));
+    assert!(!path.exists());
+    let grant = format!(
+        "[agents.repo.hook_trust_approvals.{}.initialize]\ncontent_hash=\"{}\"\napproved_at=1\n",
+        digest(b"repo"),
+        digest(b"build")
+    );
+    std::fs::write(&path, &grant).unwrap();
+    assert!(summary().starts_with("Trusted 1/2"));
+    assert_eq!(std::fs::read_to_string(path).unwrap(), grant);
+    assert_eq!(std::fs::read_to_string(legacy).unwrap(), raw);
 }

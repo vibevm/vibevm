@@ -243,7 +243,7 @@ fn patch(raw: &str, table: toml::Table) -> WtResult<String> {
 }
 
 impl ApprovalsStore {
-    pub(crate) fn allows(&self, repo: &str, kind: &str, text: &str) -> bool {
+    pub fn allows(&self, repo: &str, kind: &str, text: &str) -> bool {
         self.is_approved(repo, text)
             || self
                 .scoped
@@ -335,7 +335,7 @@ impl ApprovalsStore {
     }
     // Execution (including --yes) is read-only. Management imports before changing
     // grants so interrupted cleanup can never resurrect a subsequent revocation.
-    pub(crate) fn for_env(env: &crate::WtEnv) -> WtResult<Self> {
+    pub fn for_env(env: &crate::WtEnv) -> WtResult<Self> {
         if env.approvals_path().is_none() {
             return Ok(Self::default());
         }
