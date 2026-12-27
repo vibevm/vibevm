@@ -1,0 +1,33 @@
+schema = 1
+change = "chg-bafe02a00f4e97023970833f2aec828f"
+delta_identity = "sha256:e133fca9b1ce090bd3f48adf5a316896db3740022d16fecae7c999581b38182e"
+
+[[operation]]
+id = "op-001"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#GRIDS"
+base = "sha256:09e40494a7ac26bbd746bc8348a404617d9eca57639b47d7e8f5b4444d5a2666"
+result = "sha256:efa2b40c252cb8471715dd8ea615709fcdd063b71687667f774c0fddf439a769"
+
+[[operation]]
+id = "op-002"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#CLI"
+base = "sha256:e48a061cb2657c912827173aeb248b33d512f6b7e5128b0e93755ce357666875"
+result = "sha256:81ae722289d33292627789e473c1372ff288da75ef0a30c5026c556db4b34eb4"
+
+[[operation]]
+id = "op-003"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M04-search-everywhere#VMX-SRC-SEC"
+base = "sha256:b8e3427422dd64386dbdaf34c86b8535ec6ffe8a1c7e4bb13a700415f1b4eb9c"
+result = "sha256:b97dd3da1a20de9843a8ef5e602d83ebb6be7b0599af8d7197cf7bb1226801cc"
+
+[[operation]]
+id = "op-004"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M07-settings#VMX-SET-SEC"
+base = "sha256:5672d87c29bb6deb41f4383b3e93449ab6a17eebb9f95e45c0ac832cf89377b3"
+result = "sha256:a7082deef238cd2ead06be22e9465b866dcd0a5e32c332e7a9fb0e52131ec51e"
+
+[[operation]]
+id = "op-005"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M09-tmux-parity#VMX-TMX-SEC"
+base = "sha256:6b2bdd0f2141484e1edfa14ea9d6220ecbbfed6474b9a120eecdb52a1cfb3883"
+result = "sha256:f07353fd438ed7146b49ab54f96b1928d3a2ce11f437dd604c655af2dc6ffc9c"
