@@ -7,6 +7,7 @@
 | Inspect the verified diff and decide whether to fold and close | `/vibe-fold` |
 | Deliver a single-repo change with bounded workers | `/vibe-do` |
 | Deliver a high-uncertainty or multi-domain program (spikes + dual-plan + waves) | `/vibe-do-big` |
+| Audit live product journeys and prepare remediation waves without product edits | `/vibe-fix` |
 | Coordinate a contract between two or more repositories | `/vibe-do-group` |
 | Open, switch, add to or close a campaign | `steward-campaign` (requires installed quickplan) |
 | Run an engine track: bridge, upgrade, deslop, import or adopt | `vibe-workflow-driver` |

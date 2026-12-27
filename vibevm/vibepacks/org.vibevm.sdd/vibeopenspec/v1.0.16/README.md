@@ -19,4 +19,6 @@ Install leaves the binding templates as examples in the package. It does not cho
 
 ## Delivery routes
 
+Use `/vos-fix` for a read-only live product audit and remediation packets before delivery.
+
 For ordinary OpenSpec 2.2 work use `vos-propose` → `vos-apply` → `vos-archive`. Choose `vos-do` for a bounded change, `vos-do-big` for a high-uncertainty multi-domain program with one change per wave, or `vos-do-group` for a contract shared by repositories. All bounded routes preserve the upstream change layout; one approved fold archives the change. For a campaign with several slices, the recommended quickplan package supplies `steward-campaign`.

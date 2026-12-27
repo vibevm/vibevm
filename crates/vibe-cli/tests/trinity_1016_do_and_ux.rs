@@ -28,13 +28,16 @@ const SKILLS: &[&str] = &[
     "vibe-do",
     "vibe-do-big",
     "vibe-do-group",
+    "vibe-fix",
     "vibe-workflow-driver",
     "vos-do",
     "vos-do-big",
     "vos-do-group",
+    "vos-fix",
     "vsk-do",
     "vsk-do-big",
     "vsk-do-group",
+    "vsk-fix",
     "steward-campaign",
 ];
 const WORKDAY: &str = "2ef1919940aa50097e89026bf966eb547aa5d8ed840c45c7699c514208dc4729";
@@ -157,6 +160,17 @@ fn assert_bounded_rules(slot: &Path) {
             &["Score (U x B)", "Candidate Load-Bearing Vertical Slice"],
         ),
         (
+            "product-fix.md",
+            &["Epistemic Firewall", "Two-Stage Blind Reveal"],
+        ),
+        (
+            "product-fix.templates.md",
+            &[
+                "Eight common product-audit traps",
+                "Green selector without real effect",
+            ],
+        ),
+        (
             "do-group.md",
             &["Hold its edges", "never infer consent from silence"],
         ),
@@ -220,7 +234,7 @@ fn sdd_1016_five_packages_coexist_project_cleanly_and_pass_publish_compat() {
     }
     for name in ["STATIC.xml", "INDEX.md"] {
         let boot = text(root.join("vibevm/vibespecs/boot").join(name));
-        for card in ["do-group", "do-big", "rules/routing"] {
+        for card in ["do-group", "do-big", "rules/product-fix", "rules/routing"] {
             assert!(!boot.contains(card), "{name}: {card}");
         }
     }
@@ -275,6 +289,78 @@ fn sdd_1016_five_packages_coexist_project_cleanly_and_pass_publish_compat() {
         }
     }
     assert_do_big(root);
+    assert_product_fix(root);
+}
+
+fn assert_product_fix(root: &Path) {
+    let rules = slot(root, "bounded").join("rules");
+    assert!(
+        text(rules.join("decomposing.md"))
+            .lines()
+            .any(|line| { line.contains("*-fix") && line.contains("(product-fix.md)") })
+    );
+    let card = text(rules.join("product-fix.md"));
+    for cue in [
+        "Live-Evidence Only",
+        "manifest_sha256",
+        "Action != Outcome",
+        "1 Happy + 3 Unhappy",
+        "N >= 1",
+        "Entry Point A",
+        "Entry Point B",
+        "UNMAPPED",
+        "Pre-Flight Bundle Digest Gate",
+        "NEEDS_CAPTURE",
+        "Anti-Hardcoded-Profile",
+        "Seed Realism",
+        "Surgical Re-Verify",
+        "Scoped Surgical Re-Capture",
+        "Multi-Domain Coexistence Probe",
+        "raw_has_<forbidden_token>",
+        "Shared Live Stand Lease",
+        "Merged Integration Gate & Display-vs-Wire Value Guard",
+        "full merged UI/E2E suite",
+        "<select value=...>",
+        "Immediate Spec Reconciliation",
+        "vibe change pin",
+        "First-Shot Zero-X/P0 Closure",
+        "Dynamic PMI Verification",
+        "firewall_check.py pmi <root> <pmi-registry.toml>",
+        "vibesdd/v1.0.16/skills/vibe-fix/scripts/firewall_check.py",
+        "needs_owner_policy_choice",
+        "D8",
+        "S-02",
+        "Owner Gate 2",
+        "telemetry/<campaign>.md",
+    ] {
+        assert!(card.contains(cue), "product-fix.md: missing {cue}");
+    }
+    let prompt = text(rules.join("product-fix.templates.md"));
+    assert!(prompt.contains("Never use shell commands") && prompt.contains("worker-done"));
+    for agent in [".agents", ".claude"] {
+        for name in ["vibe-fix", "vos-fix", "vsk-fix"] {
+            let dir = root.join(agent).join("skills").join(name);
+            let skill = text(dir.join("SKILL.md"));
+            let route = if name == "vibe-fix" {
+                let modes = "references/fix-modes.md";
+                assert!(skill.contains(modes));
+                let helper = "scripts/firewall_check.py";
+                assert_eq!(
+                    text(dir.join(helper)),
+                    text(slot(root, "vibesdd").join("skills").join(name).join(helper))
+                );
+                text(dir.join(modes))
+            } else {
+                skill
+            };
+            assert!(route.contains("product-fix.md"), "{agent}/{name}");
+            if name == "vsk-fix" {
+                assert!(
+                    !route.contains("vibe change fold") && !route.contains("vibe change close")
+                );
+            }
+        }
+    }
 }
 
 fn assert_do_big(root: &Path) {
@@ -336,7 +422,7 @@ fn sdd_1016_zero_config_init_install_specmap_overlay_fold_and_l7_e2e() {
     let root = temp.path().join("demo");
     install(&user, &root);
     assert!(root.join("vibevm/vibespecs/principles.xml").is_file());
-    for name in &SKILLS[..10] {
+    for name in &SKILLS[..11] {
         for dir in [".agents", ".claude"] {
             assert!(
                 root.join(dir)

@@ -119,6 +119,12 @@ description = "Deliver a high-uncertainty or multi-domain OpenSpec program via s
 include = ["SKILL.md"]
 
 [[skill]]
+name = "vos-fix"
+path = "skills/vos-fix"
+description = "Audit live product journeys and prepare evidence-backed OpenSpec remediation waves without changing product repositories."
+include = ["SKILL.md"]
+
+[[skill]]
 name = "vos-do-group"
 path = "skills/vos-do-group"
 description = "Coordinate a cross-repository wave for the local OpenSpec change."

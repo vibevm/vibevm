@@ -82,6 +82,12 @@ description = "Deliver a high-uncertainty or multi-domain program via spikes, du
 include = ["SKILL.md", "references/**"]
 
 [[skill]]
+name = "vibe-fix"
+path = "skills/vibe-fix"
+description = "Audit live product journeys and prepare evidence-backed VibeSDD remediation waves without changing product repositories."
+include = ["SKILL.md", "references/**", "scripts/firewall_check.py"]
+
+[[skill]]
 name = "vibe-do-group"
 path = "skills/vibe-do-group"
 description = "Coordinate a contract and its evidence across repositories."
