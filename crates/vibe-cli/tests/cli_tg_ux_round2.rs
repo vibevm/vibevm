@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Canonical registry taxonomy, locale aliases, localized clap, and table regressions.
 use serde_json::Value;
 use std::{
@@ -55,9 +56,9 @@ fn language_and_secret_safe_help() {
         assert!(s.contains("en_US") && has_box(&s));
     }
     assert_eq!(f.json(&["lang"])["language"], "en");
-    let invalid = f.run(&["lang", "fr"], "");
+    let invalid = f.run(&["lang", "xx"], "");
     let err = String::from_utf8_lossy(&invalid.stderr);
-    assert!(!invalid.status.success() && err.contains("fr") && has_box(&err));
+    assert!(!invalid.status.success() && err.contains("xx") && has_box(&err));
     let result = f.json(&["lang", "ru_RU.UTF-8"]);
     assert_eq!(result["language"], "ru");
     assert_eq!(f.json(&["prefs", "get", "vibe.ui.language"])["value"], "ru");

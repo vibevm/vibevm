@@ -1,5 +1,5 @@
-//! Exercise `vibe wt` against actual Git worktrees and the production prompt builder.
 #![deny(unsafe_code)]
+//! Exercise `vibe wt` against actual Git worktrees and the production prompt builder.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-076#SYS-HARNESS-DELIVERY");
 
 use serde_json::Value;
@@ -149,6 +149,13 @@ fn worktree_is_a_visible_alias_with_identical_help_and_inventory() {
     let f = Fixture::new();
     let home = f.base.path().join("home");
     fs::create_dir(&home).unwrap();
+    // The feature checkout was created externally, so opt it into both inventories.
+    fs::create_dir(home.join("vibe")).unwrap();
+    fs::write(
+        home.join("vibe/settings.toml"),
+        "[agents.general.external_worktrees]\nexternal=\"show\"",
+    )
+    .unwrap();
     let run = |args: &[&str]| {
         exec(
             Command::new(env!("CARGO_BIN_EXE_vibe"))

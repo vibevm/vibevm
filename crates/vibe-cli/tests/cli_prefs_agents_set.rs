@@ -240,21 +240,18 @@ fn proxy_and_mirror_validation_is_atomic() {
         json!("https://cdn.test/node"),
         "L1",
     );
-    let before = fs::read(w.l1()).unwrap();
     for (key, url) in [
         (mirror, "http://host"),
         (mirror, "https://host?q"),
         (proxy, "socks://:80"),
         (proxy, &format!("https://{}", "x".repeat(2041))),
     ] {
-        assert!(
-            !w.prefs(&["set", key, url])
-                .output()
-                .unwrap()
-                .status
-                .success()
-        );
-        assert_eq!(fs::read(w.l1()).unwrap(), before);
+        // W6-SET-MGT-002 clears invalid URLs without changing the other field.
+        w.round_trip(key, "https://valid.test", json!("https://valid.test"), "L1");
+        let other = if key == proxy { mirror } else { proxy };
+        let before = w.json(&["get", other]);
+        w.round_trip(key, url, json!(""), "L1");
+        assert_eq!(w.json(&["get", other]), before);
     }
 }
 

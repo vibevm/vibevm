@@ -341,11 +341,20 @@ mod tests {
             _ => panic!("run_prefs(List) returns Keys"),
         };
         let paths: Vec<&str> = keys.iter().map(|k| k.path.as_str()).collect();
-        assert_eq!(
-            paths.len(),
-            70,
-            "all keys except tier and last-project have defaults: {paths:?}"
-        );
+        // List enumerates leaves: an empty default table (vibemux.grids) has none.
+        let schema = app_schema();
+        let expected: Vec<_> = schema
+            .keys()
+            .filter(|key| {
+                schema
+                    .get(key)
+                    .unwrap()
+                    .default
+                    .as_ref()
+                    .is_some_and(|v| !v.is_table())
+            })
+            .collect();
+        assert_eq!(paths, expected);
         assert!(paths.contains(&"vibe.diff.external-tool"));
         let palette = keys
             .iter()

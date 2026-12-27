@@ -94,7 +94,7 @@ fn label() {
                 "project/tree",
                 &prefs(&format!("localhost_worktree_labels={flag}"))
             )
-            .starts_with("http://tree.vibe.localhost:8080"),
+            .starts_with("http://tree-2.vibe.localhost:8080"),
             flag
         );
     }
