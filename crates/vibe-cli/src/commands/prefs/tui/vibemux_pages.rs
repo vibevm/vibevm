@@ -311,6 +311,7 @@ impl Field {
 pub(crate) struct VibemuxPagesState {
     pub draft: Draft,
     saved: Draft,
+    reset_mouse: bool,
     pub selected: [usize; 4],
     pub editing: Option<String>,
     pub confirm_reset: Option<(Field, DangerModalState)>,
@@ -325,7 +326,7 @@ pub(crate) enum Intent {
 impl VibemuxPagesState {
     /// Host supplies effective preferences and session preview values on entry.
     pub(crate) fn sync(&mut self, live: &Draft) {
-        if self.draft == self.saved && self.confirm_reset.is_none() {
+        if !self.reset_mouse && self.draft == self.saved && self.confirm_reset.is_none() {
             if self.draft.prefs.leader != live.prefs.leader {
                 self.received = false;
             }
@@ -335,11 +336,12 @@ impl VibemuxPagesState {
     }
     /// Call only after the host has successfully applied/persisted the draft.
     pub(super) fn discard(&mut self) {
+        self.reset_mouse = false;
         self.draft = self.saved.clone();
         self.received = false;
     }
     pub(super) fn persist(
-        &self,
+        &mut self,
         path: &std::path::Path,
         shared: &std::path::Path,
         local: &std::path::Path,
@@ -351,7 +353,7 @@ impl VibemuxPagesState {
         let mut table = load_layer(path)?;
         let mut user_changed = false;
         let mut repository = None;
-        if self.saved.mouse != self.draft.mouse {
+        if !self.reset_mouse && self.saved.mouse != self.draft.mouse {
             let l3 = load_layer(local)?;
             if mouse_value(&l3).is_some() || mouse_value(&load_layer(shared)?).is_some() {
                 repository = Some(l3);
@@ -371,6 +373,9 @@ impl VibemuxPagesState {
             "slim",
             "broadcast",
         ] {
+            if key == "mouse" && self.reset_mouse {
+                continue;
+            }
             if before.get(key) != after.get(key) {
                 let target = match (key, &mut repository) {
                     ("mouse", Some(layer)) => layer,
@@ -417,9 +422,23 @@ impl VibemuxPagesState {
         if let Some(layer) = repository {
             write_layer(local, &layer, Layer::L3)?;
         }
+        if self.reset_mouse {
+            use vibe_settings::agents::Writer;
+            let l2 = mouse_value(&load_layer(shared)?);
+            if mouse_value(&load_layer(local)?).is_some() {
+                Writer::InteractiveTui.clear(local, Layer::L3, "vibemux.mouse")?;
+            } else if l2.is_none() && mouse_value(&table).is_some() {
+                Writer::InteractiveTui.clear(path, Layer::L1, "vibemux.mouse")?;
+            }
+            self.draft.mouse = mouse_value(&load_layer(local)?)
+                .or(l2)
+                .or(mouse_value(&load_layer(path)?))
+                .unwrap_or(true);
+        }
         Ok(())
     }
     pub(crate) fn saved(&mut self) {
+        self.reset_mouse = false;
         self.saved = self.draft.clone();
     }
     pub(crate) fn dirty(&self) -> usize {
@@ -428,7 +447,9 @@ impl VibemuxPagesState {
             .chain(fields(1))
             .chain(fields(3))
             .filter(|f| {
-                f.value(&self.draft, UiLang::En) != f.value(&self.saved, UiLang::En) && f.editable()
+                (**f == Mouse && self.reset_mouse)
+                    || f.value(&self.draft, UiLang::En) != f.value(&self.saved, UiLang::En)
+                        && f.editable()
             })
             .count()
     }
@@ -463,6 +484,9 @@ impl VibemuxPagesState {
             match modal.handle_key(key) {
                 DangerOutcome::Cancelled => self.confirm_reset = None,
                 DangerOutcome::Confirmed => {
+                    if *field == Mouse {
+                        self.reset_mouse = true;
+                    }
                     field.reset(&mut self.draft);
                     self.received = false;
                     self.confirm_reset = None;
@@ -496,6 +520,9 @@ impl VibemuxPagesState {
             K::Enter if field == Program => self.editing = Some(self.draft.program.clone()),
             K::Enter if field == Grids => return Some(Intent::OpenGridEditor),
             K::Enter | K::Right | K::Left | K::Char(' ') if field.editable() => {
+                if field == Mouse {
+                    self.reset_mouse = false;
+                }
                 field.step(&mut self.draft, key.code == K::Left);
                 self.received = false;
             }

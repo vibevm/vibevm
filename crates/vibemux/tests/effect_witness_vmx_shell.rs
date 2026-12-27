@@ -270,13 +270,27 @@ mod live {
         d.tick(b"\r");
         d.tick(b"");
         assert_eq!(d.run("show-options -gv mouse").trim(), "on");
-        drop(d);
-        assert_eq!(
-            Display::start(root).run("show-options -gv mouse").trim(),
-            "on"
-        );
-        assert_eq!(std::fs::read(shared).unwrap(), before);
+        let reset = |d: &mut Display, file: &str, expected: &str| {
+            for k in [b"\x1b[3~".as_slice(), b"\t", b"\r", b""] {
+                d.tick(k);
+            }
+            assert_eq!(d.run("show-options -gv mouse").trim(), expected);
+            assert!(
+                vibe_settings::loader::load_layer(&root.join(file))
+                    .unwrap()
+                    .get("vibemux")
+                    .and_then(|v| v.get("mouse"))
+                    .is_none()
+            );
+        };
+        reset(&mut d, ".vibe/settings.local.toml", "off");
+        assert_eq!(std::fs::read(&shared).unwrap(), before);
         assert!(!root.join("user/settings.toml").exists());
+        std::fs::remove_file(shared).unwrap();
+        d.run("set-option -g mouse off");
+        d.tick(b"");
+        assert!(root.join("user/settings.toml").exists());
+        reset(&mut d, "user/settings.toml", "on");
     }
     #[test]
     fn personal_grid_starts_without_repository() {

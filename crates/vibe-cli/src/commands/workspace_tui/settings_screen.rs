@@ -243,7 +243,7 @@ fn embedded_mouse_respects_checkout_overrides_on_revisit() {
         );
         let rows = buf
             .content
-            .chunks(area.width as usize)
+            .chunks(80)
             .map(|row| row.iter().map(|c| c.symbol()).collect::<String>());
         let mouse = rows.into_iter().find(|r| r.contains("▸ Mouse")).unwrap();
         assert!(mouse.contains(&format!(" {value} ▾")), "{mouse}");
@@ -252,22 +252,9 @@ fn embedded_mouse_respects_checkout_overrides_on_revisit() {
         .join("../../target/debug")
         .join(format!("vibemux{}", std::env::consts::EXE_SUFFIX));
     if !binary.is_file() {
-        assert!(
-            Command::new(env!("CARGO"))
-                .current_dir(env!("CARGO_MANIFEST_DIR"))
-                .args([
-                    "build",
-                    "--locked",
-                    "--offline",
-                    "-p",
-                    "vibemux",
-                    "--bin",
-                    "vibemux"
-                ])
-                .status()
-                .unwrap()
-                .success()
-        );
+        let mut cargo = Command::new(env!("CARGO"));
+        cargo.args(["build", "--locked", "--offline", "-p", "vibemux"]);
+        assert!(cargo.status().unwrap().success());
     }
     World::run(|World(root)| {
         fs::create_dir(root.join(".git")).unwrap();
@@ -291,10 +278,13 @@ fn embedded_mouse_respects_checkout_overrides_on_revisit() {
         set_off("L2");
         let paths = prefs::load(&root).unwrap().paths;
         let shared = fs::read(&paths.l2).unwrap();
-        assert_eq!(
-            load_layer(&paths.l2).unwrap()["vibemux"]["mouse"].as_bool(),
-            Some(false)
-        );
+        let mouse = |path: &std::path::Path| {
+            load_layer(path)
+                .unwrap()
+                .get("vibemux")
+                .and_then(|v| v.get("mouse")?.as_bool())
+        };
+        assert_eq!(mouse(&paths.l2), Some(false));
         assert!(!paths.l3.exists());
         let server = Live(binary, root.join("run/mux.sock"));
         server.run(&["start-server"]);
@@ -302,10 +292,7 @@ fn embedded_mouse_respects_checkout_overrides_on_revisit() {
             assert!(!paths.l1.exists());
             assert_eq!(fs::read(&paths.l2).unwrap(), shared);
             if let Some(on) = local {
-                assert_eq!(
-                    load_layer(&paths.l3).unwrap()["vibemux"]["mouse"].as_bool(),
-                    Some(on)
-                );
+                assert_eq!(mouse(&paths.l3), Some(on));
             }
             let actual = server.run(&["show-options", "-gv", "mouse"]);
             assert_eq!(
@@ -339,6 +326,24 @@ fn embedded_mouse_respects_checkout_overrides_on_revisit() {
                 press(&mut app, K::Enter);
                 press(&mut app, K::F(2));
                 verify(Some(false));
+            }
+            for layer in [&paths.l3, &paths.l1] {
+                for key in [K::Delete, K::Tab, K::Enter, K::F(2)] {
+                    press(&mut app, key);
+                }
+                assert_eq!(mouse(layer), None);
+                if layer == &paths.l1 {
+                    check_row(&app, "yes");
+                    assert_eq!(server.run(&["show-options", "-gv", "mouse"]).trim(), "on");
+                    break;
+                }
+                verify(None);
+                check_row(&app, "no");
+                if visit == 0 {
+                    break;
+                }
+                fs::remove_file(&paths.l2).unwrap();
+                set_off("L1");
             }
             press(&mut app, K::Esc);
             assert!(!app.settings.as_ref().unwrap().form_focused);

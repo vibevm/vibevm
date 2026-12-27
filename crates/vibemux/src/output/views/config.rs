@@ -251,6 +251,24 @@ impl Views {
             DockMode::Off => DockVisibility::Off,
         }
     }
+    fn clear_mouse(&mut self) -> Result<(), String> {
+        let mut prefs = self.preferences.clone().ok_or("missing settings")?;
+        prefs.refresh_repository()?;
+        if prefs.save_repository_mouse(None)? {
+            self.preferences = Some(prefs);
+            // Reload without unsetting the newly exposed layer.
+            self.config.pending_mouse = Some("show-options -H");
+        } else {
+            prefs.set_local(&["mouse"], serde_json::Value::Null)?;
+            let old = self.preferences.replace(prefs);
+            if let Err(e) = self.persist_preferences() {
+                self.preferences = old;
+                return Err(e);
+            }
+            self.config.queue_mouse(None);
+        }
+        Ok(())
+    }
     fn save(&mut self, field: settings::Setting) -> Result<(), String> {
         let draft = self.draft();
         let key = field
@@ -420,7 +438,12 @@ impl Views {
                 // Navigation never activates the newly focused control.
             } else if page.confirm_reset.is_some() || k.code == K::Delete {
                 if let Some(intent) = page.reset_key(k) {
-                    self.apply_setting(intent);
+                    if matches!(intent, SettingsIntent::Preview(Mouse, _)) {
+                        self.config.mouse_error = self.clear_mouse().is_err();
+                        self.sync_preview("mouse");
+                    } else {
+                        self.apply_setting(intent);
+                    }
                 }
             } else if k.kind == crate::input::KeyEventKind::Press && !page.receipt(k) {
                 match k.code {
@@ -455,7 +478,8 @@ impl Views {
         } else if self.page == "settings" {
             let item = page.selected.descriptor();
             let saved = if item.scope == "client" {
-                Some("runtime".into())
+                (page.controls.value(item.id) != item.id.control_default())
+                    .then(|| "runtime".into())
             } else if item.id == ConfigFile {
                 self.config.prefix(page)
             } else {

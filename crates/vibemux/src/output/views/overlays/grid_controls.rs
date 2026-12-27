@@ -10,7 +10,7 @@ impl Views {
         name: &str,
         targets: &[PaneId],
     ) {
-        if self.preferences.is_none() {
+        if self.preferences.is_none() || self.settings.is_none() {
             self.load_path(d, self.config.path.clone());
         }
         let prefs = self.preferences.as_mut().unwrap();
