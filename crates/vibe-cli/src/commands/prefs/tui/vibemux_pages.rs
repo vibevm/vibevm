@@ -423,12 +423,22 @@ impl VibemuxPagesState {
             write_layer(local, &layer, Layer::L3)?;
         }
         if self.reset_mouse {
-            use vibe_settings::agents::Writer;
+            // The agents writer rejects mux keys. Use the same typed layer writer as edits.
             let l2 = mouse_value(&load_layer(shared)?);
-            if mouse_value(&load_layer(local)?).is_some() {
-                Writer::InteractiveTui.clear(local, Layer::L3, "vibemux.mouse")?;
+            let mut l3 = load_layer(local)?;
+            let target = if mouse_value(&l3).is_some() {
+                Some((local, Layer::L3, &mut l3))
             } else if l2.is_none() && mouse_value(&table).is_some() {
-                Writer::InteractiveTui.clear(path, Layer::L1, "vibemux.mouse")?;
+                Some((path, Layer::L1, &mut table))
+            } else {
+                None
+            };
+            if let Some((file, layer, raw)) = target {
+                raw.get_mut("vibemux")
+                    .and_then(toml::Value::as_table_mut)
+                    .ok_or_else(|| anyhow::anyhow!("invalid vibemux table"))?
+                    .remove("mouse");
+                write_layer(file, raw, layer)?;
             }
             self.draft.mouse = mouse_value(&load_layer(local)?)
                 .or(l2)

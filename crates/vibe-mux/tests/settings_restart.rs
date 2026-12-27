@@ -23,12 +23,33 @@ fn global_catalog_round_trip_and_unset() {
         .unwrap();
         let mut ctl = Client::connect(&server.endpoint).unwrap();
         for (flag, key, value, default) in [
+            ("-g", "status-justify", "absolute-centre", "left"),
+            ("-g", "visual-bell", "both", "off"),
+            ("-gw", "clock-mode-style", "12", "24"),
+            ("-gw", "pane-border-lines", "heavy", "single"),
+            ("-g", "destroy-unattached", "keep-group", "off"),
+            ("-g", "detach-on-destroy", "previous", "on"),
+            ("-g", "status-keys", "vi", "emacs"),
+            ("-g", "renumber-windows", "on", "off"),
+            (
+                "-g",
+                "status-style",
+                "fg=colour34,bold",
+                "bg=green,fg=black",
+            ),
             ("-s", "buffer-limit", "73", "50"),
             ("-g", "lock-command", "lock now", "lock -np"),
             ("-gw", "pane-base-index", "7", "0"),
             ("-gp", "cursor-colour", "green", "default"),
         ] {
             if stage == 0 {
+                if key != "lock-command" {
+                    assert!(
+                        ctl.execute(&format!("set-option {flag} {key} bogus"))
+                            .is_err(),
+                        "{key}"
+                    );
+                }
                 ctl.execute(&format!("set-option {flag} {key} '{value}'"))
                     .unwrap();
             }

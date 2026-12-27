@@ -95,8 +95,8 @@ pub(crate) fn valid(k: &str, v: &str) -> bool {
             v.parse::<u32>().is_ok()
         }
         "switch-mode-match-style" => !v.is_empty(),
+        "input-buffer-size" => v.parse::<u32>().is_ok_and(|n| n >= 1048576),
         "buffer-limit"
-        | "input-buffer-size"
         | "message-limit"
         | "prompt-history-limit"
         | "assume-paste-time"
@@ -108,13 +108,149 @@ pub(crate) fn valid(k: &str, v: &str) -> bool {
         | "status-right-length"
         | "other-pane-height"
         | "other-pane-width"
-        | "pane-base-index" => v.parse::<u32>().is_ok(),
+        | "pane-base-index" => v.parse::<i32>().is_ok_and(|n| n >= 0),
         "renumber-windows" | "set-titles" | "monitor-bell" | "wrap-search" | "allow-rename"
         | "alternate-screen" => matches!(v, "on" | "off"),
-        _ if supplemental(k).is_some() => true,
+        "activity-action" | "bell-action" | "silence-action" => {
+            matches!(v, "none" | "any" | "current" | "other")
+        }
+        "destroy-unattached" => matches!(v, "on" | "off" | "keep-group" | "keep-last"),
+        "detach-on-destroy" => matches!(v, "on" | "off" | "no-detached" | "previous" | "next"),
+        "visual-activity" | "visual-bell" | "visual-silence" => matches!(v, "on" | "off" | "both"),
+        "status-justify" => matches!(v, "left" | "centre" | "right" | "absolute-centre"),
+        "status-keys" => matches!(v, "emacs" | "vi"),
+        "clock-mode-style" => matches!(v, "12" | "24" | "12-with-seconds" | "24-with-seconds"),
+        "pane-border-lines" => matches!(
+            v,
+            "single" | "double" | "heavy" | "simple" | "number" | "spaces" | "none" | "rounded"
+        ),
+        "cursor-colour"
+        | "clock-mode-colour"
+        | "display-panes-active-colour"
+        | "display-panes-colour" => colour(v),
+        "message-style"
+        | "message-command-style"
+        | "status-left-style"
+        | "status-right-style"
+        | "status-style"
+        | "mode-style"
+        | "pane-active-border-style"
+        | "pane-border-style"
+        | "window-active-style"
+        | "window-style" => style(v),
+        "backspace" | "prefix" | "prefix2" => key_name(v),
+        // Literal strings may be empty; common control and length limits still apply.
+        "command-alias" | "copy-command" | "default-terminal" | "editor" | "history-file"
+        | "terminal-features" | "terminal-overrides" | "user-keys" | "default-command"
+        | "default-shell" | "key-table" | "lock-command" => true,
+        _ if supplemental(k).is_some() => false,
         k if k.starts_with("status-") => default_value(k).is_some(),
         _ => default_value(k).is_some() && matches!(v, "on" | "off"),
     }
+}
+fn key_name(mut v: &str) -> bool {
+    while let Some((modifier, rest)) = v.split_once('-') {
+        if !matches!(modifier, "M" | "S" | "C") {
+            break;
+        }
+        v = rest;
+    }
+    let lower = v.to_ascii_lowercase();
+    v.chars().count() == 1
+        || matches!(
+            lower.as_str(),
+            "none"
+                | "space"
+                | "enter"
+                | "escape"
+                | "tab"
+                | "btab"
+                | "bspace"
+                | "up"
+                | "down"
+                | "left"
+                | "right"
+                | "home"
+                | "end"
+                | "ic"
+                | "dc"
+                | "ppage"
+                | "npage"
+                | "pgup"
+                | "pgdn"
+        )
+        || lower
+            .strip_prefix('f')
+            .is_some_and(|s| s.parse::<u8>().is_ok_and(|n| (1..=64).contains(&n)))
+        || lower.strip_prefix("0x").is_some_and(|s| {
+            u32::from_str_radix(s, 16)
+                .ok()
+                .and_then(char::from_u32)
+                .is_some()
+        })
+}
+fn colour(v: &str) -> bool {
+    let lower = v.to_ascii_lowercase();
+    let s = lower.as_str();
+    matches!(
+        s,
+        "default" | "terminal" | "grey" | "gray" | "orange" | "pink" | "purple"
+    ) || matches!(
+        s.strip_prefix("bright").unwrap_or(s),
+        "black" | "red" | "green" | "yellow" | "blue" | "magenta" | "cyan" | "white"
+    ) || s
+        .strip_prefix("#")
+        .is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|c| c.is_ascii_hexdigit()))
+        || s.strip_prefix("colour")
+            .or_else(|| s.strip_prefix("color"))
+            .map_or_else(
+                || {
+                    s.parse::<u8>()
+                        .is_ok_and(|n| n <= 8 || (90..=97).contains(&n))
+                },
+                |n| n.parse::<u8>().is_ok(),
+            )
+}
+fn style(v: &str) -> bool {
+    v.chars().any(|c| c.is_alphabetic())
+        && v.split([',', ' '])
+            .filter(|t| !t.is_empty())
+            .all(|part| match part.split_once('=') {
+                Some(("fg" | "bg" | "us", c)) => colour(c),
+                Some(("align", align)) => matches!(
+                    align,
+                    "left" | "centre" | "right" | "absolute-centre" | "default"
+                ),
+                Some(_) => false,
+                None => {
+                    matches!(
+                        part,
+                        "default"
+                            | "none"
+                            | "push-default"
+                            | "pop-default"
+                            | "set-default"
+                            | "ignore"
+                            | "noignore"
+                    ) || matches!(
+                        part.strip_prefix("no").unwrap_or(part),
+                        "bright"
+                            | "bold"
+                            | "dim"
+                            | "underscore"
+                            | "blink"
+                            | "reverse"
+                            | "hidden"
+                            | "italics"
+                            | "strikethrough"
+                            | "double-underscore"
+                            | "curly-underscore"
+                            | "dotted-underscore"
+                            | "dashed-underscore"
+                            | "overline"
+                    )
+                }
+            })
 }
 pub fn config_path() -> Option<PathBuf> {
     let absolute = |name| {

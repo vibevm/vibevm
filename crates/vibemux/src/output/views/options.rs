@@ -180,7 +180,12 @@ impl Views {
         let sid = m.clients[&id].session;
         let session = &m.sessions[&sid];
         let wid = session.active_window.unwrap();
-        if self.page != "confirm-close" {
+        if self.page != "confirm-close"
+            && self
+                .settings
+                .as_ref()
+                .is_some_and(|s| s.controls.value(settings::Setting::ConfirmClose) == "on")
+        {
             let pane = &m.panes[&m.windows[&wid].active_pane];
             self.config.process = pane
                 .pid
@@ -344,10 +349,11 @@ impl Views {
         out.bytes = bytes;
     }
     pub(crate) fn take_size(&self, out: &mut Pending) {
-        if self
-            .settings
-            .as_ref()
-            .is_some_and(|s| s.controls.value(settings::Setting::HandOver) == "off")
+        if !self.modal()
+            && self
+                .settings
+                .as_ref()
+                .is_some_and(|s| s.controls.value(settings::Setting::HandOver) == "off")
         {
             // Explicit take bypasses only the latest-owner idle timeout.
             out.script = Some(match out.script.take() {

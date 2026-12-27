@@ -128,7 +128,6 @@ mod live {
                 .unwrap();
             for (category, row, key, new, flag) in [
                 (7, 0, "window-size", "manual", "-gw"),
-                (7, 1, "window-size", "manual", "-gw"),
                 (5, 1, "focus-follows-mouse", "on", "-g"),
                 (3, 0, "base-index", "2", "-g"),
                 (3, 1, "pane-border-status", "bottom", "-gw"),
@@ -256,75 +255,10 @@ mod live {
             let mut v = Views::default();
             v.load_path(d, None);
             let mut b = Buffer::empty(Rect::new(0, 0, d.width, d.height));
-            for (category, row, label, value) in [
-                (
-                    2,
-                    1,
-                    lang.tr("Default grid", "Сетка по умолчанию"),
-                    "main-vertical",
-                ),
-                (
-                    3,
-                    2,
-                    lang.tr("Default desktop mode", "Режим стола по умолчанию"),
-                    "grid",
-                ),
-                (
-                    3,
-                    3,
-                    lang.tr("Confirm close", "Подтверждать закрытие"),
-                    "on",
-                ),
-                (
-                    5,
-                    2,
-                    lang.tr(
-                        "Plain text selection modifier",
-                        "Модификатор выделения текста",
-                    ),
-                    "Alt",
-                ),
-                (7, 2, lang.tr("Resize HUD", "Индикатор размера"), "off"),
-            ] {
-                v.open(Some("settings"));
-                let mut press = |k| {
-                    let mut out = Pending::default();
-                    v.settings_surface(d, Some(KeyEvent::from(k)), Some(k), &mut b, &mut out);
-                    if let Some(script) = out.script {
-                        ctl.execute(&script).unwrap();
-                    }
-                };
-                press(K::Tab);
-                for _ in 0..category {
-                    press(K::Down);
-                }
-                press(K::Right);
-                for _ in 0..row {
-                    press(K::Down);
-                }
-                press(K::Enter);
-                let line = (0..d.width)
-                    .map(|x| b[(x, 9 + row * 2)].symbol())
-                    .collect::<String>();
-                assert!(
-                    line.contains(label) && line.trim_end().ends_with(value),
-                    "{line}"
-                );
-            }
-            v.close();
-            assert!(v.pointer.hide_hud);
-            let mut out = Pending::default();
-            v.action(A::NewWindow, &mut out);
-            v.child_path(&mut out);
-            let cmd = out.script.take().unwrap();
-            assert!(cmd.contains("select-layout"));
-            ctl.execute(&cmd).unwrap();
-            v.action(A::KillPane, &mut out);
-            v.child_path(&mut out);
-            assert!(out.script.is_none());
-            v.action(A::KillPane, &mut out);
-            v.child_path(&mut out);
-            assert_eq!(out.script.take().as_deref(), Some("kill-pane"));
+            use crate::output::terminal::{mouse_bytes, pointer};
+            use ratatui_crossterm::crossterm::event::{
+                KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+            };
             let projection = wm::project(
                 &wm::ArrangementIntention::new(wm::DesktopIntention::Tiled(
                     wm::split::SplitNode::Leaf(1),
@@ -337,14 +271,126 @@ mod live {
                 1,
                 wm::DEFAULT_MIN_TILE,
             );
-            v.pointer_event(
-                (8, 1, 1),
-                &projection,
-                &mut crate::shell::host::ShellState::default(),
-                &mut out,
-                d,
+            let text = |b: &Buffer| b.content.iter().map(|c| c.symbol()).collect::<String>();
+            let hud = |v: &mut Views| {
+                let mut scene = Buffer::empty(Rect::new(0, 0, d.width, d.height));
+                let c = crate::compositor::Compositor::new(d.tier);
+                for width in [d.width - 1, d.width] {
+                    v.pointer
+                        .decorate(Display { width, ..d }, &projection, &mut scene, &c, true);
+                }
+                text(&scene).contains("→")
+            };
+            assert!(hud(&mut v));
+            let bypass = |v: &mut Views, modifiers| {
+                for kind in [
+                    MouseEventKind::Down(MouseButton::Left),
+                    MouseEventKind::Drag(MouseButton::Left),
+                ] {
+                    let bytes = mouse_bytes(MouseEvent {
+                        kind,
+                        column: 1,
+                        row: 1,
+                        modifiers,
+                    });
+                    let event = pointer(&bytes).unwrap();
+                    assert!(!v.captures(event.0));
+                    let mut out = Pending::default();
+                    v.pointer_event(event, &projection, &mut Default::default(), &mut out, d);
+                    assert!(out.script.is_none());
+                }
+            };
+            bypass(&mut v, KeyModifiers::SHIFT);
+            for (category, row, value) in [
+                (2, 1, "main-vertical"),
+                (3, 2, "grid"),
+                (3, 3, "on"),
+                (5, 2, "Alt"),
+                (7, 1, "off"),
+                (7, 2, "off"),
+            ] {
+                v.open(Some("settings"));
+                let mut press = |k| {
+                    let mut out = Pending::default();
+                    v.settings_surface(d, Some(KeyEvent::from(k)), Some(k), &mut b, &mut out);
+                    if let Some(script) = out.script {
+                        ctl.execute(&script).unwrap();
+                    }
+                    (0..d.width)
+                        .map(|x| b[(x, d.height - 3)].symbol())
+                        .collect::<String>()
+                };
+                press(K::Tab);
+                for _ in 0..category {
+                    press(K::Down);
+                }
+                press(K::Right);
+                let mut line = String::new();
+                for _ in 0..row {
+                    line = press(K::Down);
+                }
+                let default = lang.tr("default", "по умолчанию");
+                let runtime = lang.tr("runtime", "во время работы");
+                assert!(line.trim_end().ends_with(default), "{line}");
+                assert!(press(K::Enter).trim_end().ends_with(runtime));
+                press(K::Delete);
+                press(K::Tab);
+                assert!(press(K::Enter).trim_end().ends_with(default));
+                assert!(press(K::Enter).trim_end().ends_with(runtime));
+                let line = (0..d.width)
+                    .map(|x| b[(x, 9 + row * 2)].symbol())
+                    .collect::<String>();
+                assert!(line.trim_end().ends_with(value), "{line}");
+            }
+            v.close();
+            assert!(!hud(&mut v));
+            bypass(&mut v, KeyModifiers::ALT);
+            let mut out = Pending::default();
+            v.action(A::NewWindow, &mut out);
+            v.child_path(&mut out);
+            let cmd = out.script.take().unwrap();
+            assert!(cmd.contains("select-layout"));
+            ctl.execute(&cmd).unwrap();
+            assert_eq!(
+                ctl.execute("show-options -gv window-size").unwrap().trim(),
+                "latest"
             );
-            assert_eq!(out.script.as_deref(), Some("copy-mode"));
+            v.settings
+                .as_mut()
+                .unwrap()
+                .controls
+                .activate(settings::Setting::DesktopMode);
+            v.action(A::NewWindow, &mut out);
+            v.child_path(&mut out);
+            let floating = out.script.take().unwrap();
+            assert!(floating.ends_with("toggle-floating"));
+            ctl.execute(&floating).unwrap();
+            assert_eq!(
+                ctl.execute("display-message -p '#{vibemux_pane_floating}'")
+                    .unwrap()
+                    .trim(),
+                "1"
+            );
+            v.take_size(&mut out);
+            assert_eq!(out.script.take().as_deref(), Some("refresh-client"));
+            v.config.process = "bash".into();
+            for key in [K::Esc, K::Enter] {
+                v.action(A::KillPane, &mut out);
+                v.child_path(&mut out);
+                assert!(out.script.is_none());
+                b.reset();
+                v.appearance(&mut b, d);
+                assert!(text(&b).contains(lang.tr(
+                    "Close window running bash?",
+                    "Закрыть окно с процессом bash?"
+                )));
+                v.settings_surface(d, Some(key.into()), Some(key), &mut b, &mut out);
+                v.child_path(&mut out);
+                assert_eq!(
+                    out.script.take().as_deref(),
+                    (key == K::Enter).then_some("kill-pane")
+                );
+            }
         }
     }
     #[test]

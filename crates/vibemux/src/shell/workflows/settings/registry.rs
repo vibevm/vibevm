@@ -117,7 +117,7 @@ pub(crate) const SETTINGS: &[Descriptor] = &[
         scope: "user",
         quick: true,
         command: 6,
-        category: 1,
+        category: 0,
         row: 4,
         label: ("Mouse", "Мышь"),
         help: (
@@ -299,7 +299,7 @@ pub(crate) const SETTINGS: &[Descriptor] = &[
         label: ("Default desktop mode", "Режим стола по умолчанию"),
         help: (
             "Start new desktops in tiling, grid or floating mode.",
-            "Создавайте столы в плиточном режиме , сеточном или плавающем режиме.",
+            "Создавайте столы в плиточном, сеточном или плавающем режиме.",
         ),
     },
     Descriptor {

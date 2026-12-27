@@ -254,6 +254,11 @@ impl Views {
         }
     }
     fn clear_mouse(&mut self) -> Result<(), String> {
+        // The holding layer can change without changing the displayed value.
+        if let Some(mouse) = self.config.last_mouse {
+            self.config
+                .refresh_mouse_source(&mut self.preferences, mouse);
+        }
         let mut prefs = self.preferences.clone().ok_or("missing settings")?;
         prefs.refresh_repository()?;
         if prefs.save_repository_mouse(None)? {

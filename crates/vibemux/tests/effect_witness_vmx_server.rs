@@ -311,6 +311,24 @@ fn repository_mouse_survives_ipc_and_restart() {
         vibe_settings::loader::load_layer(&local).unwrap()["vibemux"]["mouse"].as_bool(),
         Some(false)
     );
+    for (value, expected) in [("true", "on"), ("false", "off")] {
+        let result = cli(root)
+            .env("VIBE_SETTINGS", &home)
+            .args(["set", "vibemux.mouse", value])
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(
+            vibe_settings::loader::load_layer(&local).unwrap()["vibemux"]["mouse"].as_bool(),
+            Some(value == "true")
+        );
+        assert!(!home.join("settings.toml").exists());
+        assert_eq!(fresh.run("show-options -gv mouse").trim(), expected);
+    }
     assert_eq!(prefs(root), shared);
     assert!(!home.join("settings.toml").exists());
 }
