@@ -1,0 +1,49 @@
+schema = 1
+[[operation]]
+id = "op-001"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M01-mux-core#CLI"
+base = "sha256:81ae722289d33292627789e473c1372ff288da75ef0a30c5026c556db4b34eb4"
+payload = "payload/op-001.xml"
+[[operation]]
+id = "op-002"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M02-keys-and-ribbon#VMX-KEY-SEC"
+base = "sha256:139e1984f1c65dcadce2d38d5fd903220c9c800461ea33d47ad839ac11e414f0"
+payload = "payload/op-002.xml"
+[[operation]]
+id = "op-003"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M02-keys-and-ribbon#VMX-RIB-SEC"
+base = "sha256:8b014c93a0726451446ab5102dbd2960f167f78a01716191807c70c30f3f4087"
+payload = "payload/op-003.xml"
+[[operation]]
+id = "op-004"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M04-search-everywhere#VMX-SRC-SEC"
+base = "sha256:b97dd3da1a20de9843a8ef5e602d83ebb6be7b0599af8d7197cf7bb1226801cc"
+payload = "payload/op-004.xml"
+[[operation]]
+id = "op-005"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M06-windows-dock-and-floating#VMX-WIN-SEC"
+base = "sha256:aa1f3b0f57d2b939eef5ba74f593e252001f1bbaa5ac5bd32a28a81ab55673c6"
+payload = "payload/op-005.xml"
+[[operation]]
+id = "op-006"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M07-settings#VMX-SET-SEC"
+base = "sha256:a7082deef238cd2ead06be22e9465b866dcd0a5e32c332e7a9fb0e52131ec51e"
+payload = "payload/op-006.xml"
+[[operation]]
+id = "op-007"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M08-sessions-and-return#VMX-SES-SEC"
+base = "sha256:8dcb7f19cb24fd9e4aa2eaf1708ac71ed4424d6f321b30893bd6ddc36749f29c"
+payload = "payload/op-007.xml"
+[[operation]]
+id = "op-008"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-mux/PROP-M09-tmux-parity#VMX-TMX-SEC"
+base = "sha256:f07353fd438ed7146b49ab54f96b1928d3a2ce11f437dd604c655af2dc6ffc9c"
+payload = "payload/op-008.xml"
