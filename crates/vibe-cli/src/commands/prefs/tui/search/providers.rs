@@ -79,7 +79,10 @@ impl SettingsProvider {
                         page_id: page.id.clone(),
                         page_name: page.display_name.clone(),
                         key: key.clone(),
-                        description: format!("{} {}", row.label_en, row.description_en),
+                        description: format!(
+                            "{} {} {} {}",
+                            row.label_en, row.description_en, row.label_ru, row.description_ru
+                        ),
                         replaced_by: None,
                     });
                     continue;
@@ -312,6 +315,15 @@ mod tests {
     fn git_workflow_keys_are_searchable() {
         use crate::commands::prefs::tui::settings::{builtin_registry, git};
         let provider = SettingsProvider::build(&builtin_registry(), &Schema::new());
+        let candidates = provider.candidates(&Query { text: "ветк" });
+        assert!(candidates.iter().any(|c| {
+            c.extra_haystacks
+                .iter()
+                .any(|h| h.starts_with("agents.git."))
+                && c.extra_haystacks
+                    .iter()
+                    .any(|h| h.to_lowercase().contains("ветк"))
+        }));
         for key in &git::KEYS[5..] {
             assert!(
                 provider

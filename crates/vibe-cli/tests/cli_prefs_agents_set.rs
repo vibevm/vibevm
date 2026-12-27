@@ -264,3 +264,23 @@ fn registered_languages_round_trip() {
         w.round_trip("vibe.ui.language", code, json!(code), "L1");
     }
 }
+
+#[test]
+fn proxy_credentials_round_trip_only_for_proxy() {
+    use vibe_settings::agents::{redact_proxy_url, validate_proxy_url};
+    let world = World::new();
+    for scheme in ["http", "https", "socks5"] {
+        let url = format!("{scheme}://user:pass@host:8080");
+        assert_eq!(
+            redact_proxy_url(&validate_proxy_url(&url).unwrap()),
+            format!("{scheme}://***@host:8080")
+        );
+        world.round_trip("agents.advanced.http_proxy_url", &url, json!(url), "L1");
+        world.round_trip(
+            "agents.advanced.node_dist_mirror_url",
+            &url,
+            json!(""),
+            "L1",
+        );
+    }
+}

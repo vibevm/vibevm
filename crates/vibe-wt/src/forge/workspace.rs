@@ -208,7 +208,8 @@ pub fn proposal(
             .zip(new)
             .is_some_and(|(old, new)| ancestor(&old, &new))
         && git(&["status", "--porcelain"]).is_some_and(|s| s.is_empty());
-    let sync = crate::repo_settings::Settings::for_checkout(&env, &repo.repo_root)
+    let checkout = repo.worktree_root.as_deref().unwrap_or(&repo.repo_root);
+    let sync = crate::repo_settings::Settings::for_checkout(&env, checkout)
         .map_err(|_| E::Invalid)?
         .fork_sync(fork, clean);
     let mut form = super::preferences::Composer::default();
@@ -217,7 +218,7 @@ pub fn proposal(
     } else {
         ".github/pull_request_template.md"
     };
-    prefs.open(&mut form, true, Some((&repo.repo_root, template)), || None);
+    prefs.open(&mut form, true, Some((checkout, template)), || None);
     let recipe = prefs.preview_recipe(&repo, root, &branch, &base, true);
     let commit_recipe = prefs.preview_recipe(&repo, root, &branch, &base, false);
     Ok(Proposal {

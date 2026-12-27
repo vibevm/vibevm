@@ -13,7 +13,9 @@ mod save;
 use crate::schema::register::{Access, Platform, REGISTER};
 pub use layers::{Problem, SettingsIssue};
 pub use model::*;
-pub use save::{SaveError, Writer, save_setting};
+pub use save::{
+    ProxyUrlError, SaveError, Writer, redact_proxy_url, save_setting, validate_proxy_url,
+};
 
 pub fn register(schema: &mut Schema) -> Result<(), SchemaError> {
     let portable = crate::portable::defaults();

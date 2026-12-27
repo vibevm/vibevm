@@ -115,7 +115,8 @@ fn save_value(
         match row.relative() {
             // Commit calls the ungrouped view flat; the register stores it as list.
             "git.source_control_view_mode" if s == "flat" => *s = "list".into(),
-            "advanced.http_proxy_url" | "advanced.node_dist_mirror_url" => {
+            "advanced.http_proxy_url" => *s = validate_proxy_url(s).unwrap_or_default(),
+            "advanced.node_dist_mirror_url" => {
                 let url = s.trim();
                 *s = if valid_url(url, row.relative()) {
                     url.trim_end_matches('/').to_owned()
@@ -299,6 +300,72 @@ fn install(
     Ok(())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ProxyUrlError {
+    #[error("proxy URL exceeds 2048 characters")]
+    OverLength,
+    #[error("invalid proxy URL syntax")]
+    InvalidSyntax,
+    #[error("unsupported proxy protocol")]
+    UnsupportedProtocol,
+    #[error("missing proxy host")]
+    MissingHost,
+}
+
+/// Return the normalized setting, never including input in diagnostics.
+pub fn validate_proxy_url(input: &str) -> Result<String, ProxyUrlError> {
+    use ProxyUrlError::*;
+    let url = input.trim();
+    if url.is_empty() {
+        return Ok(String::new());
+    }
+    if url.chars().count() > 2048 {
+        return Err(OverLength);
+    }
+    let (scheme, rest) = url.split_once("://").ok_or(InvalidSyntax)?;
+    if !scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+        || !scheme
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+        || rest.contains(['\\', '?', '#'])
+        || url.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err(InvalidSyntax);
+    }
+    if !matches!(
+        scheme.to_ascii_lowercase().as_str(),
+        "http" | "https" | "socks" | "socks4" | "socks4a" | "socks5" | "socks5h"
+    ) {
+        return Err(UnsupportedProtocol);
+    }
+    let authority = rest.split('/').next().unwrap_or_default();
+    let host = if let Some((info, host)) = authority.rsplit_once('@') {
+        if info.is_empty() || info.contains(['@', '[', ']']) {
+            return Err(InvalidSyntax);
+        }
+        host
+    } else {
+        authority
+    };
+    if host.is_empty() || host.starts_with(':') {
+        return Err(MissingHost);
+    }
+    if !valid_host_port(host) || host.contains(['%', '<', '>', '^', '|', '"']) {
+        return Err(InvalidSyntax);
+    }
+    Ok(url.trim_end_matches('/').to_owned())
+}
+
+/// Mask the entire userinfo, including percent-encoded credentials.
+pub fn redact_proxy_url(url: &str) -> String {
+    let (prefix, rest) = url.find("://").map_or(("", url), |i| url.split_at(i + 3));
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    match authority.rfind('@') {
+        Some(i) => format!("{prefix}***{}", &rest[i..]),
+        None => url.to_owned(),
+    }
+}
+
 fn valid_url(url: &str, key: &str) -> bool {
     let Some((scheme, rest)) = url.split_once("://") else {
         return false;
@@ -309,10 +376,6 @@ fn valid_url(url: &str, key: &str) -> bool {
         || url.contains('\\')
         || (!home && rest.contains(['?', '#']))
         || url.chars().any(|c| c.is_control() || c.is_whitespace())
-        || !matches!(
-            scheme.as_str(),
-            "http" | "https" | "socks" | "socks4" | "socks4a" | "socks5" | "socks5h"
-        )
         || (key == "advanced.node_dist_mirror_url" && scheme != "https")
         || (home && !matches!(scheme.as_str(), "http" | "https"))
     {
@@ -322,6 +385,10 @@ fn valid_url(url: &str, key: &str) -> bool {
     if authority.contains('@') {
         return false;
     }
+    valid_host_port(authority)
+}
+
+fn valid_host_port(authority: &str) -> bool {
     if authority.starts_with('[') {
         return authority.parse::<std::net::SocketAddrV6>().is_ok()
             || authority
@@ -331,7 +398,9 @@ fn valid_url(url: &str, key: &str) -> bool {
     let (host, port) = authority
         .split_once(':')
         .map_or((authority, None), |(h, p)| (h, Some(p)));
-    !host.is_empty() && !host.contains(['[', ']']) && port.is_none_or(|p| p.parse::<u16>().is_ok())
+    !host.is_empty()
+        && !host.contains(['[', ']'])
+        && port.is_none_or(|p| p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u16>().is_ok())
 }
 
 #[test]
@@ -367,7 +436,7 @@ fn url_save_policy() {
     ] {
         for bad in [
             "not-a-valid://[url",
-            "https://user@host",
+            "https://user@@host",
             "https://host?q",
             "https://host#f",
             &format!("https://a/{}", "x".repeat(2048)),
@@ -385,4 +454,30 @@ fn url_save_policy() {
             .as_str(),
         Some("")
     );
+}
+
+#[test]
+fn proxy_credentials_and_failures() {
+    use ProxyUrlError::*;
+    for (url, expected) in [
+        ("ftp://host", UnsupportedProtocol),
+        ("host", InvalidSyntax),
+        ("http://user:pass@:80", MissingHost),
+        ("https://[bad", InvalidSyntax),
+        ("https://host:+80", InvalidSyntax),
+        ("https://bad|host", InvalidSyntax),
+        ("http://host:99999", InvalidSyntax),
+        (&"x".repeat(2049), OverLength),
+    ] {
+        assert_eq!(validate_proxy_url(url), Err(expected));
+    }
+    assert_eq!(
+        validate_proxy_url("  socks5://user:p%40ss@[::1]:8080/ ").unwrap(),
+        "socks5://user:p%40ss@[::1]:8080"
+    );
+    assert_eq!(
+        redact_proxy_url("socks5://user:p%40ss@[::1]:8080"),
+        "socks5://***@[::1]:8080"
+    );
+    assert_eq!(redact_proxy_url("https://host/path"), "https://host/path");
 }
