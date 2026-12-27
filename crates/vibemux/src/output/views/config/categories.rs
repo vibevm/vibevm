@@ -17,11 +17,6 @@ impl Config {
                 .options
                 .value(key)
                 .unwrap_or_else(|| default_value(key));
-            let value = if item.id == HandOver {
-                if value == "latest" { "on" } else { "off" }
-            } else {
-                value
-            };
             page.controls.values.insert(item.key, value.into());
         }
     }
@@ -76,6 +71,16 @@ impl Views {
         out: &mut Pending,
     ) -> bool {
         match self.page {
+            "confirm-close" => {
+                if matches!(code, Some(K::Enter | K::Esc)) {
+                    let script = self.config.close_request.take();
+                    if code == Some(K::Enter) {
+                        out.script = script;
+                        self.config.confirmed = out.script.is_some();
+                    }
+                    self.close();
+                }
+            }
             "options" => self.option_page(d, code, b, out),
             "command" if code != Some(K::Esc) => {
                 self.command_prompt(d, code, b, out);

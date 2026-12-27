@@ -153,7 +153,14 @@ impl Settings {
         } else if x >= content_x(w) && x < w - 2 {
             let rows = self.visible();
             let start = self.scroll(h, &rows);
-            if let Some(i) = hit(y, 9, row_step(h), rows.len() - start) {
+            if self.category() == 1 && self.filter.is_none() {
+                self.selected = match hit(y, 9, row_step(h), 6) {
+                    Some(0) => Leader,
+                    Some(4) => DirectKeys,
+                    _ => return,
+                };
+                self.sidebar = false;
+            } else if let Some(i) = hit(y, 9, row_step(h), rows.len() - start) {
                 self.category = Some(self.category());
                 self.selected = rows[start + i];
                 self.sidebar = false;
@@ -236,19 +243,20 @@ impl Settings {
             };
             let show = l.tr("Show ribbon on leader", "Показывать ленту по нажатию входа");
             let set = l.tr("vibemux (based on tmux)", "vibemux (на основе tmux)");
-            row(0, Leader.descriptor().label(l), self.draft.leader(), true);
+            row(0, Leader.descriptor().label(l), self.draft.leader(), self.selected==Leader);
             row(1, l.tr("Backup key", "Запасной вход"), backup, false);
             row(2, l.tr("Repeat window", "Окно для повтора"), &format!("{} {}",(self.repeat_ms as f64/1000.).to_string().replace(".",l.tr(".",",")),l.tr("s","с")), false);
             row(3, show, l.tr("yes", "да"), false);
-            row(4, l.tr("Direct keys", "Прямые клавиши"), if self.direct {l.tr("enabled","включены")} else {l.tr("disabled", "выключены")}, false);
+            row(4, l.tr("Direct keys", "Прямые клавиши"), if self.direct {l.tr("enabled","включены")} else {l.tr("disabled", "выключены")}, self.selected==DirectKeys);
             row(5, l.tr("Key set", "Набор клавиш"), set, false);
             c.text(x + 1, 7, l.tr("The key that starts all vibemux commands.", "Клавиша, после которой работают все команды vibemux."), DIM, PANEL, false);
-            self.inspector(&mut c, x, l, extra);
+            if self.selected==Leader { self.inspector(&mut c, x, l, extra); }
         } else {
             let rows=self.visible();
             let start=self.scroll(h,&rows);
             for (i,key) in rows.iter().copied().skip(start).enumerate() {
                 let value=match key {
+                    DirectKeys=>if self.direct {"on"} else {"off"},
                     ConfigFile=>"prefix",
                     _ if key.control() && key==self.selected=>self.controls.editing.as_deref().unwrap_or_else(||self.controls.value(key)),
                     _ if key.control()=>self.controls.value(key),

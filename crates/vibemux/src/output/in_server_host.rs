@@ -193,6 +193,8 @@ pub(super) fn dispatch(
         let mut mouse = super::terminal::pointer(bytes);
         let mut key =
             (!bytes.is_empty() && mouse.is_none()).then(|| super::terminal::decode(bytes));
+        mouse = mouse.filter(|e| views.captures(e.0));
+        let take = (!bytes.is_empty() && key.is_some()) || mouse.is_some_and(|e| e.0 & !28 == 0);
         if let Some((_, x, y)) = mouse {
             views.pointer.hover = Some((x, y));
         }
@@ -553,6 +555,9 @@ pub(super) fn dispatch(
         }
         if !readonly {
             views.child_path(out);
+            if take {
+                views.take_size(out);
+            }
         }
         if readonly && out.script.take().is_some() {
             views.local.blocked();

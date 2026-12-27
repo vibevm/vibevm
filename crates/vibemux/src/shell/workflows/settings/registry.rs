@@ -27,10 +27,7 @@ impl Setting {
         matches!(self, Motion | Mouse | Slim | Broadcast)
     }
     pub(crate) fn inspector_link(self) -> bool {
-        matches!(
-            self,
-            Restore | LaunchShow | DirectKeys | Shim | AllowList | TrustedRepos
-        )
+        matches!(self, Restore | LaunchShow | AllowList | TrustedRepos)
     }
     pub(crate) fn descriptor(self) -> &'static Descriptor {
         SETTINGS.iter().find(|r| r.id == self).unwrap()
@@ -42,7 +39,7 @@ pub(crate) const SETTINGS: &[Descriptor] = &[
         id: Leader,
         key: keys::LEADER,
         tmux_option: Some("prefix"),
-        scope: "-g",
+        scope: "user",
         quick: true,
         command: 2,
         category: 1,
@@ -117,10 +114,10 @@ pub(crate) const SETTINGS: &[Descriptor] = &[
         id: Mouse,
         key: keys::MOUSE,
         tmux_option: Some("mouse"),
-        scope: "-g",
+        scope: "user",
         quick: true,
         command: 6,
-        category: 0,
+        category: 1,
         row: 4,
         label: ("Mouse", "Мышь"),
         help: (
@@ -177,7 +174,7 @@ pub(crate) const SETTINGS: &[Descriptor] = &[
         id: Restore,
         key: keys::RESTORE_PROGRAM,
         tmux_option: None,
-        scope: "user",
+        scope: "machine",
         quick: false,
         command: 10,
         category: 11,
@@ -301,8 +298,8 @@ pub(crate) const SETTINGS: &[Descriptor] = &[
         row: 2,
         label: ("Default desktop mode", "Режим стола по умолчанию"),
         help: (
-            "Start new desktops in tiling or grid mode.",
-            "Создавайте столы в плиточном режиме или с сеткой.",
+            "Start new desktops in tiling, grid or floating mode.",
+            "Создавайте столы в плиточном режиме , сеточном или плавающем режиме.",
         ),
     },
     Descriptor {
@@ -316,8 +313,8 @@ pub(crate) const SETTINGS: &[Descriptor] = &[
         row: 3,
         label: ("Confirm close", "Подтверждать закрытие"),
         help: (
-            "Repeat the close action to confirm.",
-            "Повторите действие для подтверждения закрытия.",
+            "Confirm with Enter or cancel with Esc.",
+            "Enter — закрыть, Esc — отменить.",
         ),
     },
     Descriptor {
@@ -349,23 +346,23 @@ pub(crate) const SETTINGS: &[Descriptor] = &[
             "Модификатор выделения текста",
         ),
         help: (
-            "Hold the modifier and click to enter copy mode.",
-            "Удерживайте модификатор при щелчке для режима копирования.",
+            "Hold the modifier to select text in the terminal.",
+            "Удерживайте модификатор для выделения текста в терминале.",
         ),
     },
     Descriptor {
         id: HandOver,
         key: "hand-over",
-        tmux_option: Some("window-size"),
-        scope: "-w",
+        tmux_option: None,
+        scope: "client",
         quick: false,
         command: 22,
         category: 7,
         row: 1,
         label: ("2-second hand-over", "Передача через 2 секунды"),
         help: (
-            "Toggle window-size between latest and manual.",
-            "Переключите window-size между latest и manual.",
+            "Wait two seconds before taking size ownership, or take it instantly.",
+            "Передавайте управление размером через две секунды или сразу.",
         ),
     },
     Descriptor {
@@ -387,10 +384,10 @@ pub(crate) const SETTINGS: &[Descriptor] = &[
         id: LaunchShow,
         key: keys::AGENTS_LAUNCH_SHOW,
         tmux_option: None,
-        scope: "user",
+        scope: "machine",
         quick: false,
         command: 24,
-        category: 0,
+        category: 11,
         row: 7,
         label: ("Launcher visibility", "Видимость приложений"),
         help: (
@@ -405,24 +402,9 @@ pub(crate) const SETTINGS: &[Descriptor] = &[
         scope: "user",
         quick: false,
         command: 25,
-        category: 0,
-        row: 8,
+        category: 1,
+        row: 4,
         label: ("Direct keys", "Прямые клавиши"),
-        help: (
-            "Open in All tmux options.",
-            "Открыть во всех параметрах tmux.",
-        ),
-    },
-    Descriptor {
-        id: Shim,
-        key: keys::TMUX_SHIM,
-        tmux_option: None,
-        scope: "user",
-        quick: false,
-        command: 26,
-        category: 6,
-        row: 9,
-        label: ("Child PATH shim", "Подмена tmux в PATH"),
         help: (
             "Open in All tmux options.",
             "Открыть во всех параметрах tmux.",
@@ -432,7 +414,7 @@ pub(crate) const SETTINGS: &[Descriptor] = &[
         id: AllowList,
         key: keys::RESTORE_ALLOW_LIST,
         tmux_option: None,
-        scope: "user",
+        scope: "machine",
         quick: false,
         command: 27,
         category: 11,
@@ -447,7 +429,7 @@ pub(crate) const SETTINGS: &[Descriptor] = &[
         id: TrustedRepos,
         key: keys::TRUSTED_REPOS,
         tmux_option: None,
-        scope: "user",
+        scope: "machine",
         quick: false,
         command: 28,
         category: 2,
@@ -492,7 +474,20 @@ pub(crate) const SETTINGS: &[Descriptor] = &[
 
 #[test]
 fn every_schema_key_has_one_settings_entry() {
-    for key in vibe_settings::vibemux::descriptors().keys() {
-        assert_eq!(SETTINGS.iter().filter(|d| d.key == key).count(), 1, "{key}");
+    let schema = vibe_settings::vibemux::descriptors();
+    for key in schema.keys() {
+        let mut entries = SETTINGS.iter().filter(|d| d.key == key);
+        if key == keys::TMUX_SHIM {
+            assert!(entries.next().is_none());
+            continue;
+        }
+        let item = entries.next().unwrap_or_else(|| panic!("missing {key}"));
+        assert!(entries.next().is_none(), "{key}");
+        let machine = schema.get(key).unwrap().scope == vibe_settings::schema::Scope::Machine;
+        assert_eq!(
+            item.scope,
+            if machine { "machine" } else { "user" },
+            "{key}"
+        );
     }
 }

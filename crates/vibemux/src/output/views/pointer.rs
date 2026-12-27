@@ -303,6 +303,18 @@ impl Pointer {
     }
 }
 impl Views {
+    pub(crate) fn captures(&self, kind: u8) -> bool {
+        let modifier = match self
+            .settings
+            .as_ref()
+            .map(|s| s.controls.value(settings::Setting::SelectionModifier))
+        {
+            Some("Alt" | "Option") => 8,
+            Some("Ctrl") => 16,
+            _ => 4,
+        };
+        kind & modifier == 0
+    }
     pub fn pointer_event(
         &mut self,
         event: (u8, u16, u16),
@@ -312,6 +324,10 @@ impl Views {
         d: Display,
     ) {
         let (kind, x, y) = event;
+        if !self.captures(kind) {
+            return;
+        }
+        let kind = kind & !28;
         if kind == 35 {
             return;
         }
@@ -345,23 +361,6 @@ impl Views {
             return;
         }
         if !self.draft().mouse {
-            return;
-        }
-        if !self.modal() && matches!(kind, 4 | 8 | 16) {
-            let modifier = match self
-                .settings
-                .as_ref()
-                .unwrap()
-                .controls
-                .value(settings::Setting::SelectionModifier)
-            {
-                "Alt" => 8,
-                "Ctrl" => 16,
-                _ => 4,
-            };
-            if kind == modifier {
-                out.script = Some("copy-mode".into());
-            }
             return;
         }
         if self.modal() {

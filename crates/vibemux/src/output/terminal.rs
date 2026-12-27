@@ -208,6 +208,24 @@ pub(crate) fn decode(b: &[u8]) -> KeyEvent {
 }
 // The startup probe and piped input carry bytes, not decoded key events.
 // Keep each UTF-8 character and buffered navigation sequence in a single tick.
+pub(super) fn mouse_bytes(mouse: event::MouseEvent) -> Vec<u8> {
+    use event::MouseButton::Left;
+    let kind = match mouse.kind {
+        MouseEventKind::Down(Left) => 0,
+        MouseEventKind::Drag(Left) => 1,
+        MouseEventKind::Up(Left) => 2,
+        MouseEventKind::Moved => 35,
+        MouseEventKind::ScrollUp => 64,
+        MouseEventKind::ScrollDown => 65,
+        _ => return Vec::new(),
+    } | u8::from(mouse.modifiers.contains(M::SHIFT)) * 4
+        | u8::from(mouse.modifiers.contains(M::ALT)) * 8
+        | u8::from(mouse.modifiers.contains(M::CONTROL)) * 16;
+    if kind >= 64 {
+        return format!("\x1b[<{kind}M").into_bytes();
+    }
+    format!("\x1b[<{kind};{};{}M", mouse.column, mouse.row).into_bytes()
+}
 pub(super) fn pointer(bytes: &[u8]) -> Option<(u8, u16, u16)> {
     let mut fields = std::str::from_utf8(bytes)
         .ok()?
@@ -346,26 +364,7 @@ pub(super) fn drive(mut link: Link, opening: &str, fresh: bool) -> io::Result<()
                 }
                 Event::FocusGained => key = b"\x1b[I".to_vec(),
                 Event::FocusLost => key = b"\x1b[O".to_vec(),
-                Event::Mouse(mouse) => match mouse.kind {
-                    MouseEventKind::Down(button)
-                    | MouseEventKind::Drag(button)
-                    | MouseEventKind::Up(button)
-                        if button == event::MouseButton::Left =>
-                    {
-                        let kind = match mouse.kind {
-                            MouseEventKind::Down(_) => 0,
-                            MouseEventKind::Drag(_) => 1,
-                            _ => 2,
-                        };
-                        key = format!("\x1b[<{kind};{};{}M", mouse.column, mouse.row).into_bytes();
-                    }
-                    MouseEventKind::Moved => {
-                        key = format!("\x1b[<35;{};{}M", mouse.column, mouse.row).into_bytes()
-                    }
-                    MouseEventKind::ScrollUp => key = b"\x1b[<64M".to_vec(),
-                    MouseEventKind::ScrollDown => key = b"\x1b[<65M".to_vec(),
-                    _ => (),
-                },
+                Event::Mouse(mouse) => key = mouse_bytes(mouse),
                 _ => continue,
             }
         }

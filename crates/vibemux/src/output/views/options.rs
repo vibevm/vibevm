@@ -45,23 +45,33 @@ mod editor;
 pub(crate) use editor::Editor;
 impl Views {
     pub(crate) fn appearance(&self, b: &mut Buffer, d: Display) {
-        if self
-            .config
-            .close_request
-            .as_ref()
-            .is_some_and(|(_, time)| time.elapsed().as_secs() < 3)
-            && d.height > 0
-        {
-            b.set_stringn(
-                0,
-                d.height - 1,
-                d.lang.tr(
-                    "Repeat to confirm close",
-                    "Повторите для подтверждения закрытия",
-                ),
-                d.width as usize,
-                vibe_tui_kit::UiTokens::for_tier(d.tier).ribbon,
+        if self.page == "confirm-close" && d.height >= 2 {
+            let process = if self.config.process.is_empty() {
+                "sh"
+            } else {
+                &self.config.process
+            };
+            let text = format!(
+                "{} {process}?",
+                d.lang
+                    .tr("Close window running", "Закрыть окно с процессом")
             );
+            let hint = d.lang.tr(
+                "Enter — close · Esc — cancel",
+                "Enter — закрыть · Esc — отмена",
+            );
+            let width = (text.chars().count().max(hint.chars().count()) + 4).min(d.width as usize);
+            let x = (d.width - width as u16) / 2;
+            let style = vibe_tui_kit::UiTokens::for_tier(d.tier).ribbon;
+            for (i, line) in [text.as_str(), hint].into_iter().enumerate() {
+                b.set_stringn(
+                    x,
+                    d.height / 2 - 1 + i as u16,
+                    format!("{line:^width$}"),
+                    width,
+                    style,
+                );
+            }
         }
         use ratatui_core::style::Color;
         if d.tier != vibe_tui_kit::UiTier::T3 {
@@ -170,6 +180,21 @@ impl Views {
         let sid = m.clients[&id].session;
         let session = &m.sessions[&sid];
         let wid = session.active_window.unwrap();
+        if self.page != "confirm-close" {
+            let pane = &m.panes[&m.windows[&wid].active_pane];
+            self.config.process = pane
+                .pid
+                .and_then(|pid| std::fs::read_to_string(format!("/proc/{pid}/comm")).ok())
+                .or_else(|| std::env::var("SHELL").ok())
+                .unwrap_or_else(|| "sh".into())
+                .trim()
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or("sh")
+                .chars()
+                .filter(|c| !c.is_control())
+                .collect();
+        }
         let ctx = vibe_mux::bus::formats::FormatContext::from_snapshot(
             m,
             sid,
@@ -318,6 +343,19 @@ impl Views {
         }
         out.bytes = bytes;
     }
+    pub(crate) fn take_size(&self, out: &mut Pending) {
+        if self
+            .settings
+            .as_ref()
+            .is_some_and(|s| s.controls.value(settings::Setting::HandOver) == "off")
+        {
+            // Explicit take bypasses only the latest-owner idle timeout.
+            out.script = Some(match out.script.take() {
+                Some(cmd) => format!("refresh-client ; {cmd}"),
+                None => "refresh-client".into(),
+            });
+        }
+    }
     pub(crate) fn child_path(&mut self, out: &mut Pending) {
         if out.script.is_none()
             && let Some(mouse) = self.config.pending_mouse.take()
@@ -333,16 +371,13 @@ impl Views {
             if matches!(op, "kill-pane" | "kill-window")
                 && page.controls.value(ConfirmClose) == "on"
             {
-                if !self
-                    .config
-                    .close_request
-                    .take()
-                    .is_some_and(|(prev, t)| prev == *script && t.elapsed().as_secs() < 3)
-                {
-                    self.config.close_request =
-                        Some((out.script.take().unwrap(), std::time::Instant::now()));
+                if !std::mem::take(&mut self.config.confirmed) {
+                    self.config.close_request = out.script.take();
+                    self.page = "confirm-close";
                     return;
                 }
+            } else if op == "new-window" && page.controls.value(DesktopMode) == "floating" {
+                script.push_str(" ; toggle-floating");
             } else if op == "new-window"
                 && page.controls.value(DesktopMode) == "grid"
                 && let Some(prefs) = &self.preferences

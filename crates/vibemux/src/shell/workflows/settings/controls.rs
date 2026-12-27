@@ -83,17 +83,6 @@ impl Controls {
     }
     pub fn activate(&mut self, setting: Setting) {
         let modes: &[&str] = match setting {
-            HandOver => {
-                self.set(
-                    WindowSize,
-                    if self.value(HandOver) == "on" {
-                        "manual"
-                    } else {
-                        "latest"
-                    },
-                );
-                return;
-            }
             DefaultGrid => {
                 let current = self.grids.iter().position(|v| v == self.value(setting));
                 if !self.grids.is_empty() {
@@ -103,8 +92,8 @@ impl Controls {
                 }
                 return;
             }
-            FollowMouse | ConfirmClose | ResizeHud => &["off", "on"],
-            DesktopMode => &["tiling", "grid"],
+            HandOver | FollowMouse | ConfirmClose | ResizeHud => &["off", "on"],
+            DesktopMode => &["tiling", "grid", "floating"],
             SelectionModifier => &["Shift", "Alt", "Ctrl"],
             WindowSize => &["latest", "manual", "largest", "smallest"],
             Clipboard => &["on", "external", "off"],

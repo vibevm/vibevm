@@ -64,7 +64,6 @@ pub enum Setting {
     ResizeHud,
     LaunchShow,
     DirectKeys,
-    Shim,
     AllowList,
     TrustedRepos,
 }
@@ -243,6 +242,7 @@ impl Settings {
         match setting {
             Motion => self.draft.reduce_motion = flag(),
             Mouse => self.draft.mouse = flag(),
+            DirectKeys => self.direct = flag(),
             Slim => self.draft.slim = flag(),
             Broadcast => self.draft.broadcast = flag(),
             Leader | Ribbon | Dock | Theme => self.choose_value(setting, value.as_str().unwrap()),
@@ -301,7 +301,7 @@ impl Settings {
             for yy in y+1..y+h-1 { for xx in [x, x+w-1] { c.text(xx, yy, "|", RED, CARD, true); } }
         }
         c.text(x+2, y+1, &format!("{} {}", if ascii { "!" } else { "⚠" }, l.tr("Reset setting?", "Сбросить настройку?")), RED, CARD, true);
-        let (current,default)=if setting.control(){
+        let (current,default)=if setting == DirectKeys { (if self.direct {"on"} else {"off"},"off") } else if setting.control(){
             let default=setting.control_default();
             (self.controls.value(setting),default)
         }else{(self.draft.label(setting,l),defaults.draft.label(setting,l))};
@@ -343,6 +343,7 @@ impl Settings {
             }
             Motion => d.reduce_motion = !d.reduce_motion,
             Mouse => d.mouse = !d.mouse,
+            DirectKeys => self.direct = !self.direct,
             Slim => d.slim = !d.slim,
             Broadcast => d.broadcast = !d.broadcast,
             Grids => return SettingsIntent::OpenGridEditor,
@@ -467,7 +468,7 @@ impl Settings {
                     c.text(81,4,l.tr("⚙ All settings…","⚙ Все настройки…"),ACC,CARD,true);
                     (81,4,c.badge(99,4,","))
                 }
-                BaseIndex|Border|History|Passthrough|WindowSize|ConfigFile|DefaultGrid|DesktopMode|ConfirmClose|Clipboard|FollowMouse|SelectionModifier|HandOver|ResizeHud|LaunchShow|DirectKeys|Shim|AllowList|TrustedRepos=>continue,
+                BaseIndex|Border|History|Passthrough|WindowSize|ConfigFile|DefaultGrid|DesktopMode|ConfirmClose|Clipboard|FollowMouse|SelectionModifier|HandOver|ResizeHud|LaunchShow|DirectKeys|AllowList|TrustedRepos=>continue,
                 Dock | Restore => (81,1,c.text(81,1,&format!("{label}: {}",d.label(key,l)),TXT,CARD,false)),
             };
             hit(RibbonTarget::Command(item.command),x,y,end);

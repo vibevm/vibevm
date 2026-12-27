@@ -39,7 +39,9 @@ pub(crate) struct Config {
     pub extra: super::options::Extra,
     pub options: super::options::Editor,
     pub error: bool,
-    pub(super) close_request: Option<(String, std::time::Instant)>,
+    pub(super) close_request: Option<String>,
+    pub(super) process: String,
+    pub(super) confirmed: bool,
     pub(super) mouse_error: bool,
     pub last_mouse: Option<bool>,
     pub pending_mouse: Option<&'static str>,
@@ -270,6 +272,16 @@ impl Views {
         Ok(())
     }
     fn save(&mut self, field: settings::Setting) -> Result<(), String> {
+        if field == DirectKeys {
+            return self.save_extra(
+                "direct_keys",
+                if self.settings.as_ref().is_some_and(|s| s.direct) {
+                    "true"
+                } else {
+                    "false"
+                },
+            );
+        }
         let draft = self.draft();
         let key = field
             .descriptor()
@@ -413,6 +425,7 @@ impl Views {
     pub(super) fn settings_page(&mut self, d: Display, key: Option<KeyEvent>, b: &mut Buffer) {
         let quick = self.page == "quick";
         let page = self.settings.as_mut().unwrap();
+        page.direct = self.config.extra.direct_keys;
         self.config.populate(page);
         if let Some(prefs) = self.preferences.as_ref()
             && (page.selected == DefaultGrid || page.selected == Grids)
