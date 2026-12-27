@@ -60,40 +60,42 @@ fn emit_reports(
     project_root: &Path,
     reports: &[PackageSkillReport],
     unresolved: Option<&[UnresolvedReference]>,
-    consent: &super::mcp::consent::Plan,
+    consent: Option<&super::mcp::consent::Plan>,
 ) -> Result<()> {
     if ctx.is_json() {
         use vibe_wire::generated::skill_projection_report as wire;
 
-        consent.emit(
-            ctx,
-            &wire::SkillProjectionReport {
-                ok: true,
-                command: command.into(),
-                project: project_root.display().to_string(),
-                count: reports.len().try_into()?,
-                results: reports
-                    .iter()
-                    .map(|r| wire::SkillResult {
+        let report = wire::SkillProjectionReport {
+            ok: true,
+            command: command.into(),
+            project: project_root.display().to_string(),
+            count: reports.len().try_into()?,
+            results: reports
+                .iter()
+                .map(|r| wire::SkillResult {
+                    skill: r.skill.clone(),
+                    agent: r.agent.clone(),
+                    scope: r.scope.into(),
+                    path: r.path.clone(),
+                    status: r.status.into(),
+                    note: r.note.clone(),
+                })
+                .collect(),
+            unresolved_references: unresolved.map(|rows| {
+                rows.iter()
+                    .map(|r| wire::UnresolvedReference {
                         skill: r.skill.clone(),
-                        agent: r.agent.clone(),
-                        scope: r.scope.into(),
-                        path: r.path.clone(),
-                        status: r.status.into(),
-                        note: r.note.clone(),
+                        file: r.file.clone(),
+                        reference: r.reference.clone(),
                     })
-                    .collect(),
-                unresolved_references: unresolved.map(|rows| {
-                    rows.iter()
-                        .map(|r| wire::UnresolvedReference {
-                            skill: r.skill.clone(),
-                            file: r.file.clone(),
-                            reference: r.reference.clone(),
-                        })
-                        .collect()
-                }),
-            },
-        )?;
+                    .collect()
+            }),
+        };
+        if let Some(plan) = consent {
+            plan.emit(ctx, &report)?;
+        } else {
+            ctx.emit_json(&report)?;
+        }
     }
     Ok(())
 }
@@ -194,6 +196,11 @@ fn run_install(ctx: &output::Context, args: SkillInstallArgs, offline: bool) -> 
         ));
     }
 
+    // A selected project projection creates new receipt-managed directories.
+    // Never infer permission to replace existing files or write to user scope.
+    let project_create = scope == Scope::Project
+        && args.agent.is_some()
+        && (args.scope.is_some() || !args.skills.is_empty());
     let consent = super::mcp::consent::Plan::new(
         "skill:install",
         serde_json::json!({"discard_local":discard,"snapshot":plan.consent_snapshot(false)?,"results":previews}),
@@ -202,7 +209,10 @@ fn run_install(ctx: &output::Context, args: SkillInstallArgs, offline: bool) -> 
         ctx,
         args.dry_run,
         args.apply.as_deref(),
-        discard || previews.iter().any(|r| r.status.starts_with("would-")),
+        discard
+            || previews.iter().any(|r| {
+                r.status.starts_with("would-") && !(project_create && r.status == "would-create")
+            }),
     )?;
     if args.dry_run {
         return emit_reports(
@@ -211,7 +221,7 @@ fn run_install(ctx: &output::Context, args: SkillInstallArgs, offline: bool) -> 
             &project_root,
             &previews,
             Some(&unresolved),
-            &consent,
+            Some(&consent),
         );
     }
 
@@ -232,7 +242,7 @@ fn run_install(ctx: &output::Context, args: SkillInstallArgs, offline: bool) -> 
         &project_root,
         &results,
         Some(&unresolved),
-        &consent,
+        args.apply.as_ref().map(|_| &consent),
     )
 }
 
@@ -267,7 +277,9 @@ fn run_uninstall(ctx: &output::Context, args: SkillUninstallArgs, offline: bool)
         ctx,
         args.dry_run,
         args.apply.as_deref(),
-        previews.iter().any(|r| r.status.starts_with("would-")),
+        // Project uninstall validates every target against its ownership receipt.
+        !(scope == Scope::Project && args.scope.is_some() && args.agent.is_some())
+            && previews.iter().any(|r| r.status.starts_with("would-")),
     )?;
     if args.dry_run {
         return emit_reports(
@@ -276,7 +288,7 @@ fn run_uninstall(ctx: &output::Context, args: SkillUninstallArgs, offline: bool)
             &project_root,
             &previews,
             None,
-            &consent,
+            Some(&consent),
         );
     }
 
@@ -300,7 +312,7 @@ fn run_uninstall(ctx: &output::Context, args: SkillUninstallArgs, offline: bool)
         &project_root,
         &results,
         None,
-        &consent,
+        args.apply.as_ref().map(|_| &consent),
     )
 }
 
