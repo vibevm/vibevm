@@ -186,7 +186,9 @@ mod live {
         let text = d.text();
         assert!(
             text.contains("-g repeat-time")
-                && text.contains("vibemux.conf:")
+                && text
+                    .split_once("vibemux.conf:")
+                    .is_some_and(|(_, line)| { line.starts_with(|c: char| c.is_ascii_digit()) })
                 && text.contains("/ filter"),
             "{text}"
         );

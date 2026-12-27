@@ -331,13 +331,23 @@ impl Views {
                 Some(source) => source,
                 None => d.lang.tr("default", "по умолчанию"),
             };
+            let prefix = format!("{badge} {k:28} {v:16} ");
+            // Keep the filename and line visible when the full path won't fit.
+            use unicode_width::UnicodeWidthStr;
+            let compact;
+            let origin = if prefix.width() + origin.width() > usize::from(d.width)
+                && let Some((_, file)) = origin.rsplit_once(['/', '\\'])
+            {
+                compact = format!("…/{file}");
+                &compact
+            } else {
+                origin
+            };
             b.set_stringn(
                 0,
                 (i % count + 1) as u16,
                 format!(
-                    "{} {:28} {v:16} {origin} · {} {default:?}",
-                    badge,
-                    k,
+                    "{prefix}{origin} · {} {default:?}",
                     d.lang.tr("default:", "по умолчанию:")
                 ),
                 d.width as usize,
